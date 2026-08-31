@@ -162,12 +162,8 @@ const TARGETS = [
     // tests, so a test that climbs out of ui/ breaks the image build too.
     includeTests: true,
   },
-  {
-    pkg: "plugin",
-    dockerfile: "Dockerfile",
-    // esbuild bundles from entry points; tests are not inputs to the image.
-    includeTests: false,
-  },
+  // The plugin target retired with THE FLIP (chunk 23): plugin/ ships
+  // CONTENT only -- there are no sources left to climb out of anything.
   {
     pkg: "easyclaw",
     dockerfile: "Dockerfile",

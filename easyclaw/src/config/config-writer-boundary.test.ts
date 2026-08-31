@@ -387,10 +387,11 @@ describe("production config writer boundary", () => {
   });
 
   it("has no direct agent-file tombstone mutation outside config internals", async () => {
+    // plugin/src retired with THE FLIP (chunk 23): the moved wiring lives
+    // under easyclaw/src/gateway/easy-registrations and is scanned there.
     const roots = [
       path.join(EASYCLAW_ROOT, "src"),
       path.join(EASYCLAW_ROOT, "extensions"),
-      path.join(REPO_ROOT, "plugin", "src"),
     ];
     const offenders: string[] = [];
     for (const root of roots) {
@@ -517,7 +518,12 @@ describe("production config writer boundary", () => {
   });
 
   it("keeps raw plugin config writers away from the canonical live config", async () => {
-    const pluginRoot = path.join(REPO_ROOT, "plugin", "src");
+    // plugin/src retired with THE FLIP (chunk 23); the flipped wiring is
+    // production easyclaw code now and the easyclaw-wide sweeps above and
+    // below hold it. What this case still pins is the flipped tree
+    // specifically -- the files that were the plugin -- so a raw writer
+    // cannot ride back in through a future edit there.
+    const pluginRoot = path.join(EASYCLAW_ROOT, "src", "gateway", "easy-registrations");
     const rawWriterCallers: string[] = [];
     for (const filePath of await listProductionCodeFiles(pluginRoot)) {
       const source = await fs.readFile(filePath, "utf8");
@@ -670,11 +676,13 @@ describe("production config writer boundary", () => {
   });
 
   it("has no raw canonical filesystem writer outside the central EasyClaw store", async () => {
+    // plugin/src retired with THE FLIP (chunk 23); plugin/scripts remains
+    // content tooling (docker-setup + the skills-index builder) and stays
+    // in the sweep.
     const roots = [
       path.join(EASYCLAW_ROOT, "src"),
       path.join(EASYCLAW_ROOT, "extensions"),
       path.join(EASYCLAW_ROOT, "scripts"),
-      path.join(REPO_ROOT, "plugin", "src"),
       path.join(REPO_ROOT, "plugin", "scripts"),
     ];
     const approvedCentralFiles = new Set([
@@ -682,7 +690,6 @@ describe("production config writer boundary", () => {
       path.join(EASYCLAW_ROOT, "src", "config", "io.ts"),
       path.join(EASYCLAW_ROOT, "src", "config", "io-recovery.ts"),
       path.join(EASYCLAW_ROOT, "src", "config", "legacy-config-copy.ts"),
-      path.join(REPO_ROOT, "plugin", "src", "onboard-auth.ts"),
     ]);
     const offenders: string[] = [];
     const scriptRoots = [

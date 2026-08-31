@@ -7,7 +7,7 @@ import { setFlowArtifactRuntimeDependenciesForTests } from "../../easyclaw/src/f
 import { localLinuxFlowRuntimeOverrides } from "../helpers/flow-runtime-linux.js";
 import { createFlowBuild } from "../../easyclaw/src/flowdown/builds/registry.js";
 import { getRun, listRuns } from "../../easyclaw/src/flowdown/store/runs.js";
-import { registerFlowProviderGateway } from "../../plugin/src/flowProviderRuntime.js";
+import { registerFlowProviderGateway } from "../../easyclaw/src/gateway/easy-registrations/flowProviderRuntime.js";
 import {
   setFlowProviderSupervisorRuntimeForTests,
   type FlowProviderSupervisorRuntimeDependencies,
@@ -16,7 +16,7 @@ import { FLOW_PROVIDER_ALLOWED_METHODS } from "../../easyclaw/src/flowdown/runti
 import {
   registerFlowRuntimeGateway,
   setFlowRuntimeCredentialExecutor,
-} from "../../plugin/src/flowRuntimeGateway.js";
+} from "../../easyclaw/src/gateway/easy-registrations/flowRuntimeGateway.js";
 import {
   clearFlowProviderVaultInvocationsForTests,
   setFlowProviderVaultDependenciesForTests,
@@ -25,7 +25,7 @@ import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
 import {
   getAllFlowTriggerSubscriptions,
   registerFlowTriggerGateway,
-} from "../../plugin/src/flowTriggerRuntime.js";
+} from "../../easyclaw/src/gateway/easy-registrations/flowTriggerRuntime.js";
 import { setFlowTriggerState } from "../../easyclaw/src/flowdown/store/trigger-registry.js";
 
 let tmpDir: string;

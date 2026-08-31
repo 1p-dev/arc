@@ -53,7 +53,7 @@ import {
 import {
   getSessionProjectId,
 } from "../../projects/store.js";
-import { resolveSkillWithContext } from "easy/plugin-sdk/easy-skills";
+import { resolveSkillWithContext } from "../skills/resolution.js";
 import {
   appendSkillNote,
   readSkillNoteSources,

@@ -81,7 +81,7 @@ import {
   runFlowBuild,
   runFlowInstantiate,
   runFlowPatchConfig,
-} from "../../plugin/src/flowRuntimeGateway.js";
+} from "../../easyclaw/src/gateway/easy-registrations/flowRuntimeGateway.js";
 
 let artifactRoot: string;
 

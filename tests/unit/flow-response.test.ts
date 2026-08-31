@@ -19,7 +19,7 @@ import { setDbPathForTests, closeDb } from "easy/plugin-sdk/easy-orchestration-d
 import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
 import { createRun, getRunKey } from "../../easyclaw/src/flowdown/store/runs.js";
 import { createAsk, getAskByCorrelationId } from "../../easyclaw/src/flowdown/runtime/pending-asks.js";
-import { createFlowResponseTool } from "../../plugin/src/runtime/flowResponseTool.js";
+import { createFlowResponseTool } from "../../easyclaw/src/gateway/easy-registrations/runtime/flowResponseTool.js";
 
 let tmpDb: string;
 

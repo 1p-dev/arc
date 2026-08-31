@@ -34,7 +34,9 @@ const bindingMock = vi.hoisted(() => ({
   ),
 }));
 
-vi.mock("easy/plugin-sdk/conversation-runtime", () => ({
+// The moved resolver imports the bindings module directly (THE FLIP); a
+// seam-specifier mock would be inert against it.
+vi.mock("../../easyclaw/src/bindings/records.js", () => ({
   resolveConversationBindingRecord: bindingMock.resolveConversationBindingRecord,
 }));
 
@@ -44,7 +46,7 @@ import {
   addChannel,
   createContact,
 } from "../../easyclaw/src/flowdown/runtime/contacts.js";
-import { resolveAskTarget } from "../../plugin/src/runtime/targetResolver.js";
+import { resolveAskTarget } from "../../easyclaw/src/gateway/easy-registrations/runtime/targetResolver.js";
 
 let tmpDb: string;
 

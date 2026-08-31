@@ -17,11 +17,11 @@ import {
   resolveAcceptedBuildTriggerState,
   setFlowRuntimeCredentialExecutor,
   validateJsonSchema,
-} from "../../plugin/src/flowRuntimeGateway.js";
+} from "../../easyclaw/src/gateway/easy-registrations/flowRuntimeGateway.js";
 import { createFlowRuntimeGrant } from "../../easyclaw/src/flowdown/runtime/grants.js";
 import { getFlowRuntimeLocalBridgeHandlerForTests } from "../../easyclaw/src/flowdown/runtime/local-bridge.js";
 import { buildAcceptanceAgentFixtureEnvironment } from "../../easyclaw/src/flowdown/builds/acceptance.js";
-import { registerCoreVerbs } from "../../plugin/src/runtime/verbs.js";
+import { registerCoreVerbs } from "../../easyclaw/src/gateway/easy-registrations/runtime/verbs.js";
 import { setFlowBuildArtifactRootForTests } from "../../easyclaw/src/flowdown/builds/artifacts.js";
 import {
   clearFlowVaultInvocationsForTests,

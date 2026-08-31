@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({
   cancelOperatorRequest: vi.fn(),
 }));
 
-vi.mock("easy/plugin-sdk/easy-operator-channel", () => ({
+vi.mock("../../easyclaw/src/channels/operator/registry.js", () => ({
   askOperator: mocks.askOperator,
   cancelOperatorRequest: mocks.cancelOperatorRequest,
 }));
@@ -13,7 +13,7 @@ vi.mock("easy/plugin-sdk/easy-operator-channel", () => ({
 import {
   formatCredentialDegradationAlert,
   handleCredentialDegradation,
-} from "../../plugin/src/credential-degradation-watcher.js";
+} from "../../easyclaw/src/gateway/easy-registrations/credential-degradation-watcher.js";
 import type { CredentialDegradationEvent } from "easy/plugin-sdk/vault";
 
 const api = { logger: { warn: vi.fn() } } as never;

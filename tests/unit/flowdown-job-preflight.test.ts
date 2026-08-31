@@ -49,7 +49,7 @@ import {
 } from "easy/plugin-sdk/easy-jobs";
 import { JobCreateInput, JobRunInput } from "easy/plugin-sdk/easy-tool-registry";
 import { createFlowdownCheckCapabilitiesTool } from "../../easyclaw/src/agents/tools/flowdown/flowdown-check-capabilities.js";
-import { createFlowBuildTool } from "../../plugin/src/runtime/flowBuildTool.js";
+import { createFlowBuildTool } from "../../easyclaw/src/gateway/easy-registrations/runtime/flowBuildTool.js";
 import { createJobCreateTool } from "../../easyclaw/src/agents/tools/jobs/job-create.js";
 import { setSessionProjectId } from "easy/plugin-sdk/projects";
 import { createJobRunTool } from "../../easyclaw/src/agents/tools/jobs/job-run.js";

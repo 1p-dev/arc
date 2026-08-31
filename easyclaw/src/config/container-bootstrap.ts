@@ -7,19 +7,29 @@ import { isConfigWriteConflictError } from "./write-transaction.js";
 type MutableConfig = Record<string, any>;
 
 // Plugins the image owns at `<bundledRoot>/<id>` and loads through
-// `plugins.load.paths`. The email channel and easy-models are not among them:
-// both are bundled gateway extensions, discovered from the image's dist tree
-// with origin `bundled` and never through a load path (easy-models since
-// plugin-migration chunk 11; its `<bundledRoot>/easy-models` root carries no
-// manifest in any current image, so listing it here could never match).
-const IMAGE_OWNED_PLUGIN_IDS = ["team-orchestration"] as const;
+// `plugins.load.paths`. Empty since THE FLIP (plugin-migration chunk 23):
+// team-orchestration's registrations are the gateway's own, and its content
+// dir carries no manifest any more. The email channel and easy-models were
+// never here either -- both are bundled gateway extensions, discovered from
+// the image's dist tree with origin `bundled` and never through a load path.
+const IMAGE_OWNED_PLUGIN_IDS = [] as const;
+
+// Plugin ids retired OUTRIGHT (no successor root anywhere): every load path
+// naming the old `<bundledRoot>/<id>` root, a discovery-root alias, a patch
+// alias, or ANY copy carrying the manifest id is dropped per boot, and the
+// stale entries/installs records go with them. Unconditional -- unlike the
+// bundled-extension list below there is no dist-tree presence to gate on;
+// this build itself is the proof of retirement. The loader's own
+// RETIRED_PLUGIN_IDS refusal backstops configs this scrub never sees
+// (bare metal, explicit OPENCLAW_CONFIG_PATH layouts).
+const RETIRED_PLUGIN_IDS = ["team-orchestration"] as const;
 // Bundled gateway extensions whose OLD `<bundledRoot>/<id>` load-path root is
 // retired: when the image carries the extension under `dist/extensions/<id>`
 // and no longer carries the old root, every load path naming that root (or an
 // alias of it, or another copy with its manifest id) is dropped per boot, the
 // entries record is seeded and the id joins the allowlist. Pinned per id --
 // whatsapp is deliberately NOT here, because its dist-tree root IS a canonical
-// load path. `team-orchestration` joins this list at the plugin's retirement.
+// load path. team-orchestration retired to RETIRED_PLUGIN_IDS above -- it has no dist-tree successor to gate on.
 const RETIRED_ROOT_BUNDLED_EXTENSION_IDS = ["email", "easy-models"] as const;
 const EASY_RIDER_ORIGIN = "chrome-extension://mgbdfalmfeebcdbdkcjpjiekeebegdfb";
 
@@ -124,7 +134,32 @@ export function applyContainerConfigBootstrap(
   const presentBundledExtensionIds = RETIRED_ROOT_BUNDLED_EXTENSION_IDS.filter(
     (id) => manifestId(path.join(bundledRoot, "dist", "extensions", id)) === id,
   );
-  if (bundled.size === 0 && !whatsappPresent && presentBundledExtensionIds.length === 0) {
+  // A retired plugin id also qualifies the pass: an image or PVC copy still
+  // carrying its manifest at the old root, or a config that still names the
+  // id anywhere the retirement scrub touches, must converge even when no
+  // other bundled artefact is detectable (an upgrade tenant mid-flip).
+  const inputPlugins = (input as MutableConfig).plugins;
+  const retiredReferenced = RETIRED_PLUGIN_IDS.some((id) => {
+    if (manifestId(path.join(bundledRoot, id)) === id) return true;
+    if (!inputPlugins || typeof inputPlugins !== "object") return false;
+    if (Array.isArray(inputPlugins.allow) && inputPlugins.allow.includes(id)) return true;
+    if (inputPlugins.entries && typeof inputPlugins.entries === "object" && (inputPlugins.entries as MutableConfig)[id] !== undefined) return true;
+    if (inputPlugins.installs && typeof inputPlugins.installs === "object" && (inputPlugins.installs as MutableConfig)[id] !== undefined) return true;
+    const paths = inputPlugins.load && typeof inputPlugins.load === "object" ? (inputPlugins.load as MutableConfig).paths : undefined;
+    if (Array.isArray(paths)) {
+      for (const entry of paths) {
+        if (typeof entry !== "string") continue;
+        if (entry.includes(`/${id}`) || manifestId(entry) === id) return true;
+      }
+    }
+    return false;
+  });
+  if (
+    bundled.size === 0 &&
+    !whatsappPresent &&
+    presentBundledExtensionIds.length === 0 &&
+    !retiredReferenced
+  ) {
     return null;
   }
 
@@ -245,14 +280,8 @@ export function applyContainerConfigBootstrap(
   const canonicalPaths = new Set(bundled.values());
   if (whatsappPresent) canonicalPaths.add(managedWhatsappRoot);
   const exactManagedAliases = new Map<string, string>([
-    [
-      "/home/node/.openclaw/patches/team-orchestration-plugin",
-      path.join(bundledRoot, "team-orchestration"),
-    ],
-    [
-      "/home/node/.openclaw/patches/team-orchestration",
-      path.join(bundledRoot, "team-orchestration"),
-    ],
+    // The two team-orchestration patch aliases used to canonicalise here;
+    // they are retirement targets now (RETIRED_PLUGIN_IDS below).
     ["/app/extensions/whatsapp", managedWhatsappRoot],
     [path.join(stateDir, "extensions", "whatsapp"), managedWhatsappRoot],
   ]);
@@ -320,6 +349,49 @@ export function applyContainerConfigBootstrap(
         }
       }
       load.paths = keptPaths;
+    }
+  }
+
+  // Outright-retired plugin ids (THE FLIP): drop every load path that names
+  // the old root, a discovery-root alias, a patch alias, or any other copy
+  // carrying the manifest id -- and the stale entries/installs records with
+  // them. Unconditional per boot; the loader's id refusal is the backstop for
+  // configs this pass never sees.
+  for (const id of RETIRED_PLUGIN_IDS) {
+    const retiredAliases = new Set([
+      path.join(bundledRoot, id),
+      `/home/node/.openclaw/patches/${id}-plugin`,
+      `/home/node/.openclaw/patches/${id}`,
+      ...[...quarantinedDiscoveryRoots].map((root) => path.join(root, id)),
+    ]);
+    const keptPaths = (load.paths as unknown[]).filter((entry) => {
+      if (typeof entry !== "string") return true;
+      if (retiredAliases.has(entry)) return false;
+      return manifestId(entry) !== id;
+    });
+    if (keptPaths.length !== (load.paths as unknown[]).length) {
+      for (const entry of load.paths as unknown[]) {
+        if (!keptPaths.includes(entry)) {
+          changes.push(`removed retired plugin path ${String(entry)}`);
+        }
+      }
+      load.paths = keptPaths;
+    }
+    const entriesRecord = ensureObject(plugins, "entries");
+    if (entriesRecord[id] !== undefined) {
+      delete entriesRecord[id];
+      changes.push(`removed retired plugin entry ${id}`);
+    }
+    const installsRecord = plugins.installs;
+    if (installsRecord && typeof installsRecord === "object" && !Array.isArray(installsRecord)) {
+      if ((installsRecord as MutableConfig)[id] !== undefined) {
+        delete (installsRecord as MutableConfig)[id];
+        changes.push(`removed retired plugin install record ${id}`);
+      }
+    }
+    if (Array.isArray(plugins.allow) && (plugins.allow as unknown[]).includes(id)) {
+      plugins.allow = (plugins.allow as unknown[]).filter((entry) => entry !== id);
+      changes.push(`removed retired plugin allow entry ${id}`);
     }
   }
 

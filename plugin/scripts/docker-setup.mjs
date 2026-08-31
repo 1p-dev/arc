@@ -343,7 +343,11 @@ function installExtensions() {
 // Overridable so the path can be redirected away from /app in tests.
 const BUNDLED_PLUGIN_ROOT = process.env.OPENCLAW_BUNDLED_PLUGIN_ROOT || "/app";
 const BUNDLED_PLUGIN_ROOTS = [
-  path.join(BUNDLED_PLUGIN_ROOT, "team-orchestration"),
+  // team-orchestration left this list with THE FLIP (plugin-migration chunk
+  // 23): /app/team-orchestration is content-only now (no manifest to key on),
+  // and a stale PVC copy is refused at the id level by the plugin loader's
+  // RETIRED_PLUGIN_IDS guard, with container-bootstrap scrubbing its load
+  // paths per boot.
   // The email channel and easy-models are bundled gateway extensions, so the
   // image root the sweep keys on is their compiled dist tree, the same root the
   // gateway's container reconcile detects them under. easy-models joined them

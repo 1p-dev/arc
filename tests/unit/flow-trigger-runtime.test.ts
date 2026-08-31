@@ -17,7 +17,7 @@ import {
   registerFlowTriggerStatesForFlow,
   setFlowTriggerState,
 } from "../../easyclaw/src/flowdown/store/trigger-registry.js";
-import { runFlowCronTick } from "../../plugin/src/flowCronScheduler.js";
+import { runFlowCronTick } from "../../easyclaw/src/gateway/easy-registrations/flowCronScheduler.js";
 import { setFlowArtifactRuntimeDependenciesForTests } from "../../easyclaw/src/flowdown/runtime/artifact-runner.js";
 import { localLinuxFlowRuntimeOverrides } from "../helpers/flow-runtime-linux.js";
 import {
@@ -37,10 +37,10 @@ import {
   registerFlowRuntimeGateway,
   resolveAcceptedBuildTriggerState,
   runFlowBuild,
-} from "../../plugin/src/flowRuntimeGateway.js";
+} from "../../easyclaw/src/gateway/easy-registrations/flowRuntimeGateway.js";
 import { commitAcceptedFlowBuild } from "../../easyclaw/src/flowdown/builds/commit.js";
 import { fireCompiledTrigger } from "../../easyclaw/src/flowdown/runtime/trigger-fire.js";
-import { registerFlowTriggerGateway } from "../../plugin/src/flowTriggerRuntime.js";
+import { registerFlowTriggerGateway } from "../../easyclaw/src/gateway/easy-registrations/flowTriggerRuntime.js";
 import {
   channelEventMatches,
   normaliseMessageReceivedEvent,

@@ -20,7 +20,7 @@ vi.mock("../../easyclaw/src/flowdown/runtime/pending-asks.js", async (importOrig
   touchIdleDeadline: asks.touchIdleDeadline,
 }));
 
-import { startDispatcher } from "../../plugin/src/runtime/dispatcher.js";
+import { startDispatcher } from "../../easyclaw/src/gateway/easy-registrations/runtime/dispatcher.js";
 
 type Hook = (event: unknown, ctx: unknown) => unknown;
 

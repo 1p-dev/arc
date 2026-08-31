@@ -83,20 +83,26 @@ describe("container config bootstrap", () => {
 
     expect(applied).not.toBeNull();
     expect(input).toEqual(original);
-    expect(applied?.config.plugins.load.paths).toEqual([canonicalTeamPath, userPluginRoot]);
+    // THE FLIP (chunk 23): team-orchestration is a RETIRED id -- the patch
+    // alias, the canonical image root and the install record all go; the
+    // user's plugin is untouched.
+    expect(applied?.config.plugins.load.paths).toEqual([userPluginRoot]);
     expect(applied?.config.plugins.installs["team-orchestration"]).toBeUndefined();
     expect(applied?.config.plugins.installs["my-plugin"]).toEqual(userInstall);
     expect(applied?.config.plugins.entries["my-plugin"]).toEqual(
       original.plugins.entries["my-plugin"],
     );
     expect(applied?.config.plugins.allow).toContain("my-plugin");
+    expect(applied?.config.plugins.allow).not.toContain("team-orchestration");
+    expect(applied?.changes).toContain(`removed retired plugin path ${staleTeamPath}`);
+    expect(applied?.changes).toContain(`removed retired plugin path ${canonicalTeamPath}`);
   });
 
   it("maps quarantined state-extension aliases without relying on their removed manifests", () => {
-    // team-orchestration is the one image-owned load-path plugin left; email
-    // and easy-models are bundled extensions, so their state-dir aliases are
-    // retired rather than mapped -- the bundled copies need no load path at
-    // all.
+    // No image-owned load-path plugin is left (THE FLIP retired
+    // team-orchestration); email and easy-models are bundled extensions. All
+    // three state-dir aliases are retired rather than mapped -- nothing needs
+    // a load path.
     writePluginManifest(path.join(bundledRoot, "dist", "extensions", "email"), "email");
     writePluginManifest(path.join(bundledRoot, "dist", "extensions", "easy-models"), "easy-models");
     const aliasIds = ["team-orchestration", "email", "easy-models"] as const;
@@ -123,10 +129,7 @@ describe("container config bootstrap", () => {
       env,
     );
 
-    expect(applied?.config.plugins.load.paths).toEqual([
-      path.join(bundledRoot, "team-orchestration"),
-      userPluginRoot,
-    ]);
+    expect(applied?.config.plugins.load.paths).toEqual([userPluginRoot]);
     for (const id of aliasIds) {
       expect(applied?.config.plugins.installs[id]).toBeUndefined();
     }
@@ -148,10 +151,7 @@ describe("container config bootstrap", () => {
       env,
     );
 
-    expect(applied?.config.plugins.load.paths).toEqual([
-      path.join(bundledRoot, "team-orchestration"),
-      emailRoot,
-    ]);
+    expect(applied?.config.plugins.load.paths).toEqual([emailRoot]);
     expect(applied?.config.plugins.entries.email).toBeUndefined();
     expect(applied?.changes).not.toContain("pinned image-owned plugin paths");
     expect(applied?.changes).not.toContain(`removed retired image-owned plugin path ${emailRoot}`);
@@ -179,10 +179,8 @@ describe("container config bootstrap", () => {
       env,
     );
 
-    expect(applied?.config.plugins.load.paths).toEqual([
-      path.join(bundledRoot, "team-orchestration"),
-    ]);
-    expect(applied?.config.plugins.allow).toEqual(["email", "team-orchestration"]);
+    expect(applied?.config.plugins.load.paths).toEqual([]);
+    expect(applied?.config.plugins.allow).toEqual(["email"]);
     expect(applied?.config.plugins.entries.email).toEqual({ enabled: true });
     expect(applied?.config.plugins.installs.email).toBeUndefined();
     expect(applied?.changes).toContain(
@@ -212,15 +210,12 @@ describe("container config bootstrap", () => {
       env,
     );
 
-    expect(applied?.config.plugins.load.paths).toEqual([
-      userPluginRoot,
-      path.join(bundledRoot, "team-orchestration"),
-    ]);
+    expect(applied?.config.plugins.load.paths).toEqual([userPluginRoot]);
     expect(applied?.changes).toContain(`removed retired image-owned plugin path ${stateAlias}`);
     expect(applied?.changes).toContain(
       `removed retired image-owned plugin path ${customEmailCopy}`,
     );
-    expect(applied?.config.plugins.allow).toEqual(["email", "my-plugin", "team-orchestration"]);
+    expect(applied?.config.plugins.allow).toEqual(["email", "my-plugin"]);
   });
 
   it("completes the allowlist and seeds the entries record from the bundled email extension on a fresh container", () => {
@@ -232,10 +227,8 @@ describe("container config bootstrap", () => {
 
     const applied = applyContainerConfigBootstrap({}, env);
 
-    expect(applied?.config.plugins.load.paths).toEqual([
-      path.join(bundledRoot, "team-orchestration"),
-    ]);
-    expect(applied?.config.plugins.allow).toEqual(["email", "team-orchestration"]);
+    expect(applied?.config.plugins.load.paths).toEqual([]);
+    expect(applied?.config.plugins.allow).toEqual(["email"]);
     expect(applied?.config.plugins.entries.email).toEqual({ enabled: true });
     expect(applied?.changes).toContain("enabled email");
     expect(applied?.changes).toContain("completed bundled-safe plugin allowlist");
@@ -247,26 +240,31 @@ describe("container config bootstrap", () => {
     const applied = applyContainerConfigBootstrap(
       {
         plugins: {
-          load: { paths: [path.join(bundledRoot, "team-orchestration")] },
-          allow: ["email", "team-orchestration"],
+          load: { paths: [] },
+          allow: ["email"],
           entries: { email: { enabled: true } },
         },
       },
       env,
     );
 
-    expect(applied?.config.plugins.allow).toEqual(["email", "team-orchestration"]);
+    expect(applied?.config.plugins.allow).toEqual(["email"]);
     expect(applied?.changes).not.toContain("completed bundled-safe plugin allowlist");
     expect(applied?.changes).not.toContain("enabled email");
   });
 
-  it("leaves email alone on an image that ships neither root", () => {
+  it("scrubs a stale retired allow entry even when no other bundled artefact qualifies the pass", () => {
+    // Nothing else image-owned is detectable, but the config still names the
+    // retired id -- that reference alone qualifies the pass (an upgrade
+    // tenant mid-flip must converge), and the scrub takes the entry with it.
+    // The explicit email disable is not touched.
     const applied = applyContainerConfigBootstrap(
       { plugins: { allow: ["team-orchestration"], entries: { email: { enabled: false } } } },
       env,
     );
 
-    expect(applied?.config.plugins.allow).toEqual(["team-orchestration"]);
+    expect(applied?.config.plugins.allow).toEqual([]);
+    expect(applied?.changes).toContain("removed retired plugin allow entry team-orchestration");
     expect(applied?.config.plugins.entries.email).toEqual({ enabled: false });
   });
 
@@ -292,10 +290,8 @@ describe("container config bootstrap", () => {
       env,
     );
 
-    expect(applied?.config.plugins.load.paths).toEqual([
-      path.join(bundledRoot, "team-orchestration"),
-    ]);
-    expect(applied?.config.plugins.allow).toEqual(["easy-models", "team-orchestration"]);
+    expect(applied?.config.plugins.load.paths).toEqual([]);
+    expect(applied?.config.plugins.allow).toEqual(["easy-models"]);
     expect(applied?.config.plugins.entries["easy-models"]).toEqual({ enabled: true });
     expect(applied?.config.plugins.installs["easy-models"]).toBeUndefined();
     expect(applied?.changes).toContain(`removed retired image-owned plugin path ${retiredRoot}`);
@@ -329,12 +325,15 @@ describe("container config bootstrap", () => {
       env,
     );
 
-    expect(applied?.config.plugins.load.paths).toEqual([
-      path.join(bundledRoot, "team-orchestration"),
-    ]);
-    expect(applied?.config.plugins.allow).toEqual(["easy-models", "email", "team-orchestration"]);
+    expect(applied?.config.plugins.load.paths).toEqual([]);
+    expect(applied?.config.plugins.allow).toEqual(["easy-models", "email"]);
     expect(applied?.changes).toContain("completed bundled-safe plugin allowlist");
-    expect(applied?.changes.filter((entry) => entry.startsWith("removed retired"))).toEqual([]);
+    // The chunk-23 seed named /app/team-orchestration; the flip retires that
+    // path and the seeded entry in the same pass.
+    expect(applied?.changes).toContain(
+      `removed retired plugin path ${path.join(bundledRoot, "team-orchestration")}`,
+    );
+    expect(applied?.changes).toContain("removed retired plugin entry team-orchestration");
 
     // Converged boot: the second pass over the reconciled config changes nothing.
     const again = applyContainerConfigBootstrap(applied!.config, env);
@@ -365,10 +364,7 @@ describe("container config bootstrap", () => {
       env,
     );
 
-    expect(applied?.config.plugins.load.paths).toEqual([
-      path.join(bundledRoot, "team-orchestration"),
-      managedWhatsappRoot,
-    ]);
+    expect(applied?.config.plugins.load.paths).toEqual([managedWhatsappRoot]);
     expect(applied?.changes).toContain(
       `removed retired image-owned plugin path ${path.join(bundledRoot, "easy-models")}`,
     );
@@ -528,7 +524,13 @@ describe("container config bootstrap", () => {
 
     const rootConfig = JSON.parse(fs.readFileSync(configPath, "utf-8"));
     expect(rootConfig.agents.list).toBeUndefined();
-    expect(rootConfig.plugins.load.paths).toContain(path.join(bundledRoot, "team-orchestration"));
+    // The patch alias is retired outright (THE FLIP); nothing is appended.
+    expect(rootConfig.plugins.load.paths).not.toContain(
+      path.join(bundledRoot, "team-orchestration"),
+    );
+    expect(rootConfig.plugins.load.paths).not.toContain(
+      "/home/node/.openclaw/patches/team-orchestration-plugin",
+    );
     for (const agent of originalAgents) {
       expect(
         JSON.parse(fs.readFileSync(agentFilePath(agent.id, runtimeEnv), "utf-8")).agent,
@@ -589,10 +591,7 @@ describe("container config bootstrap", () => {
         left.id.localeCompare(right.id),
       ),
     ).toEqual([...originalAgents].sort((left, right) => left.id.localeCompare(right.id)));
-    expect(discoverySnapshot?.config.plugins?.load?.paths).toEqual([
-      path.join(bundledRoot, "team-orchestration"),
-      userPluginRoot,
-    ]);
+    expect(discoverySnapshot?.config.plugins?.load?.paths).toEqual([userPluginRoot]);
     const diskConfig = JSON.parse(fs.readFileSync(configPath, "utf-8"));
     expect(diskConfig.agents.list).toBeUndefined();
     expect(diskConfig.plugins.load.paths).not.toContain(staleTeamPath);

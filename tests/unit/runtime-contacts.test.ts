@@ -25,7 +25,7 @@ import {
   createProject,
   setSessionProjectId,
 } from "../../easyclaw/src/projects/store.js";
-import { createContactListsManageTool } from "../../plugin/src/runtime/contactsAgentTools.js";
+import { createContactListsManageTool } from "../../easyclaw/src/gateway/easy-registrations/runtime/contactsAgentTools.js";
 import {
   ContactChannelAddressInUseError,
   DEFAULT_CONTACTS_WORKSPACE_ID,

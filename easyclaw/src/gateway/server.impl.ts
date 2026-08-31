@@ -217,6 +217,8 @@ import { logGatewayStartup } from "./server-startup-log.js";
 import { runStartupMatrixMigration } from "./server-startup-matrix-migration.js";
 import { startGatewaySidecars } from "./server-startup.js";
 import { runEasyBootSequence } from "./easy-boot.js";
+import { installEasyRegistrations } from "./easy-registrations/install.js";
+import { bootTimeSync } from "../infra/boot-profiler.js";
 // Side-effect import: registers the core /trace command (chunk 23, ruling R1).
 import "../agents/registry/trace-command-install.js";
 // Side-effect import: registers Easy's HTTP surface as core routes (chunk 23, R1).
@@ -944,7 +946,6 @@ async function startOwnedGatewayServer(
         workspaceDir: defaultWorkspaceDir,
         env: process.env,
       });
-  const baseMethods = listGatewayMethods();
   // Construct the durable queue before exposing connection callback listeners.
   // Delivery can enqueue safely before start(); the late-bound subagent facade
   // resolves only when the existing post-context startup phase begins draining.
@@ -1004,15 +1005,28 @@ async function startOwnedGatewayServer(
   registerVaultMigrationEntryPointsFromBoot();
   const emptyPluginRegistry = createEmptyPluginRegistry();
   let pluginRegistry = emptyPluginRegistry;
-  let baseGatewayMethods = baseMethods;
+  // Snapshot the advertised method list AFTER the flip's registrations (the
+  // list reads coreGatewayHandlers live, and installEasyRegistrations runs
+  // just below, before this is consumed) -- but the flip runs inside the
+  // !minimalTestGateway block, so take the snapshot after it.
+  let baseMethods: string[] = [];
+  let baseGatewayMethods: string[] = [];
   coreBootMark("before-plugins"); // plugin bundles load + register() (our profiler anchor) happen next
   if (!minimalTestGateway) {
     // The Easy boot sequence -- the one-shot process side effects that used to
     // run from the plugin's register() (chunk 23). Before loadGatewayPlugins so
-    // every step keeps its old position ahead of the plugin's remaining
-    // registration work; inside the before-plugins mark so the profiler's
-    // attribution of this work is unchanged.
+    // every step keeps its old position ahead of the registration work;
+    // inside the before-plugins mark so the profiler's attribution of this
+    // work is unchanged.
     runEasyBootSequence({ cfg: cfgAtStart, log });
+    // THE FLIP (chunk 23): the team-orchestration plugin's register() body,
+    // run by the gateway itself at the exact position the loader used to run
+    // it -- after boot, before the other plugins load. Its gateway methods
+    // land in coreGatewayHandlers ahead of the advertised-list snapshot
+    // below and ahead of the loader's core-collision snapshot.
+    bootTimeSync("easy-registrations", () => installEasyRegistrations({ cfg: cfgAtStart }));
+    baseMethods = listGatewayMethods();
+    baseGatewayMethods = baseMethods;
     ({ pluginRegistry, gatewayMethods: baseGatewayMethods } = loadGatewayPlugins({
       cfg: cfgAtStart,
       workspaceDir: defaultWorkspaceDir,
@@ -1021,6 +1035,9 @@ async function startOwnedGatewayServer(
       baseMethods,
       preferSetupRuntimeForChannelPlugins: deferredConfiguredChannelPluginIds.length > 0,
     }));
+  } else {
+    baseMethods = listGatewayMethods();
+    baseGatewayMethods = baseMethods;
   }
   coreBootMark("after-plugins");
   if (!minimalTestGateway) {

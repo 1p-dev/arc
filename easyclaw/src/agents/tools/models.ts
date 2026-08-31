@@ -28,7 +28,7 @@
  */
 
 import { checkOnboardStatus } from "../auth-profiles/onboard-status.js";
-import { getSessionContextUsage } from "easy/plugin-sdk/easy-session-index";
+import { getSessionContextUsage } from "../../sessions/context-usage.js";
 
 import { resolveEasyStateDir as getStateDir } from "../../canon/paths.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";

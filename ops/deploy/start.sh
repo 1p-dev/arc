@@ -348,11 +348,11 @@ fi
 # - `flowdown` is available on PATH for non-JavaScript callers
 cat > "$TOOLS_ROOT/bin/flowdown" <<'EOF'
 #!/usr/bin/env sh
-exec node /app/team-orchestration/flowdown/runtime/cli/flowdown.mjs "$@"
+exec node /app/flowdown/runtime/cli/flowdown.mjs "$@"
 EOF
 chmod 755 "$TOOLS_ROOT/bin/flowdown"
 chown node:node "$TOOLS_ROOT/bin/flowdown"
-export FLOWDOWN_CLI_PATH="${FLOWDOWN_CLI_PATH:-/app/team-orchestration/flowdown/runtime/cli/flowdown.mjs}"
+export FLOWDOWN_CLI_PATH="${FLOWDOWN_CLI_PATH:-/app/flowdown/runtime/cli/flowdown.mjs}"
 
 # ── IP protection: gateway home must be mode 700 so agents (as their
 #    own uid) cannot read openclaw.json, plugin source, session state.

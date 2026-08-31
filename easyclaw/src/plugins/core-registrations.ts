@@ -66,6 +66,13 @@ type CoreRegistrationsState = {
   /** Tool factories the gateway registers itself; resolvePluginTools appends
    *  them AFTER the active registry's tool entries. */
   toolFactories: Array<(ctx: unknown) => unknown>;
+  /** Services the gateway registers itself; startPluginServices appends them
+   *  AFTER the registry's entries. */
+  services: Array<{
+    id: string;
+    start: (ctx: unknown) => void | Promise<void>;
+    stop?: (ctx: unknown) => void | Promise<void>;
+  }>;
   typed: PluginHookRegistration[] | null;
   legacy: LegacyRegistration[] | null;
   /** How many installers the cached registrations were built from. */
@@ -82,6 +89,7 @@ const state = resolveGlobalSingleton<CoreRegistrationsState>(
     commands: [],
     httpRoutes: [],
     toolFactories: [],
+    services: [],
     typed: null,
     legacy: null,
     builtFrom: 0,
@@ -280,4 +288,55 @@ export function coreToolFactories(): Array<(ctx: unknown) => unknown> {
 
 export function clearCoreToolFactoriesForTest(): void {
   state.toolFactories = [];
+}
+
+/**
+ * Services the gateway registers ITSELF (plugin-migration chunk 23, the
+ * flip). `startPluginServices` appends `coreServices()` after the registry's
+ * entries, the same append-at-read shape as routes and tool factories: the
+ * lifecycle (start under the service context, stop in reverse at shutdown)
+ * is unchanged, and an activating registry rebuild cannot clear them.
+ */
+export function registerCoreService(service: {
+  id: string;
+  start: (ctx: unknown) => void | Promise<void>;
+  stop?: (ctx: unknown) => void | Promise<void>;
+}): void {
+  state.services.push(service);
+}
+
+export function coreServices(): Array<{
+  id: string;
+  start: (ctx: unknown) => void | Promise<void>;
+  stop?: (ctx: unknown) => void | Promise<void>;
+}> {
+  return state.services;
+}
+
+export function clearCoreServicesForTest(): void {
+  state.services = [];
+}
+
+/**
+ * Register installers ahead of everything already recorded. The flip's hook
+ * replays go through this: the plugin's typed hooks always ran BEFORE the
+ * core trio (the runner appended core hooks after every plugin's), and the
+ * comment beside the old session-index registration pinned that order
+ * ("appended after these in the runner, so this line keeps its place").
+ * Prepending keeps that order whether the trio's side-effect import ran
+ * before or after the flip's installer.
+ */
+export function registerCoreHookInstallersBefore(
+  installers: readonly CoreHookInstaller[],
+): void {
+  let added = false;
+  for (const install of [...installers].reverse()) {
+    if (state.installers.includes(install)) continue;
+    state.installers.unshift(install);
+    added = true;
+  }
+  if (!added) return;
+  state.typed = null;
+  state.legacy = null;
+  installInternalHooksIfEnabled();
 }

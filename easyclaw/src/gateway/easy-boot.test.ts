@@ -201,10 +201,11 @@ async function bootAndSettle(cfg: OpenClawConfig): Promise<void> {
   // completions arrive on the IO loop -- fake timers flush timer callbacks
   // and microtasks but not IO, so interleave real setImmediate turns
   // (deliberately left un-faked below) to let those land.
-  for (let i = 0; i < 12; i += 1) {
-    await vi.advanceTimersByTimeAsync(1_000);
-    await new Promise((resolve) => setImmediate(resolve));
-    await new Promise((resolve) => setImmediate(resolve));
+  for (let i = 0; i < 24; i += 1) {
+    await vi.advanceTimersByTimeAsync(500);
+    for (let turn = 0; turn < 4; turn += 1) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
   }
 }
 

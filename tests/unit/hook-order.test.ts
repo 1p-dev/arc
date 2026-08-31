@@ -4,13 +4,15 @@
  *
  * The gateway's hook runner sorts a hook name's registrations by priority,
  * stable, and every registration here carries none, so the order the
- * installers register in IS the order the runner runs. `plugin/index.ts`
+ * installers register in IS the order the runner runs. `install.ts`
  * calls the installers in a fixed sequence (pinned by
  * prompt-hooks-registration.test.ts); this file drives those installers with
  * a recording api in that sequence and pins, per event, the owners in order.
- * Since the cutover the last three installers register from core; the runner
- * appends those after the plugin's, and core-registrations.test.ts pins that
- * the runner's per-event order equals the lists here.
+ * Since THE FLIP (chunk 23) every installer here is called by
+ * easyclaw/src/gateway/easy-registrations/install.ts (its hook replays are
+ * PREPENDED to the core list, so they still lead the trio), and
+ * core-registrations.test.ts pins that the runner's per-event order equals
+ * the lists here.
  *
  * The Flow Runtime dispatcher's `before_message_write` observer is the one
  * registration not driven here: `startDispatcher` starts timers and sweeps.
@@ -22,8 +24,8 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import { installAgentBootstrapHook } from "../../easyclaw/src/agents/prompt/bootstrap-hook.js";
-import { installUnattendedPromiseGuard } from "../../plugin/src/unattended-promise-guard.js";
-import { installSilentExitReminderHook } from "../../plugin/src/silent-exit-reminder.js";
+import { installUnattendedPromiseGuard } from "../../easyclaw/src/gateway/easy-registrations/unattended-promise-guard.js";
+import { installSilentExitReminderHook } from "../../easyclaw/src/gateway/easy-registrations/silent-exit-reminder.js";
 import { installWorkerLedgerHooks } from "../../easyclaw/src/jobs/orchestrator/worker-ledger-hooks.js";
 import { installLlmCaptureHooks } from "../../easyclaw/src/sessions/llm-capture-hooks.js";
 import { installPassthroughHook } from "../../easyclaw/src/gateway/passthrough-hooks.js";
@@ -33,7 +35,7 @@ import { installPromptBuilderHook } from "../../easyclaw/src/agents/prompt/build
 
 type Registration = { event: string; owner: string; kind: "typed" | "legacy" };
 
-/** The installers `plugin/index.ts` calls that register hooks, in its order. */
+/** The hook-registering installers, in install.ts's call order. */
 const INSTALLERS: Array<[owner: string, install: (api: unknown) => void]> = [
   ["agent-bootstrap", installAgentBootstrapHook as (api: unknown) => void],
   ["unattended-promise-guard", installUnattendedPromiseGuard as (api: unknown) => void],
@@ -123,16 +125,22 @@ describe("typed hook order per event, from the plugin graph", () => {
 });
 
 describe("the dispatcher's before_message_write observer, from the source", () => {
-  it("registers between the unattended guard and the session-index hooks in plugin/index.ts", () => {
-    const index = readFileSync(join(process.cwd(), "..", "plugin", "index.ts"), "utf8");
-    const body = index.slice(index.indexOf("register(api"));
+  it("registers between the unattended guard and the session-index hooks in install.ts", () => {
+    const index = readFileSync(
+      join(process.cwd(), "..", "easyclaw", "src", "gateway", "easy-registrations", "install.ts"),
+      "utf8",
+    );
+    const body = index.slice(index.indexOf("installEasyRegistrations"));
     const guard = body.indexOf("installUnattendedPromiseGuard(api)");
     const dispatcher = body.indexOf("startDispatcherV4(api)");
     const sessionIndex = body.indexOf("installSessionIndexHooks(api)");
     expect(guard).toBeGreaterThan(-1);
     expect(dispatcher).toBeGreaterThan(guard);
     expect(sessionIndex).toBeGreaterThan(dispatcher);
-    const dispatcherSource = readFileSync(join(process.cwd(), "..", "plugin", "src", "runtime", "dispatcher.ts"), "utf8");
+    const dispatcherSource = readFileSync(
+      join(process.cwd(), "..", "easyclaw", "src", "gateway", "easy-registrations", "runtime", "dispatcher.ts"),
+      "utf8",
+    );
     expect(dispatcherSource).toContain('.on?.("before_message_write"');
   });
 });

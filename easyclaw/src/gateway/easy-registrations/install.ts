@@ -1,0 +1,772 @@
+/**
+ * THE FLIP (plugin-migration chunk 23): the team-orchestration plugin's
+ * `register()` body, verbatim, run by the gateway itself.
+ *
+ * `server.impl.ts` calls `installEasyRegistrations` once per process, at the
+ * exact position the plugin loader used to run `register()` -- after
+ * `runEasyBootSequence`, inside the before-plugins mark, ahead of
+ * `loadGatewayPlugins` -- so every registration lands before the advertised
+ * method list is snapshotted, before the loader's core-collision snapshot,
+ * and before anything can dispatch.
+ *
+ * The recording api maps each registration onto the core path that already
+ * carried its family:
+ *   - registerGatewayMethod  -> registerCoreGatewayHandler (same map core
+ *     methods dispatch from; names returned for the advertised list)
+ *   - registerTool           -> registerCoreToolFactory (ruling R1; the
+ *     tool-registry probe wrap in the body layers on top, verbatim)
+ *   - on                     -> recorded, then replayed as ONE core hook
+ *     installer PREPENDED to the installer list -- plugin typed hooks always
+ *     ran before the core trio, and prepending keeps that order whichever
+ *     side-effect import evaluates first
+ *   - registerService        -> registerCoreService (started by
+ *     startPluginServices after the registry's entries)
+ *   - registerHttpRoute      -> registerCoreHttpRoute
+ *   - runtime                -> createPluginRuntime(), the same factory the
+ *     loader handed plugins
+ *   - logger                 -> the "plugins" subsystem logger the loader
+ *     used, so log output is unchanged
+ *   - config                 -> the startup config, as the loader passed it
+ *
+ * The ownership gate ("process owns no gateway lifecycle") retired with the
+ * loader path: this module only runs inside the gateway process, by
+ * construction. Everything else in the body is VERBATIM from
+ * plugin/index.ts, comments included -- where a comment says "plugin", read
+ * it as this flipped registration surface.
+ */
+import * as nodePath from "path";
+import * as os from "os";
+
+import type { OpenClawPluginApi, PluginLogger } from "../../plugins/types.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { createPluginRuntime } from "../../plugins/runtime/index.js";
+import {
+  registerCoreHookInstallersBefore,
+  registerCoreHttpRoute,
+  registerCoreService,
+  registerCoreToolFactory,
+} from "../../plugins/core-registrations.js";
+import { registerCoreGatewayHandler } from "../server-methods.js";
+
+// Glue: each helper owns its block end-to-end. The slim register() below is
+// just a top-to-bottom orchestration of these calls. The one-shot boot
+// sequence is the gateway's own now (easyclaw/src/gateway/easy-boot.ts,
+// chunk 23) -- what remains here is REGISTRY work: the pieces that must be
+// recorded on every plugin registry generation.
+import { setGlobalPluginLogger } from "../../logging/tagged-log.js";
+import { setBootLogger } from "../../infra/boot-profiler.js";
+import { workspaceCallerContext } from "../../workspaces/access.js";
+import { registerComponentVersionsRpc } from "../../platform/component-versions.js";
+import { createOrchestrationService } from "../../jobs/orchestrator/orchestrator.js";
+import { startResourcePressureWatcher } from "../../jobs/resource/pressure-watcher.js";
+import { createMemorySpaceProviderService } from "../../knowledge/memory-space-provider.js";
+import { createEngramCoordinatorClientService } from "../../engram/coordinator-bridge.js";
+import { recordPluginTool } from "../../agents/tools/registry/catalog.js";
+import { ensureToolsDenied, registerToolDenyHook } from "./tool-deny.js";
+import { registerCoordinatorSpawnGuard } from "./coordinator-spawn-guard.js";
+import { registerSpawnNoopGuard } from "./spawn-noop-guard.js";
+import { registerMediaWorkspaceReferenceHooks } from "./media-workspace-references.js";
+import { startCredentialDegradationWatcher } from "./credential-degradation-watcher.js";
+
+// Hooks
+import { installSilentExitReminderHook } from "./silent-exit-reminder.js";
+import { installUnattendedPromiseGuard } from "./unattended-promise-guard.js";
+import { installLlmCaptureHooks } from "../../sessions/llm-capture-hooks.js";
+import { installPassthroughHook } from "../../gateway/passthrough-hooks.js";
+import { installWorkerLedgerHooks } from "../../jobs/orchestrator/worker-ledger-hooks.js";
+
+// RPC groups (one module per `<namespace>.*`)
+import { registerJobRpcs } from "../../jobs/rpc-job.js";
+import { registerFlowdownUiRpcs } from "../../flowdown/rpc.js";
+import { removeProjectAvatarImage } from "../../projects/avatars.js";
+
+// Flowdown linting RPC handlers (one-line stubs registered here so the
+// pair stays close to the other flowdown.* glue below).
+import { handleFlowdownLint } from "../../agents/tools/flowdown/flowdown-lint.js";
+import { handleFlowdownCheckCapabilities } from "../../agents/tools/flowdown/flowdown-check-capabilities.js";
+
+// Flow runtime v3 + v4 wiring (each is a small registerXxx(api) call;
+// keeping them inline keeps the boot order obvious to a reader).
+import { setupOperatorChannel } from "../../channels/operator/setup.js";
+import { registerFlowRuntimeGateway } from "./flowRuntimeGateway.js";
+import { installFlowRuntimeCredentialExecutor } from "./flow-runtime-credential-executor.js";
+import { registerFlowRuntimeAskReplyHost } from "../../flowdown/runtime/ask-reply-host.js";
+import { registerFlowRuntimeHealingHost } from "../../flowdown/runtime/healing-host.js";
+import { parseReplyAgainstSchema } from "./runtime/dispatcher.js";
+import { createPluginSubagentBackend } from "../../gateway/loopback/subagent-backend.js";
+import { notifyOperator } from "./runtime/askHuman.js";
+import { registerFlowTriggerGateway } from "./flowTriggerRuntime.js";
+import { registerFlowProviderGateway } from "./flowProviderRuntime.js";
+import { startFlowCronScheduler } from "./flowCronScheduler.js";
+import { bindEventBus as bindEventBusV4 } from "../../flowdown/runtime/event-bus.js";
+import { getRuntimeCapabilities as getRuntimeCapabilitiesV4, listFeatureStatuses as listFeatureStatusesV4 } from "../../flowdown/runtime/capabilities.js";
+import { reconcileOrphanedRunsOnBoot } from "../../flowdown/runtime/artifact-runner.js";
+import { registerWebhookVerbs } from "./webhooks/webhookVerbs.js";
+import { registerWebhookIngressRoute } from "./webhooks/webhookIngress.js";
+import { startDispatcher as startDispatcherV4 } from "./runtime/dispatcher.js";
+import { registerCoreVerbs as registerCoreVerbsV4 } from "./runtime/verbs.js";
+import { registerAskVerbs as registerAskVerbsV4 } from "./runtime/asks.js";
+import { registerAskHumanVerbs as registerAskHumanVerbsV4 } from "./runtime/askHuman.js";
+import { registerContactsVerbs as registerContactsVerbsV4 } from "./runtime/contactsVerbs.js";
+import { registerContactsGateway as registerContactsGatewayV4 } from "./runtime/contactsGateway.js";
+import {
+  createContactsManageTool as createContactsManageToolV4,
+  createContactListsManageTool as createContactListsManageToolV4,
+} from "./runtime/contactsAgentTools.js";
+import {
+  createFlowRunsStartTool as createFlowRunsStartToolV4,
+  createFlowRunsGetTool as createFlowRunsGetToolV4,
+  createFlowRunsListTool as createFlowRunsListToolV4,
+  createFlowDescribeTool as createFlowDescribeToolV4,
+  createFlowRunsEventsTool as createFlowRunsEventsToolV4,
+  createFlowRunsTreeTool as createFlowRunsTreeToolV4,
+  createFlowRunsClearTool as createFlowRunsClearToolV4,
+} from "./runtime/flowRunsTool.js";
+import { createFlowBuildTool as createFlowBuildToolV4 } from "./runtime/flowBuildTool.js";
+import { createFlowPatchTool } from "./runtime/flowPatchTool.js";
+import { createFlowInstantiateTool } from "./runtime/flowInstantiateTool.js";
+import { createFlowStepTool } from "../../agents/tools/flowdown/flow-step.js";
+import { createFlowResponseTool } from "./runtime/flowResponseTool.js";
+// The sessions domain is gateway-owned (easyclaw src/sessions, src/chat-catalog,
+// src/agents/tools/sessions); the plugin still registers its hooks and tools
+// and starts its reaper, through the migration seam, until chunks 22 and 23
+// take those registrations too.
+import { createContextUsageTool } from "../../agents/tools/sessions/context-usage.js";
+import { createSessionIndexRepairTool } from "../../agents/tools/sessions/session-index-repair.js";
+import { createSessionsAdoptTool, createSessionsBatchTool, createSessionsCacheStatusTool, createSessionsDeleteTool, createSessionsFindResetStubsTool, createSessionsRecoverAllTool, createSessionsReloadTool, createSessionsRepointTool, createSessionsRestoreFromArchiveTool, createSessionsRestoreFromTrashTool } from "../../agents/tools/sessions/session-recovery.js";
+import { installSessionIndexHooks } from "../../sessions/session-index-hooks.js";
+import { sessionIndexReassignProject } from "../../chat-catalog/session-index.js";
+import { createActiveRunsTool } from "../../agents/tools/active-runs.js";
+import { createSubagentRunsTool } from "../../agents/tools/subagent-runs.js";
+import { createFlushModelCachesTool, registerModelCacheFlushMethod } from "../../agents/tools/model-cache-flush.js";
+// The two ACP harness tools, now gateway-owned. oc_acp_test is the smoke test
+// that surfaces the real ACP error (e.g. "Authentication required") instead of
+// an opaque acpx exit code; oc_acpx_setup is the safe, idempotent config enable
+// via the sanctioned writer, plus status.
+import { createAcpTestTool } from "../../agents/tools/acp-test.js";
+import { createAcpxSetupTool } from "../../agents/tools/acpx-setup.js";
+// The mediator scaffolding (ensureMediatorAgent / complete_ask / fail_ask /
+// touch / extend tools / spawnFreshMediator / the flow-ask-mediator skill /
+// the auto-provisioned `mediator` system agent) is gone — see
+// planning/flowdown-v5/SKELETON.md § 10. ask_human now sends the question
+// on the resolved channel and the dispatcher matches the next inbound on
+// that conversation to the pending ask. There is no LLM-in-the-middle that
+// can self-answer from context, so the verbs that existed to let it do
+// that aren't needed.
+
+// Misc glue (cache primers + dynamic tools + site settings)
+import { loadToolConfigCache } from "../../agents/tools/registry/agent-tool-config.js";
+import { loadAgentOwnershipCache } from "../../agents/sandbox/ownership.js";
+import { loadSecretStoreCache } from "../../agents/tools/dynamic/secret-store.js";
+import { registerAllOnBoot as registerDynamicToolsOnBoot } from "../../agents/tools/dynamic/registrar.js";
+import { registerEasyVaultReferenceSources } from "../../vault/reference-sources.js";
+import { onProjectsChanged } from "../../projects/events.js";
+import { reconcileOrphanProjectLinks, registerOrchestrationEntityPresenceChecks } from "../../projects/entity-links.js";
+import { syncSystemAgentProjectPolicy } from "../../agents/tags/store.js";
+import { getEasyBuildInfo as getBuildInfo } from "../../platform/build-info.js";
+import { bootTime, bootTimeSync, bootRun } from "../../infra/boot-profiler.js";
+// Backup / Restore — selective export/import. Static imports so the gateway
+// methods register SYNCHRONOUSLY inside register() (see the registration block
+// below). Registering them via a deferred bootRun lost the race against the
+// gateway's one-time handler-map snapshot, which is why backup.* surfaced as
+// "unknown method". Keep these eager.
+import { registerBackupGatewayMethods } from "../../backup/gateway.js";
+import { startBackupTtlCleaner } from "../../backup/ttl-cleaner.js";
+
+type EasyRegistrationsInput = {
+  cfg: OpenClawPluginApi["config"];
+  log?: PluginLogger;
+};
+
+export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): {
+  methodNames: string[];
+} {
+  const methodNames: string[] = [];
+  const hookRecords: Array<{ event: string; handler: unknown; opts?: unknown }> = [];
+  const logger = log ?? createSubsystemLogger("plugins");
+  const api = {
+    id: "team-orchestration",
+    name: "Job Orchestration",
+    source: "core",
+    registrationMode: "full",
+    config: cfg,
+    pluginConfig: {},
+    logger,
+    runtime: createPluginRuntime(),
+    registerTool(factory: unknown) {
+      registerCoreToolFactory(factory as (ctx: unknown) => unknown);
+    },
+    registerGatewayMethod(name: string, handler: unknown) {
+      registerCoreGatewayHandler(name, handler as never);
+      methodNames.push(name);
+    },
+    registerHttpRoute(params: unknown) {
+      registerCoreHttpRoute(params as never);
+    },
+    on(event: string, handler: unknown, opts?: unknown) {
+      hookRecords.push({ event, handler, opts });
+    },
+    registerService(service: { id: string; start: (ctx: unknown) => void | Promise<void>; stop?: (ctx: unknown) => void | Promise<void> }) {
+      registerCoreService(service);
+    },
+  } as any; // the verbatim body treats this as the plugin api; the parity suite pins the surface
+
+
+    // ── Registry-facing remnants of the old runBootSequence ─────────────
+    // The one-shot boot side effects run from the gateway now
+    // (easyclaw/src/gateway/easy-boot.ts, before loadGatewayPlugins), so this
+    // block keeps ONLY what must be recorded on every registry generation, in
+    // the same relative order the boot sequence registered it.
+    setBootLogger(api.logger);
+    const buildInfo = getBuildInfo();
+    api.logger.info(`[plugin] build: ${buildInfo.commit} @ ${buildInfo.builtAt}`);
+    const stateDir = api.runtime.state.resolveStateDir();
+
+    // The `platform.versions` RPC over the gateway's component-versions cache
+    // (the cache itself starts in gateway boot).
+    registerComponentVersionsRpc(api);
+
+    // Ensure denied tools are in the config (persisted). The one-shot guard is
+    // gone with the boot move: register() runs once per registry generation
+    // (register-once loader), the writer is lock-serialised and SKIP_WRITE
+    // idempotent, so the at-most-three sequential generation passes are safe.
+    // The whole tool-deny module moves to the gateway with the hook remnants.
+    // Deliberately NOT routed through the boot limiter (bootRun): its runtime
+    // is dominated by waiting its turn on the shared config lock (near-zero
+    // CPU), and a lock waiter camping one of the two boot-gate slots stalls
+    // unrelated boot tasks -- the 0.3.120 trace showed an 18.8s slot hold for
+    // a SKIP_WRITE no-op.
+    bootTime("tools-denied", () => ensureToolsDenied(api.logger)).catch(() => {});
+    bootTimeSync("guards:register", () => {
+      registerToolDenyHook(api);
+      registerCoordinatorSpawnGuard(api);
+      registerSpawnNoopGuard(api);
+      registerMediaWorkspaceReferenceHooks(api);
+    });
+
+    // Do not process-global guard this registration. Under the old loader the
+    // first evaluation could belong to a short-lived registry the gateway never
+    // starts; under the generation loader (chunk 23, 2026-08-30) every register()
+    // pass extends its generation's ONE shared registry, so a service recorded by
+    // an earlier scoped pass IS in the registry the gateway serves and starts --
+    // pinned by "starts a service registered by an earlier scoped pass exactly
+    // once" in easyclaw/src/plugins/loader.register-once.test.ts. The rule stands
+    // either way: register() runs once per generation, and a NEW generation
+    // (fresh discovery after an install) must record the service again, which a
+    // process-global guard would prevent.
+    api.registerService(
+      createOrchestrationService({
+        subagentRun: (params) => api.runtime.subagent.run(params),
+        sessionInputDeliver: (params) => api.runtime.sessionInput.deliver(params),
+      }),
+    );
+    api.registerService(createMemorySpaceProviderService(api));
+    api.registerService(createEngramCoordinatorClientService(api));
+    // Resource pressure alerts (#138): operator notifications by tier + the
+    // critical "resource guard" chat. Internally globalThis-guarded, so the
+    // multi-callsite plugin loading cannot double-subscribe.
+    startResourcePressureWatcher(api);
+    startCredentialDegradationWatcher(api);
+
+    // --- Wrap api.registerTool so every plugin tool definition lands in
+    // the tool-registry (used by tools_search and context_search "tool"
+    // source). The wrapper invokes the factory with a stub ctx to extract
+    // name/description/parameters; if the factory needs real ctx and throws,
+    // we silently skip registry insertion (the tool still registers normally).
+    // MUST run before any registerTool call below.
+    {
+      const origRegisterTool = (api as any).registerTool.bind(api);
+      const stubCtx: any = { agentId: "__registry_probe__", sessionKey: "", workspaceDir: "" };
+      (api as any).registerTool = (factory: any, ...rest: any[]) => {
+        try {
+          const def = typeof factory === "function" ? factory(stubCtx) : factory;
+          if (def && typeof def === "object") recordPluginTool(def);
+        } catch {
+          /* factory needs real ctx -- skip registry capture */
+        }
+        return origRegisterTool(factory, ...rest);
+      };
+    }
+
+    bootTimeSync("vault:reference-sources", () => registerEasyVaultReferenceSources(stateDir));
+    // Wire the global tagged-logger sink so tools executed via the tool
+    // registry (which don't receive `api` per call) can emit structured
+    // [orch]/[task-claim]/etc. log lines without threading the logger
+    // through every helper. See plugin/src/log.ts.
+    setGlobalPluginLogger(api.logger);
+
+    // The 163 agent tools are CORE tool factories now
+    // (easyclaw/src/agents/tools/core-tools-install.ts, chunk 23, ruling R1):
+    // resolvePluginTools appends them after the registry's entries, and the
+    // installer records each definition into the tool registry itself.
+
+    // The /trace command is the gateway's own core command
+    // (easyclaw/src/agents/registry/trace-command-install.ts, chunk 23).
+
+    // Easy's HTTP surface is registered by the gateway itself as CORE routes
+    // (easyclaw/src/gateway/easy-http/, chunk 23, ruling R1).
+
+
+    // Keep user-facing background-work claims tied to a coordinator or helper
+    // turn that the gateway durably accepted during this conversation turn.
+    installUnattendedPromiseGuard(api);
+
+    // subagent_ended hook: nudge a worker that ended its run without
+    // closing a claimed task (silent-exit recovery). Reuses the
+    // auto-bump marker to suppress the false completion announce.
+    installSilentExitReminderHook(api);
+    installWorkerLedgerHooks(api);
+
+    // after_tool_call + llm_input + llm_output (prompt capture): a gateway
+    // module since chunk 09 series B, installed from here because core has no
+    // typed-hook registration yet (chunk 22). Same line, same order.
+    installLlmCaptureHooks(api);
+
+    // --- Flowdown linting (UI) ---
+    registerModelCacheFlushMethod(api);
+    api.registerGatewayMethod("flowdown.lint", handleFlowdownLint);
+    api.registerGatewayMethod("flowdown.checkCapabilities", handleFlowdownCheckCapabilities);
+
+    // --- Flowdown engine (UI + tools) ---
+    // The healing host goes on its slot before anything that can fail a run is
+    // registered: a run that fails between boot and registration would find no
+    // host and record `healing_unavailable` instead of being healed.
+    // Completing a human ask needs one plugin capability: turning a prose reply
+    // into the ask's schema. Registered here rather than threaded, which is what
+    // retired the module-level `_gatewayApi` handle in flowRuntimeGateway.ts.
+    registerFlowRuntimeAskReplyHost({
+      parseReplyAgainstSchema: (params) =>
+        parseReplyAgainstSchema(
+          api,
+          params.ownerRunId,
+          params.schema,
+          params.replyText,
+          params.ownerStep,
+        ),
+      info: (message: string) => api.logger?.info?.(message),
+      warn: (message: string) => api.logger?.warn?.(message),
+    });
+    registerFlowRuntimeHealingHost({
+      createSubagentBackend: () => createPluginSubagentBackend(api),
+      notifyOperator: (message: string) => notifyOperator(api, message),
+      warn: (message: string) => api.logger?.warn?.(message),
+    });
+    installFlowRuntimeCredentialExecutor();
+    registerFlowRuntimeGateway(api);
+    registerFlowTriggerGateway(api);
+    registerFlowProviderGateway(api);
+    startFlowCronScheduler(api);
+
+    // --- Flow Runtime v4 (sidecar; runs alongside v3) ---
+    // The v4 stack registers its own flow.runtime.* RPCs, listens for
+    // events, and runs the await/ask dispatcher + sweep. v3 is
+    // unaffected; v4 is inert unless an artifact calls the new verbs.
+    // Order matters: bindEventBus before startDispatcher so internal
+    // providers can publish during boot if they need to.
+    bindEventBusV4(api);
+    registerCoreVerbsV4(api);
+
+    // Capability snapshot: log a single warning per feature that's gated
+    // behind missing deployment-time configuration so the operator sees
+    // the misconfig once at boot rather than discovering it from a flow
+    // failure later. Same data is exposed via `flow.runtime.capabilities`
+    // so UI and the LLM compiler can degrade gracefully.
+    for (const { name, status } of listFeatureStatusesV4()) {
+      if (!status.available) {
+        api.logger?.warn?.(
+          `[runtime] feature "${name}" is unavailable: ${status.reason ?? "(no reason)"}`,
+        );
+      }
+    }
+    api.registerGatewayMethod(
+      "flow.runtime.capabilities",
+      ({ respond }: { respond: (ok: boolean, payload?: unknown) => void }) => {
+        respond(true, { capabilities: getRuntimeCapabilitiesV4() });
+      },
+    );
+    registerAskVerbsV4(api);
+    registerAskHumanVerbsV4(api);
+    registerContactsVerbsV4(api);
+    // UI-facing CRUD methods for the /manage/contacts page (gateway
+    // namespace `contacts.*` and `contacts.lists.*`). Mirrors the
+    // agent-tool surface so the UI and the LLM stay in lockstep.
+    registerContactsGatewayV4(api);
+    registerWebhookVerbs(api);
+    registerWebhookIngressRoute(api);
+    startDispatcherV4(api);
+
+    // §15 lifecycle: recover runs orphaned by a restart (left `running` with no
+    // live process). Best-effort, fire-and-forget so boot is never blocked.
+    // Guarded once-per-process + routed through the boot limiter: recovering
+    // orphaned runs from ~7 concurrent register contexts races on the same runs,
+    // and unbounded it piled onto the boot-contention wave (#89, ~38s in trace).
+    if (!(globalThis as any).__orphanRunsReconciled) {
+      (globalThis as any).__orphanRunsReconciled = true;
+      void bootRun("flow:reconcile-orphans", () => reconcileOrphanedRunsOnBoot())
+        .then((r) => {
+          if (r.suspended.length || r.failed.length) {
+            api.logger?.info?.(
+              `[flow-boot-reconcile] recovered orphaned runs: suspended=${r.suspended.length} failed=${r.failed.length}`,
+            );
+          }
+        })
+        .catch((err) =>
+          api.logger?.warn?.(
+            `[flow-boot-reconcile] ${err instanceof Error ? err.message : String(err)}`,
+          ),
+        );
+    }
+
+    // Contacts directory mutation tool. The agent runs all CRUD over
+    // contacts + their channel rows through this single tool; reads
+    // go through rt.contacts.* gateway methods (callable from flows
+    // too). Workspace scoping: until multi-workspace tenancy lands,
+    // we anchor everything under a stable "default" workspaceId. The
+    // schema and CRUD already index on workspaceId, so swapping to a
+    // real per-tenant id later is a search-and-replace, not a rewrite.
+    api.registerTool((_ctx: any) => createContactsManageToolV4("default"));
+    // contact_lists_manage: top-level CRUD for the named directories
+    // (main, guest lists, team rosters, etc.) that own contacts. Lives
+    // alongside contacts_manage so the LLM can create a list and then
+    // populate it in two tool calls.
+    api.registerTool((ctx: any) => createContactListsManageToolV4("default", ctx?.sessionKey));
+
+    // TEMPORARY-#74-RECOVERY-TOOLS -- session-recovery tools wrapping the
+    // new sessions.repoint / sessions.reload / sessions.cache_status
+    // gateway RPCs. Toolset id `temp-session-recovery-74` for visual
+    // grouping. Remove once the gateway tool's enum is extended (g1 fork)
+    // or a plugin RPC namespace replaces them. See easyclaw
+    // src/agents/tools/sessions/session-recovery.ts for full context.
+    api.registerTool((_ctx: any) => createFlushModelCachesTool());
+    api.registerTool((_ctx: any) => createSessionsRepointTool());
+    api.registerTool((_ctx: any) => createSessionsReloadTool());
+    api.registerTool((_ctx: any) => createSessionsCacheStatusTool());
+    api.registerTool((_ctx: any) => createSessionsDeleteTool());
+    api.registerTool((_ctx: any) => createSessionsRestoreFromTrashTool());
+    api.registerTool((_ctx: any) => createSessionsAdoptTool());
+    api.registerTool((_ctx: any) => createSessionsBatchTool());
+    api.registerTool((_ctx: any) => createSessionsRecoverAllTool());
+    api.registerTool((_ctx: any) => createSessionsRestoreFromArchiveTool());
+    api.registerTool((_ctx: any) => createSessionsFindResetStubsTool());
+    // Read-only view of the gateway's in-flight run set (gateway-restart
+    // detection). See plugin/skills/troubleshooting + skill-data/active-runs.
+    api.registerTool((_ctx: any) => createActiveRunsTool());
+    // Read-only view of the subagent run registry -- surfaces never-ended
+    // descendant orphans that wedge cron/announce finalisers (see the
+    // self-heal sweeper in easyclaw subagent-registry).
+    api.registerTool((_ctx: any) => createSubagentRunsTool());
+    // Permanent in-process repair -- runs alongside the temp WS tools.
+    api.registerTool((_ctx: any) => createSessionIndexRepairTool());
+    // Zero-param context-usage self-check, force-loaded for every
+    // non-passthrough role via prompt-config TOOLS_DISCOVERY_KERNEL.
+    api.registerTool((ctx: any) => createContextUsageTool(ctx));
+    // Generic ACP harness smoke test -- loaded by name from the coding-harness
+    // setup skill; surfaces the real ACP error (auth, spawn) not just exit code.
+    api.registerTool((ctx: any) => createAcpTestTool(ctx));
+    // Generic "enable the ACP runtime for a harness" -- safe idempotent config
+    // enable (sanctioned writer) + status; loaded by the harness setup skill.
+    api.registerTool((_ctx: any) => createAcpxSetupTool());
+
+    // Flow run management — exposes flow.runs.start / get as agent
+    // tools so an operator can fire a v4 flow from chat and watch it.
+    // Without these, an LLM trying to "run my flow" falls back to ad-hoc
+    // shell or misuses EasyClaw's `gateway` built-in (which is for
+    // process management, not RPC calls).
+    api.registerTool((ctx: any) => createFlowRunsStartToolV4(ctx?.sessionKey));
+    api.registerTool((_ctx: any) => createFlowRunsGetToolV4());
+    api.registerTool((_ctx: any) => createFlowDescribeToolV4());
+    // flow_step — the llm-stepped shape: walk a flow step by step inline, the
+    // harness keeping the LLM on rails (the `scope` anti-drift). v6 Slice 4.
+    api.registerTool((ctx: any) =>
+      createFlowStepTool(
+        ctx.workspaceDir,
+        ctx.agentId,
+        ctx.sessionKey,
+        workspaceCallerContext(ctx),
+      ),
+    );
+    // flow_response — Layer-0 common: report a result back into a run of any
+    // shape, authenticated with the run key + quoting the run code (run
+    // identity). v6 Slice 5.
+    api.registerTool((_ctx: any) => createFlowResponseTool());
+    // Read-side: list / events / tree -- agent-debug surface so the LLM
+    // can answer "why did run X fail" without falling back to raw SQLite.
+    // Bundled into the `flow-runs` toolset alongside flow_runs_start/get.
+    api.registerTool((_ctx: any) => createFlowRunsListToolV4());
+    api.registerTool((_ctx: any) => createFlowRunsEventsToolV4());
+    api.registerTool((_ctx: any) => createFlowRunsTreeToolV4());
+    api.registerTool((_ctx: any) => createFlowRunsClearToolV4());
+    // flow_build is the v4 build acceptance gate — workers used to hand-roll
+    // a WebSocket gateway client to reach flow.build (an anti-pattern lifted
+    // into flowdown-compiler-node/SKILL.md the hard way after several worker
+    // sessions reinvented it). Exposing it as a plugin tool here means the
+    // worker just calls it like flow_runs_start. See flowBuildTool.ts.
+    api.registerTool((ctx: any) => createFlowBuildToolV4(ctx?.sessionKey, ctx?.agentId));
+
+    // flow_patch: the cheap-patch path for the review loop — edit bindings + re-
+    // accept the existing artifact in seconds instead of a full recompile. See
+    // flowPatchTool.ts + runFlowPatchConfig.
+    api.registerTool((_ctx: any) => createFlowPatchTool());
+
+    // flow_instantiate: fork a built flow to a new name with binding overrides
+    // (the variant is its own first-class flow; source untouched, immutable).
+    // Reuses the source artifact + the same re-accept smoke as flow_patch; no
+    // compile LLM. See flowInstantiateTool.ts + runFlowInstantiate.
+    api.registerTool((_ctx: any) => createFlowInstantiateTool());
+
+    // complete_ask / fail_ask / touch / extend used to be mediator-LLM
+    // verbs. Now that ask resolution doesn't route through an LLM
+    // mediator (see planning/flowdown-v5/SKELETON.md § 10), these tools
+    // are gone — completion happens in the dispatcher on inbound match,
+    // touch happens on inbound activity. If a future flow needs an
+    // operator-cancel verb, it should be a workspace-action tool, not a
+    // mediator-LLM action.
+
+    // Flow conversation lock — note: the actual muzzle happens in the
+    // existing inbound_claim handler in the gateway's channels/operator/setup.ts.
+    // When a flow's artifact calls channel_send, flowRuntimeGateway
+    // both acquires the lock AND binds the conversation to our plugin
+    // session via createConversationBindingRecord. EasyClaw then fires
+    // inbound_claim for every subsequent inbound on that chat (it
+    // only fires for plugin-bound conversations) — the handler checks
+    // the lock and returns { handled: true } to swallow. The agent
+    // never sees the inbound, so it never replies. No outbound
+    // intercept is needed.
+
+    // flowdown.* + provider.test UI gateway methods moved to src/rpc/flowdown-ui.ts.
+    registerFlowdownUiRpcs(api);
+
+    // ── Operator channel ────────────────────────────────────────────────
+    setupOperatorChannel(api);
+
+    // before_model_resolve passthrough + voice routing moved to the gateway's
+    // src/gateway/passthrough-hooks.ts (plugin-migration chunk 16).
+    installPassthroughHook(api);
+
+    // Passthrough session cleanup is handled by the periodic reaper the
+    // gateway boot starts (startPassthroughReaper, easy-boot.ts) -- 72h
+    // retention, hourly sweep. The previous
+    // agent_end hook was unreliable and left thousands of orphan transcripts.
+
+    // session_start/end + session_index before_message_write + llm_output token
+    // tracking: the gateway's installer (easyclaw src/sessions/session-index-hooks.ts),
+    // registered here through the seam. The prompt builder, the agent:bootstrap
+    // filter and the assistant-image hooks register from core since chunk 22
+    // (easyclaw src/plugins/core-registrations.ts), appended after these in the
+    // runner, so this line keeps its place in the order.
+    installSessionIndexHooks(api);
+
+    // Prime the per-agent tool-config cache so the provisioning sweep
+    // (ensureCoreAgents) sees operator overrides on startup.
+    try {
+      bootTimeSync("cache:tool-config", () => loadToolConfigCache());
+    } catch (err) {
+      api.logger.warn(`[agent-tool-config] failed to prime cache: ${String(err)}`);
+    }
+
+    // Prime ownership cache (ownerAgentId per agent). Used by owner-only
+    // RPCs (sandbox_agent_edit, sandbox_workspace_share, tool_create, ...).
+    try {
+      bootTimeSync("cache:agent-ownership", () => loadAgentOwnershipCache());
+    } catch (err) {
+      api.logger.warn(`[agent-ownership] failed to prime cache: ${String(err)}`);
+    }
+
+    // Prime the dynamic-tool secret store (names + values in memory for fast
+    // resolution on every invocation).
+    try {
+      bootTimeSync("cache:secret-store", () => loadSecretStoreCache());
+    } catch (err) {
+      api.logger.warn(`[dynamic-tools] failed to prime secret store: ${String(err)}`);
+    }
+
+    // Scan dynamic-tools/ and register each non-retired definition. Must
+    // happen before the provisioning sweep so the group resolver sees them.
+    try {
+      bootTimeSync("dynamic-tools:register", () =>
+        registerDynamicToolsOnBoot(
+          api as unknown as {
+            registerTool: (f: (ctx: unknown) => unknown) => void;
+            logger: { info: (m: string) => void; warn: (m: string) => void };
+          },
+        ),
+      );
+    } catch (err) {
+      api.logger.warn(`[dynamic-tools] registrar boot failed: ${String(err)}`);
+    }
+
+    // Re-provision sandbox (jail) Linux users from agents.list. On k8s the
+    // container overlay wipes oc-users/homes/sshd drop-ins on every pod roll
+    // while the config (PVC) keeps the agents -- without this every sandboxed
+    // agent's SSH jail is dead after a roll. Idempotent + cheap no-op on bare
+    // metal. (Workspace shares need NO boot reconcile any more: they are pure
+    // DB grants served by sandbox_search_get_file -- the bind-mount transport
+    // is retired, see src/sandbox-workspaces.ts.)
+    // IIFE because register() is sync; we fire and forget.
+    (async () => {
+      try {
+        const { reconcileSandboxUsersOnStartup } =
+          await import("../../agents/sandbox/users-reconcile.js");
+        await bootTime("sandbox:reconcile-users", () =>
+          reconcileSandboxUsersOnStartup({
+            info: (m) => api.logger.info(m),
+            warn: (m) => api.logger.warn(m),
+          }),
+        );
+      } catch (err) {
+        api.logger.warn(`[sandbox-users] reconcile failed: ${String(err)}`);
+      }
+    })();
+
+    // The voice prime runner and tunnel are the gateway's
+    // (easyclaw/src/voice/gateway-install.ts via startGatewaySidecars, chunk 23);
+    // every voice.* gateway method has been core since chunk 12.
+
+    // agent-usage.* are core gateway handlers
+    // (easyclaw/src/agents/usage/rpc.ts via server-methods.ts, chunk 23).
+
+    // Self-heal the hosted branding assets on boot: regenerate the resized
+    // logo/favicon/icon set + manifest from the current site settings if the
+    // branding dir is missing or stale (fresh pod, volume reset, or a logo that
+    // predates the hosted-asset pipeline). Best-effort and non-blocking — a
+    // transcode failure must never hold up gateway startup.
+    //
+    // Guarded so it runs ONCE per process. register() fires from ~6 plugin
+    // contexts; unguarded, this re-ran the sharp transcode pipeline concurrently
+    // (the live #89 boot trace showed branding:reconcile firing ~5x, ~10-14s and
+    // +110-210MB each, all contending). The asset output is process-global, so a
+    // single reconcile serves every context.
+    if (!(globalThis as any).__brandingReconciled) {
+      (globalThis as any).__brandingReconciled = true;
+      void (async () => {
+        try {
+          const { reconcileBranding, brandSourceFromSettings } =
+            await import("../../branding/index.js");
+          const { readSiteSettings } = await import("../../platform/site-settings.js");
+          const result = await bootRun("branding:reconcile", async () =>
+            reconcileBranding(stateDir, brandSourceFromSettings(await readSiteSettings(stateDir))),
+          );
+          if (result.regenerated) console.log("[branding] reconciled hosted assets on boot");
+        } catch (err) {
+          console.error("[branding] boot reconcile failed:", err);
+        }
+      })();
+    }
+
+    // onboard.* gateway methods are the gateway's own as of plugin-migration
+    // chunk 11 unit 6; nothing to register here.
+
+    // --- Backup / Restore ---
+    // Gateway methods register SYNCHRONOUSLY in the rpc-registration block below
+    // (next to registerJobRpcs) so they land in the shared handler map BEFORE the
+    // gateway snapshots it. Registering them via a deferred bootRun is what caused
+    // backup.* to surface as "unknown method": the snapshot was taken first.
+    // Only the process-global TTL reaper timer is deferred here — it is not a
+    // gateway handler, so it has no ordering constraint against that snapshot.
+    // No `__backupTtlStarted` flag any more: the reaper's timer lives on a
+    // process-wide slot inside the module, so a second start is a no-op from
+    // either module graph and the guard belongs where the timer is.
+    void bootRun("backup:ttl", async () => {
+      try {
+        startBackupTtlCleaner();
+      } catch (err) {
+        api.logger?.error?.(
+          `[backup] TTL cleaner start failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`,
+        );
+      }
+    });
+
+    // --- Gateway methods ---
+    // All job.* gateway methods + agent.tasks live in src/rpc/job.ts.
+    // All workspace.* gateway methods live in src/rpc/workspace.ts. Both
+    // register in-place via api.registerGatewayMethod -- ordering relative
+    // to other RPC groups does not matter (each method is independent).
+    // Whole RPC-group block timed as one span: each registerXxxRpcs runs its
+    // gateway-method registrations synchronously, and the registerTool factory
+    // probes fire here too, so this captures the real registration cost.
+    bootTimeSync("rpc-registration", () => {
+      registerJobRpcs(api);
+      syncSystemAgentProjectPolicy();
+      registerOrchestrationEntityPresenceChecks();
+      reconcileOrphanProjectLinks();
+      if (!(globalThis as any).__easyProjectSessionMirrorInstalled) {
+        (globalThis as any).__easyProjectSessionMirrorInstalled = true;
+        onProjectsChanged((event) => {
+          if (event.action === "delete" && event.projectId) {
+            sessionIndexReassignProject(event.projectId);
+            void removeProjectAvatarImage(event.projectId).catch((error) => {
+              api.logger.warn(`[project-avatar] delete cleanup failed: ${String(error)}`);
+            });
+          }
+        });
+      }
+      // workspace.googleDrive.connect is a core gateway handler
+      // (easyclaw/src/gateway/server-methods/workspace.ts, chunk 23); the
+      // other 38 workspace methods have been core since chunk 08.
+      // project.avatar.* are core gateway handlers
+      // (easyclaw/src/gateway/server-methods/project-avatars.ts, chunk 23).
+
+      // skills.* and project.skills.* are core gateway handlers
+      // (easyclaw/src/agents/skills/rpc.ts via server-methods.ts, chunk 23).
+
+      // Agent lifecycle, profiles, forge.commit, agent.delete, forge/flowEditor
+      // session activation -- all moved to src/rpc/agent-management.ts.
+      // agents.profiles, agent.*, forge.session.*, flowEditor.session.activate
+      // and agent.tools.* are core gateway handlers
+      // (easyclaw/src/agents/registry/management-rpc.ts via server-methods.ts,
+      // chunk 23; the roots step retired the skill-content fact this binding
+      // used to carry).
+
+      // prompt-config.* (+ system-prompt) are core gateway handlers
+      // (easyclaw/src/agents/prompt-config/rpc.ts via server-methods.ts, chunk 23).
+
+      // orchestration.events.* + search.* are CORE handlers now
+      // (easyclaw/src/gateway/server-methods/search-events.ts, chunk 20).
+
+      // fold.*, fold_sources.* and context_connections.* are core gateway
+      // handlers (easyclaw/src/gateway/server-methods/{fold,fold-sources,
+      // context-connections}.ts, chunk 23).
+
+      // onboarding.*, update.* and health.ready are core gateway handlers
+      // (easyclaw/src/gateway/server-methods/platform-status.ts, chunk 23).
+
+      // backup.* — selective export/import. MUST be synchronous (here, not in a
+      // deferred bootRun) so the handlers land in the registry before the gateway
+      // takes its one-time handler-map snapshot. registerGatewayMethod dedups a
+      // re-register, so running this on every register() pass is safe.
+      // The backup layer resolves its own skill roots from the canon now. This
+      // used to hand it `os.homedir()` + a hard-coded `.openclaw`, which is the
+      // wrong answer wherever EASY_HOME or OPENCLAW_HOME is set or `~/.easy`
+      // exists. Shared-skill export/import targets custom-skills ONLY — bundled
+      // system skills are never exported. System notes (NOTES.md): harvested
+      // from the bundled dirs on legacy (pre two-home migration) instances, but
+      // always RESTORED into custom-skills (the shared notes home) — see
+      // easyclaw/src/backup/apply.ts systemNoteApplier.
+      try {
+        registerBackupGatewayMethods(api, { platformVersion: getBuildInfo().commit });
+        api.logger?.info?.("[backup] gateway methods registered");
+      } catch (err) {
+        api.logger?.error?.(
+          `[backup] gateway method registration failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`,
+        );
+      }
+    });
+
+    // Replay the recorded typed hooks as ONE core installer, PREPENDED: the
+    // plugin's hooks always ran before the core trio (prompt builder,
+    // bootstrap filter, assistant-image pair), and the session-index comment
+    // above pins that order explicitly.
+    registerCoreHookInstallersBefore([
+      (hookApi) => {
+        for (const record of hookRecords) {
+          (hookApi as { on: (e: string, h: unknown, o?: unknown) => void }).on(
+            record.event,
+            record.handler,
+            record.opts as never,
+          );
+        }
+      },
+    ]);
+
+    return { methodNames };
+}

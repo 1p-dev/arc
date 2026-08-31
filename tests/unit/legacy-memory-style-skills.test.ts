@@ -11,7 +11,7 @@ import { resolve } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { parseSkillNames } from "../../plugin/src/runtime/skills-injection.js";
+import { parseSkillNames } from "../../easyclaw/src/gateway/easy-registrations/runtime/skills-injection.js";
 import { resolveSkillWithContext } from "../../easyclaw/src/agents/skills/resolution.js";
 import { readCanonicalBundledSkill as readCanonicalBundledSkillWithRoots } from "../../easyclaw/src/agents/skills/sync.js";
 import { resolveEasyBundledPluginDir } from "../../easyclaw/src/canon/bundled-plugin-dir.js";

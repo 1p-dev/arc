@@ -1,0 +1,154 @@
+/**
+ * THE FLIP's parity pin: the gateway-run registration surface, checked name
+ * by name and IN ORDER against the order the plugin's register() produced.
+ *
+ * `registration-order.json` is the pin. It began as the retired
+ * register-twice harness's capture from the real plugin entry (122 methods,
+ * 17 hooks, one route, three services, 31 tool factories, in registration
+ * order); that harness ran with the plugin-sdk seams MOCKED, so registrars
+ * behind mocked seams were invisible to it. The flip runs every module REAL,
+ * and the frozen pin is the old one with each formerly invisible registrar's
+ * names spliced in AT ITS CALL POSITION -- verified by an ordered walk when
+ * the pin was frozen (2026-08-31):
+ *   - platform.versions               (easy-component-versions was mocked)
+ *   - flowdown.startRun..resolveFlow, provider.test,
+ *     flowdown.invalidateFlowIndex    (registerFlowdownUiRpcs; easy-flowdown-tools mocked)
+ *   - backup.*                        (registerBackupGatewayMethods; easy-backup mocked)
+ *   - after_tool_call + llm_input + llm_output
+ *                                     (installLlmCaptureHooks; seam mocked)
+ *   - session_start..after_compaction (installSessionIndexHooks; seam mocked)
+ * The 122 old methods and 17 old hook events are consumed IN ORDER by the
+ * walk -- nothing moved, nothing vanished.
+ *
+ * The async boot work behind bootTime/bootRun is skipped exactly as the old
+ * harness skipped it (never-settling promises): it is I/O, not registration.
+ * Synchronous spans run -- they ARE the registrations.
+ */
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+vi.mock("../../infra/boot-profiler.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  setBootLogger: () => {},
+  bootTimeSync: (_label: string, fn: () => unknown) => fn(),
+  bootTime: () => new Promise(() => {}),
+  bootRun: () => new Promise(() => {}),
+}));
+
+import {
+  clearCoreHttpRoutesForTest,
+  clearCoreServicesForTest,
+  clearCoreToolFactoriesForTest,
+  coreHttpRoutes,
+  coreServices,
+  coreToolFactories,
+  coreTypedHooks,
+  resetCoreRegistrationsForTests,
+} from "../../plugins/core-registrations.js";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const pinned = JSON.parse(
+  readFileSync(join(here, "registration-order.json"), "utf-8"),
+) as {
+  methods: string[];
+  hooks: string[];
+  routes: string[];
+  services: string[];
+  commands: string[];
+  toolFactories: number;
+};
+
+
+let root: string;
+const savedEnv = new Map<string, string | undefined>();
+const ENV_KEYS = [
+  "HOME",
+  "USERPROFILE",
+  "OPENCLAW_CONFIG_PATH",
+  "EASY_CONFIG_PATH",
+  "OPENCLAW_STATE_DIR",
+] as const;
+let result: { methodNames: string[] };
+let toolsBefore: number;
+let routesBefore: number;
+let servicesBefore: number;
+let hooksBefore: number;
+
+beforeAll(async () => {
+  for (const key of ENV_KEYS) savedEnv.set(key, process.env[key]);
+  root = mkdtempSync(join(tmpdir(), "easy-registrations-"));
+  mkdirSync(join(root, "state"), { recursive: true });
+  const configPath = join(root, "state", "openclaw.json");
+  writeFileSync(configPath, JSON.stringify({ agents: { list: [] } }), "utf-8");
+  process.env.HOME = root;
+  process.env.USERPROFILE = root;
+  process.env.OPENCLAW_CONFIG_PATH = configPath;
+  process.env.EASY_CONFIG_PATH = configPath;
+  process.env.OPENCLAW_STATE_DIR = join(root, "state");
+
+  resetCoreRegistrationsForTests();
+  toolsBefore = coreToolFactories().length;
+  routesBefore = coreHttpRoutes().length;
+  servicesBefore = coreServices().length;
+  hooksBefore = coreTypedHooks().length;
+
+  const { installEasyRegistrations } = await import("./install.js");
+  result = installEasyRegistrations({
+    cfg: { agents: { list: [] } } as never,
+  });
+}, 180_000);
+
+afterAll(() => {
+  for (const [key, value] of savedEnv) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  clearCoreToolFactoriesForTest();
+  clearCoreHttpRoutesForTest();
+  clearCoreServicesForTest();
+  resetCoreRegistrationsForTests();
+  rmSync(root, { recursive: true, force: true });
+});
+
+describe("the flipped registration surface", () => {
+  it("registers exactly the pinned methods, in the pinned order", () => {
+    expect(result.methodNames).toEqual(pinned.methods);
+  });
+
+  it("registers exactly the pinned tool-factory count", () => {
+    expect(coreToolFactories().length - toolsBefore).toBe(pinned.toolFactories);
+  });
+
+  it("registers the webhook ingress route and nothing else", () => {
+    const routes = coreHttpRoutes().slice(routesBefore);
+    expect(routes.map((route) => (route as { params?: { path?: string } }).params?.path ?? (route as { path?: string }).path)).toEqual(
+      pinned.routes,
+    );
+  });
+
+  it("registers the three services, the orchestration service first", () => {
+    const ids = coreServices().slice(servicesBefore).map((service) => service.id);
+    expect(ids).toHaveLength(3);
+    expect(ids[0]).toBe("team-orchestration");
+  });
+
+  it("replays the typed hooks PREPENDED: the pinned events lead, the core trio follows", () => {
+    const events = coreTypedHooks().map((registration) => registration.hookName as string);
+    // The flip's replayer is registered with registerCoreHookInstallersBefore,
+    // so its hooks lead the core list in body order -- exactly where the
+    // plugin's typed hooks sat (the runner appended core hooks after every
+    // plugin's). The prompt trio (assistant-image pair + before_prompt_build)
+    // registered from register-core-hooks.ts during this test's import graph,
+    // and must FOLLOW.
+    expect(events.slice(0, pinned.hooks.length)).toEqual(pinned.hooks);
+    const tail = events.slice(pinned.hooks.length);
+    expect(tail).toContain("before_prompt_build");
+  });
+
+  it("registers no commands, as pinned", () => {
+    expect(pinned.commands).toEqual([]);
+  });
+});

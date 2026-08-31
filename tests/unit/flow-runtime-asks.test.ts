@@ -22,7 +22,7 @@ vi.mock("../../easyclaw/src/flowdown/builds/registry.js", () => ({
   getLatestSuccessfulFlowBuild: mocks.getLatestSuccessfulFlowBuild,
 }));
 
-vi.mock("../../plugin/src/flowRuntimeGateway.js", () => ({
+vi.mock("../../easyclaw/src/gateway/easy-registrations/flowRuntimeGateway.js", () => ({
   callAgent: vi.fn(),
   validateJsonSchema: mocks.validateJsonSchema,
 }));
@@ -39,11 +39,11 @@ vi.mock("../../easyclaw/src/flowdown/runtime/event-bus.js", () => ({
   publishEvent: mocks.publishEvent,
 }));
 
-vi.mock("../../plugin/src/runtime/registerRuntimeMethod.js", () => ({
+vi.mock("../../easyclaw/src/gateway/easy-registrations/runtime/registerRuntimeMethod.js", () => ({
   registerRuntimeMethod: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/runtime/skills-injection.js", () => ({
+vi.mock("../../easyclaw/src/gateway/easy-registrations/runtime/skills-injection.js", () => ({
   parseSkillNames: vi.fn(() => []),
 }));
 
@@ -62,7 +62,7 @@ vi.mock("../../easyclaw/src/flowdown/runtime/run-waits.js", () => ({
     : []),
 }));
 
-import { askFlow } from "../../plugin/src/runtime/asks.js";
+import { askFlow } from "../../easyclaw/src/gateway/easy-registrations/runtime/asks.js";
 import { buildAcceptanceAgentFixtureEnvironment } from "../../easyclaw/src/flowdown/builds/acceptance.js";
 
 const api = {} as never;

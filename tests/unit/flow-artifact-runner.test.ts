@@ -4,7 +4,7 @@ import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
 import { setDbPathForTests, closeDb } from "easy/plugin-sdk/easy-orchestration-db";
 import { applyTransition, createRun, getRun, listEvents } from "../../easyclaw/src/flowdown/store/runs.js";
-import { registerFlowRuntimeGateway } from "../../plugin/src/flowRuntimeGateway.js";
+import { registerFlowRuntimeGateway } from "../../easyclaw/src/gateway/easy-registrations/flowRuntimeGateway.js";
 import {
   FLOWDOWN_ACCEPTANCE_ATTEMPT_ENV,
   cleanupFlowdownAcceptanceAppData,

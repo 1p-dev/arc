@@ -456,12 +456,23 @@ function createPluginRecord(params: {
 
 /**
  * Plugins whose load/register failure must take the gateway DOWN rather than boot it into a
- * broken state. Without team-orchestration every app RPC answers "unknown method" and the UI
- * falls back to the onboarding screen, yet the process stays `active` -- a silent failure that
- * hid a stale/version-skewed deploy for hours (2026-06-22). Fail loud: exit so systemd restarts
- * and a bad deploy crash-loops visibly instead of presenting a dead shell.
+ * broken state (the pattern that caught the 2026-06-22 stale-deploy: a silent failure boots a
+ * dead shell). Empty since THE FLIP (plugin-migration chunk 23): team-orchestration's
+ * registrations are the gateway's own (`gateway/easy-registrations/install.ts`), so there is
+ * no critical plugin left -- a compile failure in the flipped surface fails the BUILD, which
+ * is even louder.
  */
-const CRITICAL_PLUGIN_IDS = new Set(["team-orchestration"]);
+const CRITICAL_PLUGIN_IDS = new Set<string>([]);
+
+/**
+ * Plugin ids the gateway has RETIRED: their registrations are core now, and any copy that
+ * still carries the manifest -- a PVC extensions dir, a bare-metal install, a rollback or
+ * patch copy beside a discovery root (the deploy-64 shape) -- must never load again: it
+ * would double-register the flipped surface with a stale bundle. Refused at the id level,
+ * before entry/enable resolution, with a warn diagnostic; config scrubbing
+ * (container-bootstrap) converges the load paths, but this refusal does not depend on it.
+ */
+const RETIRED_PLUGIN_IDS = new Set(["team-orchestration"]);
 
 function recordPluginError(params: {
   logger: PluginLogger;
@@ -1036,6 +1047,21 @@ function registerCandidates(options: PluginLoadOptions, build: RegistryBuild): v
     // A root this generation has processed, whatever the outcome, is never
     // touched again: that is the one-registration rule.
     if (generation.processedRoots.has(candidate.rootDir)) {
+      continue;
+    }
+    // A retired plugin id never loads (THE FLIP, chunk 23): its surface is
+    // the gateway's own, and a stale copy registering beside it would serve
+    // yesterday's bundle. Warn, skip, and move on -- the copy is inert.
+    if (RETIRED_PLUGIN_IDS.has(pluginId)) {
+      generation.processedRoots.add(candidate.rootDir);
+      registry.diagnostics.push({
+        level: "warn",
+        pluginId,
+        source: candidate.source,
+        message:
+          `retired plugin id "${pluginId}" found at ${candidate.rootDir}; its registrations ` +
+          "are the gateway's own since the flip -- the copy was skipped and can be deleted",
+      });
       continue;
     }
     // Filter again at import time as a final guard. The earlier manifest filter keeps

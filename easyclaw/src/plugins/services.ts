@@ -1,6 +1,7 @@
 import type { OpenClawConfig } from "../config/config.js";
 import { STATE_DIR } from "../config/paths.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { coreServices } from "./core-registrations.js";
 import type { PluginRegistry } from "./registry.js";
 import type { OpenClawPluginServiceContext, PluginLogger } from "./types.js";
 
@@ -44,7 +45,18 @@ export async function startPluginServices(params: {
     workspaceDir: params.workspaceDir,
   });
 
-  for (const entry of params.registry.services) {
+  // Core services append after the registry's entries (plugin-migration
+  // chunk 23, the flip): same lifecycle, and an activating registry rebuild
+  // cannot clear them.
+  const entries = [
+    ...params.registry.services,
+    ...coreServices().map((service) => ({
+      pluginId: "easy-core",
+      rootDir: undefined as string | undefined,
+      service: service as (typeof params.registry.services)[number]["service"],
+    })),
+  ];
+  for (const entry of entries) {
     const service = entry.service;
     try {
       await service.start(serviceContext);

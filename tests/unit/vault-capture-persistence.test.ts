@@ -97,7 +97,7 @@ vi.mock("../../easyclaw/src/vault/access.js", () => ({
   resolveDefaultAgentId: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/site-settings.js", () => ({
+vi.mock("../../easyclaw/src/gateway/easy-registrations/site-settings.js", () => ({
   readSiteSettings: vi.fn(),
 }));
 

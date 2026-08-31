@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 
-import { verifyHmacIfConfigured } from "../../plugin/src/webhooks/webhookIngress.js";
+import { verifyHmacIfConfigured } from "../../easyclaw/src/gateway/easy-registrations/webhooks/webhookIngress.js";
 import type { FlowTriggerSubscription } from "../../easyclaw/src/flowdown/store/trigger-registry.js";
 
 function subscription(declaration: Record<string, unknown>): FlowTriggerSubscription {

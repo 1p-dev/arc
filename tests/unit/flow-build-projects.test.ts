@@ -16,20 +16,22 @@ const mocks = vi.hoisted(() => ({
   getWorkerRunBySession: vi.fn(),
 }));
 
-vi.mock("../../plugin/src/flowRuntimeGateway.js", () => ({
+vi.mock("../../easyclaw/src/gateway/easy-registrations/flowRuntimeGateway.js", () => ({
   runFlowBuild: mocks.runFlowBuild,
   assertFlowdownModernBuildAcceptance: mocks.assertFlowdownModernBuildAcceptance,
   createFlowdownCompilerBuildAdmission: mocks.createFlowdownCompilerBuildAdmission,
 }));
 
-vi.mock("easy/plugin-sdk/projects", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("easy/plugin-sdk/projects")>()),
+// The moved build tool imports the projects store and entity-links modules
+// directly (THE FLIP); seam-specifier mocks would be inert against it.
+vi.mock("../../easyclaw/src/projects/store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/projects/store.js")>()),
   flowProjectEntityId: (workspaceId: string, flowName: string) => `${workspaceId}::${flowName}`,
   resolveCreationProjectIds: mocks.resolveCreationProjectIds,
 }));
 
-vi.mock("easy/plugin-sdk/easy-projects-scope", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-projects-scope")>()),
+vi.mock("../../easyclaw/src/projects/entity-links.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../easyclaw/src/projects/entity-links.js")>()),
   ensureProjectEntityLinked: mocks.ensureProjectEntityLinked,
 }));
 
@@ -47,15 +49,18 @@ vi.mock("../../easyclaw/src/flowdown/compile-dispatch-registry.js", () => ({
 // plugin modules and had a `vi.mock` each. They are one seam now, and a second
 // call on the same specifier REPLACES the first -- the store's four doubles
 // would have vanished silently, leaving the tool calling undefined.
-vi.mock("easy/plugin-sdk/easy-jobs", () => ({
+vi.mock("../../easyclaw/src/jobs/store/jobs.js", () => ({
   getJob: mocks.getJob,
   getJobIdForSession: mocks.getJobIdForSession,
-  listRuns: mocks.listRuns,
-  listTasks: mocks.listTasks,
+  listJobs: vi.fn(() => []),
+}));
+vi.mock("../../easyclaw/src/jobs/store/runs.js", () => ({ listRuns: mocks.listRuns }));
+vi.mock("../../easyclaw/src/jobs/store/tasks.js", () => ({ listTasks: mocks.listTasks }));
+vi.mock("../../easyclaw/src/jobs/store/worker-ledger.js", () => ({
   getWorkerRunBySession: mocks.getWorkerRunBySession,
 }));
 
-import { createFlowBuildTool } from "../../plugin/src/runtime/flowBuildTool.js";
+import { createFlowBuildTool } from "../../easyclaw/src/gateway/easy-registrations/runtime/flowBuildTool.js";
 
 const SESSION_KEY = "agent:flowdown-compiler:subagent:project-link";
 const JOB_ID = "job-project-link";

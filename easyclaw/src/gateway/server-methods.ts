@@ -143,6 +143,24 @@ function authorizeGatewayMethod(method: string, client: GatewayRequestOptions["c
   return null;
 }
 
+/**
+ * Register a core gateway method AFTER the static map above was composed --
+ * the flip's path (plugin-migration chunk 23): `installEasyRegistrations`
+ * records the old plugin's methods here during startup, before
+ * `listGatewayMethods()` snapshots the advertised list and before the plugin
+ * loader takes its collision snapshot. Same map, same dispatch, refuse-by-name
+ * on collision like the loader's own rule.
+ */
+export function registerCoreGatewayHandler(
+  method: string,
+  handler: GatewayRequestHandlers[string],
+): void {
+  if (Object.prototype.hasOwnProperty.call(coreGatewayHandlers, method)) {
+    throw new Error(`core gateway method already registered: ${method}`);
+  }
+  (coreGatewayHandlers as Record<string, unknown>)[method] = handler;
+}
+
 export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...connectHandlers,
   ...logsHandlers,

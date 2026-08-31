@@ -383,11 +383,8 @@ RUN for command_name in \
     && test -x /usr/local/bin/runtime-principal \
     && /usr/sbin/sshd -t
 
-# ── Lockfile-keyed dependency installs ───────────────────────────────
-# npm ci layers keyed ONLY on package.json + lockfile, so source changes
-# (every release) don't reinstall the dep trees.
-COPY --chown=node:node plugin/package.json plugin/package-lock.json /app/team-orchestration/
-RUN --mount=type=cache,id=npm-cache,target=/root/.npm cd /app/team-orchestration && NODE_ENV=development npm ci
+# (The plugin's lockfile-keyed npm ci layer retired with THE FLIP, chunk 23:
+# /app/team-orchestration ships CONTENT only -- no bundle is built here.)
 
 # ── Volatile content (changes every release; keep LAST) ─────────────
 
@@ -409,74 +406,34 @@ RUN ln -s /app/dist/extensions /app/extensions \
 
 ENV OPENCLAW_BUNDLED_PLUGINS_DIR=/app/dist/extensions
 
-# Copy plugin (directory name must match manifest id). node_modules was
-# installed in the lockfile-keyed layer above; this COPY merges source over
-# it (plugin/node_modules is excluded from the context by .dockerignore).
+# Plugin CONTENT (skills, skill-data, templates, flow catalogues, release
+# notes tooling). Since THE FLIP (chunk 23) nothing here is loaded as a
+# plugin -- there is no manifest -- but the canon's bundled-content root
+# (`resolveEasyBundledPluginDir`) still answers this directory in the image
+# layout, and skills-sync, the update gate and the forge read it.
 COPY --chown=node:node plugin /app/team-orchestration
-# Flowdown compiler library, for the PLUGIN build that runs in this image.
-#
-# The library lives at easyclaw/src/flowdown/lib now -- it moved into the
-# gateway package because TypeScript infers `rootDir` from easyclaw's tsconfig
-# and refuses a source file outside it (TS6059, which failed the mai gateway
-# build on deploy 40 while every local check passed). The two copies that used
-# to sit at /app/flowdown/lib and /app/team-orchestration/flowdown/lib are gone
-# with it: the plugin's own imports are static and esbuild inlines them, and
-# nothing resolves either path any more.
-#
-# TWO copies are still needed, both only for `node scripts/build.mjs` below,
-# and they are two because the Docker layout splits what the repo keeps
-# together -- the same reason the old pair existed:
-#   - /app/easyclaw/src/flowdown/lib  — plugin/src reaches the library at
-#     `../../easyclaw/src/flowdown/lib/*`, which from /app/team-orchestration/src
-#     lands at /app/easyclaw/...
-#   - /app/team-orchestration/easyclaw/src/flowdown/lib  — flowdown/runtime/lib/
-#     lint-entry.ts reaches it at `../../../easyclaw/src/flowdown/lib/*`, which
-#     from /app/team-orchestration/flowdown/runtime/lib lands one level in.
-# esbuild inlines the library into both bundles, so nothing reads these after
-# the build. tests/unit/imports-resolve-inside-the-image.test.ts is what proves
-# the destinations, by resolving each import from where the file sits here.
-COPY --chown=node:node easyclaw/src/flowdown/lib /app/easyclaw/src/flowdown/lib
-COPY --chown=node:node easyclaw/src/flowdown/lib /app/team-orchestration/easyclaw/src/flowdown/lib
-#
-# The runtime now needs the same treatment, for the same reason and a third
-# path. #584 made flowdown/runtime/js/entry-point-schema.mjs the one Entry
-# Point validator, and plugin/src/runtime/flowRunsTool.ts reaches it with
-# `../../../flowdown/runtime/js/…`, which from /app/team-orchestration/src/runtime
-# resolves to **/app/flowdown/runtime/js/…** — a path nothing copied, so the
-# v0.3.169 Gateway (Build) failed at esbuild with "Could not resolve". The
-# other out-of-package imports in plugin/src reach the compiler library, which
-# is inside the easyclaw package now, so only this one still needs a copy.
-# Flowdown runtime CLI/SDK used by compiled flow artifacts and providers, and
-# (at /app/flowdown/runtime) the Entry Point rule the plugin bundle imports.
-COPY --chown=node:node flowdown/runtime /app/team-orchestration/flowdown/runtime
+# (The flowdown compiler-library shadow copies and the plugin bundle build
+# retired with THE FLIP, chunk 23: the flipped wiring compiles inside the
+# gateway's own build, which inlines easyclaw/src/flowdown/lib and the Entry
+# Point rule at build time. What still ships is the flowdown runtime CLI/SDK
+# used by compiled flow artifacts and providers at RUNTIME.)
 COPY --chown=node:node flowdown/runtime /app/flowdown/runtime
 # Version-tagged release notes read by the main-update skill at runtime.
 # Distinct from plugin/updates/ (the silent before_prompt_build channel).
 COPY --chown=node:node ops/updates /app/team-orchestration/version-updates
 
-# Build minified plugin bundle and remove source files. Keep prod-only
-# node_modules: externalised deps (sharp, ws, ...) are NOT in the bundle and
-# must be resolvable at runtime from the image's node_modules. Mirrors the
-# email-plugin pattern below.
+# Bake the bundled-skill index the sync fast-path and the stale-folder prune
+# read (skills-index.json). This used to ride inside the plugin bundle build;
+# the bundle retired with THE FLIP (chunk 23) and the index builder -- plain
+# node, no dependencies -- runs on its own. The node_modules/easy symlink
+# stays for ONE consumer: scripts/docker-setup.mjs still resolves
+# `easy/plugin-sdk/easy-filesystem-migrations` through it at container
+# pre-flight (both spellings realpath to /app, one module instance).
 RUN cd /app/team-orchestration \
-    && node scripts/build.mjs \
-    && rm -rf src/ index.ts index.js prompts/ tsconfig.json \
-    && echo 'const plugin = require("./dist/index.cjs"); module.exports = plugin;' > index.cjs \
-    && sed -i 's/"entry": "index.ts"/"entry": "index.cjs"/' openclaw.plugin.json \
-    && npm prune --omit=dev \
+    && node scripts/build-skills-index.mjs \
     && mkdir -p node_modules \
     && ln -sfn /app node_modules/easy \
     && ln -sfn /app node_modules/openclaw
-# The shim is .cjs (not .js): plugin/package.json says "type":"module", so an
-# index.js shim parses as ESM and jiti's native path fails, dropping every
-# transitive require of the gateway's ESM dist chunks into the babel transform
-# (~30s + ~700MB on a cold k8s boot). A .cjs entry takes the loader's native
-# require fast-path end to end. The node_modules/easy symlink makes bare
-# "easy/plugin-sdk/*" specifiers resolve natively (parity with the bare-metal
-# deploy scripts); node_modules/openclaw is the same directory under the
-# package's pre-rename name, kept for one release (R1 step 4) so an unconverted
-# plugin still loads -- and because both links realpath to /app, the two
-# spellings are ONE module instance, not two.
 
 # easy-models is a bundled gateway extension (easyclaw/extensions/easy-models):
 # compiled into /app/dist/extensions/easy-models by the easyclaw build above,
@@ -490,13 +447,8 @@ RUN cd /app/team-orchestration \
 # transports (imapflow, mailparser, nodemailer) staged into that directory's
 # node_modules by runtime-postbuild. Nothing to copy here.
 
-# Stamp build info (version + commit from build args; no .git in context)
-ARG BUILD_COMMIT
-ARG BUILD_VERSION
-RUN printf '{"version":"%s","commit":"%s","builtAt":"%s"}' \
-      "${BUILD_VERSION}" "${BUILD_COMMIT}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-      > /app/team-orchestration/build-info.json \
-    && chown node:node /app/team-orchestration/build-info.json
+# (The plugin's own build-info stamp retired with THE FLIP, chunk 23: the
+# flipped surface reads the gateway's dist/build-info.json.)
 
 # Native credential broker. Verify the published checksum while assembling the
 # runtime, then retain only the static executable and its small checksum record.
@@ -622,7 +574,9 @@ ENV PNPM_HOME=${EASY_TOOLS}/pnpm
 ENV YARN_GLOBAL_FOLDER=${EASY_TOOLS}/yarn
 ENV YARN_CACHE_FOLDER=${EASY_TOOLS}/yarn/cache
 ENV PATH="${EASY_TOOLS}/bin:${EASY_TOOLS}/npm/bin:${EASY_TOOLS}/pip/bin:${EASY_TOOLS}/cargo/bin:${PNPM_HOME}/bin:${PNPM_HOME}:${PATH}"
-ENV FLOWDOWN_CLI_PATH=/app/team-orchestration/flowdown/runtime/cli/flowdown.mjs
+# The runtime CLI ships at /app/flowdown/runtime since THE FLIP (chunk 23);
+# the /app/team-orchestration copy is gone with the plugin bundle.
+ENV FLOWDOWN_CLI_PATH=/app/flowdown/runtime/cli/flowdown.mjs
 # Google Workspace CLI (gws) is NOT baked -- the user installs it on demand (e.g.
 # `npm i -g @googleworkspace/cli`, or the static musl binary into $EASY_TOOLS/bin)
 # and it persists because the install prefix above is now on the PVC. These gws

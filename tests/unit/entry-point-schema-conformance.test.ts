@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { validateInputAgainstSchema } from "../../plugin/src/runtime/flowRunsTool.js";
+import { validateInputAgainstSchema } from "../../easyclaw/src/gateway/easy-registrations/runtime/flowRunsTool.js";
 import { validateEntryPointInput } from "../../flowdown/runtime/js/helpers.mjs";
 import { checkEntryPointInput } from "../../flowdown/runtime/js/entry-point-schema.mjs";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 /**
  * #584: the RPC gate, the artifact runtime and the UI prompt must agree about
@@ -16,6 +18,12 @@ import { checkEntryPointInput } from "../../flowdown/runtime/js/entry-point-sche
  * On the code before this change, the `default` cases fail: the artifact
  * applied schema defaults and the RPC did not, so the same input was two
  * different inputs depending on which validator saw it first.
+ *
+ * THE FLIP (chunk 23) added a second physical copy after all: the gateway
+ * package cannot climb out of itself (the image ships it compiled, and the
+ * no-escape ratchet models exactly that), so easyclaw carries
+ * `src/flowdown/entry-point-schema.mjs` and this suite pins it BYTE-IDENTICAL
+ * to the runtime's copy -- drift fails here before it can become #584 again.
  */
 
 const SCHEMA = {
@@ -49,6 +57,14 @@ const CASES: Case[] = [
   { name: "an array with a wrongly typed item", input: { headcount: 4, invitees: [1] }, accept: false, says: /invitees"\[0\] expected type string/ },
   { name: "an enum value that is allowed", input: { headcount: 4, menuTier: "premium" }, accept: true },
 ];
+
+describe("the gateway copy of the Entry Point rule", () => {
+  it("is byte-identical to the runtime's", () => {
+    const runtime = readFileSync(join(__dirname, "../../flowdown/runtime/js/entry-point-schema.mjs"), "utf8");
+    const gateway = readFileSync(join(__dirname, "../../easyclaw/src/flowdown/entry-point-schema.mjs"), "utf8");
+    expect(gateway).toBe(runtime);
+  });
+});
 
 describe("the RPC gate and the artifact runtime answer the same way", () => {
   for (const c of CASES) {
