@@ -639,7 +639,13 @@ export async function ensureCoreAgents(
   {
     const { setAgentOwner, getAgentOwner } = await import("../sandbox/ownership.js");
     for (const agent of config.agents.list) {
-      if (!agent.id || !agent.sandbox) continue;
+      // The classifier, not the key's presence: an agent that opted out with
+      // `{mode: "off"}` is not a sandboxed agent and has no owner to record
+      // (#649). Recording one was harmless -- an agent with no owner is owned
+      // by "main" by convention, which is what this would have written -- but
+      // it put rows in plugin-state.json for agents the rest of the platform
+      // does not consider jailed.
+      if (!agent.id || !isActiveSandboxMode(agent.sandbox)) continue;
       // Record owner.
       try {
         if (!getAgentOwner(agent.id)) {

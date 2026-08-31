@@ -21,7 +21,7 @@ import {
   consumeNotFoundWarning,
 } from "../tools/policy/failure-loop-tracker.js";
 import { getPreloadSkills } from "../registry/profiles.js";
-import { isAgentSandboxed } from "../sandbox/sandboxed-agents.js";
+import { isActiveSandboxMode, isAgentSandboxed } from "../sandbox/sandboxed-agents.js";
 import { recordPromptBuildPhase, turnTimingEnabled } from "../pi-embedded-runner/turn-timing-hooks.js";
 import { buildHintedToolsSection, buildToolsetsSection } from "./tools-sections.js";
 import { buildForceLoadedSection } from "./skills-sections.js";
@@ -515,7 +515,11 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     // orchestration agent, and its KNOWLEDGE is the reason the folder
     // exists (plugin-migration chunk 22, F5).
     let sandboxKnowledge: string | null = null;
-    if (agentEntry?.sandbox) {
+    // By mode, not by presence (#649): an agent that opted out with
+    // `{mode: "off"}` is not sandboxed, so it neither pays the per-turn disk
+    // round-trip this branch exists to avoid nor gets KNOWLEDGE injected into
+    // its prompt as authoritative fact.
+    if (isActiveSandboxMode(agentEntry?.sandbox)) {
       try {
         const result = await loadSandboxKnowledge(workspaceDir);
         sandboxKnowledge = result?.content ?? null;

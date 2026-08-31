@@ -42,6 +42,7 @@ import type { AgentEntry } from "../config/agent-files.js";
 import type { OpenClawConfig } from "../config/config.js";
 import { normalizeAgentId } from "../routing/session-key.js";
 import { isRegisteredAgentId, listAgentEntries, listAgentIds } from "./agent-scope.js";
+import { isActiveSandboxMode } from "./sandbox/sandboxed-agents.js";
 
 export const AGENT_PROFILE_BASENAME = "profile.json";
 
@@ -333,7 +334,14 @@ function buildRecord(
     name: entry.name?.trim() || profile?.name?.trim() || agentId,
     role: RESERVED_AGENT_ROLES[agentId] ?? profile?.role,
     domain: profile?.domain,
-    sandbox: !!entry.sandbox,
+    // The block's VALUE, never its presence: `sandbox: {mode: "off"}` is the
+    // explicit opt-OUT marker, so an agent carrying it must classify exactly
+    // like one with no sandbox key at all. `!!entry.sandbox` reported it as
+    // sandboxed, and agents_list then reported it as not dispatchable, so
+    // every coordinator reading the roster was told an ordinary agent could
+    // not take delegated work (#649; host.example.com's own `main` carried that block,
+    // 4bc76147c).
+    sandbox: isActiveSandboxMode(entry.sandbox),
     brief: briefFromProfile(profile),
   };
 }

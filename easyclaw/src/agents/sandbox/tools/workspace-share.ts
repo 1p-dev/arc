@@ -17,6 +17,7 @@ import * as fs from "fs/promises";
 import { resolveEasyConfigPath } from "../../../canon/paths.js";
 
 import { assertOwnerOrThrow } from "../ownership.js";
+import { isActiveSandboxMode } from "../sandboxed-agents.js";
 import { workspaceGet } from "../../../workspaces/manager.js";
 import {
   insertShare,
@@ -101,7 +102,13 @@ export function createSandboxWorkspaceShareTool(callerAgentId: string) {
 
       const entry = await readAgentEntry(agentId);
       if (!entry) return err("agent_not_found", `agent '${agentId}' not found in openclaw.json`);
-      if (!entry.sandbox) return err("not_sandboxed", `agent '${agentId}' is not sandboxed`);
+      // The block's value, not its presence. An agent that opted out with
+      // `{mode: "off"}` is not sandboxed, so it is refused here exactly as an
+      // agent with no sandbox key is: a share is only ever read back through
+      // the jail's proxy tool, so granting one to a non-jailed agent serves
+      // nothing (#649, the permissive face of the same confusion).
+      if (!isActiveSandboxMode(entry.sandbox))
+        return err("not_sandboxed", `agent '${agentId}' is not sandboxed`);
 
       const workspace = await workspaceGet(workspaceId);
       if (!workspace) return err("workspace_not_found", `workspace '${workspaceId}' not found`);

@@ -364,11 +364,11 @@ const CONFIG = {
       { id: "main", workspace: "/workspaces/main" },
       {
         id: "jailbot",
-        sandbox: true,
+        sandbox: { mode: "all" },
         workspace: "/workspaces/jailbot",
         tools: { sandbox: { tools: { allow: ["read", "sandbox_search"], deny: ["exec"] } } },
       },
-      { id: "jailbot-file", sandbox: true, workspace: "/workspaces/jailbot-file" },
+      { id: "jailbot-file", sandbox: { mode: "all" }, workspace: "/workspaces/jailbot-file" },
     ],
   },
 };
@@ -1222,7 +1222,7 @@ describe("a sandboxed agent", () => {
     state.promptConfig = () =>
       promptConfig({ plugin: { jobContext: true, skillPreload: true, prependText: "  Prepend text.  ", appendText: " Append text. " } });
     const sandboxedMain = {
-      agents: { default: "assistant", list: [{ id: "main", sandbox: true, workspace: "/workspaces/main" }] },
+      agents: { default: "assistant", list: [{ id: "main", sandbox: { mode: "all" }, workspace: "/workspaces/main" }] },
     };
     const { handler } = installHandler();
 
@@ -1254,6 +1254,47 @@ describe("a sandboxed agent", () => {
     // skipped -- no job-store read, no trailing job context.
     expect(forged.appendTrailingModelContext).toBeUndefined();
     expect(state.jobListCalls).toBe(1);
+  });
+
+  it("gives an agent that opted out of the sandbox no KNOWLEDGE block (#649)", async () => {
+    // The branch asked whether a `sandbox` key was PRESENT, so an agent whose
+    // block says `{mode: "off"}` -- the explicit opt-OUT marker -- paid the
+    // per-turn disk read the branch exists to avoid AND had its KNOWLEDGE
+    // injected into the prompt as authoritative fact. The block above, with
+    // `{mode: "all"}` on the same fixture and the same KNOWLEDGE loaded, is
+    // the positive control: this is not an assertion that nothing is ever
+    // injected.
+    fullFixture();
+    forgeActiveSessions.clear();
+    flowEditorSessions.clear();
+    state.dynamicSurfaces = new Set();
+    state.uploads = [];
+    state.asks = {};
+    state.notFoundWarning = null;
+    state.skillsVisibility = { forceLoaded: [], hinted: [], discoverable: [] };
+    state.files = {};
+    state.sandboxKnowledge = "## KNOWLEDGE/facts.md\n\nThe sky is blue.";
+    state.surfaceContext = undefined;
+    state.conversationMode = undefined;
+    state.sandboxed = new Set(["main"]);
+    state.promptConfig = () =>
+      promptConfig({ plugin: { jobContext: true, skillPreload: true, prependText: "  Prepend text.  ", appendText: " Append text. " } });
+    const optedOutMain = {
+      agents: { default: "assistant", list: [{ id: "main", sandbox: { mode: "off" }, workspace: "/workspaces/main" }] },
+    };
+    const { handler } = installHandler();
+
+    const main = await handler(LATER_TURN, { agentId: "main", sessionKey: "agent:main:aa:k", config: optedOutMain, channelId: "webchat" });
+
+    expect(main.appendFinalSystemContext).toBe(
+      [
+        "Prepend text.",
+        agentWorkspaceSection("/workspaces/main"),
+        runtimeFooter({ name: "main", agent: "main", ws: "/workspaces/main", source: "webchat", channel: "webchat" }),
+        "Append text.",
+      ].join("\n\n"),
+    );
+    expect(main.appendFinalSystemContext).not.toContain("The sky is blue.");
   });
 
   it("the legacy builder gives a sandboxed forge agent its KNOWLEDGE after the agent tail, before the append text ([BEHAVIOUR] F5)", async () => {

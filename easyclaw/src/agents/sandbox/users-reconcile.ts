@@ -28,6 +28,7 @@ import * as fs from "fs/promises";
 import { composeAgentsIntoConfig } from "../../config/mutate.js";
 import { resolveEasyConfigPath } from "../../canon/paths.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import { isActiveSandboxMode } from "./sandboxed-agents.js";
 
 const execFile = promisify(execFileCb);
 
@@ -38,13 +39,16 @@ type AgentEntry = {
   sandbox?: { mode?: string };
 };
 
-/** Sandboxed agent ids from agents.list (mode set and not "off"). */
+/** Sandboxed agent ids from agents.list, by the shared classifier. */
 async function listSandboxedAgentIds(): Promise<string[]> {
   const raw = await fs.readFile(resolveEasyConfigPath(), "utf-8");
   const config = composeAgentsIntoConfig(JSON.parse(raw));
   const list: AgentEntry[] = Array.isArray(config?.agents?.list) ? config.agents.list : [];
   return list
-    .filter((a) => typeof a?.id === "string" && a.sandbox && a.sandbox.mode !== "off")
+    // Only "off" was recognised as an opt-out here, so an agent that had
+    // opted out with "none" or "disabled" still had a jail user provisioned
+    // for it on every boot (#649).
+    .filter((a) => typeof a?.id === "string" && isActiveSandboxMode(a.sandbox))
     .map((a) => a.id as string);
 }
 

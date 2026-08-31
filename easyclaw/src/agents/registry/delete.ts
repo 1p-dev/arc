@@ -20,6 +20,7 @@ import { partitionBindingsForDeletedAgent } from "../../config/bindings.js";
 import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { deleteLinksForEntity } from "../../projects/store.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
+import { isActiveSandboxMode } from "../sandbox/sandboxed-agents.js";
 
 export interface TeardownLogger {
   info?: (msg: string) => void;
@@ -229,11 +230,12 @@ export async function teardownAgentRegistration(params: {
   // 4) Deprovision the OS-level sandbox (oc-<id> uid, keys, sshd drop-in) for
   //    sandboxed agents. The CLI call is best-effort by design, so report
   //    "attempted" — `sandbox-agent check <id>` is the ground truth.
-  if (
-    params.deprovisionSandbox !== false &&
-    agentEntry?.sandbox?.mode &&
-    agentEntry.sandbox.mode !== "off"
-  ) {
+  // The shared classifier rather than a local mode test (#649). The hand-
+  // rolled version disagreed with it in both directions: a legacy no-mode
+  // block (`sandbox: {}`), which every other reader treats as an ACTIVE jail,
+  // was skipped and left its OS user behind, while the "none" and "disabled"
+  // opt-out spellings were deprovisioned for no reason.
+  if (params.deprovisionSandbox !== false && isActiveSandboxMode(agentEntry?.sandbox)) {
     try {
       const { deprovisionSandboxUser } = await import("./create.js");
       await deprovisionSandboxUser(agentId);
