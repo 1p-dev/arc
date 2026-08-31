@@ -37,7 +37,7 @@ import {
   SKIP_WRITE,
 } from "../config/mutate.js";
 import { resolveEasyConfigPath, resolveEasyStateDir, easyWorkspaceStatePath } from "../canon/paths.js";
-import { resolveEasyBundledPluginDir } from "../canon/bundled-plugin-dir.js";
+import { resolveEasyBundledContentDir } from "../canon/bundled-content-dir.js";
 import {
   resolveDefaultAgentId,
   resolveDefaultAgentWorkspaceDirSync,
@@ -92,10 +92,10 @@ import {
 /**
  * The plugin's bundled content root -- the canon's three-layout answer (source
  * checkout, image, bare metal), one element. See the chunk 23 roots step
- * (2026-08-30): `resolveEasyBundledPluginDir("")` answers for all three with
+ * (2026-08-30): `resolveEasyBundledContentDir("")` answers for all three with
  * or without a loader.
  */
-const bundledRoots = () => [resolveEasyBundledPluginDir("")];
+const bundledRoots = () => [resolveEasyBundledContentDir("")];
 
 export function runEasyBootSequence({
   cfg,

@@ -367,7 +367,7 @@ const SECURITY = ["nano-agent-security"];
  * Default force-loaded skills for sandboxed agents. Loaded via the same
  * tiered force-load path every other role uses -- `defaultSandboxConfig`
  * sets `skillPreload: true` and the kernel + notebook live under
- * `plugin/skills-agent/sandbox/` (-> `~/.openclaw/skills-sandbox/`).
+ * `easyclaw/assets/skills-agent/sandbox/` (-> `~/.openclaw/skills-sandbox/`).
  * Because the force-loaded render is plain prompt text (no per-skill
  * header), the kernel appears to the LLM as ordinary system prompt
  * material rather than "a skill it was given". Sandboxed agents do NOT
@@ -1179,7 +1179,7 @@ export const DEFAULT_CONFIGS: Record<AgentRoleHint, PromptConfig> = {
  *
  * Sandbox agents use the same tiered force-load path as every other role --
  * `skillPreload: true`. The kernel (`sandbox-agent-core`) and notebook
- * (`sandbox-remember`) live in `plugin/skills-agent/sandbox/` -> sync to
+ * (`sandbox-remember`) live in `easyclaw/assets/skills-agent/sandbox/` -> sync to
  * `~/.openclaw/skills-sandbox/`. Because the force-loaded render is plain
  * prompt text (no "## Force-loaded Skills" wrapper, no `### sandbox-agent-
  * core` header -- see skills-prompt-builder.ts), the kernel appears to the

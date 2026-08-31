@@ -69,7 +69,7 @@ easyclaw/.state/
 services/voice-bot/.venv*
 *__pycache__*
 plugin/registry.db
-plugin/skills-index.json
+easyclaw/assets/skills-index.json
 .playwright-mcp*
 ui/tsconfig.app.tsbuildinfo
 ui/tsconfig.node.tsbuildinfo

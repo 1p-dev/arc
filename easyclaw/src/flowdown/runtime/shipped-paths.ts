@@ -112,25 +112,36 @@ export function flowdownCliFallbackPath(cwd: string): string {
   return nodePath.resolve(cwd, "flowdown", "runtime", "cli", "flowdown.mjs");
 }
 
-/** Roots holding the shipped agent backbones (each `<root>/<name>/artifact.mjs`). */
+/**
+ * Roots holding the shipped agent backbones (each `<root>/<name>/artifact.mjs`).
+ *
+ * The backbones are bundled content and ship as gateway assets since ruling
+ * R4 (`<package root>/assets/flow-backbones`), so every rung is a way of
+ * reaching that one directory from a context: the compiled module sits inside
+ * `dist/` (one or two levels deep, both bundle layouts observed) or at
+ * `src/flowdown/runtime` in a checkout; the image's package root is `/app`;
+ * a cwd at the repo root or the package root reaches it directly. The old
+ * plugin-era rungs (`plugin/`, `/app/team-orchestration/`, the config-home
+ * extension dir) are DEAD -- an unconverged deploy keeps husks there, and a
+ * rung that still reached them would resurrect stale content silently.
+ */
 export function flowBackboneRootCandidates(
   context: ShippedPathContext & { fromEnv?: string },
 ): string[] {
-  const { moduleDir, home, cwd, fromEnv } = context;
+  const { moduleDir, cwd, fromEnv } = context;
+  const DIR = ["assets", "flow-backbones"];
   return [
     ...(fromEnv ? [fromEnv] : []),
     ...(moduleDir
       ? [
-          nodePath.resolve(moduleDir, "flow-backbones"),
-          nodePath.resolve(moduleDir, "..", "flow-backbones"),
-          nodePath.resolve(moduleDir, "..", "..", "flow-backbones"),
-          nodePath.resolve(moduleDir, ...REPO_ROOT_FROM_MODULE, "plugin", "flow-backbones"),
+          nodePath.resolve(moduleDir, "..", ...DIR),
+          nodePath.resolve(moduleDir, "..", "..", ...DIR),
+          nodePath.resolve(moduleDir, "..", "..", "..", ...DIR),
         ]
       : []),
-    nodePath.resolve("/app", "team-orchestration", "flow-backbones"),
-    nodePath.resolve(home, ".openclaw", "extensions", "team-orchestration", "flow-backbones"),
-    nodePath.resolve(cwd, "plugin", "flow-backbones"),
-    nodePath.resolve(cwd, "flow-backbones"),
+    nodePath.resolve("/app", ...DIR),
+    nodePath.resolve(cwd, "easyclaw", ...DIR),
+    nodePath.resolve(cwd, ...DIR),
   ];
 }
 
@@ -146,35 +157,25 @@ export function flowBackboneRootCandidates(
  * grounds that it took its anchor as a parameter -- which made it TESTABLE and
  * not tested, a distinction the exemption quietly erased.
  *
- * The module-relative rungs are unchanged and still first, so every layout that
- * resolved before resolves the same way. What is added is the pair the other
- * three ladders have had all along: the image root and the operator's home.
+ * Since ruling R4 the skill ships as a gateway asset
+ * (`<package root>/assets/skill-data/flowdown-lint/SKILL.md`), and the ladder
+ * mirrors `flowBackboneRootCandidates`: dist depths one and two (the mai scar
+ * was a module at `dist/plugin-sdk`, which is the two-up rung), the source
+ * checkout depth (`src/flowdown/lib`), the image root, and the two cwd shapes.
  */
 export function pass2LintSkillCandidates(context: ShippedPathContext): string[] {
-  const { moduleDir, home, cwd } = context;
-  const SKILL = ["skill-data", "flowdown-lint", "SKILL.md"];
+  const { moduleDir, cwd } = context;
+  const SKILL = ["assets", "skill-data", "flowdown-lint", "SKILL.md"];
   return [
     ...(moduleDir
       ? [
           nodePath.resolve(moduleDir, "..", ...SKILL),
-          // The library sits at easyclaw/src/flowdown/lib in a checkout, so the
-          // plugin's skill-data is four levels up. (It was two when the library
-          // lived at the repository root; that entry stays below for the
-          // bundled layouts whose depth did not change.)
-          nodePath.resolve(moduleDir, "..", "..", "..", "..", "plugin", ...SKILL),
-          nodePath.resolve(moduleDir, "..", "..", "plugin", ...SKILL),
-          nodePath.resolve(moduleDir, "..", "..", "..", ...SKILL),
           nodePath.resolve(moduleDir, "..", "..", ...SKILL),
-          nodePath.resolve(moduleDir, "..", "..", "skills", "flowdown-lint", "SKILL.md"),
-          nodePath.resolve(moduleDir, "..", "..", "..", "skills", "flowdown-lint", "SKILL.md"),
+          nodePath.resolve(moduleDir, "..", "..", "..", ...SKILL),
         ]
       : []),
-    // The container layout.
-    nodePath.resolve("/app", "team-orchestration", ...SKILL),
-    // The bare-metal layout. This is the rung mai needs, and the one whose
-    // absence made every semantic lint fail there.
-    nodePath.resolve(home, ".openclaw", "extensions", "team-orchestration", ...SKILL),
-    nodePath.resolve(cwd, "plugin", ...SKILL),
+    nodePath.resolve("/app", ...SKILL),
+    nodePath.resolve(cwd, "easyclaw", ...SKILL),
     nodePath.resolve(cwd, ...SKILL),
   ];
 }

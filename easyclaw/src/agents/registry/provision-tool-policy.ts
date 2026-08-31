@@ -252,7 +252,7 @@ export function ensureOrdinaryAgentRuntimeTools(
  * **Post-Forge-redesign scope**: fresh installs get `coordinator`,
  * `passthrough`, and a lightweight `general` worker. Every specialist
  * (coder / writer / designer / researcher / sysadmin / debugger / etc.)
- * moved to template packs under `plugin/templates/packs/<id>/` -- operators
+ * moved to template packs under `easyclaw/assets/templates/packs/<id>/` -- operators
  * pick them up from the Forge catalogue when needed rather than getting
  * them by default. `general` stays core so basic throwaway tasks have a
  * place to go without burning main's heavy context.

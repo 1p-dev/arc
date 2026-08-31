@@ -11,8 +11,8 @@ import {
   seedUpdateDbIfMissing,
   updateDbPath,
 } from "../../easyclaw/src/update-gate/index.js";
-// The gate is gateway-owned and so is resolving the shipped notes now
-// (chunk 23); the notes stay plugin-shipped CONTENT until the R4 move.
+// The gate is gateway-owned and so is resolving the shipped notes (chunk 23);
+// the notes ship as a gateway asset since ruling R4.
 import { easyShippedUpdatesDirCandidates } from "../../easyclaw/src/update-gate/shipped-updates-dir.js";
 import { resolveOpenClawPackageRootSync } from "../../easyclaw/src/infra/openclaw-root.js";
 
@@ -297,22 +297,24 @@ describe("listPendingUpdateVersions version window", () => {
 });
 
 /**
- * The gateway owns finding the notes now (`resolveEasyShippedUpdatesDir`,
- * plugin-migration chunk 23 -- the plugin's own `..`-walk resolver retired
- * with `boot/init.ts`; the per-layout candidates are pinned beside the
- * gateway module). The notes are still plugin CONTENT until the R4 content
- * move, so the adjacency this pins is the same one the deploy copies
- * (Dockerfile: `COPY updates /app/team-orchestration/version-updates`).
- * Losing the adjacency is silent -- the gate finds zero notes, auto-clears,
- * and no operator ever sees a release note again -- so it stays asserted.
+ * The gateway owns finding the notes (`resolveEasyShippedUpdatesDir`), and
+ * since ruling R4 they ship as a gateway asset: one layout,
+ * `<package root>/assets/version-updates` (the former ops/updates). Losing
+ * the shape is silent -- the gate finds zero notes, auto-clears, and no
+ * operator ever sees a release note again -- so the resolved dir must be the
+ * repo's own committed notes tree in a source checkout, verifiably non-empty.
  */
 describe("shipped updates dir deploy shape", () => {
-  it("resolves version-updates beside the plugin manifest, not inside the source tree", () => {
+  it("resolves the committed version-updates asset tree", () => {
     const packageRoot = resolveOpenClawPackageRootSync({
       cwd: path.resolve(process.cwd(), "..", "easyclaw"),
     });
     const [dir] = easyShippedUpdatesDirCandidates(packageRoot);
     expect(path.basename(dir)).toBe("version-updates");
-    expect(fs.existsSync(path.join(path.dirname(dir), "openclaw.plugin.json"))).toBe(true);
+    expect(path.basename(path.dirname(dir))).toBe("assets");
+    // The committed notes are really there: a shape that resolved an empty
+    // or missing tree would auto-clear every release note silently.
+    expect(fs.existsSync(dir)).toBe(true);
+    expect(fs.readdirSync(dir).length).toBeGreaterThan(0);
   });
 });

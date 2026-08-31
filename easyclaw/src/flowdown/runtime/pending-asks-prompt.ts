@@ -13,7 +13,7 @@
 // interrupt-style blocks of the final system context.
 //
 // SURFACE.md § 7 defines the section shape. See also
-// plugin/skills/flow-ask-mediator/SKILL.md for the example block the
+// easyclaw/assets/skills/flow-ask-mediator/SKILL.md for the example block the
 // mediator-side skill matches against.
 //
 // Moved out of `plugin/src/runtime/promptHook.ts` by plugin-migration chunk 22

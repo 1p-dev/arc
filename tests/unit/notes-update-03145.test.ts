@@ -4,11 +4,12 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
-const updatePath = path.join(repoRoot, "ops", "updates", "2026", "0.3.145.md");
+const updatePath = path.join(repoRoot, "easyclaw", "assets", "version-updates", "2026", "0.3.145.md");
 const helperPath = path.join(
   repoRoot,
-  "ops",
-  "updates",
+  "easyclaw",
+  "assets",
+  "version-updates",
   "2026",
   "0.3.145",
   "find-oversized-notes.mjs",

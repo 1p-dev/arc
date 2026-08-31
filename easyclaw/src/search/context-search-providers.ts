@@ -287,7 +287,7 @@ export async function searchFlowsProvider(
     // Direct-callable flows: surface the call signature in the path
     // so a consuming agent reading the result sees both the flow name
     // AND how to invoke it (no separate flow_describe round-trip just
-    // to learn whether it's callable). See plugin/skills/flowdown-invoke
+    // to learn whether it's callable). See easyclaw/assets/skills/flowdown-invoke
     // for the discover-then-call pattern.
     const callTag = f.entryPointSummary ? ` ▶${f.entryPointSummary}` : "";
     const wsTag = f.workspaceId ? `|ws:${f.workspaceId}` : "";

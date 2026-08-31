@@ -6,7 +6,7 @@
  * 1. **Simple templates** (single markdown file with YAML frontmatter). The
  *    body becomes ROLE.md. No skills/tools/knowledge ship with the template.
  *
- *        plugin/templates/<slug>.md
+ *        easyclaw/assets/templates/<slug>.md
  *        ~/.openclaw/agent-templates/<slug>.md
  *
  * 2. **Pack templates** (directory with `template.yaml` + `ROLE.md` +
@@ -14,7 +14,7 @@
  *    templates that ship with pre-wired skills, dynamic tools, a knowledge
  *    corpus, sandbox flags, channel bindings, etc.
  *
- *        plugin/templates/packs/<slug>/
+ *        easyclaw/assets/templates/packs/<slug>/
  *        ~/.openclaw/agent-templates/packs/<slug>/
  *
  * Both forms merge into one `AgentTemplate[]` catalogue. User entries take
@@ -57,7 +57,7 @@ export interface AgentTemplate {
   antiPatterns: string[];
   emoji: string;
   category: string;
-  /** "bundled" (from plugin/templates/) or "user" (from ~/.openclaw/agent-templates/) */
+  /** "bundled" (from easyclaw/assets/templates/) or "user" (from ~/.openclaw/agent-templates/) */
   source: "bundled" | "user";
   /** "simple" (single .md file) or "pack" (directory with template.yaml + friends). */
   format: "simple" | "pack";

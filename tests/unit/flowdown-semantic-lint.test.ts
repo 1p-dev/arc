@@ -121,7 +121,7 @@ afterEach(() => {
 describe("Flowdown semantic lint", () => {
   it("keeps the Flowdown authoring skill frontmatter valid", () => {
     const authoringSkill = readFileSync(
-      new URL("../../plugin/skills/flowdown/SKILL.md", import.meta.url),
+      new URL("../../easyclaw/assets/skills/flowdown/SKILL.md", import.meta.url),
       "utf8",
     );
 
@@ -188,28 +188,27 @@ describe("Flowdown semantic lint", () => {
   });
 
   /**
-   * mai, and the reason pass-2 lint was dead there. The compiler library moved
-   * into the gateway package, so `__dirname` became `.../openclaw/dist/plugin-sdk`
-   * and no module-relative rung reached the skill installed under the
-   * operator's home. Every lint answered "cannot complete semantic lint because
-   * 'flowdown-lint' is missing" (verify-66 D2). The home rung is the answer
-   * there, so it is pinned from an anchor that has no skill-data near it.
+   * mai, and the reason pass-2 lint was dead there (verify-66 D2). The
+   * compiler library moved into the gateway package, so `__dirname` became
+   * `.../openclaw/dist/plugin-sdk`, and the ladder must reach the package's
+   * own shipped skill from that anchor -- since ruling R4 that is
+   * `<package root>/assets/skill-data/flowdown-lint/SKILL.md`, the two-up
+   * rung. Pinned from an anchor two levels inside dist with nothing else
+   * near it.
    */
-  it("finds the lint skill under the operator's home when nothing sits near the module", () => {
-    const home = join(directory, "operator-home");
+  it("finds the packaged lint skill from a module two levels inside dist", () => {
+    const packageRoot = join(directory, "openclaw");
     const installed = join(
-      home,
-      ".openclaw",
-      "extensions",
-      "team-orchestration",
+      packageRoot,
+      "assets",
       "skill-data",
       "flowdown-lint",
       "SKILL.md",
     );
 
     const candidates = pass2LintSkillCandidates({
-      moduleDir: join(directory, "openclaw", "dist", "plugin-sdk"),
-      home,
+      moduleDir: join(packageRoot, "dist", "plugin-sdk"),
+      home: join(directory, "operator-home"),
       cwd: join(directory, "elsewhere"),
     });
 
@@ -220,12 +219,12 @@ describe("Flowdown semantic lint", () => {
     expect(candidates.find((c) => existsSync(c))).toBe(installed);
   });
 
-  it("finds the canonical lint skill beside a deployed CommonJS plugin bundle", () => {
-    const extensionRoot = join(directory, "team-orchestration");
-    const candidates = resolvePass2SkillCandidates(join(extensionRoot, "dist"));
+  it("finds the packaged lint skill from a module at the dist root", () => {
+    const packageRoot = join(directory, "pkg-flat");
+    const candidates = resolvePass2SkillCandidates(join(packageRoot, "dist"));
 
     expect(candidates).toContain(
-      join(extensionRoot, "skill-data", "flowdown-lint", "SKILL.md"),
+      join(packageRoot, "assets", "skill-data", "flowdown-lint", "SKILL.md"),
     );
   });
 

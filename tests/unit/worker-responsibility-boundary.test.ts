@@ -7,13 +7,13 @@ const readRepoFile = (path: string): string =>
   readFileSync(join(__dirname, "../..", path), "utf8");
 
 const worker = readRepoFile(
-  "plugin/skills-agent/worker/nano-worker-responsibilities/SKILL.md",
+  "easyclaw/assets/skills-agent/worker/nano-worker-responsibilities/SKILL.md",
 );
 const main = readRepoFile(
-  "plugin/skills-agent/main/nano-main-responsibilities/SKILL.md",
+  "easyclaw/assets/skills-agent/main/nano-main-responsibilities/SKILL.md",
 );
-const responsibilities = readRepoFile("plugin/skills/responsibilities/SKILL.md");
-const capabilities = readRepoFile("plugin/skills/things-we-can-do/SKILL.md");
+const responsibilities = readRepoFile("easyclaw/assets/skills/responsibilities/SKILL.md");
+const capabilities = readRepoFile("easyclaw/assets/skills/things-we-can-do/SKILL.md");
 
 describe("worker responsibility boundary", () => {
   it("treats task, skill and credential work as ordinary trusted-agent work", () => {

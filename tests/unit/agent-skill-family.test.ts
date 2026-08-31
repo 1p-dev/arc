@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
-const mainSkills = path.join(repoRoot, "plugin", "skills-agent", "main");
+const mainSkills = path.join(repoRoot, "easyclaw", "assets", "skills-agent", "main");
 
 /**
  * The agent-skill family: agent-router plus its children, all main-scoped and
@@ -44,14 +44,16 @@ describe("agent skill family", () => {
     }
     // Nothing in the family left behind in the universal or child trees.
     for (const stale of ["sandboxed-agent", "sandbox-tune", "create-agent", "manage-sandbox-tools"]) {
-      expect(existsSync(path.join(repoRoot, "plugin", "skills", stale)), `${stale} moved`).toBe(false);
+      expect(existsSync(path.join(repoRoot, "easyclaw", "assets", "skills", stale)), `${stale} moved`).toBe(false);
       expect(existsSync(path.join(mainSkills, stale)), `${stale} renamed`).toBe(false);
     }
   });
 
   it("force-loads agent-router into forge sessions, not a retired name", () => {
+    // The force-load moved home with the prompt hooks: skill-injections.ts is
+    // where forge sessions get their skills by name now.
     const builder = readFileSync(
-      path.join(repoRoot, "plugin", "src", "hooks", "prompt-builder.ts"), "utf8");
+      path.join(repoRoot, "easyclaw", "src", "agents", "prompt", "skill-injections.ts"), "utf8");
     expect(builder).toContain('const forgeSkillNames = ["agent-router", "forge"]');
     expect(builder).not.toContain('"create-agent"');
 
@@ -62,7 +64,7 @@ describe("agent skill family", () => {
 
   it("retires every old name so installed copies get pruned", () => {
     const indexBuilder = readFileSync(
-      path.join(repoRoot, "plugin", "scripts", "build-skills-index.mjs"), "utf8");
+      path.join(repoRoot, "easyclaw", "scripts", "build-skills-index.mjs"), "utf8");
     for (const retired of [
       "create-agent",
       "sandboxed-agent",
@@ -102,7 +104,7 @@ describe("agent skill family", () => {
     // is main-only, so routing workers there points them at a skill they cannot
     // act on. The route belongs in nano-main-router.
     const common = readFileSync(
-      path.join(repoRoot, "plugin", "skill-data", "nano-common-router", "SKILL.md"), "utf8");
+      path.join(repoRoot, "easyclaw", "assets", "skill-data", "nano-common-router", "SKILL.md"), "utf8");
     expect(common).not.toContain("`agent-router`");
     expect(common).toContain("only main does that");
 
@@ -113,13 +115,13 @@ describe("agent skill family", () => {
 
   it("makes the sandbox explanation universal, with the authority boundary stated", () => {
     const explain = readFileSync(
-      path.join(repoRoot, "plugin", "skills", "agent-sandboxed-explain", "SKILL.md"), "utf8");
+      path.join(repoRoot, "easyclaw", "assets", "skills", "agent-sandboxed-explain", "SKILL.md"), "utf8");
     expect(explain).toContain("name: agent-sandboxed-explain");
     // Universal + searchable: no child-only frontmatter.
     expect(explain).not.toContain("disable-model-invocation");
     expect(explain).not.toContain("parent:");
     expect(explain).toMatch(/Only main can create/i);
-    expect(existsSync(path.join(repoRoot, "plugin", "skill-data", "sandboxed-agent-explain"))).toBe(false);
+    expect(existsSync(path.join(repoRoot, "easyclaw", "assets", "skill-data", "sandboxed-agent-explain"))).toBe(false);
   });
 
   it("names only channel-connect skills that exist", () => {
@@ -127,8 +129,8 @@ describe("agent skill family", () => {
     // and the agent improvises the config by hand. telegram-connect was
     // referenced from four skills while not existing at all.
     const skillRoots = [
-      path.join(repoRoot, "plugin", "skills"),
-      path.join(repoRoot, "plugin", "skill-data"),
+      path.join(repoRoot, "easyclaw", "assets", "skills"),
+      path.join(repoRoot, "easyclaw", "assets", "skill-data"),
       mainSkills,
     ];
     const exists = (name: string) =>
@@ -157,7 +159,7 @@ describe("agent skill family", () => {
 
   it("leaves no dangling references to the retired names anywhere in the skill tree", () => {
     const roots = ["skills", "skills-agent", "skill-data"].map((d) =>
-      path.join(repoRoot, "plugin", d));
+      path.join(repoRoot, "easyclaw", "assets", d));
     const offenders: string[] = [];
     const walk = (dir: string) => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {

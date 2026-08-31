@@ -104,6 +104,29 @@ easyclaw/vendor/
 !easyclaw/assets/avatars/
 !easyclaw/assets/avatars/**
 
+# The bundled content (ruling R4): shipped skills, skill trees, the agent
+# template gallery, docs, flow backbones and catalogue, and the release notes.
+# The final image copies /app/assets from the build stage, so the build
+# context needs the whole content tree; the skills-index.json the build bakes
+# is generated, not in the context. Same last-rule-wins placement as the
+# avatars above so pack media survives the media excludes.
+!easyclaw/assets/skills/
+!easyclaw/assets/skills/**
+!easyclaw/assets/skills-agent/
+!easyclaw/assets/skills-agent/**
+!easyclaw/assets/skill-data/
+!easyclaw/assets/skill-data/**
+!easyclaw/assets/templates/
+!easyclaw/assets/templates/**
+!easyclaw/assets/docs/
+!easyclaw/assets/docs/**
+!easyclaw/assets/flow-backbones/
+!easyclaw/assets/flow-backbones/**
+!easyclaw/assets/flow-catalogue/
+!easyclaw/assets/flow-catalogue/**
+!easyclaw/assets/version-updates/
+!easyclaw/assets/version-updates/**
+
 # node_modules is reinstalled inside the image, so a vendored copy is never
 # needed in the build context -- and some vendored ones carry broken pnpm
 # `file:` symlinks that buildkit rejects ("invalid file request").

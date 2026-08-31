@@ -1,15 +1,12 @@
 /**
  * Where the bundled agent template gallery is.
  *
- * The gallery is CONTENT and content ships with the plugin, so it is not under
- * the state dir or the config home the way the rest of `paths.ts` is. It sits
- * wherever this installation put the plugin, and that is three different places:
- *
- * - **the image**, which copies the plugin next to the gateway
- *   (`<gateway package root>/team-orchestration/templates`);
- * - **a bare-metal install**, which unpacks it under the config home
- *   (`<config home>/extensions/team-orchestration/templates`);
- * - **a source checkout**, where it is the repo's own `plugin/templates`.
+ * The gallery is CONTENT and content ships as gateway assets (ruling R4), so
+ * it is not under the state dir or the config home the way the rest of
+ * `paths.ts` is: it is `<gateway package root>/assets/templates` in every
+ * layout -- the repo's `easyclaw/assets/templates` in a source checkout,
+ * `/app/assets/templates` in the image, the installed package's `assets/`
+ * on bare metal.
  *
  * WHY THIS IS NOT ADJACENCY. The loader used to find the gallery with
  * `import.meta.url` plus `..`, which works only while the loader lives inside
@@ -21,39 +18,32 @@
  * problem for extensions; this is that fact for templates, in the one place
  * layout facts live.
  *
- * A source checkout is preferred over an installed copy when we are in one,
- * mirroring `plugins/bundled-dir.ts`: a developer running from source means the
- * repo's templates, not whatever an unrelated local install happens to hold.
- *
- * The three-layout answer itself is `bundled-plugin-dir.ts`, extracted when
- * chunk 20 needed the same one for the plugin's `skills/` directory. This is
- * the templates-shaped face of it and answers exactly as it did.
+ * The layout answer itself is `bundled-content-dir.ts`, extracted when chunk
+ * 20 needed the same one for the shipped `skills/` directory and collapsed to
+ * one rung by ruling R4. This is the templates-shaped face of it.
  */
 
 import {
-  BUNDLED_PLUGIN_ID,
-  easyBundledPluginDirCandidates,
-  resolveEasyBundledPluginDir,
-} from "./bundled-plugin-dir.js";
+  easyBundledContentDirCandidates,
+  resolveEasyBundledContentDir,
+} from "./bundled-content-dir.js";
 
 type Env = NodeJS.ProcessEnv;
 
-/** The plugin that ships the gallery. Its id is the loader's, not a new fact. */
-export const BUNDLED_TEMPLATES_PLUGIN_ID = BUNDLED_PLUGIN_ID;
 export const BUNDLED_TEMPLATES_DIRNAME = "templates";
 
 /**
- * The candidate gallery directories for a given gateway package root, in
- * preference order. Pure: it reads the filesystem only to tell a source
- * checkout from an installed package, and never to choose between installs.
+ * The candidate gallery directories for a given gateway package root -- one
+ * per layout the content fact knows, which since ruling R4 is one:
+ * `<package root>/assets/templates`.
  *
- * Exported so the three layouts can be pinned without a real install of each.
+ * Exported so the layout can be pinned without a real install.
  */
 export function easyBundledTemplatesDirCandidates(
   packageRoot: string | null,
   env: Env = process.env,
 ): string[] {
-  return easyBundledPluginDirCandidates(packageRoot, BUNDLED_TEMPLATES_DIRNAME, env);
+  return easyBundledContentDirCandidates(packageRoot, BUNDLED_TEMPLATES_DIRNAME, env);
 }
 
 /**
@@ -65,5 +55,5 @@ export function easyBundledTemplatesDirCandidates(
  * rather than becoming an exception at a new layer.
  */
 export function resolveEasyBundledTemplatesDir(env: Env = process.env): string {
-  return resolveEasyBundledPluginDir(BUNDLED_TEMPLATES_DIRNAME, env);
+  return resolveEasyBundledContentDir(BUNDLED_TEMPLATES_DIRNAME, env);
 }

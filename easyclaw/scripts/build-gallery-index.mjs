@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Pre-build the agent gallery index at `plugin/templates/gallery-index.json`.
+ * Pre-build the agent gallery index at `easyclaw/assets/templates/packs/_gallery-index.json`.
  *
  * The gallery is read-only at runtime (bundled packs don't change between
  * plugin releases), so scanning every pack directory -- reading template.yaml,
@@ -33,19 +33,16 @@ import { createRequire } from "module";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // A GATEWAY build step since plugin-migration chunk 23 (verify-61 item 2): the
 // registry and the truncation helper it bundles are the gateway's own sources,
-// package-internal from here. The one remaining cross-package reach is the
-// CONTENT -- `plugin/templates/` stays with the plugin until ruling R4 moves
-// it to `easyclaw/assets/` at the end of the migration, and this script
-// follows the committed index wherever the packs live. The plugin's builds no
-// longer run this: the output is committed, so the image never needs it.
+// and since ruling R4 the CONTENT is too -- the gallery packs live at
+// `easyclaw/assets/templates/`, so nothing here reaches outside the package.
+// The output is committed, so the image never needs to run this.
 const easyclawRoot = path.resolve(__dirname, "..");
-const pluginRoot = path.resolve(easyclawRoot, "..", "plugin");
 const registrySrc = path.join(easyclawRoot, "src", "agents", "template-registry.ts");
 // Output override, for the test that proves the build cannot pick up a
 // developer's own templates. Nothing in the product sets it.
 const outputPath =
   process.env.AGENCY_GALLERY_INDEX_OUT ||
-  path.join(pluginRoot, "templates", "packs", "_gallery-index.json");
+  path.join(easyclawRoot, "assets", "templates", "packs", "_gallery-index.json");
 
 // ---------------------------------------------------------------------------
 // 1. Bundle template-registry.ts into a temporary ESM module so we can run
@@ -93,7 +90,7 @@ const stubEasyPathsPlugin = {
         };
       `,
       loader: "js",
-      resolveDir: pluginRoot,
+      resolveDir: easyclawRoot,
     }));
   },
 };
@@ -149,7 +146,7 @@ const registry = require(tmpFile);
 // own templates points it at a fixture instead. This is also what keeps the
 // registry off the canon resolver here -- the index being built is THIS
 // plugin's, not whichever one this machine has installed.
-process.env.AGENCY_BUNDLED_TEMPLATES_DIR ??= path.join(pluginRoot, "templates");
+process.env.AGENCY_BUNDLED_TEMPLATES_DIR ??= path.join(easyclawRoot, "assets", "templates");
 
 const templates = await registry.loadTemplates();
 const summaries = templates
@@ -171,4 +168,4 @@ await fs.unlink(tmpFile).catch(() => {});
 
 const sizeKb = (JSON.stringify(summaries).length / 1024).toFixed(1);
 console.log(`Gallery index built: ${summaries.length} bundled templates`);
-console.log(`  JSON (UI tiles + template search) -> ${path.relative(pluginRoot, outputPath)}  (${sizeKb} KB)`);
+console.log(`  JSON (UI tiles + template search) -> ${path.relative(easyclawRoot, outputPath)}  (${sizeKb} KB)`);

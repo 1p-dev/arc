@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * Pre-build the bundled-skill index at `plugin/skills-index.json`.
+ * Pre-build the bundled-skill index at `easyclaw/assets/skills-index.json`.
  *
  * Our bundled skills are static between releases, yet boot used to walk the
- * whole tree (`plugin/skills/`, `plugin/skill-data/`, `plugin/skills-agent/<role>/`)
+ * whole tree (the bundled `skills/`, `skill-data/`, `skills-agent/<role>/` asset trees)
  * and frontmatter-parse every SKILL.md on every run. This emits the metadata
  * once at build time so the runtime (`skills-sync.ts discoverSkills`) can read a
  * single JSON file instead of re-parsing ~270 files. It also gives the prune
@@ -13,8 +13,8 @@
  * Each entry carries an md5 of its SKILL.md so the sync can skip reading source
  * content on a warm boot (target md5 == index md5 -> no work).
  *
- * Usage:  node plugin/scripts/build-skills-index.mjs
- * Called automatically as a prebuild step by `npm run build` (via build.mjs).
+ * Usage:  node easyclaw/scripts/build-skills-index.mjs
+ * A step of the gateway build chains (`pnpm build` / `pnpm build:docker`).
  *
  * Workspace skills and the instance custom-skills dir are NOT indexed here --
  * they are dynamic and stay live-scanned at runtime. This index is bundled-only.
@@ -24,9 +24,12 @@ import * as crypto from "crypto";
 import * as path from "path";
 import { fileURLToPath } from "url";
 
+// A gateway build step since ruling R4: the skill content ships as gateway
+// assets, and the index is written beside it so every layout reads
+// `<package root>/assets/skills-index.json`.
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const pluginRoot = path.resolve(__dirname, "..");
-const outputPath = path.join(pluginRoot, "skills-index.json");
+const contentRoot = path.resolve(__dirname, "..", "assets");
+const outputPath = path.join(contentRoot, "skills-index.json");
 
 // Mirror of ROLE_SKILL_DIRS in src/skills-sync.ts. Keep in sync.
 const ROLES = ["main", "worker", "coordinator", "sandbox"];
@@ -71,8 +74,8 @@ const RETIRED_UNIVERSAL = [
   "work-router",              // -> child behind nano-common-router (execution-shape detail, 2026-07-29)
 ];
 
-// Retired ROLE skills -- names the plugin USED to bundle under
-// plugin/skills-agent/<role>/ (synced to ~/.openclaw/skills-<role>/) and has
+// Retired ROLE skills -- names the bundle USED to carry under
+// skills-agent/<role>/ (synced to ~/.openclaw/skills-<role>/) and has
 // since renamed or removed. The boot prune removes ONLY these exact names from
 // the role dirs (a NARROW, list-based prune -- never a full-set sweep). Add the
 // OLD name here when you rename/remove one of OUR role skills, e.g. the pending
@@ -152,20 +155,20 @@ async function indexEntry(name, kind, role, dir) {
 const skills = [];
 
 // Universal (skip generated catalogue + README).
-for (const name of await readDirs(path.join(pluginRoot, "skills"))) {
+for (const name of await readDirs(path.join(contentRoot, "skills"))) {
   if (name === "skill-catalogue" || name.startsWith("skill-catalogue-")) continue;
-  const e = await indexEntry(name, "universal", null, path.join(pluginRoot, "skills"));
+  const e = await indexEntry(name, "universal", null, path.join(contentRoot, "skills"));
   if (e) skills.push(e);
 }
 // Children.
-for (const name of await readDirs(path.join(pluginRoot, "skill-data"))) {
-  const e = await indexEntry(name, "child", null, path.join(pluginRoot, "skill-data"));
+for (const name of await readDirs(path.join(contentRoot, "skill-data"))) {
+  const e = await indexEntry(name, "child", null, path.join(contentRoot, "skill-data"));
   if (e) skills.push(e);
 }
 // Role-scoped.
 for (const role of ROLES) {
-  for (const name of await readDirs(path.join(pluginRoot, "skills-agent", role))) {
-    const e = await indexEntry(name, "role", role, path.join(pluginRoot, "skills-agent", role));
+  for (const name of await readDirs(path.join(contentRoot, "skills-agent", role))) {
+    const e = await indexEntry(name, "role", role, path.join(contentRoot, "skills-agent", role));
     if (e) skills.push(e);
   }
 }
@@ -177,5 +180,5 @@ await fs.writeFile(outputPath, JSON.stringify(index, null, 2) + "\n", "utf8");
 
 const counts = skills.reduce((m, s) => ((m[s.kind] = (m[s.kind] || 0) + 1), m), {});
 const sizeKb = (JSON.stringify(index).length / 1024).toFixed(1);
-console.log(`Skills index built: ${skills.length} bundled skills -> ${path.relative(pluginRoot, outputPath)} (${sizeKb} KB)`);
+console.log(`Skills index built: ${skills.length} bundled skills -> ${path.relative(contentRoot, outputPath)} (${sizeKb} KB)`);
 console.log(`  universal=${counts.universal || 0} child=${counts.child || 0} role=${counts.role || 0}`);

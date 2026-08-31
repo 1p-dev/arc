@@ -170,9 +170,10 @@ add_lane ui-build            ui                   "npm run build" no-counts
 # state where build, tests and typechecks were all green and the thing the
 # operator runs did not start. This boots it and fetches one real route.
 add_lane ui-dev-boot         ui                   "node ../scripts/dev-server-boot-check.mjs" no-counts
-add_lane plugin-build        plugin               "npm run build" no-counts
+# The plugin lanes (plugin-build, plugin, tc-plugin) retired with THE FLIP
+# (chunk 23): no bundle, no sources, no tsconfig -- plugin/ holds only the
+# container pre-flight scripts, which tests-unit covers.
 add_lane ui                  ui                   "npm test"
-add_lane plugin              plugin               "npm test"
 add_lane tests-unit          tests                "npm run test:unit"
 add_lane search-indexer      services/search-indexer "npm test"
 if [ "$WITH_E2E" = "1" ]; then
@@ -186,7 +187,6 @@ TYPECHECKS=()
 add_tc() { TYPECHECKS+=("$1"$'\t'"$2"$'\t'"$3"); }
 add_tc tc-easyclaw     easyclaw             "pnpm tsgo"
 add_tc tc-ui           ui                   "npm run typecheck"
-add_tc tc-plugin       plugin               "npm run typecheck"
 add_tc tc-tests        tests                "npm run typecheck"
 add_tc tc-searchidx    services/search-indexer "npm run typecheck"
 

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 const root = join(__dirname, "../..");
 const read = (p: string): string => readFileSync(join(root, p), "utf-8");
 
-// This file used to read `plugin/skills-agent/main/create-agent/SKILL.md` and
+// This file used to read `easyclaw/assets/skills-agent/main/create-agent/SKILL.md` and
 // require five guidance strings in it. That contract is retired:
 //
 //   * 630c17954 SPLIT create-agent into three per-fork skills (agent-create,
@@ -29,7 +29,7 @@ const read = (p: string): string => readFileSync(join(root, p), "utf-8");
 // would have left the rule with a loading guard and no content guard at all.
 describe("agent creation guidance", () => {
   it("keeps the secrets boundary in the nano layer, not in prose that can drift", () => {
-    const nano = read("plugin/skill-data/nano-agent-security/SKILL.md");
+    const nano = read("easyclaw/assets/skill-data/nano-agent-security/SKILL.md");
 
     // The invariants an agent must not lose. Phrased as the skill phrases them.
     expect(nano).toContain("Vault refs are handles, not values");
@@ -39,7 +39,7 @@ describe("agent creation guidance", () => {
   });
 
   it("still makes the Project explicit in the bundled forge flow", () => {
-    const forge = read("plugin/skills-agent/main/forge/SKILL.md");
+    const forge = read("easyclaw/assets/skills-agent/main/forge/SKILL.md");
 
     expect(forge).toContain("`project_current({})`");
     expect(forge).toContain("project_id");
@@ -48,7 +48,7 @@ describe("agent creation guidance", () => {
   });
 
   it("still asks about shared context and credentials in the bundled setup", () => {
-    const forge = read("plugin/skills-agent/main/forge/SKILL.md");
+    const forge = read("easyclaw/assets/skills-agent/main/forge/SKILL.md");
 
     expect(forge).toContain("shared Workspaces");
     expect(forge).toContain("Memory Spaces");

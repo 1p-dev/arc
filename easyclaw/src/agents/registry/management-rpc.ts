@@ -15,7 +15,7 @@ import * as nodePath from "path";
 import { resolveEasyConfigPath, resolveEasyWorkspacesDir } from "../../canon/paths.js";
 
 import { registerAgentToolsRpc } from "../tools/rpc.js";
-import { resolveEasyBundledPluginDir } from "../../canon/bundled-plugin-dir.js";
+import { resolveEasyBundledContentDir } from "../../canon/bundled-content-dir.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { createAgentFromSpec } from "../forge/create-agent-from-spec.js";
 import { refreshSkillIndex } from "../skills/sync.js";
@@ -645,7 +645,7 @@ export function buildAgentManagementHandlers(
       ((spec, ctx) =>
         createAgentFromSpec(spec, {
           ...ctx,
-          refreshSkillIndex: (log) => refreshSkillIndex(log, [resolveEasyBundledPluginDir("")]),
+          refreshSkillIndex: (log) => refreshSkillIndex(log, [resolveEasyBundledContentDir("")]),
         })),
   });
   return handlers as GatewayRequestHandlers;

@@ -449,7 +449,7 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
     api.registerTool((_ctx: any) => createSessionsRestoreFromArchiveTool());
     api.registerTool((_ctx: any) => createSessionsFindResetStubsTool());
     // Read-only view of the gateway's in-flight run set (gateway-restart
-    // detection). See plugin/skills/troubleshooting + skill-data/active-runs.
+    // detection). See easyclaw/assets/skills/troubleshooting + skill-data/active-runs.
     api.registerTool((_ctx: any) => createActiveRunsTool());
     // Read-only view of the subagent run registry -- surfaces never-ended
     // descendant orphans that wedge cron/announce finalisers (see the

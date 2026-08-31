@@ -120,7 +120,7 @@ import { createWorkspaceCreateTool } from "../../workspaces/create-tool.js";
 import { ensureAgentWorkspaces } from "../../workspaces/manager.js";
 import { createWorkspaceDeleteFileTool, createWorkspaceDeleteTool, createWorkspaceEditFileTool, createWorkspaceGetTool, createWorkspaceListFilesTool, createWorkspaceListTool, createWorkspaceMoveFileTool, createWorkspacePreviewTool, createWorkspaceReadFileTool, createWorkspaceSearchTool, createWorkspaceShowTool, createWorkspaceUpdateTool, createWorkspaceWriteFileTool } from "../../workspaces/tools.js";
 
-import { resolveEasyBundledPluginDir } from "../../canon/bundled-plugin-dir.js";
+import { resolveEasyBundledContentDir } from "../../canon/bundled-content-dir.js";
 import { refreshSkillIndex as refreshSkillIndexWithRoots } from "../skills/sync.js";
 import { createToolsSearchTool } from "./tools-search.js";
 import { createToolsListTool } from "./tools-list.js";
@@ -128,7 +128,7 @@ import { createToolsManageTool } from "./tools-manage.js";
 import { createSkillsRefreshTool } from "./skills-refresh.js";
 // The canon's bundled-content root (the chunk 23 roots step): the same answer
 // the plugin's skills-sync shim gives.
-const bundledRoots = () => [resolveEasyBundledPluginDir("")];
+const bundledRoots = () => [resolveEasyBundledContentDir("")];
 const refreshSkillIndex = (log: { info: (msg: string) => void; warn: (msg: string) => void }) =>
   refreshSkillIndexWithRoots(log, bundledRoots());
 // The operator's right-panel tools were written inside workspaces/tools.ts and

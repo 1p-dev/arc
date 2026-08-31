@@ -44,7 +44,7 @@ export type AgentProfile = {
 /**
  * Default profile data for the four core agents a fresh install ships with.
  * Specialist profiles (coder / researcher / designer / writer / sysadmin /
- * debugger) moved to template packs under `plugin/templates/packs/<id>/`
+ * debugger) moved to template packs under `easyclaw/assets/templates/packs/<id>/`
  * post-Forge-redesign -- operators pick them up from the gallery on demand.
  *
  * Legacy installs that already provisioned those specialists keep working

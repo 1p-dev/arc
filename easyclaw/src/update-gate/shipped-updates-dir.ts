@@ -15,25 +15,25 @@
  */
 
 import {
-  easyBundledPluginDirCandidates,
-  resolveEasyBundledPluginDir,
-} from "../canon/bundled-plugin-dir.js";
+  easyBundledContentDirCandidates,
+  resolveEasyBundledContentDir,
+} from "../canon/bundled-content-dir.js";
 import { VERSION_UPDATES_DIRNAME } from "./shipped-notes.js";
 
 type Env = NodeJS.ProcessEnv;
 
 /**
- * The candidate release-notes directories for a given gateway package root,
- * in preference order: the repo's `plugin/version-updates` in a source
- * checkout, the image's copy beside the gateway, the bare-metal extension
- * directory. Exported so the layouts can be pinned without a real install of
- * each.
+ * The candidate release-notes directories for a given gateway package root.
+ * One per layout the content fact knows, which since ruling R4 is one:
+ * `<package root>/assets/version-updates` (the former `ops/updates`, shipped
+ * as a gateway asset). Exported so the layout can be pinned without a real
+ * install.
  */
 export function easyShippedUpdatesDirCandidates(
   packageRoot: string | null,
   env: Env = process.env,
 ): string[] {
-  return easyBundledPluginDirCandidates(packageRoot, VERSION_UPDATES_DIRNAME, env);
+  return easyBundledContentDirCandidates(packageRoot, VERSION_UPDATES_DIRNAME, env);
 }
 
 /**
@@ -42,5 +42,5 @@ export function easyShippedUpdatesDirCandidates(
  * logs) rather than becoming an exception at a new layer.
  */
 export function resolveEasyShippedUpdatesDir(env: Env = process.env): string {
-  return resolveEasyBundledPluginDir(VERSION_UPDATES_DIRNAME, env);
+  return resolveEasyBundledContentDir(VERSION_UPDATES_DIRNAME, env);
 }

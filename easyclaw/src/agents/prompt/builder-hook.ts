@@ -179,7 +179,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
 
     // Channel-specific guidance is auto-force-loaded as a `channel-<name>`
     // skill inside the skillPreload block below (see SKILL.md files at
-    // plugin/skills/channel-{webchat,voice,telegram,...}). The standing
+    // easyclaw/assets/skills/channel-{webchat,voice,telegram,...}). The standing
     // `[Active surfaces: ...]` line keeps the model aware of every surface
     // attached to this session -- birth channel plus dynamic viewers (voice
     // call, web UI viewer, site-assist panel). It changes only on

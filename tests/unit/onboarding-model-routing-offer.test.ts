@@ -8,7 +8,7 @@ const bootstrap = readFileSync(
   "utf-8",
 );
 const firstRunGuide = readFileSync(
-  join(__dirname, "../../plugin/skill-data/first-run-guide/SKILL.md"),
+  join(__dirname, "../../easyclaw/assets/skill-data/first-run-guide/SKILL.md"),
   "utf-8",
 );
 const finishSection = bootstrap.split("## Stage 2: save and open the full site")[1] ?? "";

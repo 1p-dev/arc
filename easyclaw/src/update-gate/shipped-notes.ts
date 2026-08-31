@@ -2,12 +2,11 @@
  * Update gate: the shipped release notes the walkthrough reads.
  *
  * WHY THE DIRECTORY IS AN ARGUMENT. The notes are content, and content ships
- * with the plugin bundle: the image copies them next to that bundle
- * (`/app/team-orchestration/version-updates`), and bare metal puts them under
- * `~/.openclaw/extensions/team-orchestration/`. The old implementation found
- * them by ADJACENCY -- `import.meta.url` plus `..` -- which quietly depended on
- * this module living inside that bundle. Compiled into the gateway (which lives
- * at `/app`) the same trick resolves a directory no tenant has.
+ * as gateway assets since ruling R4 (`<package root>/assets/version-updates`,
+ * see `shipped-updates-dir.ts`). The old implementation found them by
+ * ADJACENCY -- `import.meta.url` plus `..` -- which quietly depended on the
+ * module living inside the plugin bundle. Compiled into the gateway the same
+ * trick resolves a directory no tenant has.
  *
  * That failure is silent, which is what makes it dangerous: a missing directory
  * is legitimately "no pending updates" (some installs ship no notes), so the

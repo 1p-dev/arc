@@ -3,7 +3,7 @@
  * body that wins for a resolution context, and expose the full override chain.
  *
  * Precedence (highest first), matching the shipped behavior the plugin
- * implemented and plugin/docs/skills.md documents:
+ * implemented and easyclaw/assets/docs/skills.md documents:
  *   project > workspace (own agent only) > role > custom > bundled > child
  *
  * Pure by contract: no I/O, no clock -- unit-testable with plain objects.

@@ -6,8 +6,8 @@
  */
 
 import { createSkillsRefreshTool as createWithRoots } from "../../agents/skills/tools/refresh.js";
-import { resolveEasyBundledPluginDir } from "../../canon/bundled-plugin-dir.js";
-const bundledRoots = () => [resolveEasyBundledPluginDir("")];
+import { resolveEasyBundledContentDir } from "../../canon/bundled-content-dir.js";
+const bundledRoots = () => [resolveEasyBundledContentDir("")];
 
 export function createSkillsRefreshTool(
   log: { info: (msg: string) => void; warn: (msg: string) => void },

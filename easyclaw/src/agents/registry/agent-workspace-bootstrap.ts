@@ -226,7 +226,7 @@ export async function bootstrapAgentWorkspace(params: {
   // one up — that triggers the `memory-system` create flow, which produces a
   // proper registered memory system (Memories page + access.json + sleep
   // scheduler) rather than a half-bootstrapped engram folder. See
-  // create-agent skill Step 5.5 and plugin/skills/memory-system/SKILL.md.
+  // create-agent skill Step 5.5 and easyclaw/assets/skills/memory-system/SKILL.md.
 
   // Seed prompt-config.json with role defaults, checking which files exist (seed-once)
   const roleHint: AgentRoleHint = role === "coordinator" ? "coordinator" : "worker";

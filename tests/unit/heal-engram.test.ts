@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 function readSkill(relativePath: string): string {
-  return readFileSync(resolve(process.cwd(), "../plugin", relativePath), "utf8");
+  return readFileSync(resolve(process.cwd(), "../easyclaw/assets", relativePath), "utf8");
 }
 
 describe("heal-engram routing and authority", () => {

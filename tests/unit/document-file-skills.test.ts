@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const root = join(__dirname, "../..");
-const indexBuilder = readFileSync(join(root, "plugin/scripts/build-skills-index.mjs"), "utf8");
+const indexBuilder = readFileSync(join(root, "easyclaw/scripts/build-skills-index.mjs"), "utf8");
 
 const children = [
   "document-design",
@@ -21,25 +21,25 @@ const children = [
 
 describe("PDF and presentation skill graph", () => {
   it("exposes only the format routers to skill search", () => {
-    expect(existsSync(join(root, "plugin/skills/pdf/SKILL.md"))).toBe(true);
-    expect(existsSync(join(root, "plugin/skills/presentations/SKILL.md"))).toBe(true);
+    expect(existsSync(join(root, "easyclaw/assets/skills/pdf/SKILL.md"))).toBe(true);
+    expect(existsSync(join(root, "easyclaw/assets/skills/presentations/SKILL.md"))).toBe(true);
     for (const name of children) {
-      expect(existsSync(join(root, "plugin/skill-data", name, "SKILL.md")), name).toBe(true);
-      expect(existsSync(join(root, "plugin/skills", name, "SKILL.md")), name).toBe(false);
+      expect(existsSync(join(root, "easyclaw/assets/skill-data", name, "SKILL.md")), name).toBe(true);
+      expect(existsSync(join(root, "easyclaw/assets/skills", name, "SKILL.md")), name).toBe(false);
     }
   });
 
   it("retires global leaves that would shadow hidden children", () => {
     for (const name of ["markitdown", "pandoc", "nano-pdf", "pitch-deck-writing"]) {
       expect(indexBuilder).toContain(`"${name}"`);
-      expect(existsSync(join(root, "plugin/skills", name, "SKILL.md"))).toBe(false);
+      expect(existsSync(join(root, "easyclaw/assets/skills", name, "SKILL.md"))).toBe(false);
     }
   });
 
   it("keeps design customer-led and requires render-led QA", () => {
-    const design = readFileSync(join(root, "plugin/skill-data/document-design/SKILL.md"), "utf8");
-    const pdf = readFileSync(join(root, "plugin/skills/pdf/SKILL.md"), "utf8");
-    const presentations = readFileSync(join(root, "plugin/skills/presentations/SKILL.md"), "utf8");
+    const design = readFileSync(join(root, "easyclaw/assets/skill-data/document-design/SKILL.md"), "utf8");
+    const pdf = readFileSync(join(root, "easyclaw/assets/skills/pdf/SKILL.md"), "utf8");
+    const presentations = readFileSync(join(root, "easyclaw/assets/skills/presentations/SKILL.md"), "utf8");
     expect(design).toContain("EasyOne and Easy UI styling are not defaults");
     expect(design).toContain(
       "Supplied template, brand guide, existing file, assets, and reference examples",

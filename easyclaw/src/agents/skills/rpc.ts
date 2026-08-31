@@ -1,4 +1,4 @@
-import { resolveEasyBundledPluginDir } from "../../canon/bundled-plugin-dir.js";
+import { resolveEasyBundledContentDir } from "../../canon/bundled-content-dir.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { GatewayRequestHandlers } from "../../gateway/server-methods/types.js";
 import { resolveAgentWorkspaceDir } from "../registry/agent-workspace.js";
@@ -481,7 +481,7 @@ export function buildSkillsHandlers(deps: Partial<SkillsRpcDeps> = {}): GatewayR
     },
     {
       resolveAgentWorkspaceDir: deps.resolveAgentWorkspaceDir ?? resolveAgentWorkspaceDir,
-      bundledRoots: deps.bundledRoots ?? (() => [resolveEasyBundledPluginDir("")]),
+      bundledRoots: deps.bundledRoots ?? (() => [resolveEasyBundledContentDir("")]),
       log: deps.log ?? createSubsystemLogger("skills-rpc"),
     },
   );

@@ -67,7 +67,7 @@ try {
 // them to easyclaw/assets at the end of the migration; this reach follows the
 // committed packs wherever they live. Absent packs (a gateway-only checkout)
 // simply exclude nothing.
-const packsDir = path.join(repoRoot, "plugin", "templates", "packs");
+const packsDir = path.join(easyclawRoot, "assets", "templates", "packs");
 const reservedHashes = new Set();
 if (existsSync(packsDir)) {
   for (const id of readdirSync(packsDir)) {

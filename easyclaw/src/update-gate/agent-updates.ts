@@ -23,7 +23,7 @@
 
 import * as fs from "fs/promises";
 import * as path from "path";
-import { resolveEasyBundledPluginDir } from "../canon/bundled-plugin-dir.js";
+import { resolveEasyBundledContentDir } from "../canon/bundled-content-dir.js";
 import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
@@ -84,7 +84,7 @@ export const AGENT_UPDATES_DIRNAME = "updates";
  * tenant has once the module lives in the gateway.
  */
 function defaultUpdatesDir(): string {
-  return resolveEasyBundledPluginDir(AGENT_UPDATES_DIRNAME);
+  return resolveEasyBundledContentDir(AGENT_UPDATES_DIRNAME);
 }
 
 function updatesDir(): string {

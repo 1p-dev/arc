@@ -6,7 +6,7 @@ import type { ParsedFlow, LintResult, LintOptions } from "./types.js";
 import { pass2LintSkillCandidates } from "../runtime/shipped-paths.js";
 
 // The system prompt for pass 2 lives in the `flowdown-lint` skill at
-// plugin/skill-data/flowdown-lint/SKILL.md. The body of that file (with
+// easyclaw/assets/skill-data/flowdown-lint/SKILL.md. The body of that file (with
 // frontmatter stripped) IS the prompt. Loading from disk means:
 //   - the prompt is editable without recompiling the linter
 //   - authoring agents can `skills_load({names:["flowdown-lint"]})` to
@@ -16,7 +16,7 @@ import { pass2LintSkillCandidates } from "../runtime/shipped-paths.js";
 // Resolution order:
 //   1. process.env.FLOWDOWN_LINT_PROMPT_PATH (explicit override)
 //   2. Plugin bundle sibling: <plugin>/dist/../skill-data/... (deployed gateway)
-//   3. Same-tree sibling: <repo>/flowdown/lib/../../plugin/skill-data/... (repo)
+//   3. Same-tree sibling: <repo>/flowdown/lib/../../easyclaw/assets/skill-data/... (repo)
 //   4. Runtime sibling: <plugin>/flowdown/runtime/lib/../../../skill-data/... (CLI deploy)
 //
 // No inline fallback: a hardcoded copy here would silently drift from
@@ -73,7 +73,7 @@ function buildMisconfigPrompt(triedPaths: string[]): string {
     `## Self-repair: try to find and place the missing file`,
     ``,
     `The canonical file DOES exist somewhere — it ships with the`,
-    `agency-agent codebase at \`plugin/skill-data/flowdown-lint/SKILL.md\`.`,
+    `agency-agent codebase at \`easyclaw/assets/skill-data/flowdown-lint/SKILL.md\`.`,
     `If you have shell / file-read / file-write tools available, try this`,
     `order BEFORE giving up:`,
     ``,
@@ -106,7 +106,7 @@ function buildMisconfigPrompt(triedPaths: string[]): string {
     ``,
     `If you took NO action, respond with EXACTLY one line:`,
     ``,
-    `  FAIL Z1: flowdown-lint skill SKILL.md not found at any candidate path. The pass-2 linter cannot run until it is deployed. Canonical source: plugin/skill-data/flowdown-lint/SKILL.md in the agency-agent repo.`,
+    `  FAIL Z1: flowdown-lint skill SKILL.md not found at any candidate path. The pass-2 linter cannot run until it is deployed. Canonical source: easyclaw/assets/skill-data/flowdown-lint/SKILL.md in the agency-agent repo.`,
     ``,
     `If you successfully located and copied/linked the file:`,
     ``,
@@ -114,7 +114,7 @@ function buildMisconfigPrompt(triedPaths: string[]): string {
     ``,
     `If you recreated the file from training knowledge (step 4):`,
     ``,
-    `  WARN Z1: linter misconfigured — recreated SKILL.md at <path> from training-knowledge of pass-2 rules. Operator MUST review and replace with the canonical version from plugin/skill-data/flowdown-lint/SKILL.md in the agency-agent repo before trusting future lint results.`,
+    `  WARN Z1: linter misconfigured — recreated SKILL.md at <path> from training-knowledge of pass-2 rules. Operator MUST review and replace with the canonical version from easyclaw/assets/skill-data/flowdown-lint/SKILL.md in the agency-agent repo before trusting future lint results.`,
     ``,
     `Pick exactly one of the three lines. No preamble, no extra commentary.`,
   ].join("\n");

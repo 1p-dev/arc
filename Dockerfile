@@ -400,17 +400,22 @@ COPY --from=runtime-assets --chown=node:node /app/node_modules ./node_modules
 COPY --from=runtime-assets --chown=node:node /app/dist ./dist
 COPY --from=runtime-assets --chown=node:node /app/package.json .
 COPY --from=runtime-assets --chown=node:node /app/openclaw.mjs .
+# Bundled content (skills, skill-data, templates, docs, flow backbones,
+# release notes) plus the skills-index.json the build chain bakes: gateway
+# assets since ruling R4. Every layout answers `<package root>/assets/<dir>`
+# (canon: easyclaw/src/canon/bundled-content-dir.ts), which here is
+# /app/assets. Copied from the build stage, not the context, so the baked
+# index rides along.
+COPY --from=runtime-assets --chown=node:node /app/assets ./assets
 RUN ln -s /app/dist/extensions /app/extensions \
     && ln -sf /app/openclaw.mjs /usr/local/bin/openclaw \
     && chmod 755 /app/openclaw.mjs
 
 ENV OPENCLAW_BUNDLED_PLUGINS_DIR=/app/dist/extensions
 
-# Plugin CONTENT (skills, skill-data, templates, flow catalogues, release
-# notes tooling). Since THE FLIP (chunk 23) nothing here is loaded as a
-# plugin -- there is no manifest -- but the canon's bundled-content root
-# (`resolveEasyBundledPluginDir`) still answers this directory in the image
-# layout, and skills-sync, the update gate and the forge read it.
+# The plugin directory's CONTENT moved to /app/assets with ruling R4 (see the
+# assets COPY above); what remains here is the pre-flight tooling: start.sh
+# runs /app/team-orchestration/scripts/docker-setup.mjs before the gateway.
 COPY --chown=node:node plugin /app/team-orchestration
 # (The flowdown compiler-library shadow copies and the plugin bundle build
 # retired with THE FLIP, chunk 23: the flipped wiring compiles inside the
@@ -418,19 +423,16 @@ COPY --chown=node:node plugin /app/team-orchestration
 # Point rule at build time. What still ships is the flowdown runtime CLI/SDK
 # used by compiled flow artifacts and providers at RUNTIME.)
 COPY --chown=node:node flowdown/runtime /app/flowdown/runtime
-# Version-tagged release notes read by the main-update skill at runtime.
-# Distinct from plugin/updates/ (the silent before_prompt_build channel).
-COPY --chown=node:node ops/updates /app/team-orchestration/version-updates
+# (The version-tagged release notes -- formerly ops/updates copied to
+# /app/team-orchestration/version-updates -- ship at /app/assets/version-updates
+# since ruling R4, riding the assets COPY above.)
 
-# Bake the bundled-skill index the sync fast-path and the stale-folder prune
-# read (skills-index.json). This used to ride inside the plugin bundle build;
-# the bundle retired with THE FLIP (chunk 23) and the index builder -- plain
-# node, no dependencies -- runs on its own. The node_modules/easy symlink
-# stays for ONE consumer: scripts/docker-setup.mjs still resolves
-# `easy/plugin-sdk/easy-filesystem-migrations` through it at container
-# pre-flight (both spellings realpath to /app, one module instance).
+# The node_modules/easy symlink stays for ONE consumer: scripts/docker-setup.mjs
+# still resolves `easy/plugin-sdk/easy-filesystem-migrations` through it at
+# container pre-flight (both spellings realpath to /app, one module instance).
+# The skills-index bake moved into the gateway build chain (pnpm build:docker,
+# ruling R4), so nothing is built here any more.
 RUN cd /app/team-orchestration \
-    && node scripts/build-skills-index.mjs \
     && mkdir -p node_modules \
     && ln -sfn /app node_modules/easy \
     && ln -sfn /app node_modules/openclaw

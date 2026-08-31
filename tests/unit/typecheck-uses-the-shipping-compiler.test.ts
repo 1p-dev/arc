@@ -25,9 +25,10 @@ import { describe, expect, it } from "vitest";
 const REPO = path.resolve(__dirname, "..", "..");
 
 /** Files that invoke a type-checker, and the commands inside them. */
+// plugin/package.json left this list with the flip retirement: no sources,
+// no tsconfig, no typecheck script.
 const SOURCES = [
   "easyclaw/package.json",
-  "plugin/package.json",
   "tests/package.json",
   "ui/package.json",
   "services/search-indexer/package.json",
@@ -83,7 +84,6 @@ describe("type-checks run typescript 7.0.2, not the tsdown preview", () => {
       ).scripts?.[name];
     expect(scriptOf("easyclaw/package.json", "tsgo")).toContain("@typescript/native/bin/tsc");
     for (const file of [
-      "plugin/package.json",
       "tests/package.json",
       "ui/package.json",
       "services/search-indexer/package.json",
@@ -99,6 +99,6 @@ describe("type-checks run typescript 7.0.2, not the tsdown preview", () => {
     // own. With its real dependencies it is 0 under both compilers.
     const baseline = readFileSync(path.join(REPO, "scripts/typecheck-baseline.txt"), "utf8");
     expect(baseline).toMatch(/All five lanes run typescript 7\.0\.2/);
-    expect(baseline).toMatch(/tc-tests=50/);
+    expect(baseline).toMatch(/tc-tests=23/);
   });
 });

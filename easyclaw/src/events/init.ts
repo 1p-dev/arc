@@ -9,7 +9,7 @@ import { createDomainEventStoreSink } from "../infra/domain-events/store.js";
 import { createWorkspaceSyncSink } from "./workspace-sync.js";
 import { emitAgentsUpdated, emitSkillsUpdated } from "../infra/domain-events/publishers.js";
 import { bootTimeSync } from "../infra/boot-profiler.js";
-import { resolveEasyBundledSkillsDir } from "../canon/bundled-plugin-dir.js";
+import { resolveEasyBundledSkillsDir } from "../canon/bundled-content-dir.js";
 import { easyConfigHomePath, resolveEasyConfigPath } from "../canon/paths.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 

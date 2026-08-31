@@ -1,6 +1,6 @@
 // Shared llm-stepped "stepper" core — the pure control-flow logic both the inline
 // `flow_step` tool (easyclaw/src/agents/tools/flowdown/flow-step.ts) and the conductor backbone
-// (plugin/flow-backbones/conductor, Phase 2) drive. Keeping it here (next to
+// (easyclaw/assets/flow-backbones/conductor, Phase 2) drive. Keeping it here (next to
 // stateMachine.ts, no plugin deps) means the inline tool and the spawned backbone
 // resolve the next step + escalation IDENTICALLY — one source of truth for "where
 // does this flow go next" and "can this step run inline?". See

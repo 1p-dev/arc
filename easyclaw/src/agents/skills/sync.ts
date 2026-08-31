@@ -6,7 +6,7 @@
  * This writes SKILL.md files if missing or outdated (content hash comparison)
  * and ensures `skills.entries.<name>.enabled: true` in openclaw.json.
  *
- * Skills are discovered automatically: any directory under plugin/skills/
+ * Skills are discovered automatically: any directory under the bundled assets/skills/
  * containing a SKILL.md file is synced. No need to register new skills
  * manually -- just drop a folder with a SKILL.md and restart.
  *
@@ -30,7 +30,7 @@
  * `searchSkills()`. The `skills_search` agent tool and `skills.search` RPC
  * both query this index.
  *
- * See plugin/skills/README.md for the full design.
+ * See assets/skills/README.md for the full design.
  */
 
 import * as fs from "node:fs/promises";
@@ -63,7 +63,7 @@ import { listSearchableProjectSkills, type SkillResolutionContext } from "./reso
 export type BundledRoots = readonly string[];
 
 /**
- * Role-specific skill source subdirectories under plugin/skills-agent/.
+ * Role-specific skill source subdirectories under the bundled assets/skills-agent/.
  * Each one syncs to ~/.openclaw/skills-<role>/ and is only visible to
  * agents of the matching role. Sandbox IS included here -- sandboxed
  * agents load their kernel (`sandbox-agent-core`) + notebook
@@ -163,20 +163,18 @@ function parseArrayField(content: string, field: string): string[] {
 
 /**
  * Resolve candidate paths for the bundled skills directory.
- * The plugin is deployed to ~/.openclaw/extensions/team-orchestration/
- * and skills live under plugin/skills/ relative to the plugin source.
- * At runtime, __dirname points to the plugin src/ dir.
  *
- * We try multiple locations to handle both dev and SCP-deployed layouts.
+ * The bundled roots come from the canon content fact (`assets/` in the
+ * gateway package since ruling R4); the old bare-metal rung
+ * (`~/.openclaw/extensions/team-orchestration/skills`) is deliberately gone --
+ * an unconverged deploy keeps husks there, and a reader that still found them
+ * would resurrect stale content silently.
  */
 export function resolveSkillsDirCandidates(bundledRoots: BundledRoots): string[] {
   return [
     // The bundle roots, in the caller's own order of preference: bundled skills
     // beat stale global copies in the synced destination.
     ...bundledRoots.map((root) => path.join(root, "skills")),
-    // Bare-metal deploy layout. Keep this before the global fallback so a
-    // stale synced copy can never shadow the freshly deployed extension skill.
-    easyConfigHomePath("extensions", "team-orchestration", "skills"),
     // Runtime user/install dir: the forge commit installs pack-bundled
     // skills here so they persist across plugin redeploys. Without this
     // candidate, discoverSkills never sees them, the search index misses
@@ -204,7 +202,7 @@ export interface DiscoveredSkill {
   parent: string | null; // non-null = child skill, excluded from search index
   sourceDir: string; // absolute path to the source skill directory
   /** Role this skill targets. `undefined` = universal (global skills/ dir).
-   *  Set for skills discovered under plugin/agent-skills/<role>/. */
+   *  Set for skills discovered under the bundled skills-agent/<role>/. */
   role?: AgentSkillRole;
 }
 
@@ -285,7 +283,7 @@ const LEGACY_OURS = new Set([
  */
 const RETIRED_ROLE_SKILLS: string[] = ["nano-main-flow", "nano-main-silent-reply"];
 
-/** Shape of plugin/skills-index.json (emitted by scripts/build-skills-index.mjs). */
+/** Shape of the bundled skills-index.json (emitted by easyclaw/scripts/build-skills-index.mjs). */
 interface BundledSkillIndex {
   version: number;
   /** Retired universal skill names to prune from ~/.openclaw/skills (emitted by build-skills-index.mjs). */
@@ -312,7 +310,9 @@ interface BundledSkillIndex {
  * authoritative source.
  */
 function bundledRootCandidates(bundledRoots: BundledRoots): string[] {
-  return [...bundledRoots, easyConfigHomePath("extensions", "team-orchestration")];
+  // The old bare-metal extension rung is gone with ruling R4 (see
+  // resolveSkillsDirCandidates): the canon-resolved roots are the whole list.
+  return [...bundledRoots];
 }
 
 /**
@@ -495,10 +495,8 @@ function resolveAgentSkillsDirCandidates(
   role: AgentSkillRole,
   bundledRoots: BundledRoots,
 ): string[] {
-  return [
-    ...bundledRoots.map((root) => path.join(root, "skills-agent", role)),
-    easyConfigHomePath("extensions", "team-orchestration", "skills-agent", role),
-  ];
+  // The bare-metal extension rung is gone with ruling R4, like the other two.
+  return [...bundledRoots.map((root) => path.join(root, "skills-agent", role))];
 }
 
 /**
@@ -529,7 +527,7 @@ async function discoverSkills(
   const skills = new Map<string, DiscoveredSkill>();
 
   // Scan EVERY candidate directory and merge results. Earlier candidates
-  // (plugin-bundled `plugin/skills/`) take precedence via `skills.has(entry)
+  // (the bundled `skills/`) take precedence via `skills.has(entry)
   // continue` below, so a user-installed skill at `~/.openclaw/skills/<slug>/`
   // only wins when no plugin-bundled version exists. The previous behaviour
   // broke out of the loop after the first populated dir, which meant the
@@ -597,7 +595,7 @@ async function discoverSkills(
     }
   }
 
-  // Discover role-specific skills from plugin/agent-skills/<role>/.
+  // Discover role-specific skills from the bundled skills-agent/<role>/.
   // Each one gets tagged with `role` so the sync writes it to
   // ~/.openclaw/skills-<role>/ and search can filter by audience.
   for (const role of ROLE_SKILL_DIRS) {

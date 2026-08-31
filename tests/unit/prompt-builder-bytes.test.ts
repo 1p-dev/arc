@@ -907,7 +907,7 @@ describe("custom mode: every section, in order, byte for byte", () => {
     // The gateway fact (ruling R2). On the image and on bare metal it is the
     // directory the plugin's own adjacency answer names, pinned per layout in
     // easyclaw/src/update-gate/shipped-updates-dir.test.ts; in a source
-    // checkout that ships no plugin/version-updates both name an absent
+    // checkout that ships no easyclaw/assets/version-updates both name an absent
     // directory, and only then can the strings differ.
     expect(state.updateGateCalls).toEqual([
       {

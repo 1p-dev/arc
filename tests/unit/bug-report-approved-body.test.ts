@@ -8,7 +8,7 @@ const repoRoot = path.resolve(import.meta.dirname, "../..");
 describe("bug-report skill", () => {
   it("keeps a body the operator wrote or approved out of the template", async () => {
     const skill = await readFile(
-      path.join(repoRoot, "plugin", "skills", "bug-report", "SKILL.md"),
+      path.join(repoRoot, "easyclaw", "assets", "skills", "bug-report", "SKILL.md"),
       "utf8",
     );
 

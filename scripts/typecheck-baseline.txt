@@ -14,7 +14,7 @@
 
 tc-easyclaw=0
 tc-ui=0
-tc-plugin=0
+# tc-plugin retired with THE FLIP (chunk 23): no plugin sources or tsconfig.
 # All five lanes run typescript 7.0.2 as of 2026-08-30; every one of them
 # borrows easyclaw's `@typescript/native` binary rather than installing a
 # second copy, which is the pattern the plugin lane already used.
@@ -96,4 +96,12 @@ tc-searchidx=0
 # The rest is listed in agency-agent#574, which also replaces the citation this
 # note used to carry: #506 is about CI test collection and never covered this
 # work.
-tc-tests=44
+# 2026-08-31: 44 -> 23, measured after the chunk-23 rider + R4 content move.
+# Sixteen of the dead-import errors (TS2307 on retired seam specifiers and the
+# type-blind TS2339s they hid in the tools-load family) went when the rider
+# repointed those suites at the gateway modules; nothing was suppressed. The
+# remaining 23 are the known debt: the session-index/compaction-report pins,
+# passthrough-reaper fixtures, tools-manage undefined-narrowing, three
+# TS7016 vendor modules without declarations, and flow-runtime-gateway's
+# source-kind pin.
+tc-tests=23
