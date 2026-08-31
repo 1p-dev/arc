@@ -42,6 +42,7 @@ import {
 } from "../../agents/providers/store.js";
 import { loadConfig } from "../../config/config.js";
 import { invalidateProviderUsageSummaryCache } from "../../infra/provider-usage.js";
+import { isCatalogueHookProviderId } from "../../plugins/catalogue-hook-providers.js";
 import { buildApiKeyCredential } from "../../plugins/provider-auth-helpers.js";
 import { resolvePluginProviders } from "../../plugins/providers.runtime.js";
 import { VAULT_CUTOVER_MARKER } from "../../vault/migration/auth-profiles.js";
@@ -886,7 +887,7 @@ export const providersHandlers: GatewayRequestHandlers = {
         // Skip the easy-models curation hooks (easy-curated-*): they register a
         // suppressBuiltInModel hook for an EXISTING provider, they are not
         // connectable provider types, so they don't belong in this catalogue.
-        if (id.startsWith("easy-curated-")) {
+        if (isCatalogueHookProviderId(id)) {
           continue;
         }
         seen.add(id);

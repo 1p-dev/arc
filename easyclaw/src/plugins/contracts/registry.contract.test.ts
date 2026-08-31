@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { resolveBundledWebSearchPluginIds } from "../bundled-web-search.js";
+import { ownsConnectableProviderType } from "../catalogue-hook-providers.js";
 import { loadPluginManifestRegistry } from "../manifest-registry.js";
 import {
   imageGenerationProviderContractRegistry,
@@ -113,11 +114,34 @@ describe("plugin contract registry", () => {
 
   it("covers every bundled provider plugin discovered from manifests", () => {
     const bundledProviderPluginIds = loadPluginManifestRegistry({})
-      .plugins.filter((plugin) => plugin.origin === "bundled" && plugin.providers.length > 0)
+      .plugins.filter(
+        (plugin) => plugin.origin === "bundled" && ownsConnectableProviderType(plugin.providers),
+      )
       .map((plugin) => plugin.id)
       .toSorted((left, right) => left.localeCompare(right));
 
     expect(providerContractPluginIds).toEqual(bundledProviderPluginIds);
+  });
+
+  // Why the filter above is not simply `providers.length > 0`: a bundled plugin
+  // that declares only curated-catalogue suppression hooks is force-added by
+  // the loader on the "declares providers" fact -- that is what lets the
+  // curated catalogues prune with no plugins.allow entry -- while owning no
+  // connectable provider type to hold to the provider contract. The gateway
+  // already skips those registrations by id in the providers catalogue RPC.
+  it("separates declaring providers from owning a connectable provider type", () => {
+    const plugins = loadPluginManifestRegistry({}).plugins;
+    const easyModels = plugins.find((plugin) => plugin.id === "easy-models");
+    expect(easyModels?.origin).toBe("bundled");
+    expect(easyModels?.providers.length).toBeGreaterThan(0);
+    expect(ownsConnectableProviderType(easyModels?.providers ?? [])).toBe(false);
+    expect(providerContractPluginIds).not.toContain("easy-models");
+
+    // Control on the same fixture: a real provider extension owns connectable
+    // types and IS covered, so the filter cannot pass by excluding everything.
+    const anthropic = plugins.find((plugin) => plugin.id === "anthropic");
+    expect(ownsConnectableProviderType(anthropic?.providers ?? [])).toBe(true);
+    expect(providerContractPluginIds).toContain("anthropic");
   });
 
   it("covers every bundled web search plugin from the shared resolver", () => {

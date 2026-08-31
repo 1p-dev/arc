@@ -1,12 +1,31 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { withBundledPluginAllowlistCompat } from "../bundled-compat.js";
 import { resolveBundledWebSearchPluginIds } from "../bundled-web-search.js";
+import { ownsConnectableProviderType } from "../catalogue-hook-providers.js";
 import { loadPluginManifestRegistry } from "../manifest-registry.js";
 import { __testing as providerTesting } from "../providers.js";
 import { providerContractCompatPluginIds, webSearchProviderContractRegistry } from "./registry.js";
 import { uniqueSortedStrings } from "./testkit.js";
 
+// The provider CONTRACT registry holds plugins that own a connectable provider
+// type. A bundled plugin whose manifest declares only curated-catalogue
+// suppression hooks (easy-models) is force-added by the loader on the
+// "declares providers" fact and belongs in the compat allow-list below, but it
+// owns no provider to hold to the contract -- see catalogue-hook-providers.ts.
 function resolveBundledManifestProviderPluginIds() {
+  return uniqueSortedStrings(
+    loadPluginManifestRegistry({})
+      .plugins.filter(
+        (plugin) => plugin.origin === "bundled" && ownsConnectableProviderType(plugin.providers),
+      )
+      .map((plugin) => plugin.id),
+  );
+}
+
+// The loader's own selection keys on the other fact: a BUNDLED plugin whose
+// manifest DECLARES providers is force-added, which is what lets easy-models'
+// curated catalogues prune with no plugins.allow entry.
+function resolveBundledManifestProviderDeclaringPluginIds() {
   return uniqueSortedStrings(
     loadPluginManifestRegistry({})
       .plugins.filter((plugin) => plugin.origin === "bundled" && plugin.providers.length > 0)
@@ -17,6 +36,7 @@ function resolveBundledManifestProviderPluginIds() {
 describe("plugin loader contract", () => {
   let providerPluginIds: string[];
   let manifestProviderPluginIds: string[];
+  let manifestDeclaringPluginIds: string[];
   let compatPluginIds: string[];
   let compatConfig: ReturnType<typeof withBundledPluginAllowlistCompat>;
   let vitestCompatConfig: ReturnType<typeof providerTesting.withBundledProviderVitestCompat>;
@@ -27,6 +47,7 @@ describe("plugin loader contract", () => {
   beforeAll(() => {
     providerPluginIds = uniqueSortedStrings(providerContractCompatPluginIds);
     manifestProviderPluginIds = resolveBundledManifestProviderPluginIds();
+    manifestDeclaringPluginIds = resolveBundledManifestProviderDeclaringPluginIds();
     compatPluginIds = providerTesting.resolveBundledProviderCompatPluginIds({
       config: {
         plugins: {
@@ -67,7 +88,9 @@ describe("plugin loader contract", () => {
 
   it("keeps bundled provider compatibility wired to the provider registry", () => {
     expect(providerPluginIds).toEqual(manifestProviderPluginIds);
-    expect(uniqueSortedStrings(compatPluginIds)).toEqual(manifestProviderPluginIds);
+    // The compat selection is the loader's, so it matches the DECLARING set...
+    expect(uniqueSortedStrings(compatPluginIds)).toEqual(manifestDeclaringPluginIds);
+    // ...which is a superset of the plugins that own a connectable type.
     expect(uniqueSortedStrings(compatPluginIds)).toEqual(expect.arrayContaining(providerPluginIds));
     expect(compatConfig?.plugins?.allow).toEqual(expect.arrayContaining(providerPluginIds));
   });
