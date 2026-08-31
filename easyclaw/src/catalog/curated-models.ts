@@ -1221,6 +1221,29 @@ const googleRow = (
 const GOOGLE: CuratedModel[] = [
   {
     ...googleRow(
+      "gemini-3.7-flash",
+      "Gemini 3.7 Flash",
+      {
+        releasedAt: "2026-08-13",
+        tokenUsage: "average",
+        tagline: "Google's most intelligent Flash workhorse for agentic work",
+        description:
+          "Gemini 3.7 Flash (GA 13 Aug 2026): Google's most intelligent workhorse Flash model, a clear step over 3.6 Flash on agentic workflows (30.4% vs 17.0% AutomationBench) and coding (65.3% DeepSWE v1.1). 1M-token context, 64K output, thinking, function calling and Computer Use. Standard $1.50/$7.50 per 1M in/out (introductory $0.75/$3.75 through 31 Dec 2026).",
+      },
+      { coding: "native", "tool-use": "native" },
+      true,
+      { input: 1.5, output: 7.5, cacheRead: 0.15, cacheWrite: 0 },
+    ),
+    effort: {
+      levels: ["minimal", "low", "medium", "high", "adaptive"],
+      native: "medium",
+      default: "high",
+      adaptive: true,
+      note: "Minimal is near-off, not guaranteed silent.",
+    },
+  },
+  {
+    ...googleRow(
       "gemini-3.6-flash",
       "Gemini 3.6 Flash",
       {
@@ -1228,10 +1251,10 @@ const GOOGLE: CuratedModel[] = [
         tokenUsage: "average",
         tagline: "Google's current balanced model for agentic and multimodal work",
         description:
-          "Gemini 3.6 Flash (GA 21 Jul 2026): Google's current balanced Flash model for code generation, spatial and multimodal reasoning, and multi-step agentic work. It supports a 1M-token context, 64K output, thinking, function calling and Computer Use. It supersedes Gemini 3.5 Flash at lower output cost.",
+          "Gemini 3.6 Flash (GA 21 Jul 2026): Google's balanced Flash model for code generation, spatial and multimodal reasoning, and multi-step agentic work. It supports a 1M-token context, 64K output, thinking, function calling and Computer Use. Superseded by Gemini 3.7 Flash.",
       },
       { coding: "native", "tool-use": "native" },
-      true,
+      false,
       { input: 1.5, output: 7.5, cacheRead: 0.15, cacheWrite: 0 },
     ),
     effort: {
@@ -1686,6 +1709,40 @@ const CLOUD_OLLAMA: CuratedModel[] = [
     { ...OLLAMA_BINARY_EFFORT },
   ),
   ollamaRow(
+    "glm-5.3",
+    "GLM 5.3",
+    1_048_576,
+    32_768,
+    true,
+    T,
+    {
+      releasedAt: "2026-08-26",
+      tokenUsage: "average",
+      tagline: "Z.ai's GLM-5.3 reasoning flagship, open weights",
+      description:
+        "GLM-5.3 (26 Aug 2026): Z.ai's GLM-5.3 reasoning flagship for complex software engineering and long-horizon agents; open weights served on Ollama Cloud at a ~1M context with thinking and tools.",
+    },
+    { coding: "native", reasoning: "native" },
+    { levels: ["off", "high", "max"], native: "max", default: "max" },
+  ),
+  ollamaRow(
+    "glm-5.3-flash",
+    "GLM 5.3 Flash",
+    1_048_576,
+    32_768,
+    true,
+    TI,
+    {
+      releasedAt: "2026-08-26",
+      tokenUsage: "low",
+      tagline: "Z.ai's first natively multimodal GLM-5, open weights",
+      description:
+        "GLM-5.3-Flash (26 Aug 2026): Z.ai's first natively multimodal GLM-5 -- a 320B-A18B MoE with text+image input, thinking and tools; open weights served on Ollama Cloud at a ~1M context.",
+    },
+    { coding: "native" },
+    { levels: ["off", "high", "max"], native: "max", default: "max" },
+  ),
+  ollamaRow(
     "glm-5.2",
     "GLM 5.2",
     1_000_000,
@@ -1748,7 +1805,7 @@ const CLOUD_OLLAMA: CuratedModel[] = [
 //     keys on provider==="zai" only, so a custom id is never pruned).
 //
 // Agentic grading (operator rule: restrict OLDER GLM to chat use, NON-agentic):
-// glm-5 / 5.1 / 5.2 drive agent loops (native); glm-5-turbo (a
+// glm-5 / 5.1 / 5.2 / 5.3 drive agent loops (native); glm-5-turbo (a
 // fast/cheap tier) and every 4.x model are chat-capable but NOT agentic
 // drivers here, so they carry agentic:"limited" + chat:"native".
 const ZAI_GLM5_COST = { input: 1, output: 3.2, cacheRead: 0.2, cacheWrite: 0 } as const;
@@ -1794,6 +1851,53 @@ const zaiRow = (
 
 const ZAI: CuratedModel[] = [
   zaiRow(
+    "glm-5.3",
+    "GLM-5.3",
+    1_310_720,
+    131_072,
+    {
+      releasedAt: "2026-08-26",
+      tokenUsage: "average",
+      tagline: "Z.ai's GLM-5.3 flagship: reasoning-heavy engineering and agents",
+      description:
+        "GLM-5.3 (26 Aug 2026): Z.ai's GLM-5.3 flagship, a large-scale reasoning model for complex software engineering and long-horizon agent tasks. 1.31M-token context, 131k output, reasoning always on with low/high/max effort. Same $1.40/$4.40 pricing as GLM-5.2.",
+    },
+    { coding: "native", reasoning: "native" },
+    { ...ZAI_GLM52_COST },
+    true,
+    {
+      levels: ["low", "high", "max"],
+      native: "max",
+      default: "max",
+      note: "Always thinks; effort maps to reasoning_effort low/high/max (default max).",
+    },
+  ),
+  {
+    ...zaiRow(
+      "glm-5.3-flash",
+      "GLM-5.3 Flash",
+      1_310_720,
+      131_072,
+      {
+        releasedAt: "2026-08-26",
+        tokenUsage: "low",
+        tagline: "Z.ai's first natively multimodal GLM-5, at flash price",
+        description:
+          "GLM-5.3-Flash (26 Aug 2026): Z.ai's first natively multimodal GLM-5 -- a 320B-A18B MoE (18B active) with a 1.31M-token context, 131k output, text+image input and open weights. Priced $0.15/$0.50 per 1M in/out ($0.03 cached; 50% promo through 9 Sep 2026).",
+      },
+      { coding: "native" },
+      { input: 0.15, output: 0.5, cacheRead: 0.03, cacheWrite: 0 },
+      false,
+      {
+        levels: ["low", "high", "max"],
+        native: "max",
+        default: "max",
+        note: "Always thinks; effort maps to reasoning_effort low/high/max (default max).",
+      },
+    ),
+    input: ["text", "image"],
+  },
+  zaiRow(
     "glm-5",
     "GLM-5",
     202_800,
@@ -1822,7 +1926,7 @@ const ZAI: CuratedModel[] = [
     },
     { coding: "native" },
     { ...ZAI_GLM52_COST },
-    true,
+    false,
     // The one GLM with reasoning_effort: 7 accepted values but 3 effective
     // tiers (skip / high / max); provider default max, auto-decides when on.
     {

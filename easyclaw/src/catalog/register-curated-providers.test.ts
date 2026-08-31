@@ -198,7 +198,7 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
         "gemini-3-pro-image",
       ]),
     );
-    expect(recommendedModelForProvider("google")).toBe("gemini-3.6-flash");
+    expect(recommendedModelForProvider("google")).toBe("gemini-3.7-flash");
     expect(CURATED.google.find((model) => model.id === "gemini-3.6-flash")?.cost).toEqual({
       input: 1.5,
       output: 7.5,
@@ -224,7 +224,7 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
     expect(CURATED.xai.map((model) => model.id)).toContain("grok-4.20-0309-reasoning");
 
     const glm52 = CURATED.zai.find((model) => model.id === "glm-5.2");
-    expect(recommendedModelForProvider("zai")).toBe("glm-5.2");
+    expect(recommendedModelForProvider("zai")).toBe("glm-5.3");
     expect(glm52?.cost).toMatchObject({ input: 1.4, output: 4.4, cacheRead: 0.26 });
     expect(toModelEntry(glm52!).capabilities).toMatchObject({
       agentic: "native",

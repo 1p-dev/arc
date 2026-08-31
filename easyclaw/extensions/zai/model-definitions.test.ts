@@ -6,13 +6,13 @@ import {
 } from "./model-definitions.js";
 
 describe("zai model definitions", () => {
-  it("derives the default GLM-5.2 definition from the curated catalogue", () => {
-    expect(ZAI_DEFAULT_MODEL_ID).toBe("glm-5.2");
+  it("derives the default GLM-5.3 definition from the curated catalogue", () => {
+    expect(ZAI_DEFAULT_MODEL_ID).toBe("glm-5.3");
     expect(buildZaiModelDefinition({ id: ZAI_DEFAULT_MODEL_ID })).toMatchObject({
-      id: "glm-5.2",
+      id: "glm-5.3",
       reasoning: true,
       input: ["text"],
-      contextWindow: 1_000_000,
+      contextWindow: 1_310_720,
       maxTokens: 131_072,
       cost: ZAI_DEFAULT_COST,
       recommended: true,
