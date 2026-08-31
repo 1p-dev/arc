@@ -604,6 +604,33 @@ describe("agent_delete confirm lock", () => {
     expect(sandboxRuntime.deprovisionSandboxUser).toHaveBeenCalledWith(id);
   });
 
+  it("deprovisions a legacy no-mode sandbox block, agreeing with the shared classifier", async () => {
+    // The teardown asked `sandbox.mode && mode !== "off"`, a predicate of its
+    // own, so a legacy `sandbox: {}` block -- which isActiveSandboxMode and
+    // therefore the jail, the roster, the prompt and the tool policy all treat
+    // as ACTIVE -- was skipped, leaving the jail's OS user behind. Issue #649
+    // routed every reader through the one classifier. The `{mode: "off"}` and
+    // `{mode: "all"}` cases above are the controls: both pass unchanged.
+    const { teardownAgentRegistration } = await import("../../easyclaw/src/agents/registry/delete.js");
+    const id = "scratch-legacy-block";
+    const workspace = path.join(stateDir, "ws", id);
+    const entry = { id, name: id, workspace, sandbox: {}, default: false };
+    writeAgentFile(id, entry);
+    fs.mkdirSync(workspace, { recursive: true });
+    fs.writeFileSync(path.join(workspace, "ROLE.md"), "# legacy block agent\n");
+
+    const report = await teardownAgentRegistration({
+      agentId: id,
+      agentEntry: entry,
+      trashData: true,
+      deprovisionSandbox: true,
+    });
+
+    expect(report.registrationRemoved).toBe(true);
+    expect(sandboxRuntime.deprovisionSandboxUser).toHaveBeenCalledTimes(1);
+    expect(sandboxRuntime.deprovisionSandboxUser).toHaveBeenCalledWith(id);
+  });
+
   it("unregisters Memory Spaces owned by or living inside the deleted agent's workspace", async () => {
     const { createAgentDeleteTool } = await import("../../easyclaw/src/agents/tools/agent-delete-tool.js");
     const { registerMemorySystem, getMemorySystem } =

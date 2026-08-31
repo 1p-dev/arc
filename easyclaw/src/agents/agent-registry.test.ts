@@ -29,7 +29,12 @@ function touchProfile(agentId: string): void {
   fs.utimesSync(file, future, future);
 }
 
-function cfgWith(...ids: Array<{ id: string; name?: string; sandbox?: boolean }>): OpenClawConfig {
+/** `sandbox` is typed as it is on disk -- the config block, not a boolean.
+ *  Typing it `sandbox?: boolean` is why no test here ever handed the registry
+ *  the real shape, and why `!!entry.sandbox` survived (issue #649). */
+function cfgWith(
+  ...ids: Array<{ id: string; name?: string; sandbox?: Record<string, unknown> }>
+): OpenClawConfig {
   return { agents: { list: ids } } as OpenClawConfig;
 }
 
@@ -98,9 +103,45 @@ describe("registration authority", () => {
   });
 
   it("carries the sandbox flag from the registration entry", () => {
-    const registry = loadAgentRegistry(cfgWith({ id: "concierge", sandbox: true }), { env });
+    const registry = loadAgentRegistry(cfgWith({ id: "concierge", sandbox: { mode: "all" } }), {
+      env,
+    });
 
     expect(registry.get("concierge")?.sandbox).toBe(true);
+  });
+
+  it("classifies every sandbox block shape by its mode, not by its presence", () => {
+    // Issue #649. `{mode: "off"}` is the explicit opt-OUT marker, so it has to
+    // land exactly where an absent key lands. Read as one table so a failure
+    // names every shape that moved.
+    const registry = loadAgentRegistry(
+      cfgWith(
+        { id: "plain" },
+        { id: "offblock", sandbox: { mode: "off" } },
+        { id: "noneblock", sandbox: { mode: "none" } },
+        { id: "disabledblock", sandbox: { mode: "disabled" } },
+        { id: "emptyblock", sandbox: {} },
+        { id: "jailed", sandbox: { mode: "all" } },
+        { id: "nonmain", sandbox: { mode: "non-main" } },
+      ),
+      { env },
+    );
+
+    expect(
+      Object.fromEntries(
+        [...registry.entries()].map(([id, record]) => [id, record.sandbox]),
+      ),
+    ).toEqual({
+      plain: false,
+      offblock: false,
+      noneblock: false,
+      disabledblock: false,
+      // Legacy no-mode block: still active, deliberately. Also the control
+      // that the fix did not simply turn the flag off for every block.
+      emptyblock: true,
+      jailed: true,
+      nonmain: true,
+    });
   });
 });
 

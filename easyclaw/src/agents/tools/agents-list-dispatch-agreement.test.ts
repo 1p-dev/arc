@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { OpenClawConfig } from "../../config/config.js";
-import type { AgentRegistryRecord } from "../agent-registry.js";
+import { clearAgentProfileCache, loadAgentRegistry } from "../agent-registry.js";
 import { resolveSandboxRuntimeStatus } from "../sandbox/runtime-status.js";
 import { isAuthorizedSessionAgent } from "../session-agent-authority.js";
 import { createAgentsListTool } from "./agents-list-tool.js";
@@ -29,6 +32,14 @@ import { createAgentsListTool } from "./agents-list-tool.js";
  * The gate compared here is the identity half: registration authority plus
  * sandbox status. Per-session visibility is a different question (who may see
  * whom), not a property of the agent kind, so it is deliberately out of scope.
+ *
+ * 2026-09-01 (#649): the roster half now runs the REAL registry. It used to
+ * be a stand-in that restated the registry's own `!!entry.sandbox`, so the two
+ * surfaces were compared through a copy of one of them and the comparison
+ * could not see a defect in the registry's classifier. `optedout` below --
+ * `sandbox: {mode: "off"}`, the explicit opt-OUT marker -- is exactly the
+ * agent kind the two surfaces disagreed on: the gate read the mode and called
+ * it dispatchable, the roster read the key's presence and called it sandboxed.
  */
 
 function readJsonResult(result: unknown): Record<string, unknown> {
@@ -47,35 +58,43 @@ const cfg = {
       { id: "passthrough", name: "Passthrough" },
       { id: "engram", name: "Engram" },
       { id: "concierge", name: "Concierge", sandbox: { mode: "all" } },
+      { id: "optedout", name: "Opted out", sandbox: { mode: "off" } },
     ],
   },
 } as unknown as OpenClawConfig;
 
-const AGENT_IDS = ["main", "wanda", "passthrough", "engram", "concierge"] as const;
+const AGENT_IDS = ["main", "wanda", "passthrough", "engram", "concierge", "optedout"] as const;
 
-/** Stand-in registry so the test never reads the developer's state dir. */
-function loadAgentRegistry(): Map<string, AgentRegistryRecord> {
-  const map = new Map<string, AgentRegistryRecord>();
-  for (const entry of cfg.agents?.list ?? []) {
-    const id = entry.id as string;
-    map.set(id, {
-      agentId: id,
-      entry,
-      profile: null,
-      name: entry.name ?? id,
-      sandbox: !!entry.sandbox,
-      brief: "",
-      // The card that caused the incident: the relay advertising itself as an
-      // ordinary worker. The roster must reach the same verdict regardless.
-      ...(id === "passthrough" ? { role: "worker", domain: "general" } : {}),
-    } as AgentRegistryRecord);
-  }
-  return map;
-}
+let stateDir: string;
+let env: NodeJS.ProcessEnv;
+
+beforeEach(() => {
+  // The real registry reads profiles from the state dir. Redirecting the
+  // directory is a filesystem boundary; the classification under comparison
+  // still runs for real.
+  stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "agents-list-agreement-"));
+  env = { OPENCLAW_STATE_DIR: stateDir, OPENCLAW_TEST_FAST: "1" };
+  clearAgentProfileCache();
+  // The card that caused the incident: the relay advertising itself as an
+  // ordinary worker. Written to disk now that the real registry reads it, so
+  // the reserved-role override is genuinely exercised rather than assumed.
+  const profileDir = path.join(stateDir, "agents", "passthrough");
+  fs.mkdirSync(profileDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(profileDir, "profile.json"),
+    `${JSON.stringify({ agentId: "passthrough", role: "worker", domain: "general" })}\n`,
+    "utf-8",
+  );
+});
+
+afterEach(() => {
+  clearAgentProfileCache();
+  fs.rmSync(stateDir, { recursive: true, force: true });
+});
 
 const deps = {
   loadConfig: () => cfg,
-  loadAgentRegistry,
+  loadAgentRegistry: (config: OpenClawConfig) => loadAgentRegistry(config, { env }),
   getSessionProjectId: () => "project-a",
   projectMembershipSet: () => new Set<string>(AGENT_IDS),
 };
@@ -136,6 +155,18 @@ describe("roster dispatchability agrees with the dispatch gate", () => {
   it("keeps both surfaces accepting an ordinary worker", async () => {
     const roster = await rosterVerdicts();
     expect({ roster: roster.get("wanda"), gate: gateAccepts("wanda") }).toEqual({
+      roster: true,
+      gate: true,
+    });
+  });
+
+  it("keeps both surfaces accepting an agent that opted out of the sandbox", async () => {
+    // The #649 disagreement, named. The gate reads `mode` and accepts; the
+    // roster read the key's presence and refused, so a coordinator was told an
+    // ordinary agent could not take delegated work. Fails against the
+    // unfixed registry.
+    const roster = await rosterVerdicts();
+    expect({ roster: roster.get("optedout"), gate: gateAccepts("optedout") }).toEqual({
       roster: true,
       gate: true,
     });

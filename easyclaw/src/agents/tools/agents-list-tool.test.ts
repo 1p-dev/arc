@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { OpenClawConfig } from "../../config/config.js";
 import type { AgentRegistryRecord } from "../agent-registry.js";
+import { isActiveSandboxMode } from "../sandbox/sandboxed-agents.js";
 import { createAgentsListTool } from "./agents-list-tool.js";
 
 function readJsonResult(result: unknown): Record<string, unknown> {
@@ -24,7 +25,11 @@ function registryOf(
         entry,
         profile: null,
         name: entry.name ?? id,
-        sandbox: !!entry.sandbox,
+        // The classifier the registry itself uses. This stub used to restate
+        // it as `!!entry.sandbox`, so it agreed with issue #649's defect by
+        // construction and the fixtures below could carry `sandbox: true`, a
+        // shape the config schema does not admit.
+        sandbox: isActiveSandboxMode(entry.sandbox),
         brief: "",
         ...profiles[id],
       } as AgentRegistryRecord);
@@ -214,7 +219,7 @@ describe("agents_list instance scope", () => {
       list: [
         { id: "main", default: true },
         { id: "wanda", name: "Wanda" },
-        { id: "concierge", name: "Concierge", sandbox: true },
+        { id: "concierge", name: "Concierge", sandbox: { mode: "all" } },
       ],
     },
   } as OpenClawConfig;
@@ -374,7 +379,7 @@ describe("agents_list dispatchability", () => {
         { id: "wanda", name: "Wanda" },
         { id: "passthrough", name: "Passthrough" },
         { id: "engram", name: "Engram" },
-        { id: "concierge", name: "Concierge", sandbox: true },
+        { id: "concierge", name: "Concierge", sandbox: { mode: "all" } },
       ],
     },
   } as OpenClawConfig;
