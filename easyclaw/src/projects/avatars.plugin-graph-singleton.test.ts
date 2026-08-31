@@ -36,8 +36,8 @@ describe("project avatar storage across plugin loader module graphs", () => {
     const aliasMap = buildPluginLoaderAliasMap(modulePath);
     // Guards the premise: outside a dist runtime the loader points the SDK at
     // source, which is what puts a second copy of this module in its graph.
-    expect(aliasMap["easy/plugin-sdk/easy-project-avatars"]?.replace(/\\/g, "/")).toMatch(
-      /\/src\/plugin-sdk\/easy-project-avatars\.ts$/,
+    expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+      /\/src\/plugin-sdk\/config-runtime\.ts$/,
     );
     const jiti = createJiti(import.meta.url, {
       ...buildPluginLoaderJitiOptions(aliasMap),

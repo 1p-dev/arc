@@ -67,8 +67,8 @@ beforeAll(async () => {
   // source, which is what puts a second copy of this module in its graph.
   // The premise guard rides on a LIVE subpath: the warmup seam is dead, but
   // the alias map itself must still be the loader's (easy-skills is alive).
-  expect(aliasMap["easy/plugin-sdk/easy-skills"]?.replace(/\\/g, "/")).toMatch(
-    /\/src\/plugin-sdk\/easy-skills\.ts$/,
+  expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+    /\/src\/plugin-sdk\/config-runtime\.ts$/,
   );
   const jiti = createJiti(import.meta.url, {
     ...buildPluginLoaderJitiOptions(aliasMap),

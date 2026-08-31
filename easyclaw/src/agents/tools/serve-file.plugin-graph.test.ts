@@ -41,8 +41,8 @@ beforeAll(async () => {
   const aliasMap = buildPluginLoaderAliasMap(fileURLToPath(import.meta.url));
   // Guards the premise: outside a dist runtime the loader points the SDK at
   // source, which is what puts a second copy of the module in its graph.
-  expect(aliasMap["easy/plugin-sdk/easy-skills"]?.replace(/\\/g, "/")).toMatch(
-    /\/src\/plugin-sdk\/easy-skills\.ts$/,
+  expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+    /\/src\/plugin-sdk\/config-runtime\.ts$/,
   );
   const jiti = createJiti(import.meta.url, {
     ...buildPluginLoaderJitiOptions(aliasMap),

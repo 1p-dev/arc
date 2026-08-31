@@ -29,8 +29,8 @@ beforeAll(async () => {
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
   // The premise guard names a LIVE subpath: easy-tool-visibility died with chunk 23's
   // cutover, and the aliasing fact it proved is per-loader, not per-seam.
-  expect(aliasMap["easy/plugin-sdk/easy-skills"]?.replace(/\\/g, "/")).toMatch(
-    /\/src\/plugin-sdk\/easy-skills\.ts$/,
+  expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+    /\/src\/plugin-sdk\/config-runtime\.ts$/,
   );
 
   const jiti = createJiti(import.meta.url, {
