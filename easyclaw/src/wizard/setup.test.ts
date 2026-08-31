@@ -104,7 +104,8 @@ vi.mock("../commands/onboard-skills.js", () => ({
   setupSkills,
 }));
 
-vi.mock("../agents/auth-profiles.js", () => ({
+vi.mock("../agents/auth-profiles.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/auth-profiles.js")>()),
   ensureAuthProfileStore,
 }));
 

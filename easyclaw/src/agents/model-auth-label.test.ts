@@ -4,7 +4,8 @@ const ensureAuthProfileStoreMock = vi.hoisted(() => vi.fn());
 const resolveAuthProfileOrderMock = vi.hoisted(() => vi.fn());
 const resolveAuthProfileDisplayLabelMock = vi.hoisted(() => vi.fn());
 
-vi.mock("./auth-profiles.js", () => ({
+vi.mock("./auth-profiles.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./auth-profiles.js")>()),
   ensureAuthProfileStore: (...args: unknown[]) => ensureAuthProfileStoreMock(...args),
   resolveAuthProfileOrder: (...args: unknown[]) => resolveAuthProfileOrderMock(...args),
   resolveAuthProfileDisplayLabel: (...args: unknown[]) =>

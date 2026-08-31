@@ -118,7 +118,6 @@ const ALLOWED_WHOLESALE_MOCKS = new Set([
   "src/infra/outbound/outbound-send-service.test.ts|config/sessions.js",
   "src/node-host/invoke-browser.test.ts|config/config.js",
   "src/plugins/status.test.ts|config/config.js",
-  "src/wizard/setup.test.ts|agents/auth-profiles.js",
   "src/wizard/setup.test.ts|config/config.js",
 ]);
 

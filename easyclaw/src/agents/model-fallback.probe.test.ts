@@ -5,14 +5,14 @@ import type { OpenClawConfig } from "../config/config.js";
 import type { AuthProfileStore } from "./auth-profiles.js";
 
 // Mock auth-profiles module — must be before importing model-fallback
-// This mock BLANKS the module rather than spreading the original, which is
-// deliberate -- the suite drives the cooldown decision by choosing what the
-// store layer answers. The cost is that it goes stale the moment
-// model-fallback.ts imports a name that is not listed here, and vitest then
-// fails every case with "No <name> export is defined on the mock". The three
-// store readers below answer the value that means "nothing recorded", so this
-// suite keeps testing exactly what it tested before they existed.
-vi.mock("./auth-profiles.js", () => ({
+// Spread the real module, then override only what this suite steers. It used to
+// BLANK the module with a hand-listed export set, which goes stale the moment
+// model-fallback.ts imports a name the list does not carry -- vitest then fails
+// every case in the file at import with "No <name> export is defined on the
+// mock", so the suite goes dark rather than red. The store readers below answer
+// the value that means "nothing recorded", so the suite tests what it always did.
+vi.mock("./auth-profiles.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./auth-profiles.js")>()),
   ensureAuthProfileStore: vi.fn(),
   everyProfileInsideProbeFloor: vi.fn(() => false),
   everyProfileUnderProviderStatedUsageWindow: vi.fn(() => false),

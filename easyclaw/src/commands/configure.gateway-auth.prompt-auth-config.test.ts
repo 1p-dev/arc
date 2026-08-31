@@ -15,7 +15,8 @@ const mocks = vi.hoisted(() => ({
   ),
 }));
 
-vi.mock("../agents/auth-profiles.js", () => ({
+vi.mock("../agents/auth-profiles.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/auth-profiles.js")>()),
   ensureAuthProfileStore: vi.fn(() => ({
     version: 1,
     profiles: {},

@@ -291,7 +291,8 @@ export async function loadRunOverflowCompactionHarness(): Promise<{
     wrapProviderStreamFn: vi.fn(() => undefined),
   }));
 
-  vi.doMock("../auth-profiles.js", () => ({
+  vi.doMock("../auth-profiles.js", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("../auth-profiles.js")>()),
     formatUsageCooldownMessage: vi.fn(() => null),
     isProfileInCooldown: vi.fn(() => false),
     isProfileInUsageCooldown: vi.fn(() => false),

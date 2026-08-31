@@ -16,6 +16,11 @@ vi.mock("../auth-profiles/store.js", () => ({
   loadAuthProfileStoreForRuntime: mocks.loadAuthProfileStoreForRuntime,
 }));
 
+// Deliberately TOTAL, not an importOriginal spread: the real usage.js reaches
+// updateAuthProfileStoreWithLock in store.js, which this file also stubs with a
+// listed factory, so spreading turns one complete double into two incomplete
+// ones and the suite fails at import. This file lists every export reconcile.ts
+// binds; add to it when reconcile.ts binds another.
 vi.mock("../auth-profiles/usage.js", () => ({
   clearProfileUsageCooldown: mocks.clearProfileUsageCooldown,
   markProfileUsageCooldown: mocks.markProfileUsageCooldown,

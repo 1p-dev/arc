@@ -14,7 +14,8 @@ vi.mock("../../agents/auth-health.js", () => ({
   formatRemainingShort: () => "1h",
 }));
 
-vi.mock("../../agents/auth-profiles.js", () => ({
+vi.mock("../../agents/auth-profiles.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/auth-profiles.js")>()),
   isProfileInCooldown: () => false,
   resolveAuthProfileDisplayLabel: ({ profileId }: { profileId: string }) => profileId,
   resolveAuthStorePathForDisplay: () => "/tmp/auth-profiles.json",
