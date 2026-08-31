@@ -189,6 +189,103 @@ export function describeTraceReason(
   }
 }
 
+/**
+ * The same reason as a STANDALONE capitalised clause about the model that was
+ * selected -- the operator's own form for this position ("Should be 'Selected
+ * model ..'", 2026-08-21). `describeTraceReason` cannot serve here: its phrases
+ * are written to follow "Tried <ref> — ", so several of them ("model not
+ * found", "provider overloaded") do not read as a sentence about a subject.
+ *
+ * Two surfaces over ONE union, and the vocabulary test drives every member
+ * through both, so a reason added to the walk cannot reach a card unworded.
+ * `context_too_small` and the unknown default keep the exact bytes the card
+ * used before this function existed.
+ */
+function describeSelectedModelReason(
+  reason: TraceReason | undefined,
+  opts?: { until?: number; now?: number },
+): string {
+  const remaining =
+    opts?.until !== undefined && opts?.now !== undefined && opts.until > opts.now
+      ? `, ${formatApproxDuration(opts.until - opts.now)} to go`
+      : "";
+  switch (reason) {
+    case "provider_disabled":
+    case "provider_switched_off":
+      return "Selected model's provider switched off by you";
+    case "operator_ignored":
+    case "model_ignored":
+      return "Selected model ignored by you";
+    case "flagged_unavailable":
+    case "model_not_found":
+      return "Selected model not found";
+    case "not_in_catalog":
+      return "Selected model not in the model catalogue";
+    case "unparseable":
+      return "Selected model reference invalid";
+    case "provider_not_connected":
+      return "Selected model's provider not connected";
+    case "not_allowed":
+      return "Selected model not allowed for this agent";
+    case "auth":
+      return "Selected model signed out on every usable account";
+    case "auth_permanent":
+      return "Selected model rejected on every usable account";
+    case "session_expired":
+      return "Selected model's session expired on every usable account";
+    case "no_usable_account":
+      return "Selected model has no usable account";
+    case "gateway_restarting":
+      return "This instance is restarting";
+    case "billing":
+      return "Selected model has a billing problem on the account";
+    case "rate_limit":
+      return `Selected model rate-limited${remaining}`;
+    case "overloaded":
+      return `Selected model's provider overloaded${remaining}`;
+    case "timeout":
+      return "Selected model timed out";
+    case "format":
+      return "Selected model rejected the request";
+    case "context_too_small":
+      return "Selected model context too small";
+    default:
+      return "Selected model unavailable";
+  }
+}
+
+/**
+ * The fallback card's HEADLINE reason -- the half after "Fallen back to
+ * <served> — " -- for a displacement whose selected model was never dispatched.
+ *
+ * It reads the SAME row the Why-detail leads with (`rankErrors` puts the chosen
+ * model's rows first, matched by ref), so the two lines cannot name different
+ * causes. Live defect (operator, 2026-08-31, verbatim: "I always see 'model
+ * context too small' as the error, but it's really just a failover"): the card
+ * hard-coded "Selected model context too small" for every never-dispatched
+ * displacement, because "nothing was dispatched" was read as "the primary was
+ * deferred on context fit". True while the fit queue was the only pre-dispatch
+ * skip; false once cooldown, capability and compile skips joined it, so a
+ * rate-limited model announced a context-size problem while its own Why said
+ * "rate-limited, about 23 days to go" (mai, session 073803f1).
+ */
+export function formatSelectedModelDisplacementReason(params: {
+  steps: ReadonlyArray<TraceStep>;
+  /** The model that was supposed to serve: the requested chain head. */
+  chosenRef: string;
+  now?: number;
+}): string {
+  const step = params.steps.find(
+    (candidate) => candidate.ref === params.chosenRef && candidate.outcome !== "served",
+  );
+  const phrase = describeSelectedModelReason(step?.reason, {
+    ...(step?.until !== undefined ? { until: step.until } : {}),
+    ...(params.now !== undefined ? { now: params.now } : {}),
+  });
+  const note = step?.note?.trim();
+  return note ? `${phrase} (${note})` : phrase;
+}
+
 /** One sentence per row, by outcome: "Skipped <ref> — <phrase>." (passed over
  * before dispatch: your setting, a compile drop, a cooldown, a capability),
  * "Tried <ref> — <phrase>." (dispatched and failed), "Serving from <ref>." */

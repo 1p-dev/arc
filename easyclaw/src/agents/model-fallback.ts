@@ -1,6 +1,7 @@
 import {
   type DisplacementError,
   explainDisplacement,
+  formatSelectedModelDisplacementReason,
   type TraceStep,
 } from "../canon/displacement.js";
 import { isPersistentProviderAuthReason } from "../canon/reason-policy.js";
@@ -1610,9 +1611,14 @@ export async function runWithModelFallback<T>(params: {
         ...(params.priorTrace ?? []),
         ...deferredTraceRows(),
       ]);
-      const requestedDeferral = deferredUndersizedCandidates.find(
-        (entry) => entry.originalIndex === 0 && requestedPrimaryDeferredOnFit,
-      );
+      const chosenRef = `${params.provider}/${params.model}`;
+      const now = Date.now();
+      const explained = explainDisplacement({
+        selection: "runtime",
+        chosenRef,
+        steps: trace,
+        now,
+      });
       runOptions = {
         ...(runOptions ?? {}),
         fallbackTransition: {
@@ -1620,25 +1626,24 @@ export async function runWithModelFallback<T>(params: {
           fromModel: lastDispatchedCandidate?.model ?? params.model,
           toProvider: candidate.provider,
           toModel: candidate.model,
+          // The headline reason belongs to the model the chat fell FROM, and is
+          // read out of that model's own trace row -- the row the WHY leads
+          // with -- so the card's two lines can never name different causes.
+          // Before 2026-08-31 the never-dispatched arm hard-coded a context-size
+          // reason, on the assumption that a fit deferral was the only way to
+          // reach a fallback without dispatching; a rate-limited primary then
+          // read "Selected model context too small" while its own Why said
+          // "rate-limited, about 23 days to go" (mai, session 073803f1). A
+          // genuine fit deferral still lands on the same string, from its row's
+          // reason and measurement note.
           reason:
             lastDispatchedCandidate === undefined
-              ? requestedDeferral
-                ? `Selected model context too small (${formatContextFit(
-                    requestedDeferral.requiredTokens,
-                    requestedDeferral.candidateContextWindow ?? 0,
-                  )})`
-                : "Selected model context too small"
+              ? formatSelectedModelDisplacementReason({ steps: trace, chosenRef, now })
               : formatFallbackAttemptReason(lastDispatchedAttempt),
           trace,
-          ...(() => {
-            const explained = explainDisplacement({
-              selection: "runtime",
-              chosenRef: `${params.provider}/${params.model}`,
-              steps: trace,
-              now: Date.now(),
-            });
-            return { why: explained.why, errors: explained.errors, remedy: explained.remedy };
-          })(),
+          why: explained.why,
+          errors: explained.errors,
+          remedy: explained.remedy,
           attempt: fallbackTransitionAttempt,
         },
       };
