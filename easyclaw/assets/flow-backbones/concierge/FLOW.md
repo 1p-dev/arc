@@ -9,6 +9,17 @@
 
 `agent`
 
+## Description
+
+Reach the people a campaign is about, one at a time, and bring what they say
+back to the person running it.
+
+The operator's agent decides who to contact and writes every word. This flow
+carries those messages out on each contact's own channel, waits for the
+replies, and puts each reply back into the operator's session as it arrives.
+It holds the campaign's state across calls and restarts, so a conversation
+survives a gap of days.
+
 ## What This Process Needs
 
 - The workspace email account to send to and receive from contacts.
@@ -16,13 +27,17 @@
 
 ## Entry Point
 
-Direct-callable with an `action`:
+- `action` (string, required) -- which call this is: `start`, `send`, `status` or `close`.
+- `campaignRef` (string) -- the campaign to act on; `start` opens one when this is absent.
+- `operatorSessionKey` (string) -- `start`: the session each reply is surfaced into.
+- `contacts` (array) -- `start`: who to reach out to, one entry per person.
+- `contact` (object) -- `send`: the single person this message goes to.
+- `message` (string) -- `start` and `send`: the text the agent wrote.
+- `subject` (string) -- the subject to send under, and to correlate replies by.
 
-- **start** -- given the operator session, a goal, and contacts, send each the
-  agent's message and await replies.
-- **send** -- send one more message to one contact and await the reply.
-- **status** -- return the current campaign state.
-- **close** -- mark the campaign closed.
+`start` sends the agent's message to every contact and awaits their replies.
+`send` sends one more message to one contact and awaits that reply. `status`
+returns the current campaign state. `close` marks the campaign closed.
 
 ## Steps
 
