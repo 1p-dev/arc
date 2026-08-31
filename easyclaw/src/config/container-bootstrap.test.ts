@@ -50,6 +50,12 @@ afterEach(async () => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
+function env2NoArtefacts(): NodeJS.ProcessEnv {
+  const bare = path.join(root, "bare-metal-root");
+  fs.mkdirSync(bare, { recursive: true });
+  return { ...env, OPENCLAW_BUNDLED_PLUGIN_ROOT: bare };
+}
+
 describe("container config bootstrap", () => {
   it("replaces stale image-owned plugin records and preserves unrelated user records", () => {
     const staleTeamPath = "/home/node/.openclaw/patches/team-orchestration-plugin";
@@ -263,9 +269,86 @@ describe("container config bootstrap", () => {
       env,
     );
 
-    expect(applied?.config.plugins.allow).toEqual([]);
+    // The scrub empties the list and the non-container convergence then
+    // DELETES it: an empty allow would gate every plugin off, which no
+    // pre-flip bare-metal config expressed.
+    expect(applied?.config.plugins.allow).toBeUndefined();
     expect(applied?.changes).toContain("removed retired plugin allow entry team-orchestration");
+    expect(applied?.changes).toContain("removed empty plugins.allow (non-container host)");
     expect(applied?.config.plugins.entries.email).toEqual({ enabled: false });
+  });
+
+  it("converges deploy-75's container seeds OFF a bare-metal host and applies no shaping (D2)", () => {
+    // mai after deploy 75: no bundled artefact anywhere (bare metal), but the
+    // config still names the retired plugin -- which is what made the pass
+    // qualify for the first time and apply container defaults. The pass must
+    // scrub the retirement refs, REMOVE the container-seeded keys, and apply
+    // no container shaping at all.
+    const applied = applyContainerConfigBootstrap(
+      {
+        plugins: {
+          load: { paths: ["/home/node/.openclaw/patches/team-orchestration-plugin"] },
+          allow: ["slack"],
+          entries: { "team-orchestration": { enabled: true } },
+        },
+        channels: { slack: { enabled: true } },
+        tools: { elevated: { enabled: true, allowFrom: { webchat: ["*"] } } },
+      },
+      env2NoArtefacts(),
+    );
+
+    expect(applied).not.toBeNull();
+    expect(applied?.config.plugins.load.paths).toEqual([]);
+    expect(applied?.config.plugins.entries["team-orchestration"]).toBeUndefined();
+    expect(applied?.config.tools.elevated).toBeUndefined();
+    expect(applied?.config.plugins.allow).toBeUndefined();
+    expect(applied?.changes).toContain(
+      "removed container-seeded tools.elevated (non-container host)",
+    );
+    expect(applied?.changes).toContain(
+      "removed container-seeded allow entry slack (non-container host)",
+    );
+    expect(applied?.changes).toContain("removed empty plugins.allow (non-container host)");
+    // No container shaping on bare metal: none of the seeds appear.
+    expect(applied?.config.gateway).toBeUndefined();
+    expect(applied?.config.agents).toBeUndefined();
+    expect(applied?.config.browser).toBeUndefined();
+    expect(applied?.config.channels).toEqual({ slack: { enabled: true } });
+
+    // Converged: the second pass answers null (nothing references the retired
+    // id any more, and nothing else qualifies on bare metal).
+    const again = applyContainerConfigBootstrap(applied!.config, env2NoArtefacts());
+    expect(again).toBeNull();
+  });
+
+  it("converges the seeds off mai's ACTUAL post-75 shape -- no retired reference left (D2)", () => {
+    // Deploy 75's own boot already scrubbed the retirement references, so on
+    // mai at deploy 76 the seeds ALONE must qualify the pass.
+    const applied = applyContainerConfigBootstrap(
+      {
+        plugins: { allow: ["slack"] },
+        channels: { slack: { enabled: true } },
+        tools: { elevated: { enabled: true, allowFrom: { webchat: ["*"] } } },
+      },
+      env2NoArtefacts(),
+    );
+    expect(applied).not.toBeNull();
+    expect(applied?.config.tools.elevated).toBeUndefined();
+    expect(applied?.config.plugins.allow).toBeUndefined();
+    const again = applyContainerConfigBootstrap(applied!.config, env2NoArtefacts());
+    expect(again).toBeNull();
+  });
+
+  it("keeps an operator's own tools.elevated on a bare-metal host (not the container seed)", () => {
+    const operatorElevated = { enabled: true, allowFrom: { webchat: ["ops@example.com"] } };
+    const applied = applyContainerConfigBootstrap(
+      {
+        plugins: { allow: ["team-orchestration"] },
+        tools: { elevated: operatorElevated },
+      },
+      env2NoArtefacts(),
+    );
+    expect(applied?.config.tools.elevated).toEqual(operatorElevated);
   });
 
   it("drops the retired /app/easy-models load path the old seed wrote, and converges (R5)", () => {

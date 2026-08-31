@@ -48,6 +48,19 @@ import type {
 
 /** The plugin id core registrations carry; never a loaded plugin's. */
 export const CORE_HOOK_PLUGIN_ID = "easy-core";
+
+/**
+ * Plugin ids whose surface the core registrar TOOK OVER at the flip (chunk
+ * 23). One authority: the loader's retired-id refusal keys on it, and the
+ * per-plugin claim path treats a binding naming one of these as core-owned
+ * (conversation bindings written before the flip carry the old id).
+ */
+export const CORE_SUCCEEDED_PLUGIN_IDS: ReadonlySet<string> = new Set(["team-orchestration"]);
+
+/** Is this plugin id the core registrar's own, or one it succeeded? */
+export function coreOwnsPluginId(pluginId: string): boolean {
+  return pluginId === CORE_HOOK_PLUGIN_ID || CORE_SUCCEEDED_PLUGIN_IDS.has(pluginId);
+}
 export const CORE_HOOK_SOURCE = "core";
 
 export type CoreHookInstaller = (api: OpenClawPluginApi) => void;

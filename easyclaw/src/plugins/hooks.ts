@@ -7,6 +7,7 @@
 
 import { concatOptionalTextSegments } from "../shared/text/join-segments.js";
 import { getPluginInstanceIdentity, type PluginInstanceIdentity } from "./plugin-instance.js";
+import { coreOwnsPluginId } from "./core-registrations.js";
 import type { PluginRegistry } from "./registry.js";
 import type {
   PluginHookAfterCompactionEvent,
@@ -461,14 +462,26 @@ export function createHookRunner(registry: PluginRegistry, options: HookRunnerOp
     | { status: "declined" }
     | { status: "error"; error: string }
   > {
-    const pluginLoaded = registry.plugins.some(
-      (plugin) => plugin.id === pluginId && plugin.status === "loaded",
-    );
-    if (!pluginLoaded) {
-      return { status: "missing_plugin" };
+    // A core-owned id -- the registrar's own, or a plugin the core registrar
+    // SUCCEEDED at the flip (chunk 23) -- is served by the CORE hooks. This is
+    // the same class as the trusted-plugin gates: conversation bindings
+    // written before the flip carry `team-orchestration`, and keying on a
+    // LOADED plugin refused them all (`missing_plugin`), breaking the flow
+    // conversation muzzle for pre-flip bindings.
+    let hooks: PluginHookRegistration<K>[];
+    if (coreOwnsPluginId(pluginId)) {
+      hooks = (coreHooks() as PluginHookRegistration<K>[])
+        .filter((hook) => hook.hookName === hookName)
+        .toSorted((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
+    } else {
+      const pluginLoaded = registry.plugins.some(
+        (plugin) => plugin.id === pluginId && plugin.status === "loaded",
+      );
+      if (!pluginLoaded) {
+        return { status: "missing_plugin" };
+      }
+      hooks = getHooksForNameAndPlugin(registry, hookName, pluginId);
     }
-
-    const hooks = getHooksForNameAndPlugin(registry, hookName, pluginId);
     if (hooks.length === 0) {
       return { status: "no_handler" };
     }

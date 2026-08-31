@@ -1,7 +1,16 @@
-import type { PluginInstanceIdentity } from "../plugins/plugin-instance.js";
+import {
+  getCoreRegistrarIdentity,
+  type PluginInstanceIdentity,
+} from "../plugins/plugin-instance.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
-export const TRUSTED_ENGRAM_PLUGIN_ID = "team-orchestration";
+/**
+ * THE FLIP (chunk 23, deploy-76 fix): the trusted identity is the gateway's
+ * OWN registrar, not a loaded plugin. The engram surface registers from
+ * `gateway/easy-registrations/install.ts` with the core identity; a loaded
+ * plugin id can no longer be the key because no plugin carries this surface.
+ */
+export const TRUSTED_ENGRAM_PLUGIN_ID = "easy-core";
 
 type TrustedEngramPluginState = {
   active?: PluginInstanceIdentity;
@@ -13,7 +22,9 @@ const TRUSTED_ENGRAM_PLUGIN_STATE_KEY: unique symbol = Symbol.for(
 
 const state = resolveGlobalSingleton<TrustedEngramPluginState>(
   TRUSTED_ENGRAM_PLUGIN_STATE_KEY,
-  () => ({}),
+  // Trusted from process start: the core registrar's identity is intrinsic,
+  // minted by the gateway -- not resolved from any registry at activation.
+  () => ({ active: getCoreRegistrarIdentity() }),
 );
 
 export function setTrustedEngramPluginInstance(identity: PluginInstanceIdentity | undefined): void {

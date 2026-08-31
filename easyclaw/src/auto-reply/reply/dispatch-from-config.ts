@@ -1,3 +1,4 @@
+import { coreOwnsPluginId } from "../../plugins/core-registrations.js";
 import { resolveSendableOutboundReplyParts } from "easy/plugin-sdk/reply-payload";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
 import {
@@ -375,10 +376,14 @@ export async function dispatchReplyFromConfig(params: {
           inboundClaimContext,
         )
       : (() => {
+          // Core-owned ids (the registrar's own, or one it succeeded at the
+          // flip) are never "missing": the binding's owner is the gateway.
           const pluginLoaded =
-            getGlobalPluginRegistry()?.plugins.some(
+            coreOwnsPluginId(pluginOwnedBinding.pluginId) ||
+            (getGlobalPluginRegistry()?.plugins.some(
               (plugin) => plugin.id === pluginOwnedBinding.pluginId && plugin.status === "loaded",
-            ) ?? false;
+            ) ??
+              false);
           return pluginLoaded
             ? ({ status: "no_handler" } as const)
             : ({ status: "missing_plugin" } as const);

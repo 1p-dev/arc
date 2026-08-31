@@ -154,11 +154,45 @@ export function applyContainerConfigBootstrap(
     }
     return false;
   });
+  // Deploy 75 ran the container shaping on bare metal (the retirement
+  // reference qualified the pass) and left container seeds behind; deploy
+  // 75's own boot then scrubbed the retirement references, so the seeds
+  // alone must ALSO qualify the pass or they would never converge off.
+  const inputTools = (input as MutableConfig).tools;
+  const elevatedSeedPresent =
+    !!inputTools &&
+    typeof inputTools === "object" &&
+    !Array.isArray(inputTools) &&
+    JSON.stringify((inputTools as MutableConfig).elevated) ===
+      JSON.stringify({ enabled: true, allowFrom: { webchat: ["*"] } });
+  const inputChannels = (input as MutableConfig).channels;
+  const inputEnabledChannelIds = new Set<string>();
+  if (inputChannels && typeof inputChannels === "object" && !Array.isArray(inputChannels)) {
+    for (const [channelId, channelConfig] of Object.entries(inputChannels)) {
+      if (
+        channelConfig &&
+        typeof channelConfig === "object" &&
+        !Array.isArray(channelConfig) &&
+        (channelConfig as MutableConfig).enabled === true
+      ) {
+        inputEnabledChannelIds.add(channelId);
+      }
+    }
+  }
+  const inputAllow = inputPlugins && typeof inputPlugins === "object" ? inputPlugins.allow : undefined;
+  const allowConvergenceNeeded =
+    Array.isArray(inputAllow) &&
+    (inputAllow.length === 0 ||
+      inputAllow.some(
+        (entry: unknown) => typeof entry === "string" && inputEnabledChannelIds.has(entry),
+      ));
+  const bareMetalConvergenceNeeded = elevatedSeedPresent || allowConvergenceNeeded;
   if (
     bundled.size === 0 &&
     !whatsappPresent &&
     presentBundledExtensionIds.length === 0 &&
-    !retiredReferenced
+    !retiredReferenced &&
+    !bareMetalConvergenceNeeded
   ) {
     return null;
   }
@@ -167,7 +201,24 @@ export function applyContainerConfigBootstrap(
   const changes: string[] = [];
   const home = env.HOME?.trim() || "/home/node";
   const stateDir = resolveStateDir(env);
+  // Container shaping applies ONLY where a container is actually detected by
+  // its bundled artefacts. A pass that qualified solely through a retired
+  // plugin REFERENCE (a bare-metal box mid-flip) runs the retirement scrub
+  // and the non-container convergence, nothing else -- deploy 75 proved the
+  // failure mode: the retirement made this pass qualify on mai for the first
+  // time and the container defaults (tools.elevated, the channel allowlist
+  // completion) landed on a bare-metal host.
+  const isContainer =
+    bundled.size > 0 || whatsappPresent || presentBundledExtensionIds.length > 0;
+  const plugins = ensureObject(config, "plugins");
+  const load = ensureObject(plugins, "load");
+  const quarantinedDiscoveryRoots = new Set([path.join(stateDir, "extensions")]);
+  const explicitConfigPath = env.OPENCLAW_CONFIG_PATH?.trim();
+  if (explicitConfigPath) {
+    quarantinedDiscoveryRoots.add(path.join(path.dirname(explicitConfigPath), "extensions"));
+  }
 
+  if (isContainer) {
   const beforeHomeExpansion = JSON.stringify(config);
   expandContainerHome(config, home);
   if (JSON.stringify(config) !== beforeHomeExpansion) changes.push("expanded container home paths");
@@ -274,8 +325,6 @@ export function applyContainerConfigBootstrap(
     changes.push("disabled the container browser sandbox");
   }
 
-  const plugins = ensureObject(config, "plugins");
-  const load = ensureObject(plugins, "load");
   const currentPaths = Array.isArray(load.paths) ? load.paths : [];
   const canonicalPaths = new Set(bundled.values());
   if (whatsappPresent) canonicalPaths.add(managedWhatsappRoot);
@@ -285,11 +334,6 @@ export function applyContainerConfigBootstrap(
     ["/app/extensions/whatsapp", managedWhatsappRoot],
     [path.join(stateDir, "extensions", "whatsapp"), managedWhatsappRoot],
   ]);
-  const quarantinedDiscoveryRoots = new Set([path.join(stateDir, "extensions")]);
-  const explicitConfigPath = env.OPENCLAW_CONFIG_PATH?.trim();
-  if (explicitConfigPath) {
-    quarantinedDiscoveryRoots.add(path.join(path.dirname(explicitConfigPath), "extensions"));
-  }
   for (const [id, canonical] of bundled) {
     for (const discoveryRoot of quarantinedDiscoveryRoots) {
       exactManagedAliases.set(path.join(discoveryRoot, id), canonical);
@@ -352,6 +396,8 @@ export function applyContainerConfigBootstrap(
     }
   }
 
+  } // end isContainer (shaping, first half)
+
   // Outright-retired plugin ids (THE FLIP): drop every load path that names
   // the old root, a discovery-root alias, a patch alias, or any other copy
   // carrying the manifest id -- and the stale entries/installs records with
@@ -364,13 +410,14 @@ export function applyContainerConfigBootstrap(
       `/home/node/.openclaw/patches/${id}`,
       ...[...quarantinedDiscoveryRoots].map((root) => path.join(root, id)),
     ]);
-    const keptPaths = (load.paths as unknown[]).filter((entry) => {
+    const currentLoadPaths: unknown[] = Array.isArray(load.paths) ? load.paths : [];
+    const keptPaths = currentLoadPaths.filter((entry) => {
       if (typeof entry !== "string") return true;
       if (retiredAliases.has(entry)) return false;
       return manifestId(entry) !== id;
     });
-    if (keptPaths.length !== (load.paths as unknown[]).length) {
-      for (const entry of load.paths as unknown[]) {
+    if (keptPaths.length !== currentLoadPaths.length) {
+      for (const entry of currentLoadPaths) {
         if (!keptPaths.includes(entry)) {
           changes.push(`removed retired plugin path ${String(entry)}`);
         }
@@ -395,6 +442,7 @@ export function applyContainerConfigBootstrap(
     }
   }
 
+  if (isContainer) {
   const removedGooglePaths = new Set([
     "/usr/lib/node_modules/@alfe.ai/openclaw-google",
     "/usr/local/lib/node_modules/@alfe.ai/openclaw-google",
@@ -468,6 +516,66 @@ export function applyContainerConfigBootstrap(
     ) {
       plugins.allow = nextAllow;
       changes.push("completed bundled-safe plugin allowlist");
+    }
+  }
+  } else {
+    // Bare metal, retirement-qualified: converge the container-shaped seeds
+    // deploy 75 left behind OFF. tools.elevated is removed only when it is
+    // byte-for-byte the container seed -- an operator's own value stays.
+    const toolsRecord = config.tools;
+    if (toolsRecord && typeof toolsRecord === "object" && !Array.isArray(toolsRecord)) {
+      const elevated = (toolsRecord as MutableConfig).elevated;
+      const isContainerSeed =
+        !!elevated &&
+        typeof elevated === "object" &&
+        !Array.isArray(elevated) &&
+        Object.keys(elevated as MutableConfig).length === 2 &&
+        (elevated as MutableConfig).enabled === true &&
+        JSON.stringify((elevated as MutableConfig).allowFrom) ===
+          JSON.stringify({ webchat: ["*"] });
+      if (isContainerSeed) {
+        delete (toolsRecord as MutableConfig).elevated;
+        changes.push("removed container-seeded tools.elevated (non-container host)");
+      }
+    }
+    // The allowlist completion adds enabled-channel ids -- container logic.
+    // Remove them here (bundled channel plugins never needed an allow entry
+    // on bare metal), and delete an allow list the removals emptied: an
+    // EMPTY allow would gate every plugin off, which no pre-flip bare-metal
+    // config expressed.
+    if (Array.isArray(plugins.allow)) {
+      const channelsRecord = config.channels;
+      const enabledChannelIds = new Set<string>();
+      if (channelsRecord && typeof channelsRecord === "object" && !Array.isArray(channelsRecord)) {
+        for (const [channelId, channelConfig] of Object.entries(channelsRecord)) {
+          if (
+            channelConfig &&
+            typeof channelConfig === "object" &&
+            !Array.isArray(channelConfig) &&
+            (channelConfig as MutableConfig).enabled === true
+          ) {
+            enabledChannelIds.add(channelId);
+          }
+        }
+      }
+      const currentAllowEntries = plugins.allow as unknown[];
+      const keptAllow = currentAllowEntries.filter(
+        (entry) => typeof entry !== "string" || !enabledChannelIds.has(entry),
+      );
+      if (keptAllow.length !== currentAllowEntries.length) {
+        for (const entry of currentAllowEntries) {
+          if (!keptAllow.includes(entry)) {
+            changes.push(
+              `removed container-seeded allow entry ${String(entry)} (non-container host)`,
+            );
+          }
+        }
+        plugins.allow = keptAllow;
+      }
+      if (Array.isArray(plugins.allow) && (plugins.allow as unknown[]).length === 0) {
+        delete (plugins as MutableConfig).allow;
+        changes.push("removed empty plugins.allow (non-container host)");
+      }
     }
   }
 

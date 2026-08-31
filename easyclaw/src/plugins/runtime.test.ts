@@ -7,7 +7,7 @@ import {
   getTrustedMemorySpaceProviderPluginInstance,
   TRUSTED_MEMORY_SPACE_PROVIDER_PLUGIN_ID,
 } from "../memory-spaces/trusted-provider.js";
-import { getPluginInstanceIdentity } from "./plugin-instance.js";
+import { getCoreRegistrarIdentity } from "./plugin-instance.js";
 import { createEmptyPluginRegistry } from "./registry.js";
 import {
   getGatewayPluginToolRegistry,
@@ -38,69 +38,38 @@ describe("plugin runtime route registry", () => {
     expect(getGatewayPluginToolRegistry()).toBe(gatewayRegistry);
   });
 
-  it("binds Engram trust to the exact loaded winner and clears it with the registry", () => {
+  it("keeps the core registrar trusted through activation, pin, release and reset (THE FLIP)", () => {
+    // Deploy-76 fix (verify-75 D1): trust is the gateway's OWN registrar,
+    // minted at process start -- NEVER resolved from a loaded plugin record.
+    // The old pins bound trust to the registry's team-orchestration winner;
+    // after the flip no such plugin exists, and resolving from the registry
+    // is exactly what wiped the trusted slot at deploy 75.
+    const core = getCoreRegistrarIdentity();
+    expect(getTrustedEngramPluginInstance()).toBe(core);
+    expect(getTrustedMemorySpaceProviderPluginInstance()).toBe(core);
+    expect(TRUSTED_ENGRAM_PLUGIN_ID).toBe(core.pluginId);
+    expect(TRUSTED_MEMORY_SPACE_PROVIDER_PLUGIN_ID).toBe(core.pluginId);
+
     const registry = createEmptyPluginRegistry();
-    const overridden = {
-      id: TRUSTED_ENGRAM_PLUGIN_ID,
-      source: "/bundled/team-orchestration/index.ts",
-      status: "disabled" as const,
-    } as (typeof registry.plugins)[number];
-    const winner = {
-      id: TRUSTED_ENGRAM_PLUGIN_ID,
+    const impostor = {
+      id: "team-orchestration",
       source: "/configured/team-orchestration/index.ts",
       status: "loaded" as const,
     } as (typeof registry.plugins)[number];
-    registry.plugins.push(overridden, winner);
+    registry.plugins.push(impostor);
 
     setActivePluginRegistry(registry);
+    pinGatewayPluginToolRegistry(registry);
+    expect(getTrustedEngramPluginInstance()).toBe(core);
+    expect(getTrustedMemorySpaceProviderPluginInstance()).toBe(core);
 
-    expect(getTrustedEngramPluginInstance()).toBe(getPluginInstanceIdentity(winner));
-    expect(getTrustedEngramPluginInstance()).not.toBe(getPluginInstanceIdentity(overridden));
-
+    releasePinnedGatewayPluginToolRegistry();
     setActivePluginRegistry(createEmptyPluginRegistry());
-    expect(getTrustedEngramPluginInstance()).toBeUndefined();
-  });
-
-  it("keeps Engram bound to the pinned gateway instance across later registry activations", () => {
-    const gatewayRegistry = createEmptyPluginRegistry();
-    const schemaRegistry = createEmptyPluginRegistry();
-    const gatewayRecord = {
-      id: TRUSTED_ENGRAM_PLUGIN_ID,
-      source: "/configured/team-orchestration/index.ts",
-      status: "loaded" as const,
-    } as (typeof gatewayRegistry.plugins)[number];
-    const separatelyLoadedRecord = {
-      ...gatewayRecord,
-    } as (typeof schemaRegistry.plugins)[number];
-    gatewayRegistry.plugins.push(gatewayRecord);
-    schemaRegistry.plugins.push(separatelyLoadedRecord);
-
-    setActivePluginRegistry(gatewayRegistry);
-    pinGatewayPluginToolRegistry(gatewayRegistry);
-    setActivePluginRegistry(schemaRegistry);
-
-    expect(getTrustedEngramPluginInstance()).toBe(getPluginInstanceIdentity(gatewayRecord));
-    expect(getTrustedEngramPluginInstance()).not.toBe(
-      getPluginInstanceIdentity(separatelyLoadedRecord),
-    );
-  });
-
-  it("pins and resets the exact Memory Space provider plugin instance", () => {
-    const registry = createEmptyPluginRegistry();
-    const providerRecord = {
-      id: TRUSTED_MEMORY_SPACE_PROVIDER_PLUGIN_ID,
-      source: "/configured/team-orchestration/index.ts",
-      status: "loaded" as const,
-    } as (typeof registry.plugins)[number];
-    registry.plugins.push(providerRecord);
-
-    setActivePluginRegistry(registry);
-    expect(getTrustedMemorySpaceProviderPluginInstance()).toBe(
-      getPluginInstanceIdentity(providerRecord),
-    );
+    expect(getTrustedEngramPluginInstance()).toBe(core);
 
     resetPluginRuntimeStateForTest();
-    expect(getTrustedMemorySpaceProviderPluginInstance()).toBeUndefined();
+    expect(getTrustedEngramPluginInstance()).toBe(core);
+    expect(getTrustedMemorySpaceProviderPluginInstance()).toBe(core);
   });
 
   it("keeps the pinned route registry when the active plugin registry changes", () => {

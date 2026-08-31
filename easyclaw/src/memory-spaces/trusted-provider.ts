@@ -1,7 +1,14 @@
-import type { PluginInstanceIdentity } from "../plugins/plugin-instance.js";
+import {
+  getCoreRegistrarIdentity,
+  type PluginInstanceIdentity,
+} from "../plugins/plugin-instance.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
-export const TRUSTED_MEMORY_SPACE_PROVIDER_PLUGIN_ID = "team-orchestration";
+/**
+ * THE FLIP (chunk 23, deploy-76 fix): the trusted identity is the gateway's
+ * OWN registrar, not a loaded plugin -- same re-key as the engram gate.
+ */
+export const TRUSTED_MEMORY_SPACE_PROVIDER_PLUGIN_ID = "easy-core";
 
 type TrustedMemorySpaceProviderState = {
   active?: PluginInstanceIdentity;
@@ -13,7 +20,8 @@ const TRUSTED_MEMORY_SPACE_PROVIDER_STATE_KEY: unique symbol = Symbol.for(
 
 const state = resolveGlobalSingleton<TrustedMemorySpaceProviderState>(
   TRUSTED_MEMORY_SPACE_PROVIDER_STATE_KEY,
-  () => ({}),
+  // Trusted from process start; see trusted-plugin.ts (the engram twin).
+  () => ({ active: getCoreRegistrarIdentity() }),
 );
 
 export function setTrustedMemorySpaceProviderPluginInstance(

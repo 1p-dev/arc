@@ -9,6 +9,7 @@ import {
 import { isGatewayProcess } from "../../infra/gateway-process-context.js";
 import { createPluginScopedMemorySpacesRuntime } from "../../memory-spaces/provider.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import { getCoreRegistrarIdentity } from "../plugin-instance.js";
 import {
   createLazyRuntimeMethod,
   createLazyRuntimeMethodBinder,
@@ -347,8 +348,13 @@ export function createPluginRuntime(_options: CreatePluginRuntimeOptions = {}): 
   const runtime = {
     version: resolveVersion(),
     process: createRuntimeProcess(),
-    engram: createPluginScopedEngramRuntime(undefined),
-    memorySpaces: createPluginScopedMemorySpacesRuntime(undefined),
+    // The base runtime is the GATEWAY'S OWN (the flip's installer, core
+    // services, gateway-internal callers); it carries the core registrar
+    // identity, which the trusted gates accept. Per-plugin runtimes are
+    // proxies over this one that OVERRIDE engram/memorySpaces with the
+    // plugin's identity (registry.ts), so third-party plugins still refuse.
+    engram: createPluginScopedEngramRuntime(getCoreRegistrarIdentity()),
+    memorySpaces: createPluginScopedMemorySpacesRuntime(getCoreRegistrarIdentity()),
     config: createRuntimeConfig(),
     agent: createRuntimeAgent(),
     subagent,

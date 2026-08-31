@@ -18,7 +18,7 @@ import {
 import { resolveUserPath } from "../utils.js";
 import { inspectBundleMcpRuntimeSupport } from "./bundle-mcp.js";
 import { clearPluginCommands } from "./command-registry-state.js";
-import { installCoreCommands } from "./core-registrations.js";
+import { CORE_SUCCEEDED_PLUGIN_IDS, installCoreCommands } from "./core-registrations.js";
 import {
   applyTestPluginDefaults,
   normalizePluginsConfig,
@@ -472,7 +472,7 @@ const CRITICAL_PLUGIN_IDS = new Set<string>([]);
  * before entry/enable resolution, with a warn diagnostic; config scrubbing
  * (container-bootstrap) converges the load paths, but this refusal does not depend on it.
  */
-const RETIRED_PLUGIN_IDS = new Set(["team-orchestration"]);
+const RETIRED_PLUGIN_IDS = CORE_SUCCEEDED_PLUGIN_IDS;
 
 function recordPluginError(params: {
   logger: PluginLogger;

@@ -59,6 +59,7 @@ const pinned = JSON.parse(
   services: string[];
   commands: string[];
   toolFactories: number;
+  toolNames: string[];
 };
 
 
@@ -120,6 +121,32 @@ describe("the flipped registration surface", () => {
 
   it("registers exactly the pinned tool-factory count", () => {
     expect(coreToolFactories().length - toolsBefore).toBe(pinned.toolFactories);
+  });
+
+  it("yields exactly the pinned tool names, in order, labelled as the core registrar (D3)", () => {
+    // Verify-75 D3: the group label truthfully reads plugin:easy-core now (194
+    // tools) -- the registrar IS core, and the label is KEPT by ruling. This is
+    // the name-level pin the count alone lacked: a factory swap, rename or
+    // re-labelling now fails here instead of drifting silently to clients.
+    const stubCtx = { agentId: "__pin_probe__", sessionKey: "", workspaceDir: "" };
+    const names = coreToolFactories()
+      .slice(toolsBefore)
+      .map((factory) => {
+        try {
+          const def = factory(stubCtx) as { name?: string } | null;
+          return def?.name ?? "<null>";
+        } catch {
+          return "<needs-ctx>";
+        }
+      });
+    expect(names).toEqual(pinned.toolNames);
+    // The label the clients group by: resolvePluginTools serves every core
+    // factory under the core registrar's id, never a plugin's.
+    const toolsSource = readFileSync(
+      join(here, "..", "..", "plugins", "tools.ts"),
+      "utf-8",
+    );
+    expect(toolsSource).toContain('pluginId: "easy-core"');
   });
 
   it("registers the webhook ingress route and nothing else", () => {
