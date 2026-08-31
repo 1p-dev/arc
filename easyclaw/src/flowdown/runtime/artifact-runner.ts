@@ -776,6 +776,29 @@ export function buildRemoteArtifactStopScript(params: {
 }
 
 /**
+ * Drop the artifact's pid file once the process has gone on its own.
+ *
+ * The remote shell writes the file before `exec` and, until this, only the stop
+ * script ever removed it -- so every run that finished naturally left one
+ * behind for ever (two live ones observed on mai, 2026-08-31). That is not just
+ * litter: the number it holds can be reused by an unrelated process, and the
+ * stop script signals a process GROUP by it.
+ *
+ * Deliberately NOT called on the stop path. There the file is the only handle
+ * on a remote process that may have survived an unconfirmed stop, and the stop
+ * script removes it itself once the process is confirmed gone.
+ */
+function removeArtifactPidFile(pidFile: string | undefined): void {
+  if (!pidFile) return;
+  try {
+    nodeFs.rmSync(pidFile, { force: true });
+  } catch {
+    // Best effort: a file a stop already removed, or a run that never wrote
+    // one, is the ordinary case rather than a failure.
+  }
+}
+
+/**
  * Reach the remote process as the run's own principal and stop it. Resolves
  * true when the host confirmed the process is gone.
  */
@@ -1605,6 +1628,7 @@ async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<
   child.on("error", (err) => {
     activeArtifacts.delete(run.id);
     revokeFlowRuntimeGrant(grant.id);
+    removeArtifactPidFile(active.remotePidFile);
     const payload = {
       error: err.message,
       code: (err as NodeJS.ErrnoException).code ?? null,
@@ -1623,6 +1647,7 @@ async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<
       void active.cleanup();
       return;
     }
+    removeArtifactPidFile(active.remotePidFile);
     if (code === 0) {
       // v4 exit-and-resume: an artifact that called rt.await exits 0 to suspend;
       // one that called rt.result is already terminal. settleArtifactExit0
@@ -1968,6 +1993,7 @@ async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promis
   child.on("error", (err) => {
     activeArtifacts.delete(run.id);
     revokeFlowRuntimeGrant(grant.id);
+    removeArtifactPidFile(active.remotePidFile);
     const payload = {
       error: err.message,
       code: (err as NodeJS.ErrnoException).code ?? null,
@@ -1985,6 +2011,7 @@ async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promis
       void active.cleanup();
       return;
     }
+    removeArtifactPidFile(active.remotePidFile);
     if (code === 0) {
       // Exit 0 from a resume means the artifact either called rt.result
       // (saveResult already marked it completed) OR called rt.await —
