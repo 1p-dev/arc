@@ -22,7 +22,9 @@
 #     finds nothing must not be able to say "green".
 #
 # Usage:
-#   scripts/test-all.sh              # everything (takes ~45-60 min)
+#   scripts/test-all.sh              # everything (~90 min; measured 86 min
+#                                    for 18 lanes on 2026-08-31. The old
+#                                    "45-60" was stale and people planned on it.)
 #   scripts/test-all.sh --list       # print the lanes and exit
 #   scripts/test-all.sh --with-e2e   # also run the e2e lane (see E2E below)
 #
@@ -229,8 +231,14 @@ if [ "$LIST_ONLY" = "1" ]; then
     lane_selected "$n" || { printf '%-20s %-22s %s\n' "$n" "(SKIPPED)" "$c"; continue; }
     printf '%-20s %-22s %s\n' "$n" "$d" "$c"
   done
+  # lane_selected here too. Without it --list printed every typecheck as if it
+  # would run while the RUN filters them at :366 -- the dry run disagreeing with
+  # the run, and the display being the one that lied. That cost a public
+  # withdrawal in the 0.3.175 round: the display was read as evidence the run
+  # did not filter typechecks, and it does.
   for entry in "${TYPECHECKS[@]}"; do
     IFS=$'\t' read -r n d c k <<<"$entry"
+    lane_selected "$n" || { printf '%-20s %-22s %s (baseline %s)\n' "$n" "(SKIPPED)" "$c" "$(baseline_for "$n")"; continue; }
     printf '%-20s %-22s %s (baseline %s)\n' "$n" "$d" "$c" "$(baseline_for "$n")"
   done
   exit 0
@@ -324,8 +332,15 @@ t = open(sys.argv[1], errors="replace").read()
 # files. The FAIL lines are the true list.
 sublanes = len(re.findall(r"^\[test-parallel\] done ", t, re.M))
 def _rows(label):
-    found = re.findall(rf"^ +{label}\s+(?:(\d+) failed)?(?: \| )?(?:(\d+) passed)?", t, re.M)
-    return [r for r in found if r[0] or r[1]][: max(1, sublanes)]
+    # `skipped` is captured too. It was omitted until 2026-08-31, so every row
+    # printed passed+failed and silently dropped the rest: the agents lane read
+    # `751/1f` where vitest said `753`, which made a colleague's EXACTLY correct
+    # prediction of 753 look like a miss. An instrument that understates is a
+    # nuisance; one that discredits a right answer is a defect.
+    found = re.findall(
+        rf"^ +{label}\s+(?:(\d+) failed)?(?: \| )?(?:(\d+) passed)?(?: \| )?(?:(\d+) skipped)?",
+        t, re.M)
+    return [r for r in found if r[0] or r[1] or r[2]][: max(1, sublanes)]
 fl = _rows("Test Files")
 ts = _rows("Tests")
 if not fl and not ts:
@@ -334,8 +349,10 @@ if not fl and not ts:
     # no parseable summary at all is NO-SUMMARY.
     print("ZERO-COLLECTION" if re.search(r"No test files found", t, re.I) else "NO-SUMMARY")
 else:
-    fp = sum(int(b) for _, b in fl if b); ff = sum(int(a) for a, _ in fl if a)
-    tp = sum(int(b) for _, b in ts if b); tf = sum(int(a) for a, _ in ts if a)
+    fp = sum(int(b) for _, b, _ in fl if b); ff = sum(int(a) for a, _, _ in fl if a)
+    fs = sum(int(c) for _, _, c in fl if c)
+    tp = sum(int(b) for _, b, _ in ts if b); tf = sum(int(a) for a, _, _ in ts if a)
+    tss = sum(int(c) for _, _, c in ts if c)
     zero = len(re.findall(r"\(0 test\)", t))
     # SUB-LANES, and TRUNCATED when one of them failed. test-parallel returns
     # early on a non-zero sub-lane (scripts/test-parallel.mjs, `if (code !== 0)
@@ -348,8 +365,19 @@ else:
     failed_sub = len(re.findall(r"^\[test-parallel\] done .* code=[1-9]", t, re.M))
     extra = f" SUB-LANES:{sublanes}" if sublanes else ""
     if failed_sub:
-        extra += " TRUNCATED"
-    print(f"files {fp}/{ff}f tests {tp}/{tf}f" + (f" ZERO-TEST:{zero}" if zero else "") + extra)
+        # NOT "TRUNCATED". test-parallel returns early on a failing sub-lane
+        # (scripts/test-parallel.mjs:1409), so later sub-lanes never START --
+        # and it never prints how many it PLANNED, so the log cannot tell a
+        # genuine truncation from a last-sub-lane failure where nothing was
+        # lost. Claiming TRUNCATED was wrong on 2026-08-31: easyclaw-unit
+        # carried the flag while printing a complete summary with a duration.
+        # State the fact and the risk; the certainty needs test-parallel to
+        # announce its plan, which is easyclaw's script, not this one.
+        extra += " MAYBE-TRUNCATED"
+    fsk = f"/{fs}s" if fs else ""
+    tsk = f"/{tss}s" if tss else ""
+    print(f"files {fp}/{ff}f{fsk} tests {tp}/{tf}f{tsk}"
+          + (f" ZERO-TEST:{zero}" if zero else "") + extra)
 PY
 )
     echo "=== ${name} exit=${rc} ${summary} ==="
