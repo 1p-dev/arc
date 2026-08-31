@@ -4,11 +4,39 @@ import { fileURLToPath } from "node:url";
 import { resolveOpenClawPackageRootSync } from "../infra/openclaw-root.js";
 import { resolveUserPath } from "../utils.js";
 
+// How far above the package root to look for the checkout marker. The package
+// lives one level below the repository root today; a couple of rungs of slack
+// costs nothing and covers a nested layout.
+const GIT_MARKER_SEARCH_DEPTH = 4;
+
+// `.git` is a directory in a plain clone and a FILE in a submodule or a git
+// worktree, and it does not have to sit at the package root: this package was
+// its own submodule checkout (with its own `.git` file) until it was vendored
+// into the monorepo, which moved the marker one level up and left the old
+// package-root-only test false by construction in every checkout.
+function hasGitCheckoutMarkerAtOrAbove(packageRoot: string): boolean {
+  let cursor = path.resolve(packageRoot);
+  for (let i = 0; i < GIT_MARKER_SEARCH_DEPTH; i += 1) {
+    if (fs.existsSync(path.join(cursor, ".git"))) {
+      return true;
+    }
+    const parent = path.dirname(cursor);
+    if (parent === cursor) {
+      return false;
+    }
+    cursor = parent;
+  }
+  return false;
+}
+
+// A published package carries neither `src/` nor `extensions/` (see the `files`
+// field), so those two are what separate a checkout from an install; the git
+// marker only confirms it.
 function isSourceCheckoutRoot(packageRoot: string): boolean {
   return (
-    fs.existsSync(path.join(packageRoot, ".git")) &&
     fs.existsSync(path.join(packageRoot, "src")) &&
-    fs.existsSync(path.join(packageRoot, "extensions"))
+    fs.existsSync(path.join(packageRoot, "extensions")) &&
+    hasGitCheckoutMarkerAtOrAbove(packageRoot)
   );
 }
 

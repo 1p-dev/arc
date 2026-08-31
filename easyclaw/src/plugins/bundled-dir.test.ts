@@ -84,6 +84,57 @@ describe("resolveBundledPluginsDir", () => {
     );
   });
 
+  // PIN. This package was its own submodule until it was vendored into the
+  // monorepo, which moved `.git` one level above the package root and made the
+  // package-root-only marker test false in every checkout: without VITEST the
+  // ladder fell through to a dist-runtime/ tree that goes stale the moment an
+  // extension is added. Fails against the unfixed check, which answers
+  // dist-runtime/extensions here.
+  it("prefers source extensions when the git marker sits above the package root", () => {
+    const repoRoot = makeRepoRoot("openclaw-bundled-dir-monorepo-");
+    const packageRoot = path.join(repoRoot, "easyclaw");
+    fs.mkdirSync(path.join(packageRoot, "extensions"), { recursive: true });
+    fs.mkdirSync(path.join(packageRoot, "src"), { recursive: true });
+    fs.mkdirSync(path.join(packageRoot, "dist-runtime", "extensions"), { recursive: true });
+    fs.mkdirSync(path.join(packageRoot, "dist", "extensions"), { recursive: true });
+    fs.mkdirSync(path.join(repoRoot, ".git"), { recursive: true });
+    fs.writeFileSync(
+      path.join(packageRoot, "package.json"),
+      `${JSON.stringify({ name: "openclaw" }, null, 2)}\n`,
+      "utf8",
+    );
+
+    vi.spyOn(process, "cwd").mockReturnValue(packageRoot);
+    delete process.env.VITEST;
+
+    expect(fs.realpathSync(resolveBundledPluginsDir() ?? "")).toBe(
+      fs.realpathSync(path.join(packageRoot, "extensions")),
+    );
+  });
+
+  // CONTROL: passes with the fix reverted. A published package carries no
+  // `src/` and no `extensions/`, so an install that happens to sit inside a git
+  // repository is not a source checkout and keeps its staged runtime tree.
+  it("keeps the staged runtime tree for an installed package inside a git repository", () => {
+    const repoRoot = makeRepoRoot("openclaw-bundled-dir-installed-");
+    const packageRoot = path.join(repoRoot, "node_modules", "openclaw");
+    fs.mkdirSync(path.join(packageRoot, "dist-runtime", "extensions"), { recursive: true });
+    fs.mkdirSync(path.join(packageRoot, "dist", "extensions"), { recursive: true });
+    fs.mkdirSync(path.join(repoRoot, ".git"), { recursive: true });
+    fs.writeFileSync(
+      path.join(packageRoot, "package.json"),
+      `${JSON.stringify({ name: "openclaw" }, null, 2)}\n`,
+      "utf8",
+    );
+
+    vi.spyOn(process, "cwd").mockReturnValue(packageRoot);
+    delete process.env.VITEST;
+
+    expect(fs.realpathSync(resolveBundledPluginsDir() ?? "")).toBe(
+      fs.realpathSync(path.join(packageRoot, "dist-runtime", "extensions")),
+    );
+  });
+
   it("prefers source extensions in a git checkout even without vitest env", () => {
     const repoRoot = makeRepoRoot("openclaw-bundled-dir-git-");
     fs.mkdirSync(path.join(repoRoot, "extensions"), { recursive: true });
