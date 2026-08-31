@@ -1504,18 +1504,26 @@ describe("coding/research capability scope (built-in fallback)", () => {
     expect(route.source).not.toBe("capability");
   });
 
-  it("spawn model selection returns the agent default, and an explicit override wins", () => {
+  it("spawn model selection pins only what a caller or operator asked for", () => {
     freshStore();
-    // No capability context anymore: routed workers resolve their model at run
-    // time via routingScope. Spawn-time selection is the agent's plain default.
-    const def = resolveSubagentSpawnModelSelection({ cfg: {}, agentId: "main" });
-    expect(typeof def).toBe("string");
-    expect(def.length).toBeGreaterThan(0);
+    // Nothing asked for: nothing is pinned, and the spawned session resolves
+    // its chain at run time with its own full context. Resolving a default
+    // here saw only `{agentId}`, so it answered with the default chain's head
+    // and pinning that outranked the run-time route (D1, 2026-08-31).
+    expect(resolveSubagentSpawnModelSelection({ cfg: {}, agentId: "main" })).toBeUndefined();
 
-    // An explicit model override still beats the default.
+    // An explicit model override is real intent and is still pinned.
     expect(
       resolveSubagentSpawnModelSelection({ cfg: {}, agentId: "main", modelOverride: GPT }),
     ).toBe(GPT);
+
+    // So is a configured subagents.model.
+    expect(
+      resolveSubagentSpawnModelSelection({
+        cfg: { agents: { defaults: { subagents: { model: SONNET } } } } as OpenClawConfig,
+        agentId: "main",
+      }),
+    ).toBe(SONNET);
   });
 });
 

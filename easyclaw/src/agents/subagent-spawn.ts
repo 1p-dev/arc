@@ -587,8 +587,8 @@ export async function spawnSubagentDirect(
   // on the run instead of pinning a model. The model router's built-in
   // capability fallback — or an operator's own scope rule, which OUTRANKS it —
   // then resolves a catalogue-graded, agentic model for that role at run time.
-  // No model id is persisted, so the route follows the catalogue and operator
-  // rules stay authoritative (same as the job-worker path). The canonical
+  // No model id is persisted (see resolvedModel below), so the route follows
+  // the catalogue and operator rules stay authoritative. The canonical
   // `:subagent:` key is kept (spawn lineage needs it); the scope, not the key,
   // carries the capability. `agentic`/unknown roles are dropped; fail-open, so
   // a routing hint can never block a spawn.
@@ -601,13 +601,19 @@ export async function spawnSubagentDirect(
       ? requestedRouteRole
       : undefined;
   const targetAgentConfig = resolveAgentConfig(cfg, targetAgentId);
+  // A model is pinned on the child ONLY when someone asked for one: an
+  // explicit `model` on the spawn, or the configured `subagents.model`.
+  // Undefined otherwise, and then nothing below persists a model, so the
+  // child's own run resolves its chain from the Model Router with the context
+  // it holds by then -- agent, taskKind derived from its session key, and the
+  // capability scope stored just below. Resolving a default HERE cannot see
+  // that context (an absent predicate value never matches), so it answered
+  // with the default chain's head and pinning it silently outranked the real
+  // resolution: the D1 defect of 2026-08-31.
   const resolvedModel = resolveSubagentSpawnModelSelection({
     cfg,
     agentId: targetAgentId,
     modelOverride,
-    // No capability context: a routed worker resolves its model at run time via
-    // routingScope (so operator rules win and nothing divergent is pinned). An
-    // explicit modelOverride / configured subagents.model still applies here.
   });
 
   const resolvedThinkingDefaultRaw =

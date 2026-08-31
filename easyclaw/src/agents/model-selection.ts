@@ -321,22 +321,38 @@ export function resolveSubagentConfiguredModelSelection(params: {
   );
 }
 
+/**
+ * The model a spawn PINS on the child session -- and only when a caller or an
+ * operator actually asked for one: an explicit `model` on the spawn, else the
+ * configured `subagents.model`. Absent both, the answer is `undefined` and
+ * NOTHING is pinned, so the child's own run resolves its chain through the
+ * Model Router with the full context it has by then (agent + taskKind derived
+ * from its session key + its stored capability scope).
+ *
+ * There used to be a third rung here -- the agent's routed default, resolved
+ * from an `{agentId}`-only context. It looked harmless and was the D1 defect
+ * of 2026-08-31: an absent context value never matches a predicate, so every
+ * task/scope rule was skipped and the DEFAULT chain's head came back; pinning
+ * it then REPLACED the primary of the richer run-time resolution while that
+ * resolution's fallbacks were still used. On mai every job worker was pinned
+ * `openai-codex/gpt-5.6-terra` (the default chain's head) and walked
+ * [terra, sol] instead of the compiler rule's [opus-5, sol, terra], dying on
+ * its first model call for as long as codex was rate-limited. The contract
+ * this restores is not new: `routeRole`'s own docstring, the spawn's comment
+ * and the 2026-07-31 capability-scope ruling all already say a routed spawn
+ * "does not pin a concrete provider or model".
+ */
 export function resolveSubagentSpawnModelSelection(params: {
   cfg: OpenClawConfig;
   agentId: string;
   modelOverride?: unknown;
-}): string {
-  const runtimeDefault = resolveDefaultModelForAgent({
-    cfg: params.cfg,
-    agentId: params.agentId,
-  });
+}): string | undefined {
   return (
     normalizeModelSelection(params.modelOverride) ??
     resolveSubagentConfiguredModelSelection({
       cfg: params.cfg,
       agentId: params.agentId,
-    }) ??
-    `${runtimeDefault.provider}/${runtimeDefault.model}`
+    })
   );
 }
 

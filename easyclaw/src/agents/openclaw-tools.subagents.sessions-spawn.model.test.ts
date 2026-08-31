@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "./defaults.js";
 import {
   getCallGatewayMock,
   getSessionsSpawnTool,
@@ -98,6 +97,44 @@ async function expectSpawnUsesConfiguredModel(params: {
   expect(patchCall?.params).toMatchObject({
     model: params.expectedModel,
   });
+}
+
+/**
+ * The negative twin of the helper above: the spawn is accepted, the child is
+ * patched, and NO model rides that patch. `expectSpawnUsesConfiguredModel` is
+ * its control on the same harness -- the same fixture does pin a model when
+ * one is actually configured, so an empty result here is an observation
+ * rather than an inert mock.
+ */
+async function expectSpawnPinsNoModel(params: {
+  config?: SessionsSpawnConfigOverride;
+  runId: string;
+  callId: string;
+}) {
+  if (params.config) {
+    setSessionsSpawnConfigOverride(params.config);
+  } else {
+    resetSessionsSpawnConfigOverride();
+  }
+  const calls: GatewayCall[] = [];
+  mockPatchAndSingleAgentRun({ calls, runId: params.runId });
+
+  const tool = await getSessionsSpawnTool({
+    agentSessionKey: "agent:research:main",
+    agentChannel: "discord",
+  });
+
+  const result = await tool.execute(params.callId, { task: "do thing" });
+  expect(result.details).toMatchObject({ status: "accepted" });
+  expect((result.details as { modelApplied?: boolean }).modelApplied).toBeUndefined();
+
+  // The child IS patched -- the scope/depth/role patch still goes out, so an
+  // absent model is a real absence and not a missing call.
+  const patchCalls = calls.filter((call) => call.method === "sessions.patch");
+  expect(patchCalls.length).toBeGreaterThan(0);
+  for (const call of patchCalls) {
+    expect((call.params as { model?: string })?.model).toBeUndefined();
+  }
 }
 
 describe("openclaw-tools: subagents (sessions_spawn model + thinking)", () => {
@@ -237,11 +274,14 @@ describe("openclaw-tools: subagents (sessions_spawn model + thinking)", () => {
     });
   });
 
-  it("sessions_spawn falls back to runtime default model when no model config is set", async () => {
-    await expectSpawnUsesConfiguredModel({
+  it("sessions_spawn pins NO model when no model config is set", async () => {
+    // [BEHAVIOUR, D1 2026-08-31] This used to pin the runtime default
+    // (`${DEFAULT_PROVIDER}/${DEFAULT_MODEL}`), resolved from an agent-only
+    // routing context. That answer cannot see the child's taskKind or scope,
+    // and pinning it outranked the child's own run-time resolution.
+    await expectSpawnPinsNoModel({
       runId: "run-runtime-default-model",
       callId: "call-runtime-default-model",
-      expectedModel: `${DEFAULT_PROVIDER}/${DEFAULT_MODEL}`,
     });
   });
 
@@ -260,7 +300,7 @@ describe("openclaw-tools: subagents (sessions_spawn model + thinking)", () => {
     });
   });
 
-  it("sessions_spawn prefers target agent primary model over global default", async () => {
+  it("sessions_spawn does NOT copy the router's answer onto the child session", async () => {
     // agents.*.model.primary is a LEGACY key: the Model Router resolves from
     // the routing store, and config reaches it only through the one-time
     // migration the gateway runs at boot. Seed the equivalent rule instead.
@@ -294,7 +334,12 @@ describe("openclaw-tools: subagents (sessions_spawn model + thinking)", () => {
       ],
     } as never);
     try {
-      await expectSpawnUsesConfiguredModel({
+      // [BEHAVIOUR, D1 2026-08-31] This used to pin `routedPrimary` -- the
+      // router's own answer, copied onto the session as an override. The
+      // routed model is still what the child RUNS on; it is now resolved by
+      // the child's run, where the rest of its context (taskKind, capability
+      // scope) is available too, instead of being frozen here.
+      await expectSpawnPinsNoModel({
         config: {
           session: { mainKey: "main", scope: "per-sender" },
           agents: {
@@ -304,7 +349,6 @@ describe("openclaw-tools: subagents (sessions_spawn model + thinking)", () => {
         },
         runId: "run-agent-primary-model",
         callId: "call-agent-primary-model",
-        expectedModel: routedPrimary,
       });
     } finally {
       delete process.env.OPENCLAW_TEST_ROUTING_DB;
