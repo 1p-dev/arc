@@ -27,6 +27,7 @@
  * provider is as silent as an ignore on a default selection.
  */
 
+import { formatApproxDuration } from "./duration.js";
 import type { RouteDroppedModel } from "../agents/routing/router.js";
 import type { FailoverReason } from "./reason-policy.js";
 
@@ -125,17 +126,6 @@ export type TraceStep = {
   note?: string;
 };
 
-function formatRoughDuration(ms: number): string {
-  const minutes = Math.round(ms / 60_000);
-  if (minutes < 1) {
-    return "under a minute";
-  }
-  if (minutes < 60) {
-    return minutes === 1 ? "about a minute" : `about ${minutes} minutes`;
-  }
-  const hours = Math.round(minutes / 60);
-  return hours === 1 ? "about an hour" : `about ${hours} hours`;
-}
 
 /**
  * The plain-language phrase for a trace reason, as it reads after
@@ -150,7 +140,7 @@ export function describeTraceReason(
 ): string {
   const remaining =
     opts?.until !== undefined && opts?.now !== undefined && opts.until > opts.now
-      ? `, ${formatRoughDuration(opts.until - opts.now)} to go`
+      ? `, ${formatApproxDuration(opts.until - opts.now)} to go`
       : "";
   switch (reason) {
     case "provider_disabled":

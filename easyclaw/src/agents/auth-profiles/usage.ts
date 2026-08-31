@@ -7,6 +7,7 @@ import {
   resolveAccountAvailability,
   resolveUnusableUntil,
 } from "../../canon/availability.js";
+import { formatApproxDuration } from "../../canon/duration.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import { normalizeProviderId } from "../model-selection.js";
 import { authProfileDisplayName, readStoredAccounts } from "./accounts.js";
@@ -303,19 +304,6 @@ function usageCooldownReasonLabel(reason: string | undefined): string {
  * timezone is not the user's; the absolute time is pinned as UTC. Returns null
  * when nothing is usage-cooled (callers fall back to their generic copy).
  */
-function formatApproxDelay(ms: number): string {
-  const minutes = Math.max(1, Math.round(ms / 60_000));
-  if (minutes < 90) {
-    return `${minutes} minute${minutes === 1 ? "" : "s"}`;
-  }
-  const hours = Math.round(minutes / 60);
-  if (hours < 36) {
-    return `${hours} hour${hours === 1 ? "" : "s"}`;
-  }
-  const days = Math.round(hours / 24);
-  return `${days} day${days === 1 ? "" : "s"}`;
-}
-
 export function formatUsageCooldownMessage(params: {
   /** Display label for the provider, e.g. "Claude" (pass providerDisplayName). */
   providerLabel: string;
@@ -329,7 +317,7 @@ export function formatUsageCooldownMessage(params: {
   const now = params.now ?? Date.now();
   const soonest = cooldowns[0];
   const resetClock = `${new Date(soonest.until).toISOString().slice(11, 16)} UTC`;
-  const resetPhrase = `usable again in about ${formatApproxDelay(soonest.until - now)} (${resetClock})`;
+  const resetPhrase = `usable again in ${formatApproxDuration(soonest.until - now)} (${resetClock})`;
   if (cooldowns.length === 1) {
     return `Your ${providerLabel} account (${soonest.accountLabel}) hit its ${usageCooldownReasonLabel(
       soonest.reason,

@@ -1,6 +1,6 @@
 {
   "subpath": "vault",
-  "modules": 3504,
+  "modules": 3505,
   "note": [
     "First measured 2026-08-30 (chunk 23, ruling R10): 8,711 modules with a",
     "405-extension-module reach through two chains the shipped seam carried --",
@@ -17,6 +17,8 @@
     "catalogue), which every config-touching seam pays alike; cutting THAT is",
     "a programme-wide decision, not this seam's. Reaches no channel extension.",
     "The seam outlives the plugin: easyclaw/extensions/acpx/runtime-api.ts",
-    "consumes it (the kimi harness staging among other names)."
+    "consumes it (the kimi harness staging among other names).",
+    "",
+    "3,505 from 2026-08-31 (cooldowns lane): +1 for canon/duration.ts, the new single owner of the remaining-time wording. It is a leaf with no imports of its own, reached through canon/displacement.ts and agents/auth-profiles/usage.ts, both already inside this graph -- so the delta is the one file and drags in no subtree. Measured by the guard: 3,505 against the 3,504 ceiling. Raised by the cooldowns lane, not chunk 18/23."
   ]
 }
