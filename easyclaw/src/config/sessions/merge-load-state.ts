@@ -24,25 +24,41 @@ import type { SessionEntry } from "./types.js";
  * the clears, `/reset`'s new-session creation) go through the
  * partial-update / fresh-entry paths and are unaffected — they never spread a
  * stale full snapshot over the live row.
+ *
+ * For a row that EXISTS the live value wins whether or not it HAS one. Guarding
+ * only the shrink direction left the reset direction open: nothing that reaches
+ * this function ever originates a value for these fields (they are written by
+ * the tools, the web UI and the clears, all through the partial-update path), so
+ * a snapshot carrying a value the live row lacks is carrying a value something
+ * deliberately removed. Reading absence as "no value yet" let a stale run-start
+ * snapshot RESURRECT what a clear had just dropped, silently -- the clobber
+ * guard's own drop-list sees nothing dropped, so it does not even warn. That is
+ * how a project change appeared not to clear a chat's loaded skills (#650): the
+ * clear landed, then the in-flight run's end-of-turn write put them back, which
+ * is the common case rather than the rare one because `project_current` moves
+ * the chat the agent is mid-turn in. Only a genuinely new row (no `existing` at
+ * all) takes the incoming value.
  */
+const LIVE_ROW_OWNS = [
+  "loadedTools",
+  "loadedSkills",
+  "conversationModes",
+  "todos",
+] as const satisfies readonly (keyof SessionEntry)[];
+
 export function mergeSessionEntryPreservingLoadState(
   existing: SessionEntry | undefined,
   next: SessionEntry,
 ): SessionEntry {
   const merged: SessionEntry = { ...existing, ...next };
-  // Plugin-owned fields: the live row wins whenever it has a value. Fall back to
-  // the incoming entry only for a genuinely new row (no existing value yet).
-  if (existing?.loadedTools !== undefined) {
-    merged.loadedTools = existing.loadedTools;
+  if (!existing) {
+    // A genuinely new row: the incoming entry is the only source there is.
+    return merged;
   }
-  if (existing?.loadedSkills !== undefined) {
-    merged.loadedSkills = existing.loadedSkills;
-  }
-  if (existing?.conversationModes !== undefined) {
-    merged.conversationModes = existing.conversationModes;
-  }
-  if (existing?.todos !== undefined) {
-    merged.todos = existing.todos;
+  for (const field of LIVE_ROW_OWNS) {
+    const live = existing[field];
+    if (live === undefined) delete merged[field];
+    else merged[field] = live as never;
   }
   return merged;
 }

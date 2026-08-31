@@ -1329,10 +1329,20 @@ export function archiveRemovedSessionTranscripts(params: {
 function changedPluginSessionState(
   existing: SessionEntry | undefined,
   next: SessionEntry,
-): { tools: string[]; skills: string[]; modesChanged: boolean } {
+): { tools: string[]; skills: string[]; modesChanged: boolean; revived: string[] } {
   if (!existing) {
-    return { tools: [], skills: [], modesChanged: false };
+    return { tools: [], skills: [], modesChanged: false, revived: [] };
   }
+  // A drop is not the only way a stale snapshot loses an intentional change.
+  // The clears (a project change dropping loadedSkills, /new dropping todos)
+  // leave the field ABSENT, and a snapshot captured before the clear then
+  // carries a value the live row no longer has -- nothing looks dropped, so
+  // without this the chokepoint never ran the merge and the write resurrected
+  // what had just been cleared (#650). The live row owns these fields whether
+  // or not it has a value; only a genuinely new row takes the incoming one.
+  const revived = (["loadedTools", "loadedSkills", "conversationModes", "todos"] as const).filter(
+    (field) => existing[field] === undefined && next[field] !== undefined,
+  );
   const droppedOf = (field: "loadedTools" | "loadedSkills"): string[] => {
     const before = existing[field];
     if (!Array.isArray(before) || before.length === 0) {
@@ -1353,6 +1363,7 @@ function changedPluginSessionState(
     tools: droppedOf("loadedTools"),
     skills: droppedOf("loadedSkills"),
     modesChanged,
+    revived,
   };
 }
 
@@ -1386,7 +1397,12 @@ async function persistResolvedSessionEntry(params: {
   let next = params.next;
   if (!params.allowLoadStateShrink) {
     const changed = changedPluginSessionState(params.resolved.existing, next);
-    if (changed.tools.length > 0 || changed.skills.length > 0 || changed.modesChanged) {
+    if (
+      changed.tools.length > 0 ||
+      changed.skills.length > 0 ||
+      changed.modesChanged ||
+      changed.revived.length > 0
+    ) {
       // A writer that did NOT declare intent to change plugin state is about
       // to overwrite live state with a stale snapshot. Merge the live row's
       // protected fields back in so a mid-run change survives this
@@ -1401,6 +1417,7 @@ async function persistResolvedSessionEntry(params: {
         `[loadedTools-clobber-guard] auto-preserved load state key=${params.resolved.normalizedKey} ` +
           `tools[-${changed.tools.join(",") || "·"}] skills[-${changed.skills.join(",") || "·"}] ` +
           `modes[${changed.modesChanged ? "changed" : "·"}] ` +
+          `revived[${changed.revived.join(",") || "·"}] ` +
           `- a full-value writer would have overwritten live state; rescued at the chokepoint. ` +
           `An intentional reset must route through updateSessionStoreEntry or pass preserveLoadState: false.`,
       );

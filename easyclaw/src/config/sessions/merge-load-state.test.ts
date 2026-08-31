@@ -76,10 +76,40 @@ describe("mergeSessionEntryPreservingLoadState", () => {
     expect(mergeSessionEntryPreservingLoadState(undefined, snapshot).loadedTools).toEqual(["a"]);
   });
 
-  it("falls back to the incoming value when existing has no loadedTools yet", () => {
+  it("does NOT resurrect a field the live row has dropped (#650, 2026-08-31)", () => {
+    // Flipped: this used to fall back to the incoming value, reading the live
+    // row's absence as "no value yet". Nothing that reaches this function
+    // originates load state, so a snapshot carrying what the live row lacks is
+    // carrying what a clear removed. Absence on an EXISTING row is authority.
     const existing = { sessionId: "s1", updatedAt: 1 } as SessionEntry;
-    const snapshot = { sessionId: "s1", updatedAt: 1, loadedTools: ["a"] } as SessionEntry;
-    expect(mergeSessionEntryPreservingLoadState(existing, snapshot).loadedTools).toEqual(["a"]);
+    const snapshot = {
+      sessionId: "s1",
+      updatedAt: 1,
+      loadedTools: ["a"],
+      loadedSkills: ["x"],
+      conversationModes: ["speak-back"],
+      todos: { revision: 1, updatedAt: 1, items: [] },
+    } as SessionEntry;
+    const merged = mergeSessionEntryPreservingLoadState(existing, snapshot);
+    expect(merged).not.toHaveProperty("loadedTools");
+    expect(merged).not.toHaveProperty("loadedSkills");
+    expect(merged).not.toHaveProperty("conversationModes");
+    expect(merged).not.toHaveProperty("todos");
+    // Control: the snapshot's non-owned fields still land, so the merge is not
+    // simply refusing the write.
+    expect(merged.sessionId).toBe("s1");
+  });
+
+  it("still takes the incoming load state for a row that does not exist yet", () => {
+    const snapshot = {
+      sessionId: "s1",
+      updatedAt: 1,
+      loadedTools: ["a"],
+      loadedSkills: ["x"],
+    } as SessionEntry;
+    const merged = mergeSessionEntryPreservingLoadState(undefined, snapshot);
+    expect(merged.loadedTools).toEqual(["a"]);
+    expect(merged.loadedSkills).toEqual(["x"]);
   });
 });
 
@@ -245,6 +275,62 @@ describe("lost-update regression: a lifecycle write must not revert a mid-run to
     } as SessionEntry);
 
     await SessionStore.update(storePath, KEY, async () => ({ todos: undefined }));
+
+    expect(SessionStore.get(storePath, KEY)?.todos).toBeUndefined();
+  });
+
+  it("a stale snapshot does not put back what an intentional clear removed (#650)", async () => {
+    // The other half of the lost update. The clear lands through the
+    // partial-update path, then the run that started before it persists the
+    // copy it captured: before the fix that write resurrected the cleared
+    // names, with no clobber-guard warn, because nothing looked dropped.
+    await SessionStore.upsert(storePath, KEY, {
+      sessionId: "onboarding",
+      updatedAt: 1,
+      loadedSkills: ["old-project-skill"],
+      loadedTools: ["oc_cron"],
+    } as SessionEntry);
+    const runStartSnapshot = SessionStore.get(storePath, KEY)!;
+
+    // A project change clears the loaded skills through the sanctioned path.
+    await SessionStore.update(storePath, KEY, async () => ({
+      loadedSkills: undefined,
+      updatedAt: 2,
+    }));
+    expect(SessionStore.get(storePath, KEY)?.loadedSkills).toBeUndefined();
+
+    // Run end: the lifecycle persists its now-stale working copy.
+    await SessionStore.mutate(storePath, KEY, (existing) =>
+      mergeSessionEntryPreservingLoadState(existing, {
+        ...runStartSnapshot,
+        updatedAt: 3,
+      } as SessionEntry),
+    );
+
+    expect(SessionStore.get(storePath, KEY)?.loadedSkills).toBeUndefined();
+    // Control on the same fixture: loadedTools was never cleared, so the live
+    // row still has it and the guard preserves it exactly as before.
+    expect(SessionStore.get(storePath, KEY)?.loadedTools).toEqual(["oc_cron"]);
+    expect(SessionStore.get(storePath, KEY)?.updatedAt).toBe(3);
+  });
+
+  it("a stale snapshot does not put back TODOs cleared on conversation reset (#650)", async () => {
+    await SessionStore.upsert(storePath, KEY, {
+      sessionId: "onboarding",
+      updatedAt: 1,
+      todos: {
+        revision: 1,
+        updatedAt: 1,
+        items: [{ id: "a", text: "Old conversation", status: "pending" }],
+      },
+    } as SessionEntry);
+    const stale = SessionStore.get(storePath, KEY)!;
+
+    await SessionStore.update(storePath, KEY, async () => ({ todos: undefined }));
+
+    await SessionStore.mutate(storePath, KEY, (existing) =>
+      mergeSessionEntryPreservingLoadState(existing, { ...stale, updatedAt: 3 } as SessionEntry),
+    );
 
     expect(SessionStore.get(storePath, KEY)?.todos).toBeUndefined();
   });
