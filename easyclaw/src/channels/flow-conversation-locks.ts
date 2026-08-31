@@ -51,6 +51,12 @@ export interface ConversationLock {
   bindingId: string | null;
 }
 
+// PERMANENT, not legacy (verify-76 ruling): every conversation binding row --
+// pre-flip and new -- carries this id, and the dispatch path resolves it
+// through CORE_SUCCEEDED_PLUGIN_IDS (plugins/core-registrations.ts), the one
+// authority for ids the core registrar succeeded. Changing what NEW bindings
+// write would be a behaviour change with no payoff while that authority
+// exists: old rows keep the id forever, so the mapping must stay either way.
 const ORCHESTRATION_PLUGIN_ID = "team-orchestration";
 
 /**

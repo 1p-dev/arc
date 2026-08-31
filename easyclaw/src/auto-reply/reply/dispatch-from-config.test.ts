@@ -2474,6 +2474,75 @@ describe("dispatchReplyFromConfig", () => {
     expect(hookMocks.runner.runInboundClaim).not.toHaveBeenCalled();
   });
 
+  it("reaches the no-runner fallback IIFE: a core-owned binding still falls back cleanly (verify-76 minor)", async () => {
+    // Every other case mocks runner.runInboundClaimForPluginOutcome, so the
+    // inline fallback at dispatch-from-config.ts (the runner-without-method
+    // path, which also carries the coreOwnsPluginId branch of the deploy-76
+    // fix) never executed under test and a regression there was silent. This
+    // case removes the method so the IIFE itself runs, with the retired
+    // plugin id that pre-flip conversation bindings carry.
+    setNoAbort();
+    hookMocks.runner.hasHooks.mockImplementation(
+      ((hookName?: string) =>
+        hookName === "inbound_claim" || hookName === "message_received") as () => boolean,
+    );
+    hookMocks.registry.plugins = [];
+    const savedOutcomeMethod = hookMocks.runner.runInboundClaimForPluginOutcome;
+    (hookMocks.runner as Record<string, unknown>).runInboundClaimForPluginOutcome = undefined;
+    try {
+      sessionBindingMocks.resolveByConversation.mockReturnValue({
+        bindingId: "binding-core-owned-1",
+        targetSessionKey: "plugin-binding:flow:coreowned123",
+        targetKind: "session",
+        conversation: {
+          channel: "discord",
+          accountId: "default",
+          conversationId: "channel:core-owned",
+        },
+        status: "active",
+        boundAt: 1710000000000,
+        metadata: {
+          pluginBindingOwner: "plugin",
+          pluginId: "team-orchestration",
+          pluginName: "Job Orchestration",
+          pluginRoot: "/home/node/.openclaw/extensions/team-orchestration",
+          detachHint: "/flow_detach",
+        },
+      } satisfies SessionBindingRecord);
+
+      const replyResolver = vi.fn(async () => ({ text: "core fallback" }) satisfies ReplyPayload);
+      const dispatcher = createDispatcher();
+      await dispatchReplyFromConfig({
+        ctx: buildTestCtx({
+          Provider: "discord",
+          Surface: "discord",
+          OriginatingChannel: "discord",
+          OriginatingTo: "discord:channel:core-owned",
+          To: "discord:channel:core-owned",
+          AccountId: "default",
+          MessageSid: "msg-core-owned-1",
+          SessionKey: "agent:main:discord:channel:core-owned",
+          CommandBody: "hello",
+          RawBody: "hello",
+          Body: "hello",
+        }),
+        cfg: emptyConfig,
+        dispatcher,
+        replyResolver,
+      });
+
+      // The IIFE ran (no runner method), recognised the core-owned id as
+      // never-missing, and the dispatch fell back to OpenClaw without a
+      // crash -- the notice and the resolver prove the whole path executed.
+      const notice = (dispatcher.sendToolResult as ReturnType<typeof vi.fn>).mock
+        .calls[0]?.[0] as ReplyPayload | undefined;
+      expect(notice?.text).toContain("Routing this message to OpenClaw instead.");
+      expect(replyResolver).toHaveBeenCalledTimes(1);
+    } finally {
+      hookMocks.runner.runInboundClaimForPluginOutcome = savedOutcomeMethod;
+    }
+  });
+
   it("falls back to OpenClaw when the bound plugin is loaded but has no inbound_claim handler", async () => {
     setNoAbort();
     hookMocks.runner.hasHooks.mockImplementation(
