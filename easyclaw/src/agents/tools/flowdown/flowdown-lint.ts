@@ -788,13 +788,27 @@ export function createFlowdownLintTool(
           });
         }
         const runtime = sessionKey?.trim() ? getRuntime?.() : undefined;
-        if (!runtime || !sessionKey?.trim()) {
+        // `runtime.preparedAgentTask` is checked as well as `runtime` itself: a
+        // runtime object that is missing it is not a usable runtime, and reading
+        // through it threw an unhandled TypeError at this compile gate for every
+        // lint call between the chunk-23 flip and 2026-08-31. A gate refuses BY
+        // NAME; it never throws a property read at the caller.
+        if (!runtime || !sessionKey?.trim() || !runtime.preparedAgentTask) {
+          const reason = !runtime
+            ? "passthrough_runtime_unavailable"
+            : !sessionKey?.trim()
+              ? "calling_session_unavailable"
+              : "passthrough_prepared_task_unavailable";
           return {
             ...base,
             pass2: { results: [], skipped: true, status: "incomplete" },
             semanticLint: {
               status: "incomplete",
-              reason: runtime ? "calling_session_unavailable" : "passthrough_runtime_unavailable",
+              reason,
+              message:
+                reason === "passthrough_prepared_task_unavailable"
+                  ? "The gateway runtime this tool was given cannot start a prepared passthrough task, so the semantic review cannot run. This is a gateway wiring fault, not something this flow can fix: report it. Compilation is not authorised."
+                  : "The semantic review could not be started, so this lint does not authorise compilation.",
               sourceHash: preflight.sourceHash,
               reviewHash: preflight.reviewHash,
             },
@@ -807,14 +821,40 @@ export function createFlowdownLintTool(
           flowPath: filePath,
           workspaceId,
         });
-        const started = startSemanticLintTask({
-          runtime,
-          targetSessionKey: sessionKey,
-          filename: result.filename,
-          flow: result.flow,
-          pass1Results: result.pass1Results,
-          record,
-        });
+        // The record is inserted `pending` BEFORE the task starts, so a throw in
+        // between leaves a row that every later call reports as PENDING for work
+        // that was never dispatched -- a gate that can never resolve, and the
+        // reason the wiring fault above read as "intermittent, retry clears it".
+        // Close the record on the way out instead.
+        let started: { taskId: string; hiddenSessionKey: string };
+        try {
+          started = startSemanticLintTask({
+            runtime,
+            targetSessionKey: sessionKey,
+            filename: result.filename,
+            flow: result.flow,
+            pass1Results: result.pass1Results,
+            record,
+          });
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          completeFlowdownSemanticLint({ id: record.id, status: "incomplete", error: message });
+          return {
+            ...base,
+            pass2: { results: [], skipped: true, status: "incomplete" },
+            semanticLint: {
+              id: record.id,
+              status: "incomplete",
+              reason: "semantic_lint_task_start_failed",
+              error: message,
+              message:
+                "The semantic review could not be started. Nothing is running, so waiting will not help; call flowdown_lint again for this path, and report the error above if it repeats. Compilation is not authorised.",
+              sourceHash: record.sourceHash,
+              reviewHash: record.reviewHash,
+            },
+            result: "INCOMPLETE",
+          };
+        }
         return {
           ...base,
           pass2: { results: [], skipped: false, status: "pending" },

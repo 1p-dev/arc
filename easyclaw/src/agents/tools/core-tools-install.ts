@@ -2,6 +2,7 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { readRecentLogLines } from "../../logging/recent-log-lines.js";
 import { registerCoreToolFactory } from "../../plugins/core-registrations.js";
 import {
+  createPluginRuntime,
   getGatewaySessionInputRuntime,
   getGatewaySubagentRuntime,
 } from "../../plugins/runtime/index.js";
@@ -152,16 +153,28 @@ const refreshSkillIndex = (log: { info: (msg: string) => void; warn: (msg: strin
 /**
  * Install every agent-facing tool factory as a CORE tool factory
  * (plugin-migration chunk 23, ruling R1; verbatim from the plugin's
- * `register-agent-tools.ts`). `api` below is a local recorder with the four
- * members the 163 registrations ever used: `registerTool` pushes onto the
+ * `register-agent-tools.ts`). `api` below is a local recorder with the members
+ * the 163 registrations ever used: `registerTool` pushes onto the
  * core factory list AND records the definition into the tool registry (the
  * same stub-ctx probe the plugin's boot wrap performed, so `tools_search`
  * and `context_search` keep seeing every tool); the runtime getters read the
  * gateway's own process-global slots at call time.
+ *
+ * `preparedAgentTask` is NOT reachable from those slots -- it is built by
+ * `createPluginRuntime`, over the same late-binding subagent and session-input
+ * facades. Before the flip this recorder's ancestor was the real `PluginApi`,
+ * whose `runtime` carried it; when the registrations moved here, the one
+ * consumer (`flowdown_lint`) kept reading `api.runtime` and got an object
+ * without the member. It threw `Cannot read properties of undefined (reading
+ * 'run')` at the compile gate on every call (live on mai, 2026-08-31). The
+ * runtime is built LAZILY, on first use inside a tool call, because this module
+ * installs at import time and `createPluginRuntime` reads build info, config
+ * and the core registrar identity -- none of which belong in an import.
  */
 export function installCoreAgentTools(): void {
   const log = createSubsystemLogger("core-tools");
   const stubCtx: any = { agentId: "__registry_probe__", sessionKey: "", workspaceDir: "" };
+  let pluginRuntime: ReturnType<typeof createPluginRuntime> | null = null;
   const api = {
     logger: log,
     registerTool: (factory: (ctx: unknown) => unknown) => {
@@ -179,6 +192,10 @@ export function installCoreAgentTools(): void {
       },
       get sessionInput() {
         return getGatewaySessionInputRuntime();
+      },
+      get preparedAgentTask() {
+        pluginRuntime ??= createPluginRuntime();
+        return pluginRuntime.preparedAgentTask;
       },
       logging: { readRecentLines: readRecentLogLines },
     },
@@ -559,12 +576,15 @@ export function installCoreAgentTools(): void {
   api.registerTool(() => createFoldRelocateTool());
 
   // --- Flowdown linting ---
+  // No cast: the lint needs `runtime.preparedAgentTask`, and an `as never` here
+  // is what let the recorder ship without it. The type-check is the guard that
+  // notices next time.
   api.registerTool((ctx: any) => createFlowdownLintTool(
     ctx.workspaceDir,
     ctx.agentId,
     ctx.sessionKey,
     workspaceCallerContext(ctx),
-    (() => api.runtime) as never,
+    () => api.runtime,
   ));
   api.registerTool((ctx: any) => createFlowdownCheckCapabilitiesTool(
     ctx.workspaceDir,
