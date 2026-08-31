@@ -3,6 +3,7 @@ import type { OpenClawPluginApi } from "../plugins/types.js";
 import { getTaggedLogger } from "../logging/tagged-log.js";
 
 import type { MailboxMessage, Run, WorkspaceRef } from "../orchestration/types.js";
+import { findWorkspaceRefInputProblems } from "../orchestration/types.js";
 import { appendActivity, buildActivity, listActivities } from "./store/activities.js";
 import { listJobsView, type JobView } from "./store/job-views.js";
 import { clearJobs, deleteJob, deleteRun, getJob, countActiveRuns, listJobs, listJobsPaged, saveJob, toJobSummary } from "./store/jobs.js";
@@ -309,6 +310,26 @@ export function registerJobRpcs(api: OpenClawPluginApi): void {
     const { jobId, workspaces } = params as { jobId: string; workspaces: WorkspaceRef[] };
     if (!jobId) { respond(false, { error: "missing jobId" }); return; }
     if (!Array.isArray(workspaces)) { respond(false, { error: "invalid_workspaces" }); return; }
+    // The same hole `job_create` had, on the other writer of the same field.
+    // An entry carrying only a `workspaceId` has no `provider`, so it missed
+    // the local branch below and was stored verbatim: the update read as
+    // applied and every later reader -- the plan file, the before_prompt_build
+    // hook, the Flowdown build gate -- failed on it minutes afterwards. Shape
+    // is checked by the one authority, before any side effect.
+    const workspaceProblems = findWorkspaceRefInputProblems(workspaces);
+    if (workspaceProblems.length > 0) {
+      respond(false, {
+        error: "workspace_ref_invalid",
+        message:
+          "Every entry in `workspaces` needs `provider` and `uri`: "
+          + workspaceProblems
+            .map((problem) => `workspaces[${problem.index}] ${problem.message}`)
+            .join("; ")
+          + ". The job's workspaces were not changed.",
+        problems: workspaceProblems,
+      });
+      return;
+    }
     try {
       const job = await getJob(jobId);
       if (!job) { respond(false, { error: "not_found" }); return; }
