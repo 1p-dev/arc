@@ -1,7 +1,8 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 /**
  * One runner writes migration markers. This test is what keeps that true.
@@ -16,7 +17,24 @@ import { describe, expect, it } from "vitest";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..", "..", "..");
-const SOURCE_ROOTS = ["easyclaw/src", "plugin/src"];
+
+/**
+ * A LIVE root must be there. If `easyclaw/src` ever moved, a scan that quietly
+ * found nothing would leave every assertion in this file vacuous, so a missing
+ * live root throws rather than reading as a clean tree.
+ */
+const LIVE_ROOTS = ["easyclaw/src"];
+/**
+ * A RETIRED root is one the migration emptied. `plugin/src` is the only one:
+ * the plugin ships content now, `git ls-files plugin/src` returns nothing, and
+ * a clean checkout has no such directory at all. For a root that no longer
+ * exists, absence is the strongest pass this guard can get -- there is nowhere
+ * left for an offender to hide -- so absent and present-but-empty are the same
+ * answer, zero writers, and neither is an error. It stays on the list because
+ * the answer has to keep being zero: a file written back into `plugin/src`
+ * would be scanned like any other.
+ */
+const RETIRED_ROOTS = ["plugin/src"];
 const RUNNER = "easyclaw/src/migrations/index.ts";
 
 /** Writes to `easy_meta`, the one table the runner keeps its markers in. */
@@ -76,6 +94,16 @@ function walk(dir: string, out: string[] = []): string[] {
   return out;
 }
 
+/**
+ * Only a RETIRED root may be missing, and only at the root: a directory that
+ * disappears deeper in the walk is a race or a broken checkout, and still
+ * throws.
+ */
+function walkRoot(dir: string, retired: boolean): string[] {
+  if (retired && !fs.existsSync(dir)) return [];
+  return walk(dir);
+}
+
 function detect(source: string): Check[] {
   // SQL is written across several lines in this tree, so match on a
   // whitespace-collapsed copy rather than line by line.
@@ -85,14 +113,24 @@ function detect(source: string): Check[] {
   );
 }
 
-function scanTree(): Map<string, Check[]> {
+type Roots = { live: string[]; retired: string[] };
+
+const REPO_ROOTS: Roots = { live: LIVE_ROOTS, retired: RETIRED_ROOTS };
+
+/**
+ * Parameterised over its base and its roots so the controls below can drive the
+ * real scan against a fixture rather than a re-implementation of it.
+ */
+function scanTree(base: string = repoRoot, roots: Roots = REPO_ROOTS): Map<string, Check[]> {
   const writers = new Map<string, Check[]>();
-  for (const root of SOURCE_ROOTS) {
-    for (const file of walk(path.join(repoRoot, root))) {
-      const found = detect(fs.readFileSync(file, "utf8"));
-      if (found.length > 0) {
-        writers.set(path.relative(repoRoot, file).split(path.sep).join("/"), found);
-      }
+  const files = [
+    ...roots.live.flatMap((root) => walkRoot(path.join(base, root), false)),
+    ...roots.retired.flatMap((root) => walkRoot(path.join(base, root), true)),
+  ];
+  for (const file of files) {
+    const found = detect(fs.readFileSync(file, "utf8"));
+    if (found.length > 0) {
+      writers.set(path.relative(base, file).split(path.sep).join("/"), found);
     }
   }
   return writers;
@@ -121,6 +159,54 @@ describe("the marker-writer detector", () => {
     expect(detect('db.prepare("INSERT INTO easy_meta (key, value) VALUES (?, ?)")')).not.toContain(
       "meta",
     );
+  });
+});
+
+/**
+ * The controls that make "found nothing in `plugin/src`" evidence of anything.
+ *
+ * A retired root reports zero two ways that look identical from here: it is
+ * gone (a clean checkout, where the bare walk used to throw `ENOENT: scandir
+ * .../plugin/src` and take this whole file down with it) or it is an empty
+ * husk left on a working box, which scans cleanly to zero. Both are the same
+ * answer, and both are also the shape of a scanner that never looked -- so the
+ * pass is only worth having beside a control, on the same fixture base, that
+ * the scanner still fires on a writer that IS there.
+ */
+describe("the scan over a retired root", () => {
+  let fixture: string;
+
+  beforeAll(() => {
+    fixture = fs.mkdtempSync(path.join(os.tmpdir(), "marker-writers-"));
+    fs.mkdirSync(path.join(fixture, "present", "nested"), { recursive: true });
+    // An emptied root, the husk shape: directories, no files.
+    fs.mkdirSync(path.join(fixture, "emptied", "husk"), { recursive: true });
+    fs.writeFileSync(
+      path.join(fixture, "present", "nested", "fabricated-migration.ts"),
+      'db.prepare("INSERT INTO easy_meta (key, value) VALUES (?, ?)").run("fixture_v1", "1");\n',
+      "utf8",
+    );
+  });
+
+  afterAll(() => {
+    fs.rmSync(fixture, { recursive: true, force: true });
+  });
+
+  it("still reports an offender that is present", () => {
+    expect([...scanTree(fixture, { live: [], retired: ["present"] })]).toEqual([
+      ["present/nested/fabricated-migration.ts", ["easy_meta"]],
+    ]);
+  });
+
+  it("reports zero for a root that is absent, and for one emptied to a husk", () => {
+    expect([...scanTree(fixture, { live: [], retired: ["absent"] }).keys()]).toEqual([]);
+    expect([...scanTree(fixture, { live: [], retired: ["emptied"] }).keys()]).toEqual([]);
+  });
+
+  it("does not extend that tolerance to a live root", () => {
+    // Pass-by-absence is a decision about `plugin/src`, not a habit. A live
+    // root that vanished would disarm this guard silently, so it throws.
+    expect(() => scanTree(fixture, { live: ["absent"], retired: [] })).toThrow(/ENOENT/);
   });
 });
 
