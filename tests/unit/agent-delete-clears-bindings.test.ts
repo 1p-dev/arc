@@ -41,11 +41,11 @@ describe("both delete paths share one binding rule", () => {
     expect(cli).not.toContain("isDeliveryBinding(binding)");
   });
 
-  it("is exported through the SDK seam the plugin can reach", () => {
+  it("is exported through the SDK seam", () => {
+    // The plugin's hand-written d.ts mirror retired with the plugin; the seam
+    // module itself is the only declaration left to keep honest.
     const sdk = read("easyclaw/src/plugin-sdk/config-runtime.ts");
     expect(sdk).toContain("partitionBindingsForDeletedAgent");
-    const dts = read("plugin/src/types/openclaw-plugin-sdk.d.ts");
-    expect(dts).toContain("partitionBindingsForDeletedAgent");
   });
 
   it("the tool's preview names real routes instead of the string 'binding'", () => {

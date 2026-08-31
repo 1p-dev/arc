@@ -43,7 +43,7 @@ import {
   resolveTurnAllowList,
   type ToolVisibilityTurnInputs,
 } from "easy/plugin-sdk/tool-policy";
-import { __clearAllowlistCache } from "easy/plugin-sdk/easy-tool-visibility";
+import { __clearAllowlistCache } from "../../easyclaw/src/agents/tools/policy/allowlist.js";
 import { listGroups, resolveTools, type ToolGroup } from "easy/plugin-sdk/tool-policy";
 import { getDefaultConfig, type AgentRoleHint } from "../../easyclaw/src/agents/prompt-config/config.js";
 import {

@@ -6,7 +6,7 @@ import {
   markAutoContinuationPending,
   peekAutoContinuationPending,
 } from "../../easyclaw/src/agents/announce-suppression/auto-bump.js";
-import { createToolsLoadTool } from "easy/plugin-sdk/easy-tool-visibility";
+import { createToolsLoadTool } from "../../easyclaw/src/agents/tools/policy/tools-load.js";
 
 vi.mock("../../easyclaw/src/agents/tools/policy/session-loaded-tools.js", () => ({
   loadTools: vi.fn(),
@@ -41,7 +41,7 @@ describe("tools_load live attach", () => {
     const sessionKey = "agent:main:aa:live-attach-success";
     const tool = createToolsLoadTool(undefined, "main", true);
 
-    const result = await tool.execute(
+    const result: Record<string, any> = await tool.execute(
       "call-live-attach",
       { tools: ["web_search"] },
       { sessionKey, agentId: "main" },
@@ -62,7 +62,7 @@ describe("tools_load live attach", () => {
   it("corrects the singular toolset parameter", async () => {
     const tool = createToolsLoadTool(undefined, "main", true);
 
-    const result = await tool.execute(
+    const result: Record<string, any> = await tool.execute(
       "call-invalid-toolset",
       { toolset: "job-admin" },
       { sessionKey: "agent:main:aa:invalid-toolset", agentId: "main" },
@@ -89,7 +89,7 @@ describe("tools_load live attach", () => {
     mockedLoadTools.mockResolvedValue({ added: ["session_reports"], alreadyPresent: [] });
     const tool = createToolsLoadTool(undefined, "main", true);
 
-    const result = await tool.execute(
+    const result: Record<string, any> = await tool.execute(
       "call-session-reports",
       { tools: ["session_reports"] },
       { sessionKey: "agent:main:aa:session-reports", agentId: "main" },
@@ -107,7 +107,7 @@ describe("tools_load live attach", () => {
     const sessionKey = "agent:main:aa:live-attach-noop";
     const tool = createToolsLoadTool(undefined, "main", true);
 
-    const result = await tool.execute(
+    const result: Record<string, any> = await tool.execute(
       "call-live-attach-noop",
       { tools: ["web_search"] },
       { sessionKey, agentId: "main" },
@@ -128,7 +128,7 @@ describe("tools_load live attach", () => {
       channel: "cron-event",
     });
 
-    const result = await tool.execute(
+    const result: Record<string, any> = await tool.execute(
       "call-owner-only",
       { tools: ["oc_cron"] },
       { sessionKey, agentId: "main" },

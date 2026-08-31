@@ -3,6 +3,10 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
+import {
+  resetUpdateGateTargetForTest,
+  setUpdateGateTarget,
+} from "../../easyclaw/src/infra/boot-state.js";
 import { platformStatusHandlers } from "../../easyclaw/src/gateway/server-methods/platform-status.js";
 import { updateDbPath } from "../../easyclaw/src/update-gate/index.js";
 
@@ -19,13 +23,13 @@ describe("update.clear RPC", () => {
 
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "update-status-rpc-"));
-    (globalThis as any).__updateGateMainWorkspace = tmpDir;
-    (globalThis as any).__updateGateCurrentVersion = "1.2.3";
+    // The gate target moved off the bare globals into the boot-state slot
+    // (infra/boot-state.ts); the dev-preview handle below is still a global.
+    setUpdateGateTarget(tmpDir, "1.2.3");
   });
 
   afterEach(() => {
-    delete (globalThis as any).__updateGateMainWorkspace;
-    delete (globalThis as any).__updateGateCurrentVersion;
+    resetUpdateGateTargetForTest();
     delete (globalThis as any).__updateGateDevPreview;
     if (originalDevFakeProvider === undefined) delete process.env.EASY_DEV_FAKE_PROVIDER;
     else process.env.EASY_DEV_FAKE_PROVIDER = originalDevFakeProvider;

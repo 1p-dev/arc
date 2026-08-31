@@ -137,7 +137,8 @@ import {
   resolveSkillVisibilityFromInputs,
   type SkillVisibilityInputs,
 } from "../../easyclaw/src/agents/skills/visibility.js";
-import { SPEAK_BACK_SKILL, VOICE_SKILL } from "easy/plugin-sdk/easy-voice";
+import { SPEAK_BACK_SKILL } from "../../easyclaw/src/voice/conversation-modes.js";
+import { VOICE_SKILL } from "../../easyclaw/src/voice/sessions.js";
 import {
   DEPRECATED_FORCE_LOADED_SKILLS,
   RETIRED_HINTED_SKILLS,

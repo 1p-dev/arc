@@ -198,23 +198,20 @@ describe("the onboard.status RPC contract", () => {
     });
   });
 
-  it("is UNclassified today, which is exactly what the cut has to change", () => {
-    // A plugin-registered method is not in METHOD_SCOPE_GROUPS, so the resolver
-    // has no answer for it and the authorizer supplies the default. When U1
-    // makes it a core handler both flip: the resolver must answer
-    // `operator.write` and `isGatewayMethodClassified` must be true, because
-    // `method-scopes.test.ts` fails on an unclassified `coreGatewayHandlers`
-    // key. The pair above and this one together are the ratchet.
-    expect(resolveRequiredOperatorScopeForMethod(METHOD)).toBeUndefined();
-    expect(isGatewayMethodClassified(METHOD)).toBe(false);
+  it("is classified operator.write, which is what the cut had to produce", () => {
+    // This case was the ratchet's other side while the method was still
+    // plugin-registered: unclassified, default-scoped. The cut landed -- it is
+    // a core handler now, so the resolver answers `operator.write` and
+    // `method-scopes.test.ts` would fail on an unclassified key.
+    expect(resolveRequiredOperatorScopeForMethod(METHOD)).toBe("operator.write");
+    expect(isGatewayMethodClassified(METHOD)).toBe(true);
   });
 
-  it("is NOT yet in the hello advertisement, which the cut must add", () => {
+  it("is in the hello advertisement, which the cut had to add", () => {
     // `listGatewayMethods()` is BASE_METHODS + named handler-map keys + channel
     // methods -- NOT `coreGatewayHandlers`. A method moving out of the plugin
     // drops out of `features.methods` unless it is named there. Chunk 09 lost
-    // 31 names exactly this way, so this asserts the starting point rather than
-    // assuming it.
-    expect(listGatewayMethods()).not.toContain(METHOD);
+    // 31 names exactly this way, so this asserts the landed state explicitly.
+    expect(listGatewayMethods()).toContain(METHOD);
   });
 });

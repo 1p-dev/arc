@@ -86,10 +86,17 @@ describe("each installer's registration set", () => {
   });
 });
 
-describe("the install order in plugin/index.ts", () => {
-  it("keeps the plugin-registered installers in their places, and no longer installs the three core-registered hooks", () => {
-    const source = readFileSync(join(process.cwd(), "..", "plugin", "index.ts"), "utf8");
-    const body = source.slice(source.indexOf("register(api"));
+describe("the install order in the flip recorder", () => {
+  // The former plugin/index.ts body runs verbatim from install.ts since the
+  // flip; the resulting hook ORDER is pinned by install.test.ts against
+  // registration-order.json. This pins the source half: each installer called
+  // once, in the old order, and the three core-registered hooks not from here.
+  it("keeps the flip-registered installers in their places, and does not install the three core-registered hooks", () => {
+    const source = readFileSync(
+      join(process.cwd(), "..", "easyclaw", "src", "gateway", "easy-registrations", "install.ts"),
+      "utf8",
+    );
+    const body = source;
     // The three moved to core (easyclaw/src/plugins/core-registrations.ts) and
     // are appended after these by the runner; core-registrations.test.ts pins
     // that the per-event order reads as it did when they were installed here.

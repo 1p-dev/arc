@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { loadTools } from "../../easyclaw/src/agents/tools/policy/session-loaded-tools.js";
 import { recordPluginTool } from "../../easyclaw/src/agents/tools/registry/catalog.js";
-import { createToolsLoadTool } from "easy/plugin-sdk/easy-tool-visibility";
+import { createToolsLoadTool } from "../../easyclaw/src/agents/tools/policy/tools-load.js";
 
 vi.mock("../../easyclaw/src/agents/tools/policy/session-loaded-tools.js", () => ({
   loadTools: vi.fn(),
@@ -39,7 +39,7 @@ describe("tools_load and a tool no policy can grant", () => {
   it("refuses oc_vault_manage as excluded by design rather than reporting a load", async () => {
     const tool = createToolsLoadTool(undefined, "main", true);
 
-    const result = await tool.execute(
+    const result: Record<string, any> = await tool.execute(
       "call-vault-manage",
       { tools: ["oc_vault_manage"] },
       { sessionKey: "agent:main:aa:hard-excluded", agentId: "main" },
@@ -58,7 +58,7 @@ describe("tools_load and a tool no policy can grant", () => {
   it("refuses oc_vault for a passthrough agent, which cannot be granted it either", async () => {
     const tool = createToolsLoadTool(undefined, "passthrough", true);
 
-    const result = await tool.execute(
+    const result: Record<string, any> = await tool.execute(
       "call-vault-passthrough",
       { tools: ["oc_vault"] },
       { sessionKey: "agent:passthrough:aa:hard-excluded", agentId: "passthrough" },
@@ -72,7 +72,7 @@ describe("tools_load and a tool no policy can grant", () => {
     mockedLoadTools.mockResolvedValue({ added: ["web_search"], alreadyPresent: [] });
     const tool = createToolsLoadTool(undefined, "main", true);
 
-    const result = await tool.execute(
+    const result: Record<string, any> = await tool.execute(
       "call-mixed",
       { tools: ["web_search", "oc_vault_manage"] },
       { sessionKey: "agent:main:aa:hard-excluded-mixed", agentId: "main" },
@@ -94,7 +94,7 @@ describe("tools_load and a tool no policy can grant", () => {
     // "already attached, no action needed" calls the tool and gets "not found".
     const tool = createToolsLoadTool(undefined, "main", true);
 
-    const result = await tool.execute(
+    const result: Record<string, any> = await tool.execute(
       "call-unknown",
       { tools: ["definitely_not_a_tool_19958"] },
       { sessionKey: "agent:main:aa:unknown-tool", agentId: "main" },
@@ -114,7 +114,7 @@ describe("tools_load and a tool no policy can grant", () => {
     mockedLoadTools.mockResolvedValue({ added: [], alreadyPresent: ["web_search"] });
     const tool = createToolsLoadTool(undefined, "main", true);
 
-    const result = await tool.execute(
+    const result: Record<string, any> = await tool.execute(
       "call-already",
       { tools: ["web_search"] },
       { sessionKey: "agent:main:aa:already", agentId: "main" },
@@ -128,7 +128,7 @@ describe("tools_load and a tool no policy can grant", () => {
     mockedLoadTools.mockResolvedValue({ added: ["oc_vault"], alreadyPresent: [] });
     const tool = createToolsLoadTool(undefined, "main", true);
 
-    const result = await tool.execute(
+    const result: Record<string, any> = await tool.execute(
       "call-vault-ordinary",
       { tools: ["oc_vault"] },
       { sessionKey: "agent:main:aa:vault-ordinary", agentId: "main" },

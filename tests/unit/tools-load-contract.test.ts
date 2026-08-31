@@ -4,7 +4,7 @@ import { loadTools } from "../../easyclaw/src/agents/tools/policy/session-loaded
 import { readAgentToolAllowlist } from "../../easyclaw/src/agents/tools/policy/allowlist.js";
 import { listToolsets } from "../../easyclaw/src/agents/tools/registry/toolsets.js";
 import { recordPluginTool } from "../../easyclaw/src/agents/tools/registry/catalog.js";
-import { createToolsLoadTool } from "easy/plugin-sdk/easy-tool-visibility";
+import { createToolsLoadTool } from "../../easyclaw/src/agents/tools/policy/tools-load.js";
 
 /**
  * Chunk 07 stage two characterisation: the tools_load contract the other

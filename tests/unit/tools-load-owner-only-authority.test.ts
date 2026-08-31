@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { loadTools } from "../../easyclaw/src/agents/tools/policy/session-loaded-tools.js";
 import { recordPluginTool } from "../../easyclaw/src/agents/tools/registry/catalog.js";
-import { createToolsLoadTool } from "easy/plugin-sdk/easy-tool-visibility";
+import { createToolsLoadTool } from "../../easyclaw/src/agents/tools/policy/tools-load.js";
 
 /**
  * tools_load's owner-only verdict reads the gateway's name authority, not a
@@ -65,7 +65,7 @@ describe("tools_load owner-only verdicts come from the shared authority", () => 
   it("refuses a gateway-owner-only name the registry forgot to flag (non-owner)", async () => {
     const tool = createToolsLoadTool(undefined, "worker", false);
 
-    const result = await tool.execute(
+    const result: Record<string, any> = await tool.execute(
       "call-drifted-cron",
       { tools: ["cron"] },
       { sessionKey: "agent:worker:aa:owner-authority", agentId: "worker" },
@@ -83,7 +83,7 @@ describe("tools_load owner-only verdicts come from the shared authority", () => 
     mockedLoadTools.mockResolvedValue({ added: ["cron"], alreadyPresent: [] });
     const tool = createToolsLoadTool(undefined, "worker", true);
 
-    const result = await tool.execute(
+    const result: Record<string, any> = await tool.execute(
       "call-owner-cron",
       { tools: ["cron"] },
       { sessionKey: "agent:worker:aa:owner-authority-owner", agentId: "worker" },
@@ -100,7 +100,7 @@ describe("tools_load owner-only verdicts come from the shared authority", () => 
   it("still refuses a registry-flagged owner-only tool for a non-owner (Phase 0 regression pin)", async () => {
     const tool = createToolsLoadTool(undefined, "worker", false);
 
-    const result = await tool.execute(
+    const result: Record<string, any> = await tool.execute(
       "call-oc-cron",
       { tools: ["oc_cron"] },
       { sessionKey: "agent:worker:aa:owner-authority-flagged", agentId: "worker" },

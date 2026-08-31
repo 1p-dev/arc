@@ -15,9 +15,12 @@ import { listToolsets } from "../../easyclaw/src/agents/tools/registry/toolsets.
 const testDirectory = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(testDirectory, "../..");
 
+// The two static registration surfaces after the flip: the 163 core factories
+// (register-agent-tools became core-tools-install, 1af64c38d) and the flip
+// recorder that carries the former plugin/index.ts registrations.
 const STATIC_REGISTRATION_FILES = [
-  "plugin/src/register-agent-tools.ts",
-  "plugin/index.ts",
+  "easyclaw/src/agents/tools/core-tools-install.ts",
+  "easyclaw/src/gateway/easy-registrations/install.ts",
 ] as const;
 
 const DYNAMIC_REGISTRATION_FILES = ["easyclaw/src/agents/tools/dynamic/registrar.ts"] as const;
@@ -400,7 +403,13 @@ function staticRegisteredPluginToolNames(): Set<string> {
  * the scan is to catch a registration site nobody added to the two inventories
  * above, so a root has to be added whenever registration moves -- not the file.
  */
-const REGISTRATION_SCAN_ROOTS = ["plugin", "easyclaw/src/agents/tools/dynamic"] as const;
+// Registration moved home at the flip: the 163 core factories under
+// agents/tools (which also contains the dynamic registrar) and the flip
+// recorder under easy-registrations. The retired plugin root has no sources.
+const REGISTRATION_SCAN_ROOTS = [
+  "easyclaw/src/agents/tools",
+  "easyclaw/src/gateway/easy-registrations",
+] as const;
 
 function registrationSourceFiles(): string[] {
   const candidates: string[] = [];

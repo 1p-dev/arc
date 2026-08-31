@@ -68,11 +68,12 @@ afterEach(() => {
 });
 
 describe("the workspace RPC surface", () => {
-  it("is 38 core handlers, with googleDrive.connect left plugin-side", () => {
-    // The cutover's arithmetic: 38 here plus the one the plugin still
-    // registers is the 39 that were advertised before the move.
-    expect(handlers.size).toBe(38);
-    expect(handlers.has("workspace.googleDrive.connect")).toBe(false);
+  it("is 39 core handlers, googleDrive.connect included since the flip", () => {
+    // The cutover's arithmetic closed: the 38 that came core first plus
+    // googleDrive.connect, which followed when the plugin retired. Still the
+    // 39 that were advertised before the move.
+    expect(handlers.size).toBe(39);
+    expect(handlers.has("workspace.googleDrive.connect")).toBe(true);
   });
 });
 

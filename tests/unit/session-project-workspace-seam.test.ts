@@ -3,25 +3,17 @@ import * as path from "node:path";
 import { describe, expect, it } from "vitest";
 
 /**
- * The seam #615's helper sits on.
+ * The helper #615 sits on.
  *
  * "Where a session's work belongs" is decided once, in the gateway
  * (easyclaw/src/agents/session-project-workspace.ts), because exec and the
- * other default-write paths live there. The data it needs lives in the
- * `workspaces` table, which the PLUGIN owns, so the plugin injects the reader
- * at boot over `easy/plugin-sdk/runtime`.
+ * other default-write paths live there.
  *
- * That import is external in the plugin bundle (plugin/scripts/build.mjs), so
- * at runtime there is exactly one implementation and no twin. But the plugin
- * type-checks against a HAND-WRITTEN ambient declaration of that subpath
- * (plugin/src/types/openclaw-plugin-sdk.d.ts), and a hand-written declaration
- * can drift from the thing it describes without either side failing to build:
- * the gateway compiles against its own source, the plugin against the mirror.
- * A rename on the gateway side would leave the plugin compiling happily against
- * a function that no longer exists, and fail only at boot, in the one branch
- * nobody exercises locally.
- *
- * This test fails if the two disagree, in either direction.
+ * This file used to hold the parity guard between that module and the plugin's
+ * hand-written ambient mirror (plugin/src/types/openclaw-plugin-sdk.d.ts).
+ * The mirror retired with the plugin: there is one implementation, compiled
+ * from gateway source everywhere, so the drift the guard watched for cannot
+ * happen any more. What survives is the shape pin the mirror cases leaned on.
  */
 
 const repoRoot = path.resolve(__dirname, "../..");
@@ -29,26 +21,6 @@ const gatewaySource = fs.readFileSync(
   path.join(repoRoot, "easyclaw/src/agents/session-project-workspace.ts"),
   "utf8",
 );
-const pluginDeclarations = fs.readFileSync(
-  path.join(repoRoot, "plugin/src/types/openclaw-plugin-sdk.d.ts"),
-  "utf8",
-);
-
-/** The `easy/plugin-sdk/runtime` block of the plugin's ambient mirror. */
-function runtimeDeclarationBlock(): string {
-  const start = pluginDeclarations.indexOf('declare module "easy/plugin-sdk/runtime"');
-  expect(start, "the plugin must declare easy/plugin-sdk/runtime").toBeGreaterThan(-1);
-  const rest = pluginDeclarations.slice(start);
-  const end = rest.indexOf("\n}");
-  return rest.slice(0, end);
-}
-
-/** Exported value and type names, in declaration order. */
-function exportedNames(source: string): string[] {
-  return [...source.matchAll(/export\s+(?:declare\s+)?(?:function|const|type)\s+(\w+)/g)]
-    .map((match) => match[1])
-    .sort();
-}
 
 /** Field names of the `SessionProjectWorkspace` object type. */
 function workspaceFields(source: string): string[] {
@@ -57,17 +29,6 @@ function workspaceFields(source: string): string[] {
 }
 
 describe("session project workspace seam", () => {
-  it("declares in the plugin exactly what the gateway exports", () => {
-    expect(runtimeDeclarationBlock()).toBeTruthy();
-    expect(exportedNames(runtimeDeclarationBlock())).toEqual(exportedNames(gatewaySource));
-  });
-
-  it("mirrors the workspace shape field for field", () => {
-    const gatewayFields = workspaceFields(gatewaySource);
-    expect(gatewayFields).not.toEqual([]);
-    expect(workspaceFields(runtimeDeclarationBlock())).toEqual(gatewayFields);
-  });
-
   it("names the workspace, which is the whole point of carrying it", () => {
     // A resolver that returned only a path would leave every result reading
     // like the bug: an absolute path that looks fine wherever it points.

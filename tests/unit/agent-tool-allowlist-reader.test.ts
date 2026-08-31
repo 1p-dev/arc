@@ -20,10 +20,8 @@ import {
   sameResolvedConfig,
   type ToolGroup,
 } from "easy/plugin-sdk/tool-policy";
-import {
-  allowlistFromConfig,
-  classifyNotFoundFromAllowlist,
-} from "easy/plugin-sdk/easy-tool-visibility";
+import { allowlistFromConfig } from "../../easyclaw/src/agents/tools/policy/allowlist.js";
+import { classifyNotFoundFromAllowlist } from "../../easyclaw/src/agents/tools/policy/not-found.js";
 import {
   getDefaultForceLoadedTools,
   TOOLS_DISCOVERY_KERNEL,

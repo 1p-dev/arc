@@ -72,6 +72,13 @@ export function setUpdateGateTarget(mainWorkspace: string, currentVersion: strin
   s.updateGateCurrentVersion = currentVersion;
 }
 
+/** Test-only: put the gate target back the way an unbooted process has it. */
+export function resetUpdateGateTargetForTest(): void {
+  const s = state();
+  s.updateGateMainWorkspace = undefined;
+  s.updateGateCurrentVersion = undefined;
+}
+
 /**
  * Arm the profile-hydration gate (the old `__aaStartupGate`). Idempotent: the
  * promise is created once and survives re-arming, so a second boot pass could

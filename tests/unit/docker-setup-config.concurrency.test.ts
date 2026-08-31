@@ -40,8 +40,36 @@ describe("docker setup config concurrency", () => {
     fs.writeFileSync(configPath, winnerRaw, "utf8");
     const before = fs.statSync(configPath, { bigint: true });
 
-    const scriptPath = path.join(repoRoot, "plugin", "scripts", "docker-setup.mjs");
-    const result = spawnSync(process.execPath, [scriptPath], {
+    // The child has to resolve `easy/plugin-sdk/easy-filesystem-migrations`
+    // the way the image does (node_modules/easy -> /app, dist built). A source
+    // checkout has neither link nor dist since the plugin's package.json lost
+    // its dependencies at the flip, so the spawn gets a temp shim package
+    // whose export re-exports the gateway's TS source, run under tsx.
+    const shimPkg = path.join(root, "shim", "node_modules", "easy");
+    fs.mkdirSync(path.join(shimPkg, "plugin-sdk"), { recursive: true });
+    fs.writeFileSync(
+      path.join(shimPkg, "package.json"),
+      JSON.stringify({
+        name: "easy",
+        type: "module",
+        exports: { "./plugin-sdk/easy-filesystem-migrations": "./plugin-sdk/easy-filesystem-migrations.mjs" },
+      }),
+      "utf8",
+    );
+    const seamSource = path.join(repoRoot, "easyclaw", "src", "plugin-sdk", "easy-filesystem-migrations.ts");
+    fs.writeFileSync(
+      path.join(shimPkg, "plugin-sdk", "easy-filesystem-migrations.mjs"),
+      `export * from ${JSON.stringify(String(new URL(`file://${seamSource}`)))};\n`,
+      "utf8",
+    );
+    // The script must sit under the shim's node_modules scope to resolve it.
+    const scriptDir = path.join(root, "shim");
+    for (const f of ["docker-setup.mjs", "pin-bundled-plugins.mjs"]) {
+      fs.copyFileSync(path.join(repoRoot, "plugin", "scripts", f), path.join(scriptDir, f));
+    }
+    const tsxBin = path.join(repoRoot, "easyclaw", "node_modules", ".bin", "tsx");
+    const scriptPath = path.join(scriptDir, "docker-setup.mjs");
+    const result = spawnSync(tsxBin, [scriptPath], {
       cwd: repoRoot,
       env: {
         ...process.env,

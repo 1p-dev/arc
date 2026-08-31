@@ -110,28 +110,13 @@ describe("the gateway package is named easy", () => {
 describe("every resolution layer maps both names onto one target", () => {
   it("the image links node_modules/easy and node_modules/openclaw at /app for both bundles", () => {
     const dockerfile = read("Dockerfile");
-    // team-orchestration: both links, at the same target, in one RUN.
+    // Both links, at the same target, in one RUN. Their one surviving consumer
+    // is scripts/docker-setup.mjs resolving easy/plugin-sdk/* at container
+    // pre-flight; easy-models compiles into /app/dist/extensions since the
+    // flip, so there are no per-extension node_modules left to chain through,
+    // and the plugin bundle (whose build.mjs kept the SDK external under both
+    // names) retired with the plugin.
     expect(dockerfile).toMatch(/&& ln -sfn \/app node_modules\/easy \\\n\s+&& ln -sfn \/app node_modules\/openclaw\n/u);
-    // easy-models chains through team-orchestration's links, both names.
-    for (const name of PACKAGE_NAMES) {
-      expect(dockerfile).toContain(
-        `ln -s /app/team-orchestration/node_modules/${name} /app/easy-models/node_modules/${name}`,
-      );
-    }
-  });
-
-  it("the plugin bundle keeps the SDK external under both names, for both bundles it builds", () => {
-    const build = read("plugin/scripts/build.mjs");
-    const externalLists = [...build.matchAll(/external: \[([\s\S]*?)\]/gu)]
-      .map((match) => match[1])
-      .filter((list) => list.includes("plugin-sdk"));
-    // team-orchestration and easy-models; the flowdown lint bundle has no SDK.
-    expect(externalLists).toHaveLength(2);
-    for (const list of externalLists) {
-      for (const name of PACKAGE_NAMES) {
-        expect(list).toContain(`"${name}/plugin-sdk"`);
-      }
-    }
   });
 
   it("esbuild's package externals cover every subpath under both names", () => {

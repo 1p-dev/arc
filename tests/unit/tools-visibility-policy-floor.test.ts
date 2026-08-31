@@ -12,12 +12,7 @@ vi.mock("../../easyclaw/src/voice/conversation-modes.js", async (importOriginal)
   SPEAK_BACK_TOOL: "speak_back",
 }));
 
-import {
-  __clearAllowlistCache,
-  readAgentToolAllowlist,
-  readAgentToolAllowlistSync,
-  readAgentToolPolicySync,
-} from "easy/plugin-sdk/easy-tool-visibility";
+import { __clearAllowlistCache, readAgentToolAllowlist, readAgentToolAllowlistSync, readAgentToolPolicySync } from "../../easyclaw/src/agents/tools/policy/allowlist.js";
 import { getDefaultConfig } from "../../easyclaw/src/agents/prompt-config/config.js";
 import { recordPluginTool } from "../../easyclaw/src/agents/tools/registry/catalog.js";
 import {

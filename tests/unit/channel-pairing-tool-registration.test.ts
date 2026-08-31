@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MAIN_EXTRA_TOOLS } from "easy/plugin-sdk/tool-policy";
+import { isOwnerOnlyToolName } from "../../easyclaw/src/agents/tools/policy/owner-only.js";
 import { searchTools } from "../../easyclaw/src/agents/tools/registry/catalog.js";
 
 describe("channel pairing tool registration", () => {
@@ -10,9 +11,12 @@ describe("channel pairing tool registration", () => {
         expect.objectContaining({
           name: "channel_pairing",
           source: "openclaw",
-          ownerOnly: true,
         }),
       ]),
     );
+    // Owner-only is no longer catalogue metadata: the name has ONE owner,
+    // policy/owner-only.ts (a hand-kept row flag drifted -- whatsapp_login was
+    // never in it), so the pin asks the policy module, not the search row.
+    expect(isOwnerOnlyToolName("channel_pairing")).toBe(true);
   });
 });

@@ -9,12 +9,9 @@ import {
   teachOwnerOnlyToolName,
 } from "easy/plugin-sdk/tool-policy";
 import { getTool, recordPluginTool } from "../../easyclaw/src/agents/tools/registry/catalog.js";
-import {
-  __clearAllowlistCache,
-  classifyNotFound,
-  classifyNotFoundFromAllowlist,
-} from "easy/plugin-sdk/easy-tool-visibility";
-import { createToolsLoadTool } from "easy/plugin-sdk/easy-tool-visibility";
+import { __clearAllowlistCache } from "../../easyclaw/src/agents/tools/policy/allowlist.js";
+import { classifyNotFound, classifyNotFoundFromAllowlist } from "../../easyclaw/src/agents/tools/policy/not-found.js";
+import { createToolsLoadTool } from "../../easyclaw/src/agents/tools/policy/tools-load.js";
 
 /**
  * Chunk 07 stage two: "is this NAME owner-only" has ONE source,
