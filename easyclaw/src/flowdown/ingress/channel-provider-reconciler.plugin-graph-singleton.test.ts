@@ -16,6 +16,7 @@
  * unable to see across. Nothing throws: it just reconciles twice as often,
  * doubles the config reads, and lets two sweeps race on a real change.
  */
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -28,7 +29,7 @@ import {
   stopChannelProviderReconciler,
 } from "./channel-provider-reconciler.js";
 
-type PluginSdkFlowdownTools = typeof import("../../plugin-sdk/easy-flowdown-tools.js");
+type PluginSdkFlowdownTools = typeof import("../../flowdown/ingress/channel-provider-reconciler.js");
 
 let pluginGraph: PluginSdkFlowdownTools;
 
@@ -37,15 +38,15 @@ beforeAll(async () => {
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
   // Guards the premise: outside a dist runtime the loader points the SDK at
   // source, which is what puts a second copy of this module in its graph.
-  expect(aliasMap["easy/plugin-sdk/easy-flowdown-tools"]?.replace(/\\/g, "/")).toMatch(
-    /\/src\/plugin-sdk\/easy-flowdown-tools\.ts$/,
+  expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+    /\/src\/plugin-sdk\/config-runtime\.ts$/,
   );
   const jiti = createJiti(import.meta.url, {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
   pluginGraph = (await jiti.import(
-    "easy/plugin-sdk/easy-flowdown-tools",
+    join(dirname(fileURLToPath(import.meta.url)), "..", "..", "flowdown", "ingress", "channel-provider-reconciler.ts"),
   )) as PluginSdkFlowdownTools;
 });
 

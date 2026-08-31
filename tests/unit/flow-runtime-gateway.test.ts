@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setDbPathForTests, closeDb, getDb } from "easy/plugin-sdk/easy-orchestration-db";
+import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, getOrchestrationDb as getDb } from "../../easyclaw/src/easy-db/orchestration-store.js";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { createProject, linkEntity } from "easy/plugin-sdk/projects";
 import { createRun, getRun, listEvents, listRuns } from "../../easyclaw/src/flowdown/store/runs.js";
@@ -10,7 +10,7 @@ import {
   clearFlowRuntimeHealingHostForTests,
   registerFlowRuntimeHealingHost,
 } from "../../easyclaw/src/flowdown/runtime/healing-host.js";
-import { createPluginSubagentBackend } from "easy/plugin-sdk/easy-gateway";
+import { createPluginSubagentBackend } from "../../easyclaw/src/gateway/loopback/subagent-backend.js";
 import {
   collectFlowArtifactSecurityFindings,
   registerFlowRuntimeGateway,

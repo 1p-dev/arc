@@ -35,7 +35,7 @@ vi.mock("../../easyclaw/src/agents/tools/serve-file.js", async (importOriginal) 
   serveFilePath,
 }));
 
-const { setDbPathForTests, closeDb } = await import("easy/plugin-sdk/easy-orchestration-db");
+const { setOrchestrationDbPathForTests: setDbPathForTests, closeOrchestrationDb: closeDb } = await import("../../easyclaw/src/easy-db/orchestration-store.js");
 const { registerBackupGatewayMethods } = await import("../../easyclaw/src/backup/gateway.js");
 const { listAudit } = await import("../../easyclaw/src/backup/audit.js");
 const registry = await import("../../easyclaw/src/backup/registry.js");

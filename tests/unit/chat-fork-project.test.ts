@@ -64,7 +64,7 @@ vi.mock("../../easyclaw/src/infra/domain-events/publishers.js", async (importOri
   emitSessionIndexUpdated: mocks.emitSessionIndexUpdated,
 }));
 
-import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
 import { chatAppendHandlers } from "../../easyclaw/src/gateway/server-methods/chat-append.js";
 import {
   clearGatewaySessionInputRuntime,

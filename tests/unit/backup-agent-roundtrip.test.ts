@@ -2,13 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import {
-  setDbPathForTests,
-  closeDb,
-  getDb,
-  dataDir,
-  sqlParams,
-} from "easy/plugin-sdk/easy-orchestration-db";
+import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, orchestrationDataDir as dataDir, sqlParams } from "../../easyclaw/src/easy-db/orchestration-store.js";
 import { configureSkillApplyRoot } from "../../easyclaw/src/backup/apply.js";
 import { startExport } from "../../easyclaw/src/backup/export.js";
 // The record type is the registry's; export.js imports it without re-exporting.

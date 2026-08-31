@@ -24,6 +24,7 @@
  * None of them throws where an operator would see it. This is the evidence
  * that the slots are shared, taken from the loader's own graph.
  */
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -51,7 +52,10 @@ import {
 } from "./scheduled-task-adapter.js";
 import { startBackupTtlCleaner, stopBackupTtlCleaner } from "./ttl-cleaner.js";
 
-type PluginSdkBackup = typeof import("../plugin-sdk/easy-backup.js");
+type PluginSdkBackup = 
+  typeof import("../backup/gateway.js") &
+  typeof import("../backup/ttl-cleaner.js")
+;
 type PluginPack = typeof import("./pack.js");
 type PluginApply = typeof import("./apply.js");
 
@@ -90,8 +94,8 @@ beforeAll(async () => {
   const modulePath = fileURLToPath(import.meta.url);
   const here = path.dirname(modulePath);
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
-  expect(aliasMap["easy/plugin-sdk/easy-backup"]?.replace(/\\/g, "/")).toMatch(
-    /\/src\/plugin-sdk\/easy-backup\.ts$/,
+  expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+    /\/src\/plugin-sdk\/config-runtime\.ts$/,
   );
   const jiti = createJiti(import.meta.url, {
     ...buildPluginLoaderJitiOptions(aliasMap),
@@ -100,7 +104,11 @@ beforeAll(async () => {
   // The seam is what the plugin actually imports; the two root modules are
   // reached through it, so importing them from the SAME jiti instance gives the
   // same evaluations the seam holds rather than a third graph.
-  pluginGraph = (await jiti.import("easy/plugin-sdk/easy-backup")) as PluginSdkBackup;
+  pluginGraph = Object.assign(
+    {},
+    (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "backup", "gateway.ts"))) as object,
+    (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "backup", "ttl-cleaner.ts"))) as object,
+  ) as PluginSdkBackup;
   pluginPack = (await jiti.import(path.join(here, "pack.ts"))) as PluginPack;
   pluginApply = (await jiti.import(path.join(here, "apply.ts"))) as PluginApply;
 }, 180_000);

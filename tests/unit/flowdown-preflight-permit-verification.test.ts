@@ -23,10 +23,7 @@ import {
   verifyFlowdownPrebuildReadinessRecord,
   type FlowdownOperatorPreflight,
 } from "../../easyclaw/src/flowdown/builds/operator-preflight.js";
-import type {
-  FlowdownJobDispatchPermit,
-  FlowdownPrebuildReadinessRecord,
-} from "easy/plugin-sdk/easy-orchestration";
+import type { FlowdownJobDispatchPermit, FlowdownPrebuildReadinessRecord } from "../../easyclaw/src/orchestration/types.js";
 
 const hex = (seed: string) => createHash("sha256").update(seed).digest("hex");
 

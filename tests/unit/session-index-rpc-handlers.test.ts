@@ -85,7 +85,7 @@ vi.mock("../../easyclaw/src/sessions/session-files.js", async (importOriginal) =
   ...sessionFiles,
 }));
 
-import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
 import { createProject, DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
 import { sessionIndexHandlers } from "../../easyclaw/src/gateway/server-methods/session-index.js";
 import { trashHandlers } from "../../easyclaw/src/gateway/server-methods/trash.js";

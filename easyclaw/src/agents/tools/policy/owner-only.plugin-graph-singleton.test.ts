@@ -1,3 +1,4 @@
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -16,7 +17,7 @@ import { isOwnerOnlyToolName, teachOwnerOnlyToolName } from "./owner-only.js";
  */
 
 type PluginSdkToolPolicy = typeof import("../../../plugin-sdk/tool-policy.js");
-type PluginSdkToolRegistry = typeof import("../../../plugin-sdk/easy-tool-registry.js");
+type PluginSdkToolRegistry = typeof import("../registry/catalog.js");
 
 let pluginPolicy: PluginSdkToolPolicy;
 let pluginRegistry: PluginSdkToolRegistry;
@@ -29,7 +30,9 @@ beforeAll(async () => {
   );
   const jiti = createJiti(import.meta.url, { ...buildPluginLoaderJitiOptions(aliasMap), tryNative: false });
   pluginPolicy = (await jiti.import("easy/plugin-sdk/tool-policy")) as PluginSdkToolPolicy;
-  pluginRegistry = (await jiti.import("easy/plugin-sdk/easy-tool-registry")) as PluginSdkToolRegistry;
+  pluginRegistry = (await jiti.import(
+    join(dirname(fileURLToPath(import.meta.url)), "..", "registry", "catalog.ts"),
+  )) as PluginSdkToolRegistry;
 });
 
 describe("the owner-only name set is one across the plugin loader's second graph", () => {

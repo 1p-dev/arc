@@ -3,13 +3,10 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("easy/plugin-sdk/easy-voice", () => ({
-  shouldUseSpeakBackMode: () => false,
-  SPEAK_BACK_TOOL: "audio_say",
-}));
 
 import { SessionStore, resolveStorePath } from "easy/plugin-sdk/config-runtime";
-import { listToolsets, recordPluginTool } from "easy/plugin-sdk/easy-tool-registry";
+import { listToolsets } from "../../easyclaw/src/agents/tools/registry/toolsets.js";
+import { recordPluginTool } from "../../easyclaw/src/agents/tools/registry/catalog.js";
 import { __clearAllowlistCache } from "../../easyclaw/src/agents/tools/policy/allowlist.js";
 import {
   getDefaultConfig,

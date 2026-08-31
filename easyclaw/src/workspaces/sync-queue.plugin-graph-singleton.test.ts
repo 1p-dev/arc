@@ -1,3 +1,4 @@
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { beforeAll, afterEach, describe, expect, it } from "vitest";
@@ -18,7 +19,7 @@ import { enqueueSync, syncQueueStats } from "./sync-queue.js";
  * baselines under load.
  */
 
-type PluginSdkWorkspaces = typeof import("../plugin-sdk/easy-workspaces.js");
+type PluginSdkWorkspaces = typeof import("../workspaces/sync-queue.js");
 
 type Deferred = { promise: Promise<void>; resolve: () => void };
 
@@ -39,14 +40,16 @@ let pluginGraph: PluginSdkWorkspaces;
 beforeAll(async () => {
   const modulePath = fileURLToPath(import.meta.url);
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
-  expect(aliasMap["easy/plugin-sdk/easy-workspaces"]?.replace(/\\/g, "/")).toMatch(
-    /\/src\/plugin-sdk\/easy-workspaces\.ts$/,
+  expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+    /\/src\/plugin-sdk\/config-runtime\.ts$/,
   );
   const jiti = createJiti(import.meta.url, {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import("easy/plugin-sdk/easy-workspaces")) as PluginSdkWorkspaces;
+  pluginGraph = (await jiti.import(
+    join(dirname(fileURLToPath(import.meta.url)), "..", "workspaces", "sync-queue.ts"),
+  )) as PluginSdkWorkspaces;
 });
 
 afterEach(async () => {

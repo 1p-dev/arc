@@ -19,17 +19,18 @@ vi.mock("easy/plugin-sdk/config-runtime", () => ({
 }));
 
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
 import {
   createProject,
   getSessionProjectId,
   linkEntity,
   setSessionProjectId,
 } from "easy/plugin-sdk/projects";
-import { insertRun, saveJob } from "easy/plugin-sdk/easy-jobs";
+import { insertRun } from "../../easyclaw/src/jobs/store/runs.js";
+import { saveJob } from "../../easyclaw/src/jobs/store/jobs.js";
 import { createProjectCurrentTool } from "../../easyclaw/src/agents/tools/project-current.js";
-import type { Job, Run } from "easy/plugin-sdk/easy-orchestration";
-import { recordWorkerSpawn } from "easy/plugin-sdk/easy-jobs";
+import type { Job, Run } from "../../easyclaw/src/orchestration/types.js";
+import { recordWorkerSpawn } from "../../easyclaw/src/jobs/store/worker-ledger.js";
 
 let directory: string;
 

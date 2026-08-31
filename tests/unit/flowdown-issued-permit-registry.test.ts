@@ -22,7 +22,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
 import {
   deriveIssuedFlowReadinessReportId,
   FLOWDOWN_READINESS_JOB_CREATE_MAX_AGE_MS,

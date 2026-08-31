@@ -19,7 +19,7 @@ import {
   readAgentToolPolicySync,
 } from "easy/plugin-sdk/easy-tool-visibility";
 import { getDefaultConfig } from "../../easyclaw/src/agents/prompt-config/config.js";
-import { recordPluginTool } from "easy/plugin-sdk/easy-tool-registry";
+import { recordPluginTool } from "../../easyclaw/src/agents/tools/registry/catalog.js";
 import {
   requiresOperatorNotifyTool,
   requiresTeammateTool,

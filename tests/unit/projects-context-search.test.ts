@@ -4,13 +4,12 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("easy/plugin-sdk/easy-gateway", () => ({
-  // Full surface: this seam carries both the loopback client and the subagent
-  // backends, so a factory naming only what this file stubs would blank the
-  // rest for every other importer in the graph. Entries below override these.
+vi.mock("../../easyclaw/src/gateway/loopback/client.js", () => ({
   withLoopbackGateway: vi.fn(),
   connectGatewayClient: vi.fn(),
   LoopbackGatewayClient: class {},
+}));
+vi.mock("../../easyclaw/src/gateway/loopback/subagent-backend.js", () => ({
   createPluginSubagentBackend: () => ({ run: async () => ({}), close: async () => undefined }),
   createLoopbackGatewaySubagentBackend: async () => ({
     run: async () => ({}),
@@ -19,7 +18,7 @@ vi.mock("easy/plugin-sdk/easy-gateway", () => ({
   shouldFallbackToLoopbackSubagent: () => false,
 }));
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
 import {
   formatSearchableSkillLocation,
   publicSkillLocationFields,

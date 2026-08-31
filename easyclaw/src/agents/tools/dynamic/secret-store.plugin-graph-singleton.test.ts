@@ -34,7 +34,7 @@ let dir: string;
 const savedStateDir = process.env.OPENCLAW_STATE_DIR;
 
 describe("dynamic-tool secret store across plugin loader module graphs", () => {
-  let pluginGraph: typeof import("../../../plugin-sdk/easy-dynamic-tools.js");
+  let pluginGraph: typeof import("../../../agents/tools/dynamic/secret-store.js");
 
   beforeAll(async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "dyn-secret-graph-"));
@@ -48,16 +48,16 @@ describe("dynamic-tool secret store across plugin loader module graphs", () => {
     process.env.OPENCLAW_STATE_DIR = dir;
 
     const aliasMap = buildPluginLoaderAliasMap(fileURLToPath(import.meta.url));
-    expect(aliasMap["easy/plugin-sdk/easy-dynamic-tools"]?.replace(/\\/g, "/")).toMatch(
-      /\/src\/plugin-sdk\/easy-dynamic-tools\.ts$/,
+    expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+      /\/src\/plugin-sdk\/config-runtime\.ts$/,
     );
     const jiti = createJiti(import.meta.url, {
       ...buildPluginLoaderJitiOptions(aliasMap),
       tryNative: false,
     });
     pluginGraph = (await jiti.import(
-      "easy/plugin-sdk/easy-dynamic-tools",
-    )) as typeof import("../../../plugin-sdk/easy-dynamic-tools.js");
+    path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "agents", "tools", "dynamic", "secret-store.ts"),
+  )) as typeof import("../../../agents/tools/dynamic/secret-store.js");
   }, 120_000);
 
   afterAll(() => {

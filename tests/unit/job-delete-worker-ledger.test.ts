@@ -19,10 +19,12 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { deleteJob, deleteRun, saveJob, saveRuns, saveTasks } from "easy/plugin-sdk/easy-jobs";
-import { listWorkerRuns, recordWorkerSpawn } from "easy/plugin-sdk/easy-jobs";
-import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { deleteJob, deleteRun, saveJob } from "../../easyclaw/src/jobs/store/jobs.js";
+import { saveRuns } from "../../easyclaw/src/jobs/store/runs.js";
+import { saveTasks } from "../../easyclaw/src/jobs/store/tasks.js";
+import { listWorkerRuns, recordWorkerSpawn } from "../../easyclaw/src/jobs/store/worker-ledger.js";
+import type { Job, Run, Task } from "../../easyclaw/src/orchestration/types.js";
 
 const JOB_ID = "job-delete-ledger";
 const RUN_A = "run-a";

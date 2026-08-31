@@ -20,7 +20,7 @@ import {
   getSource,
   listSources,
 } from "../../easyclaw/src/context-sources/service.js";
-import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
 import {
   linkFoldSourceCredential,
   resetFoldSourceCredentialStoreForTests,

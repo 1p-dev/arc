@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mutateConfigFile } from "easy/plugin-sdk/easy-config";
+import { mutateConfigFile } from "../../easyclaw/src/config/mutate.js";
 import {
   DEV_FAKE_MODELS,
   DEV_FAKE_PROVIDER_ID,

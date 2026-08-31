@@ -17,6 +17,7 @@
  * repeat evaluation finds the first one's object instead of making a second --
  * and that is asserted here rather than assumed.
  */
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -29,7 +30,10 @@ import {
 } from "./auto-bump.js";
 import { clearWorkerInFlight, hasInFlightWorker, markWorkerInFlight } from "./worker-inflight.js";
 
-type PluginSdkAnnounceSuppression = typeof import("../../plugin-sdk/easy-announce-suppression.js");
+type PluginSdkAnnounceSuppression = 
+  typeof import("../../agents/announce-suppression/auto-bump.js") &
+  typeof import("../../agents/announce-suppression/worker-inflight.js")
+;
 
 const COORD = "agent:coordinator:two-graph:run-1";
 const WORKER = "agent:worker:two-graph:task-1";
@@ -40,16 +44,18 @@ let pluginGraph: PluginSdkAnnounceSuppression;
 beforeAll(async () => {
   const modulePath = fileURLToPath(import.meta.url);
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
-  expect(aliasMap["easy/plugin-sdk/easy-announce-suppression"]?.replace(/\\/g, "/")).toMatch(
-    /\/src\/plugin-sdk\/easy-announce-suppression\.ts$/,
+  expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+    /\/src\/plugin-sdk\/config-runtime\.ts$/,
   );
   const jiti = createJiti(import.meta.url, {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import(
-    "easy/plugin-sdk/easy-announce-suppression",
-  )) as PluginSdkAnnounceSuppression;
+  pluginGraph = Object.assign(
+    {},
+    (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "agents", "announce-suppression", "auto-bump.ts"))) as object,
+    (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "agents", "announce-suppression", "worker-inflight.ts"))) as object,
+  ) as PluginSdkAnnounceSuppression;
 });
 
 beforeEach(() => {

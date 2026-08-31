@@ -5,10 +5,11 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
 import { createProject, setProjectLink, setSessionProjectId } from "easy/plugin-sdk/projects";
 import { createProvisionedProject } from "../../easyclaw/src/projects/setup.js";
-import { listJobs, listRuns } from "easy/plugin-sdk/easy-jobs";
+import { listJobs } from "../../easyclaw/src/jobs/store/jobs.js";
+import { listRuns } from "../../easyclaw/src/jobs/store/runs.js";
 import {
   createJobCreateTool,
   resolveJobCreatedBySession,

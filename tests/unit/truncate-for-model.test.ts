@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-import { truncateForModel } from "easy/plugin-sdk/easy-infra";
+import { truncateForModel } from "../../easyclaw/src/infra/truncate-for-model.js";
 import { getRecentFailures, recordToolFailure } from "../../easyclaw/src/agents/memory/turn-failures.js";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");

@@ -83,18 +83,15 @@ const withFakeGateway = async (fn: (client: unknown) => Promise<unknown>) =>
       },
     });
 
-vi.mock("easy/plugin-sdk/easy-gateway", () => ({
-  // Full surface: this seam carries both the loopback client and the subagent
-  // backends, so a factory naming only what this file stubs would blank the
-  // rest for every other importer in the graph.
+vi.mock("../../easyclaw/src/gateway/loopback/client.js", () => ({
   connectGatewayClient: vi.fn(),
   LoopbackGatewayClient: class {},
+  withLoopbackGateway: (fn: (client: unknown) => Promise<unknown>) => withFakeGateway(fn),
+}));
+vi.mock("../../easyclaw/src/gateway/loopback/subagent-backend.js", () => ({
   createPluginSubagentBackend: vi.fn(),
   shouldFallbackToLoopbackSubagent: vi.fn(() => false),
   createLoopbackGatewaySubagentBackend: vi.fn(),
-  // Lazy: `vi.mock` factories are hoisted above the const below, so naming
-  // it directly here throws 'Cannot access before initialization'.
-  withLoopbackGateway: (fn: (client: unknown) => Promise<unknown>) => withFakeGateway(fn),
 }));
 
 vi.mock("../../easyclaw/src/gateway/loopback/client.js", () => ({
@@ -109,7 +106,7 @@ vi.mock("../../easyclaw/src/gateway/loopback/client.js", () => ({
 vi.mock("../../easyclaw/src/agents/auth-profiles/onboard-status.js", () => ({
   checkOnboardStatus: () => ({ providers: [] }),
 }));
-vi.mock("easy/plugin-sdk/easy-session-index", async (importOriginal) => ({
+vi.mock("../../easyclaw/src/sessions/context-usage.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getSessionContextUsage: async () => ({
     modelProvider: "anthropic",

@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeDb, getDb } from "easy/plugin-sdk/easy-orchestration-db";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb } from "../../easyclaw/src/easy-db/orchestration-store.js";
 import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
 import {
   readSettingsForSleep,

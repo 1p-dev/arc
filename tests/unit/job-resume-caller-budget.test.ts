@@ -5,11 +5,11 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { getJob, saveJob } from "easy/plugin-sdk/easy-jobs";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { getJob, saveJob } from "../../easyclaw/src/jobs/store/jobs.js";
 import { createJobResumeTool } from "../../easyclaw/src/agents/tools/jobs/job-resume.js";
-import { resumeBudgetExhausted } from "easy/plugin-sdk/easy-jobs-core";
-import type { Job } from "easy/plugin-sdk/easy-orchestration";
+import { resumeBudgetExhausted } from "../../easyclaw/src/jobs/model/safety.js";
+import type { Job } from "../../easyclaw/src/orchestration/types.js";
 
 /**
  * The resume budget and the bail-out gate belong to the operator (#632).

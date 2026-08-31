@@ -2,12 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import type { TaggedLogger } from "easy/plugin-sdk/easy-infra";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import type { TaggedLogger } from "../../easyclaw/src/logging/tagged-log.js";
 import { checkJob } from "../../easyclaw/src/jobs/orchestrator/orchestrator.js";
 import { resumeTriggerStillApplies } from "../../easyclaw/src/jobs/orchestrator/reconciliation.js";
-import { getJob, listMessages, saveJob, saveRuns, saveTasks } from "easy/plugin-sdk/easy-jobs";
-import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";
+import { getJob, saveJob } from "../../easyclaw/src/jobs/store/jobs.js";
+import { listMessages } from "../../easyclaw/src/jobs/store/mailbox.js";
+import { saveRuns } from "../../easyclaw/src/jobs/store/runs.js";
+import { saveTasks } from "../../easyclaw/src/jobs/store/tasks.js";
+import type { Job, Run, Task } from "../../easyclaw/src/orchestration/types.js";
 
 // The coordinator's transcript decides whether the orchestrator believes a
 // session exists (zombie reaper) and whether it is mid-turn (liveness). Both

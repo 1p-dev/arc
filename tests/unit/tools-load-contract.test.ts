@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { loadTools } from "../../easyclaw/src/agents/tools/policy/session-loaded-tools.js";
 import { readAgentToolAllowlist } from "../../easyclaw/src/agents/tools/policy/allowlist.js";
-import { listToolsets, recordPluginTool } from "easy/plugin-sdk/easy-tool-registry";
+import { listToolsets } from "../../easyclaw/src/agents/tools/registry/toolsets.js";
+import { recordPluginTool } from "../../easyclaw/src/agents/tools/registry/catalog.js";
 import { createToolsLoadTool } from "easy/plugin-sdk/easy-tool-visibility";
 
 /**

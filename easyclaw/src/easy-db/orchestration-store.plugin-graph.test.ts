@@ -1,6 +1,6 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -20,7 +20,7 @@ import {
  * `Symbol.for` key. This holds both graphs at once and asserts they meet.
  */
 
-type PluginSdkOrchestrationDb = typeof import("../plugin-sdk/easy-orchestration-db.js");
+type PluginSdkOrchestrationDb = typeof import("../easy-db/orchestration-store.js");
 
 describe("orchestration store across plugin loader module graphs", () => {
   let pluginGraph: PluginSdkOrchestrationDb;
@@ -31,16 +31,16 @@ describe("orchestration store across plugin loader module graphs", () => {
     const aliasMap = buildPluginLoaderAliasMap(modulePath);
     // Guards the premise: outside a dist runtime the loader points the SDK at
     // source, which is what puts a second copy of the store in its graph.
-    expect(aliasMap["easy/plugin-sdk/easy-orchestration-db"]?.replace(/\\/g, "/")).toMatch(
-      /\/src\/plugin-sdk\/easy-orchestration-db\.ts$/,
+    expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+      /\/src\/plugin-sdk\/config-runtime\.ts$/,
     );
     const jiti = createJiti(import.meta.url, {
       ...buildPluginLoaderJitiOptions(aliasMap),
       tryNative: false,
     });
     pluginGraph = (await jiti.import(
-      "easy/plugin-sdk/easy-orchestration-db",
-    )) as PluginSdkOrchestrationDb;
+    join(dirname(fileURLToPath(import.meta.url)), "..", "easy-db", "orchestration-store.ts"),
+  )) as PluginSdkOrchestrationDb;
   });
 
   afterEach(() => {
@@ -55,7 +55,7 @@ describe("orchestration store across plugin loader module graphs", () => {
     // Without this the rest of the file would assert nothing: identical module
     // namespaces would make every convergence check trivially true.
     expect(pluginGraph.getOrchestrationDb).not.toBe(getOrchestrationDb);
-    expect(pluginGraph.getDb).not.toBe(getOrchestrationDb);
+    expect(pluginGraph.getOrchestrationDb).not.toBe(getOrchestrationDb);
   });
 
   it("hands both graphs the same connection object, at the path either of them set", () => {
@@ -63,7 +63,7 @@ describe("orchestration store across plugin loader module graphs", () => {
     // The test route is set from CORE; the plugin graph must open the same file.
     setOrchestrationDbPathForTests(join(dir, "orchestration.db"));
 
-    const fromPlugin = pluginGraph.getDb();
+    const fromPlugin = pluginGraph.getOrchestrationDb();
     const fromCore = getOrchestrationDb();
     expect(Object.is(fromPlugin, fromCore)).toBe(true);
 
@@ -84,7 +84,7 @@ describe("orchestration store across plugin loader module graphs", () => {
     setOrchestrationDbPathForTests(join(dir, "orchestration.db"));
     const first = getOrchestrationDb();
 
-    pluginGraph.closeDb();
+    pluginGraph.closeOrchestrationDb();
 
     expect(() => first.prepare("SELECT 1")).toThrow();
     const reopened = getOrchestrationDb();

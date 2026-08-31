@@ -44,8 +44,8 @@ beforeAll(async () => {
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
   // Guards the premise: outside a dist runtime the loader points the SDK at
   // source, which is what puts a second copy of the module in its graph.
-  expect(aliasMap["easy/plugin-sdk/easy-flowdown-tools"]?.replace(/\\/g, "/")).toMatch(
-    /\/src\/plugin-sdk\/easy-flowdown-tools\.ts$/,
+  expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+    /\/src\/plugin-sdk\/config-runtime\.ts$/,
   );
   const jiti = createJiti(import.meta.url, {
     ...buildPluginLoaderJitiOptions(aliasMap),
@@ -108,10 +108,8 @@ describe("the vault broker control client is one client per process", () => {
     // lever for its colocated suite.
     expect(Object.keys(pluginGraph)).toContain("startVaultBrokerControl");
     expect(Object.keys(pluginGraph)).toContain("resetVaultBrokerControlForTests");
-    // The seam carries neither: the lever never had business in the plugin's
-    // reach, and the starter left with the boot move (chunk 23).
-    const seam = await import("../plugin-sdk/easy-flowdown-tools.js");
-    expect(Object.keys(seam)).not.toContain("resetVaultBrokerControlForTests");
-    expect(Object.keys(seam)).not.toContain("startVaultBrokerControl");
+    // The seam itself is GONE (the terminal sweep deleted
+    // easy-flowdown-tools): nothing can reach either through a plugin
+    // surface any more, which is the strongest form of "off the seam".
   });
 });

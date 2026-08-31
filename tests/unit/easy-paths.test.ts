@@ -3,17 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import {
-  configHomePath,
-  getCanonicalAuthDir,
-  getConfigHome,
-  getConfigPath,
-  getCustomSkillsDir,
-  getOpenclawDir,
-  getWorkspacesDir,
-  statePath,
-  workspaceDir,
-} from "easy/plugin-sdk/easy-paths";
+import { easyConfigHomePath as configHomePath, resolveEasyCanonicalAuthDir as getCanonicalAuthDir, resolveEasyConfigHome as getConfigHome, resolveEasyConfigPath as getConfigPath, resolveEasyCustomSkillsDir as getCustomSkillsDir, resolveEasyStateDir as getOpenclawDir, resolveEasyWorkspacesDir as getWorkspacesDir, easyStatePath as statePath, easyWorkspaceDir as workspaceDir } from "../../easyclaw/src/canon/paths.js";
 // getStateDir / workspaceStatePath were trimmed from the seam with chunk 23's
 // boot move (their last plugin consumers left); the contract they pinned is
 // the canon's, held to the same cases.

@@ -1,3 +1,4 @@
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -27,7 +28,7 @@ import {
  * and the only symptom is a feature that quietly stopped existing.
  */
 
-type PluginSdkWorkspaces = typeof import("../plugin-sdk/easy-workspaces.js");
+type PluginSdkWorkspaces = typeof import("../workspaces/large-upload-tracker.js");
 
 let pluginGraph: PluginSdkWorkspaces;
 
@@ -43,14 +44,16 @@ function workspaceId(label: string): string {
 beforeAll(async () => {
   const modulePath = fileURLToPath(import.meta.url);
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
-  expect(aliasMap["easy/plugin-sdk/easy-workspaces"]?.replace(/\\/g, "/")).toMatch(
-    /\/src\/plugin-sdk\/easy-workspaces\.ts$/,
+  expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+    /\/src\/plugin-sdk\/config-runtime\.ts$/,
   );
   const jiti = createJiti(import.meta.url, {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import("easy/plugin-sdk/easy-workspaces")) as PluginSdkWorkspaces;
+  pluginGraph = (await jiti.import(
+    join(dirname(fileURLToPath(import.meta.url)), "..", "workspaces", "large-upload-tracker.ts"),
+  )) as PluginSdkWorkspaces;
 });
 
 afterEach(() => {

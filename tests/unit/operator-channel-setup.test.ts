@@ -45,7 +45,7 @@ vi.mock("../../easyclaw/src/channels/runtime-channel-send.js", async (importOrig
   sendRuntimeChannelMessage: mocks.sendRuntimeChannelMessage,
 }));
 
-import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
 import {
   askOperator,
   clearOperatorChannelAdapters,
@@ -245,7 +245,7 @@ describe("setupOperatorChannel: the outbound sender (wiring 2)", () => {
       source: { kind: "agent", agentId: "a" },
       channels: ["telegram"],
     });
-    const { getDb } = await import("easy/plugin-sdk/easy-orchestration-db");
+    const { getOrchestrationDb: getDb } = await import("../../easyclaw/src/easy-db/orchestration-store.js");
     const row = getDb()
       .prepare("SELECT * FROM operator_request_deliveries WHERE requestId = ?")
       .get(requestId) as Record<string, string>;
@@ -354,7 +354,7 @@ describe("setupOperatorChannel: the timeout sweep (wiring 5)", () => {
       source: { kind: "agent", agentId: "a" },
       timeoutMs: 1,
     });
-    const { getDb } = await import("easy/plugin-sdk/easy-orchestration-db");
+    const { getOrchestrationDb: getDb } = await import("../../easyclaw/src/easy-db/orchestration-store.js");
     getDb()
       .prepare("UPDATE operator_requests SET deadline = ? WHERE id = ?")
       .run(new Date(Date.now() - 1000).toISOString(), requestId);

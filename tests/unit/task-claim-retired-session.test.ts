@@ -24,19 +24,17 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { clearAgentProfileCache } from "../../easyclaw/src/agents/agent-registry.js";
-import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
 import { retireClearedFlowdownStages } from "../../easyclaw/src/jobs/flowdown/workflow-replacement.js";
 import { createProject, linkEntity } from "easy/plugin-sdk/projects";
-import { getTask, insertRun, insertTask, saveJob } from "easy/plugin-sdk/easy-jobs";
+import { getTask, insertTask } from "../../easyclaw/src/jobs/store/tasks.js";
+import { insertRun } from "../../easyclaw/src/jobs/store/runs.js";
+import { saveJob } from "../../easyclaw/src/jobs/store/jobs.js";
 import { claimTaskInternal } from "../../easyclaw/src/agents/tools/jobs/task-claim.js";
-import {
-  getWorkerRunBySession,
-  markWorkerTerminal,
-  recordWorkerSpawn,
-} from "easy/plugin-sdk/easy-jobs";
+import { getWorkerRunBySession, markWorkerTerminal, recordWorkerSpawn } from "../../easyclaw/src/jobs/store/worker-ledger.js";
 import type { AgentProfile } from "../../easyclaw/src/agents/registry/builtin-profiles.js";
 import type { FlowdownCompileDispatch } from "../../easyclaw/src/flowdown/compile-dispatch-registry.js";
-import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";
+import type { Job, Run, Task } from "../../easyclaw/src/orchestration/types.js";
 
 const WORKER = "flowdown-compiler";
 const JOB_ID = "66666666-6666-4666-8666-666666666666";

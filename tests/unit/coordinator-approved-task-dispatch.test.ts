@@ -31,25 +31,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { clearAgentProfileCache } from "../../easyclaw/src/agents/agent-registry.js";
-import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
 import { createProject, linkEntity } from "easy/plugin-sdk/projects";
 import { checkJob } from "../../easyclaw/src/jobs/orchestrator/orchestrator.js";
-import {
-  getTask,
-  insertRun,
-  insertTask,
-  listMessages,
-  saveJob,
-  updateTaskFields,
-} from "easy/plugin-sdk/easy-jobs";
+import { getTask, insertTask, updateTaskFields } from "../../easyclaw/src/jobs/store/tasks.js";
+import { insertRun } from "../../easyclaw/src/jobs/store/runs.js";
+import { listMessages } from "../../easyclaw/src/jobs/store/mailbox.js";
+import { saveJob } from "../../easyclaw/src/jobs/store/jobs.js";
 import { claimTaskInternal } from "../../easyclaw/src/agents/tools/jobs/task-claim.js";
 import { createTaskApprovePlanTool } from "../../easyclaw/src/agents/tools/jobs/task-approve-plan.js";
 import { createTaskRejectPlanTool } from "../../easyclaw/src/agents/tools/jobs/task-reject-plan.js";
 import { createTaskSubmitPlanTool } from "../../easyclaw/src/agents/tools/jobs/task-submit-plan.js";
-import { planLifecycleRejection } from "easy/plugin-sdk/easy-jobs-core";
+import { planLifecycleRejection } from "../../easyclaw/src/jobs/model/plan-routing.js";
 import type { AgentProfile } from "../../easyclaw/src/agents/registry/builtin-profiles.js";
-import type { TaggedLogger } from "easy/plugin-sdk/easy-infra";
-import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";
+import type { TaggedLogger } from "../../easyclaw/src/logging/tagged-log.js";
+import type { Job, Run, Task } from "../../easyclaw/src/orchestration/types.js";
 
 const JOB_ID = "55555555-5555-4555-8555-555555555555";
 const RUN_ID = "66666666-6666-4666-8666-666666666666";

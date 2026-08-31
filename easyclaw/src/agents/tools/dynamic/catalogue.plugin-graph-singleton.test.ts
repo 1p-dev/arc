@@ -1,3 +1,4 @@
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -27,7 +28,7 @@ import type { DynamicToolDefinition } from "./schema.js";
  * against the same vault.
  */
 
-type PluginSdkDynamicTools = typeof import("../../../plugin-sdk/easy-dynamic-tools.js");
+type PluginSdkDynamicTools = typeof import("../../../agents/tools/dynamic/catalogue.js");
 
 function def(name: string, agentId: string): DynamicToolDefinition {
   return {
@@ -57,16 +58,16 @@ describe("dynamic-tool catalogue across plugin loader module graphs", () => {
     const aliasMap = buildPluginLoaderAliasMap(modulePath);
     // Guards the premise: outside a dist runtime the loader points the SDK at
     // source, which is what puts a second copy of the catalogue in its graph.
-    expect(aliasMap["easy/plugin-sdk/easy-dynamic-tools"]?.replace(/\\/g, "/")).toMatch(
-      /\/src\/plugin-sdk\/easy-dynamic-tools\.ts$/,
+    expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+      /\/src\/plugin-sdk\/config-runtime\.ts$/,
     );
     const jiti = createJiti(import.meta.url, {
       ...buildPluginLoaderJitiOptions(aliasMap),
       tryNative: false,
     });
     pluginGraph = (await jiti.import(
-      "easy/plugin-sdk/easy-dynamic-tools",
-    )) as PluginSdkDynamicTools;
+    join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "agents", "tools", "dynamic", "catalogue.ts"),
+  )) as PluginSdkDynamicTools;
   }, 120_000);
 
   afterEach(() => {

@@ -19,13 +19,12 @@ vi.mock("../../easyclaw/src/agents/tools/registry/catalog.js", async (importOrig
   searchTools: contextSourceMocks.searchTools,
 }));
 
-vi.mock("easy/plugin-sdk/easy-gateway", () => ({
-  // Full surface: this seam carries both the loopback client and the subagent
-  // backends, so a factory naming only what this file stubs would blank the
-  // rest for every other importer in the graph. Entries below override these.
+vi.mock("../../easyclaw/src/gateway/loopback/client.js", () => ({
   withLoopbackGateway: vi.fn(),
   connectGatewayClient: vi.fn(),
   LoopbackGatewayClient: class {},
+}));
+vi.mock("../../easyclaw/src/gateway/loopback/subagent-backend.js", () => ({
   createPluginSubagentBackend: () => ({ run: async () => ({}), close: async () => undefined }),
   createLoopbackGatewaySubagentBackend: async () => ({
     run: async () => ({}),
@@ -45,7 +44,7 @@ import {
   listSources,
   upsertSource,
 } from "../../easyclaw/src/context-sources/service.js";
-import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
 import { createProject, setSessionProjectId } from "easy/plugin-sdk/projects";
 import { setProjectMemoryAccess } from "../../easyclaw/src/projects/memory-access.js";
 import {

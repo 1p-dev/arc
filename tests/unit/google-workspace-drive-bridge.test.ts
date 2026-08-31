@@ -11,7 +11,7 @@ import {
   resetGoogleWorkspaceDriveRuntimeForTests,
   resolveGoogleWorkspaceDriveFs,
 } from "../../easyclaw/src/workspaces/google-workspace-drive.js";
-import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
 import { workspaceSyncAll } from "../../easyclaw/src/workspaces/manager.js";
 import {
   buildRcloneTransferRequest,

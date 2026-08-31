@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { loadTools } from "../../easyclaw/src/agents/tools/policy/session-loaded-tools.js";
-import { recordPluginTool } from "easy/plugin-sdk/easy-tool-registry";
+import { recordPluginTool } from "../../easyclaw/src/agents/tools/registry/catalog.js";
 import { createToolsLoadTool } from "easy/plugin-sdk/easy-tool-visibility";
 
 /**

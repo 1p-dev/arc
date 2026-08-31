@@ -33,6 +33,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -54,7 +55,10 @@ import {
   setOperatorOutboundSender,
 } from "./registry.js";
 
-type PluginSdkOperatorChannel = typeof import("../../plugin-sdk/easy-operator-channel.js");
+type PluginSdkOperatorChannel = 
+  typeof import("../../channels/operator/adapters/in-app.js") &
+  typeof import("../../channels/operator/registry.js")
+;
 type OrchestrationDbModule = typeof import("../../easy-db/orchestration-store.js");
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -80,16 +84,18 @@ beforeAll(async () => {
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
   // Guards the premise: outside a dist runtime the loader points the SDK at
   // source, which is what puts a second copy of the registry in its graph.
-  expect(aliasMap["easy/plugin-sdk/easy-operator-channel"]?.replace(/\\/g, "/")).toMatch(
-    /\/src\/plugin-sdk\/easy-operator-channel\.ts$/,
+  expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+    /\/src\/plugin-sdk\/config-runtime\.ts$/,
   );
   const jiti = createJiti(import.meta.url, {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import(
-    "easy/plugin-sdk/easy-operator-channel",
-  )) as PluginSdkOperatorChannel;
+  pluginGraph = Object.assign(
+    {},
+    (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "channels", "operator", "adapters", "in-app.ts"))) as object,
+    (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "channels", "operator", "registry.ts"))) as object,
+  ) as PluginSdkOperatorChannel;
 
   // Under vitest the orchestration store defaults to `:memory:`, one per module
   // graph, so the two graphs would never see each other's rows and every case

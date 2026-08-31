@@ -14,17 +14,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  closeDb,
-  getDb,
-  setDbPathForTests,
-} from "easy/plugin-sdk/easy-orchestration-db";
-import {
-  isDirectProjectResourceLinkable,
-  isSharedProjectMemoryId,
-  isStandaloneProjectWorkspaceId,
-  projectWorkspaceOwnershipById,
-} from "easy/plugin-sdk/easy-projects-scope";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { isDirectProjectResourceLinkable, isSharedProjectMemoryId, isStandaloneProjectWorkspaceId, projectWorkspaceOwnershipById } from "../../easyclaw/src/projects/workspace-scope.js";
 
 let directory: string;
 

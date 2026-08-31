@@ -11,7 +11,7 @@ vi.mock("../../easyclaw/src/search/search-indexer.js", () => ({
   triggerSearchIndexerFullReindex: vi.fn(),
 }));
 
-import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
 import { createProject, linkEntity } from "easy/plugin-sdk/projects";
 import { searchEventsHandlers } from "../../easyclaw/src/gateway/server-methods/search-events.js";
 import { sessionIndexSetProjectId } from "../../easyclaw/src/chat-catalog/session-index.js";

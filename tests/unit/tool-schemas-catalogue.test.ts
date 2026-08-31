@@ -3,11 +3,7 @@ import { describe, expect, it } from "vitest";
 // The module itself, not the seam that re-exports it beside five others: the
 // pin is this module's export surface as data.
 import * as schemas from "../../easyclaw/src/agents/tools/registry/tool-schemas.js";
-import {
-  FLOWDOWN_ACCESS_PATTERN,
-  FLOWDOWN_CONNECTION_ID_PATTERN,
-  FlowdownCredentialIdentitySchema,
-} from "easy/plugin-sdk/easy-tool-registry";
+import { FLOWDOWN_ACCESS_PATTERN, FLOWDOWN_CONNECTION_ID_PATTERN, FlowdownCredentialIdentitySchema } from "../../easyclaw/src/flowdown/credential-identity.js";
 
 /**
  * Chunk 05 characterisation: every exported tool input schema is a contract

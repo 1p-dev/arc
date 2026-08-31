@@ -1,3 +1,4 @@
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -20,7 +21,7 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
  * absence), so this reaches it the only way a second graph can: through the
  * singleton slot both evaluations resolve.
  */
-type PluginSdkWorkspaces = typeof import("../plugin-sdk/easy-workspaces.js");
+type PluginSdkWorkspaces = typeof import("../workspaces/tools.js");
 type CoreTools = typeof import("./tools.js");
 type KeyedQueue = import("../plugin-sdk/keyed-async-queue.js").KeyedAsyncQueue;
 
@@ -31,8 +32,8 @@ let core: CoreTools;
 beforeAll(async () => {
   const modulePath = fileURLToPath(import.meta.url);
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
-  expect(aliasMap["easy/plugin-sdk/easy-workspaces"]?.replace(/\\/g, "/")).toMatch(
-    /\/src\/plugin-sdk\/easy-workspaces\.ts$/,
+  expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+    /\/src\/plugin-sdk\/config-runtime\.ts$/,
   );
   const jiti = createJiti(import.meta.url, {
     ...buildPluginLoaderJitiOptions(aliasMap),
@@ -40,7 +41,9 @@ beforeAll(async () => {
   });
   // The plugin graph evaluates first, so the slot below is populated by the
   // loader's copy rather than by this file's own import.
-  pluginGraph = (await jiti.import("easy/plugin-sdk/easy-workspaces")) as PluginSdkWorkspaces;
+  pluginGraph = (await jiti.import(
+    join(dirname(fileURLToPath(import.meta.url)), "..", "workspaces", "tools.ts"),
+  )) as PluginSdkWorkspaces;
   core = (await import("./tools.js")) as CoreTools;
 }, 180_000);
 

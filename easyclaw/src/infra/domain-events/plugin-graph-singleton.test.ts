@@ -1,3 +1,4 @@
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -26,7 +27,7 @@ import type { DomainEvent } from "./types.js";
  * receives an event published from the other, in both directions.
  */
 
-type PluginSdkDomainEvents = typeof import("../../plugin-sdk/easy-domain-events.js");
+type PluginSdkDomainEvents = typeof import("../../infra/domain-events/bus.js");
 
 const event = {
   type: "workspace.updated",
@@ -44,16 +45,16 @@ describe("domain event bus across plugin loader module graphs", () => {
     const aliasMap = buildPluginLoaderAliasMap(modulePath);
     // Guards the premise: outside a dist runtime the loader points the SDK at
     // source, which is what puts a second copy of the bus in its graph.
-    expect(aliasMap["easy/plugin-sdk/easy-domain-events"]?.replace(/\\/g, "/")).toMatch(
-      /\/src\/plugin-sdk\/easy-domain-events\.ts$/,
+    expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+      /\/src\/plugin-sdk\/config-runtime\.ts$/,
     );
     const jiti = createJiti(import.meta.url, {
       ...buildPluginLoaderJitiOptions(aliasMap),
       tryNative: false,
     });
     pluginGraph = (await jiti.import(
-      "easy/plugin-sdk/easy-domain-events",
-    )) as PluginSdkDomainEvents;
+    join(dirname(fileURLToPath(import.meta.url)), "..", "..", "infra", "domain-events", "bus.ts"),
+  )) as PluginSdkDomainEvents;
   });
 
   afterEach(() => {

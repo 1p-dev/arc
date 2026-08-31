@@ -67,7 +67,7 @@ vi.mock("../../easyclaw/src/channels/flow-conversation-locks.js", async (importO
   isConversationLocked: mocks.isConversationLocked,
 }));
 
-import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
 import {
   askOperator,
   clearOperatorChannelAdapters,

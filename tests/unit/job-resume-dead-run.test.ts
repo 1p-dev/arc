@@ -25,10 +25,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
 import { resumeJob } from "../../easyclaw/src/jobs/orchestrator/orchestrator.js";
-import { getJob, listRuns, saveJob, saveRuns, saveTasks } from "easy/plugin-sdk/easy-jobs";
-import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";
+import { getJob, saveJob } from "../../easyclaw/src/jobs/store/jobs.js";
+import { listRuns, saveRuns } from "../../easyclaw/src/jobs/store/runs.js";
+import { saveTasks } from "../../easyclaw/src/jobs/store/tasks.js";
+import type { Job, Run, Task } from "../../easyclaw/src/orchestration/types.js";
 
 const JOB_ID = "job-resume-dead-run";
 const RUN_ID = "run-dead";
@@ -173,7 +175,7 @@ describe("resuming a job whose run was cancelled underneath it", () => {
     expect(payload.status).toBe("ok");
     expect(payload.revived).toMatchObject({ fromStatus: "active", runs: 1, tasks: 1 });
 
-    const { listTasks } = await import("easy/plugin-sdk/easy-jobs");
+    const { listTasks } = await import("../../easyclaw/src/jobs/store/tasks.js");
     expect((await listRuns(JOB_ID)).find((r) => r.id === RUN_ID)?.status).toBe("active");
     expect((await listTasks(JOB_ID)).every((t) => t.status === "pending")).toBe(true);
   });
@@ -250,9 +252,9 @@ describe("resuming a job whose run was cancelled underneath it", () => {
     // touching the runs and tasks underneath, which is the exact state that
     // made the old revive gate skip and the resume dead-end.
     const { createJobCancelTool } = await import("../../easyclaw/src/agents/tools/jobs/job-cancel.js");
-    const { reactivateJobIfNeeded } = await import("easy/plugin-sdk/easy-jobs-core");
+    const { reactivateJobIfNeeded } = await import("../../easyclaw/src/jobs/model/reactivate.js");
     const { createJobResumeTool } = await import("../../easyclaw/src/agents/tools/jobs/job-resume.js");
-    const { listTasks } = await import("easy/plugin-sdk/easy-jobs");
+    const { listTasks } = await import("../../easyclaw/src/jobs/store/tasks.js");
 
     await saveJob(makeJob());
     await saveRuns(JOB_ID, [makeRun("active")]);

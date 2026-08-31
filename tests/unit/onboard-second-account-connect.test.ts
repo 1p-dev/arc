@@ -37,7 +37,7 @@ vi.mock("../../easyclaw/src/agents/auth-profiles/profiles.js", async (importOrig
   resolveOAuthProfileCredential: coreAuth.resolveOAuthProfileCredential,
 }));
 vi.mock("easy/plugin-sdk/claude-cli", () => cliProjection);
-vi.mock("easy/plugin-sdk/easy-paths", () => ({
+vi.mock("../../easyclaw/src/canon/paths.js", () => ({
   getCanonicalAuthDir: () => paths.canonicalDir,
   getConfigPath: () => `${paths.stateDir}/openclaw.json`,
   getStateDir: () => paths.stateDir,
@@ -45,14 +45,16 @@ vi.mock("easy/plugin-sdk/easy-paths", () => ({
 }));
 // The consumer imports the seam now (chunk 11 moved the module to the
 // gateway), so mocking the old plugin path would be INERT.
-vi.mock("easy/plugin-sdk/easy-agent-provisioning", () => ({
+vi.mock("../../easyclaw/src/agents/auth-profiles/symlinks.js", () => ({
   ensureAuthProfileSymlinks: vi.fn(),
   isAuthSingleStore: () => true,
 }));
-vi.mock("easy/plugin-sdk/easy-config", () => ({
+vi.mock("../../easyclaw/src/config/mutate.js", () => ({
   composeAgentsIntoConfig: (config: unknown) => config,
   mutateConfigFile: vi.fn(async () => true),
   SKIP_WRITE: Symbol("skip-write"),
+}));
+vi.mock("../../easyclaw/src/config/legacy-config-copy.js", () => ({
   writeConfigAtomicSync: vi.fn(),
 }));
 // Chunk 11 unit 5 moved the OAuth callbacks into the gateway, and gateway code
@@ -82,16 +84,15 @@ vi.mock("../../easyclaw/src/agents/auth-profiles/store.js", async (importOrigina
   ...(await importOriginal<Record<string, unknown>>()),
   loadAuthProfileStore: coreAuth.loadAuthProfileStore,
 }));
-vi.mock("easy/plugin-sdk/easy-gateway", () => ({
-  // Full surface: this seam carries both the loopback client and the subagent
-  // backends, so a factory naming only what this file stubs would blank the
-  // rest for every other importer in the graph. Entries below override these.
+vi.mock("../../easyclaw/src/gateway/loopback/client.js", () => ({
   connectGatewayClient: vi.fn(),
   LoopbackGatewayClient: class {},
+  withLoopbackGateway: vi.fn(),
+}));
+vi.mock("../../easyclaw/src/gateway/loopback/subagent-backend.js", () => ({
   createPluginSubagentBackend: vi.fn(),
   shouldFallbackToLoopbackSubagent: vi.fn(() => false),
   createLoopbackGatewaySubagentBackend: vi.fn(),
-  withLoopbackGateway: vi.fn(),
 }));
 
 const ANTHROPIC_TOKEN_URL = "https://platform.claude.com/v1/oauth/token";

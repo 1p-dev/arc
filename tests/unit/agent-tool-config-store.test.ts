@@ -3,13 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  deleteAgentToolConfig,
-  getAgentToolConfig,
-  getAllAgentToolConfigs,
-  loadToolConfigCache,
-  setAgentToolConfig,
-} from "easy/plugin-sdk/easy-tool-registry";
+import { deleteAgentToolConfig, getAgentToolConfig, getAllAgentToolConfigs, loadToolConfigCache, setAgentToolConfig } from "../../easyclaw/src/agents/tools/registry/agent-tool-config.js";
 
 /**
  * Chunk 05 characterisation: the per-agent tool-config store in
@@ -325,7 +319,7 @@ describe("lazy first load", () => {
     // slot to model a process that has not read the store yet.
     delete (globalThis as Record<PropertyKey, unknown>)[Symbol.for("easy.tool-registry.agent-tool-config")];
     vi.resetModules();
-    const fresh = await import("easy/plugin-sdk/easy-tool-registry");
+    const fresh = await import("../../easyclaw/src/agents/tools/registry/agent-tool-config.js");
 
     expect(fresh.getAgentToolConfig("a")).toEqual(worker);
     expect(fresh.getAllAgentToolConfigs()).toEqual({ a: worker });

@@ -34,7 +34,7 @@ vi.mock("../../easyclaw/src/channels/operator/store.js", () => ({
   resolveOperatorChannelConfigPaths: () => ({ canonical: "", legacy: "" }),
 }));
 
-import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
 import {
   clearOperatorChannelAdapters,
   getOperatorRequest,

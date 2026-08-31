@@ -50,20 +50,19 @@ vi.mock("../../easyclaw/src/canon/paths.js", async (importOriginal) => ({
   resolveEasyStateDir: () => "<state-dir>",
 }));
 
-vi.mock("easy/plugin-sdk/easy-gateway", () => ({
-  // Full surface: this seam carries both the loopback client and the subagent
-  // backends, so a factory naming only what this file stubs would blank the
-  // rest for every other importer in the graph. Entries below override these.
+vi.mock("../../easyclaw/src/gateway/loopback/client.js", () => ({
   connectGatewayClient: vi.fn(),
   LoopbackGatewayClient: class {},
-  createPluginSubagentBackend: vi.fn(),
-  shouldFallbackToLoopbackSubagent: vi.fn(() => false),
-  createLoopbackGatewaySubagentBackend: vi.fn(),
   withLoopbackGateway: async (fn: (client: unknown) => Promise<unknown>) =>
     fn({
       request: async (method: string) =>
         method === "routing.get" ? { unavailable: ROUTING_UNAVAILABLE } : {},
     }),
+}));
+vi.mock("../../easyclaw/src/gateway/loopback/subagent-backend.js", () => ({
+  createPluginSubagentBackend: vi.fn(),
+  shouldFallbackToLoopbackSubagent: vi.fn(() => false),
+  createLoopbackGatewaySubagentBackend: vi.fn(),
 }));
 
 import { createWhoamiTool } from "../../easyclaw/src/agents/tools/whoami-tool.js";

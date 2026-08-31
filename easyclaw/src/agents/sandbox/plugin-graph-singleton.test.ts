@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -41,7 +42,11 @@ import { invalidateSandboxCache, isAgentSandboxed } from "./sandboxed-agents.js"
  * re-exports -- so this widens the test's reach, not the seam's.
  */
 
-type PluginSdkAgents = typeof import("../../plugin-sdk/easy-agents.js");
+type PluginSdkAgents = 
+  typeof import("../../agents/sandbox/ownership.js") &
+  typeof import("../../agents/sandbox/sandboxed-agents.js") &
+  typeof import("../../agents/skills/agent-skill-role.js")
+;
 type SandboxedAgentsModule = typeof import("./sandboxed-agents.js");
 type SkillRoleModule = typeof import("../skills/agent-skill-role.js");
 
@@ -65,14 +70,19 @@ beforeAll(async () => {
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
   // Guards the premise: outside a dist runtime the loader points the SDK at
   // source, which is what puts a second copy of these modules in its graph.
-  expect(aliasMap["easy/plugin-sdk/easy-agents"]?.replace(/\\/g, "/")).toMatch(
-    /\/src\/plugin-sdk\/easy-agents\.ts$/,
+  expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+    /\/src\/plugin-sdk\/config-runtime\.ts$/,
   );
   const jiti = createJiti(import.meta.url, {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import("easy/plugin-sdk/easy-agents")) as PluginSdkAgents;
+  pluginGraph = Object.assign(
+    {},
+    (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "agents", "sandbox", "ownership.ts"))) as object,
+    (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "agents", "sandbox", "sandboxed-agents.ts"))) as object,
+    (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "agents", "skills", "agent-skill-role.ts"))) as object,
+  ) as PluginSdkAgents;
   pluginSandbox = (await jiti.import(
     fileURLToPath(new URL("./sandboxed-agents.ts", import.meta.url)),
   )) as SandboxedAgentsModule;

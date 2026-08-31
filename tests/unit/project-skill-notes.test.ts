@@ -32,7 +32,7 @@ import {
   readProjectSkillFile,
   resolveProjectSkillDirectory,
 } from "../../easyclaw/src/plugin-sdk/projects.js";
-import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
 // Spied on directly, not through the `easy/plugin-sdk/projects` re-export: the
 // gateway skill resolver imports the skills store itself, so a spy installed on
 // the seam object no longer intercepts the read it is meant to fail. Spying on

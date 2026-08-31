@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createFilesSearchTool } from "../../easyclaw/src/agents/tools/files-search.js";
 import { createPanelCommandTool } from "../../easyclaw/src/agents/tools/panel-command.js";
 import { createPreviewUrlTool } from "../../easyclaw/src/agents/tools/preview-url.js";
-import { toolErrorResult } from "easy/plugin-sdk/easy-tool-registry";
+import { toolErrorResult } from "../../easyclaw/src/agents/tools/registry/tool-result.js";
 
 function textPayload(result: { content: Array<{ text: string }> }) {
   return JSON.parse(result.content[0]!.text) as Record<string, unknown>;

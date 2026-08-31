@@ -45,8 +45,8 @@ import {
   TOOLS_FLOW_RUN_INSPECT,
   TOOLS_DYNAMIC_AUTHORING,
 } from "easy/plugin-sdk/tool-policy";
-import { getTool } from "easy/plugin-sdk/easy-tool-registry";
-import { getToolset } from "easy/plugin-sdk/easy-tool-registry";
+import { getTool } from "../../easyclaw/src/agents/tools/registry/catalog.js";
+import { getToolset } from "../../easyclaw/src/agents/tools/registry/toolsets.js";
 
 // The four verbs that must live only in TOOLS_COORDINATOR_ONLY and
 // flow only into COORDINATOR_TOOLS. Listed here so the test is

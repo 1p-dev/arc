@@ -4,7 +4,7 @@ import * as path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
 import { registerMemorySystem } from "../../easyclaw/src/knowledge/memory-systems.js";
 import { grantedMemorySystems } from "../../easyclaw/src/knowledge/sandbox-memory-search.js";
 

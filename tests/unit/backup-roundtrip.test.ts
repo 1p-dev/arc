@@ -3,12 +3,7 @@ import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
 import { spawnSync } from "node:child_process";
-import {
-  setDbPathForTests,
-  closeDb,
-  getDb,
-  dataDir,
-} from "easy/plugin-sdk/easy-orchestration-db";
+import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, orchestrationDataDir as dataDir } from "../../easyclaw/src/easy-db/orchestration-store.js";
 import {
   createFlowBuild,
   computeFlowSourceHash,

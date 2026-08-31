@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { parseFlow } from "../../easyclaw/src/flowdown/lib/parser.js";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
 import { issueFlowdownJobDispatchPermit } from "../../easyclaw/src/flowdown/builds/dispatch-permit-registry.js";
 import {
   completeFlowdownSemanticLint,
@@ -37,17 +37,10 @@ import {
 } from "../../easyclaw/src/flowdown/builds/readiness-registry.js";
 import { createProvisionedProject } from "../../easyclaw/src/projects/setup.js";
 import { setSystemAgentIds } from "easy/plugin-sdk/projects";
-import {
-  appendActivity,
-  getJob,
-  insertTask,
-  listActivities,
-  listJobs,
-  listTasks,
-  saveJob,
-  updateTaskFields,
-} from "easy/plugin-sdk/easy-jobs";
-import { JobCreateInput, JobRunInput } from "easy/plugin-sdk/easy-tool-registry";
+import { appendActivity, listActivities } from "../../easyclaw/src/jobs/store/activities.js";
+import { getJob, listJobs, saveJob } from "../../easyclaw/src/jobs/store/jobs.js";
+import { insertTask, listTasks, updateTaskFields } from "../../easyclaw/src/jobs/store/tasks.js";
+import { JobCreateInput, JobRunInput } from "../../easyclaw/src/agents/tools/registry/tool-schemas.js";
 import { createFlowdownCheckCapabilitiesTool } from "../../easyclaw/src/agents/tools/flowdown/flowdown-check-capabilities.js";
 import { createFlowBuildTool } from "../../easyclaw/src/gateway/easy-registrations/runtime/flowBuildTool.js";
 import { createJobCreateTool } from "../../easyclaw/src/agents/tools/jobs/job-create.js";
@@ -67,20 +60,8 @@ import {
   createWorkspaceEditFileTool,
   createWorkspaceWriteFileTool,
 } from "../../easyclaw/src/workspaces/tools.js";
-import {
-  getWorkerRunBySession,
-  markWorkerTerminal,
-  recordWorkerSpawn,
-  reviveCancelledWorkerRuns,
-  resumeWorkerSessionForActiveClaim,
-} from "easy/plugin-sdk/easy-jobs";
-import type {
-  FlowdownCompileWorkflowRequest,
-  FlowdownJobDispatchPermit,
-  FlowdownOperatorPreflightPermit,
-  FlowdownPrebuildReadinessRecord,
-  Task,
-} from "easy/plugin-sdk/easy-orchestration";
+import { getWorkerRunBySession, markWorkerTerminal, recordWorkerSpawn, reviveCancelledWorkerRuns, resumeWorkerSessionForActiveClaim } from "../../easyclaw/src/jobs/store/worker-ledger.js";
+import type { FlowdownCompileWorkflowRequest, FlowdownJobDispatchPermit, FlowdownOperatorPreflightPermit, FlowdownPrebuildReadinessRecord, Task } from "../../easyclaw/src/orchestration/types.js";
 
 const CHANNEL_SOURCE = `# Flow: preflight-example
 

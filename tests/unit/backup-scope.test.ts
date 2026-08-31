@@ -9,7 +9,7 @@ import {
   createManualFoldSource,
 } from "../../easyclaw/src/plugin-sdk/context-sources.js";
 import { createProject } from "../../easyclaw/src/plugin-sdk/projects.js";
-import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
 import { listSources } from "../../easyclaw/src/context-sources/service.js";
 
 import {

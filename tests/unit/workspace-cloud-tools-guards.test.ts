@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
 import {
   createProject,
   DEFAULT_PROJECT_ID,
@@ -18,7 +18,7 @@ import {
   createWorkspaceCloudHistoryTool,
   createWorkspaceCloudSyncTool,
 } from "../../easyclaw/src/workspaces/cloud-tools.js";
-import type { Workspace } from "easy/plugin-sdk/easy-orchestration";
+import type { Workspace } from "../../easyclaw/src/orchestration/types.js";
 
 /**
  * Seven of the twelve cloud-tool exports had no test naming them. These cover

@@ -48,7 +48,7 @@ vi.mock("../../easyclaw/src/infra/domain-events/publishers.js", async (importOri
 
 import { SessionStore } from "easy/plugin-sdk/config-runtime";
 import { putTrashItem } from "easy/plugin-sdk/chat-catalog";
-import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
 import { sessionIndexGet } from "../../easyclaw/src/chat-catalog/session-index.js";
 import {
   createSessionsAdoptTool,

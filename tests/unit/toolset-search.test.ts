@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { getToolset, searchToolsets } from "easy/plugin-sdk/easy-tool-registry";
+import { getToolset, searchToolsets } from "../../easyclaw/src/agents/tools/registry/toolsets.js";
 
 describe("searchToolsets", () => {
   // context_search takes the default three; tools_search asks for more.

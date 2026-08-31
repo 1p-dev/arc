@@ -43,13 +43,12 @@ vi.mock("../../easyclaw/src/agents/tools/host-app/easy-admin-binding.js", () => 
   ensureStableBinding: vi.fn(),
   releasePublicAllocation: vi.fn(),
 }));
-vi.mock("easy/plugin-sdk/easy-gateway", () => ({
-  // Full surface: this seam carries both the loopback client and the subagent
-  // backends, so a factory naming only what this file stubs would blank the
-  // rest for every other importer in the graph. Entries below override these.
+vi.mock("../../easyclaw/src/gateway/loopback/client.js", () => ({
   withLoopbackGateway: vi.fn(),
   connectGatewayClient: vi.fn(),
   LoopbackGatewayClient: class {},
+}));
+vi.mock("../../easyclaw/src/gateway/loopback/subagent-backend.js", () => ({
   createPluginSubagentBackend: vi.fn(),
   createLoopbackGatewaySubagentBackend: vi.fn(),
   shouldFallbackToLoopbackSubagent: () => false,

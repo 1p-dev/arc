@@ -15,7 +15,7 @@ vi.mock("../../easyclaw/src/engram/coordinator-bridge.js", async (importOriginal
   writeCoordinatedMemorySettings: coordinator.write,
 }));
 
-import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
 import { registerMemorySystem } from "../../easyclaw/src/knowledge/memory-systems.js";
 import {
   createMemorySystemRegisterTool,

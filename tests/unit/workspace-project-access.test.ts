@@ -15,7 +15,7 @@ import {
   getEasyDb,
   setEasyDbPathForTests,
 } from "../../easyclaw/src/easy-db/database.js";
-import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
 import {
   createProject,
   DEFAULT_PROJECT_ID,
@@ -60,7 +60,7 @@ import { createFlowdownLintTool } from "../../easyclaw/src/agents/tools/flowdown
 import { createFlowCompilationNotesTool } from "../../easyclaw/src/agents/tools/flowdown/flow-compilation-notes.js";
 import { createSaveMemoryTool } from "../../easyclaw/src/agents/memory/save-memory.js";
 import { setProjectMemoryAccess } from "../../easyclaw/src/projects/memory-access.js";
-import type { Workspace } from "easy/plugin-sdk/easy-orchestration";
+import type { Workspace } from "../../easyclaw/src/orchestration/types.js";
 
 let directory: string;
 let previousWorkspaceBase: string | undefined;

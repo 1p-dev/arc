@@ -4,13 +4,7 @@ import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import {
-  closeDb,
-  dataDir,
-  getDb,
-  setDbPathForTests,
-  sqlParams,
-} from "easy/plugin-sdk/easy-orchestration-db";
+import { closeOrchestrationDb as closeDb, orchestrationDataDir as dataDir, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests, sqlParams } from "../../easyclaw/src/easy-db/orchestration-store.js";
 import { startExport } from "../../easyclaw/src/backup/export.js";
 // The record type is the registry's; export.js imports it without re-exporting.
 import type { ExportRecord } from "../../easyclaw/src/backup/registry.js";

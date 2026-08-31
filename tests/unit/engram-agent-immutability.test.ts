@@ -7,7 +7,7 @@ import { resolveTools } from "easy/plugin-sdk/tool-policy";
 import { canonicaliseEngramAgentEntry } from "../../easyclaw/src/agents/registry/provision.js";
 import { getAgentProfile } from "../../easyclaw/src/agents/registry/profiles.js";
 import { resolveEasyStateDir as getStateDir } from "../../easyclaw/src/canon/paths.js";
-import { setAgentToolConfig } from "easy/plugin-sdk/easy-tool-registry";
+import { setAgentToolConfig } from "../../easyclaw/src/agents/tools/registry/agent-tool-config.js";
 import { teardownAgentRegistration } from "../../easyclaw/src/agents/registry/delete.js";
 import { promptConfigHandlers } from "../../easyclaw/src/agents/prompt-config/rpc.js";
 import { createAgentCreateTool } from "../../easyclaw/src/agents/registry/create.js";

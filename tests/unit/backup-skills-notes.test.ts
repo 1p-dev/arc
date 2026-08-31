@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setDbPathForTests, closeDb, dataDir } from "easy/plugin-sdk/easy-orchestration-db";
+import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, orchestrationDataDir as dataDir } from "../../easyclaw/src/easy-db/orchestration-store.js";
 import {
   configureSkillRoots,
   configureSystemSkillRoots,

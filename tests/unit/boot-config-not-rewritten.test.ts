@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mutateConfigFile } from "easy/plugin-sdk/easy-config";
+import { mutateConfigFile } from "../../easyclaw/src/config/mutate.js";
 import { cleanupLegacyModelKeys } from "../../easyclaw/src/catalog/cleanup-legacy-model-keys.js";
 import { reconcileDevFakeProvider } from "../../easyclaw/src/dev-fake/index.js";
 import { checkAndFixModelRouting } from "../../easyclaw/src/catalog/model-routing-check.js";

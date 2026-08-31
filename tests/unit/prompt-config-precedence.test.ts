@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { SANDBOX_BUILTINS } from "easy/plugin-sdk/tool-policy";
-import { setCatalogue } from "easy/plugin-sdk/easy-dynamic-tools";
+import { setCatalogue } from "../../easyclaw/src/agents/tools/dynamic/catalogue.js";
 import {
   DEFAULT_CONFIGS,
   DEPRECATED_FORCE_LOADED_SKILLS,

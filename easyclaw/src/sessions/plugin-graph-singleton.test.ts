@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -38,7 +39,12 @@ import { startPassthroughReaper } from "./passthrough-reaper.js";
  * -- so the guarantee is asserted here rather than assumed, both directions.
  */
 
-type PluginSdkSessionIndex = typeof import("../plugin-sdk/easy-session-index.js");
+type PluginSdkSessionIndex = 
+  typeof import("../agents/tools/sessions/context-usage.js") &
+  typeof import("../sessions/context-usage.js") &
+  typeof import("../sessions/passthrough-reaper.js") &
+  typeof import("../sessions/session-index-hooks.js")
+;
 type EasyDbModule = typeof import("../easy-db/database.js");
 type SessionsDbModule = typeof import("../config/sessions/sessions-db.js");
 type Hook = (event: unknown, ctx: unknown) => unknown;
@@ -107,14 +113,20 @@ beforeAll(async () => {
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
   // Guards the premise: outside a dist runtime the loader points the SDK at
   // source, which is what puts a second copy of these modules in its graph.
-  expect(aliasMap["easy/plugin-sdk/easy-session-index"]?.replace(/\\/g, "/")).toMatch(
-    /\/src\/plugin-sdk\/easy-session-index\.ts$/,
+  expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+    /\/src\/plugin-sdk\/config-runtime\.ts$/,
   );
   const jiti = createJiti(import.meta.url, {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import("easy/plugin-sdk/easy-session-index")) as PluginSdkSessionIndex;
+  pluginGraph = Object.assign(
+    {},
+    (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "agents", "tools", "sessions", "context-usage.ts"))) as object,
+    (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "sessions", "context-usage.ts"))) as object,
+    (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "sessions", "passthrough-reaper.ts"))) as object,
+    (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "sessions", "session-index-hooks.ts"))) as object,
+  ) as PluginSdkSessionIndex;
 
   // Under vitest both stores default to `:memory:`, one per module graph, so
   // the two graphs would never see each other's rows and every case below

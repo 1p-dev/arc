@@ -34,13 +34,7 @@ import {
   replaceProjectFoldSources,
   upsertFoldSource,
 } from "../../easyclaw/src/plugin-sdk/context-sources.js";
-import {
-  closeDb,
-  dataDir,
-  getDb,
-  setDbPathForTests,
-  sqlParams,
-} from "easy/plugin-sdk/easy-orchestration-db";
+import { closeOrchestrationDb as closeDb, orchestrationDataDir as dataDir, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests, sqlParams } from "../../easyclaw/src/easy-db/orchestration-store.js";
 import { listSources } from "../../easyclaw/src/context-sources/service.js";
 import { createProject, deleteProject, getProject, linkEntity } from "easy/plugin-sdk/projects";
 import { resolveSelection } from "../../easyclaw/src/backup/deps.js";

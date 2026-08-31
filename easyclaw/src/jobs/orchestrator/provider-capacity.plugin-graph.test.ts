@@ -17,13 +17,14 @@
  * graph is observed cleared in core. Neither case reaches the store, so
  * neither can pass for an unrelated reason.
  */
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../../plugins/sdk-alias.js";
 import { _resetProviderCapacityCache, providerCapacityHold } from "./provider-capacity.js";
 
-type PluginSdkJobsOrchestration = typeof import("../../plugin-sdk/easy-jobs-orchestration.js");
+type PluginSdkJobsOrchestration = typeof import("../../jobs/orchestrator/provider-capacity.js");
 type CapacityCache = {
   value: { at: number; retryAt: number | null; exhausted: boolean } | null;
 };
@@ -39,15 +40,15 @@ function slot(): CapacityCache {
 beforeAll(async () => {
   const modulePath = fileURLToPath(import.meta.url);
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
-  expect(aliasMap["easy/plugin-sdk/easy-jobs-orchestration"]?.replace(/\\/g, "/")).toMatch(
-    /\/src\/plugin-sdk\/easy-jobs-orchestration\.ts$/,
+  expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+    /\/src\/plugin-sdk\/config-runtime\.ts$/,
   );
   const jiti = createJiti(import.meta.url, {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
   pluginGraph = (await jiti.import(
-    "easy/plugin-sdk/easy-jobs-orchestration",
+    join(dirname(fileURLToPath(import.meta.url)), "..", "..", "jobs", "orchestrator", "provider-capacity.ts"),
   )) as PluginSdkJobsOrchestration;
 });
 

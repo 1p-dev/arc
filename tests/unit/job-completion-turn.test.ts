@@ -6,8 +6,8 @@ import {
   queueJobCancellationTurn,
   queueJobCompletionTurn,
 } from "../../easyclaw/src/jobs/orchestrator/completion-turn.js";
-import { clearTerminalNotifications } from "easy/plugin-sdk/easy-jobs-core";
-import type { Job } from "easy/plugin-sdk/easy-orchestration";
+import { clearTerminalNotifications } from "../../easyclaw/src/jobs/model/safety.js";
+import type { Job } from "../../easyclaw/src/orchestration/types.js";
 
 function completedJob(overrides: Partial<Job> = {}): Job {
   return {

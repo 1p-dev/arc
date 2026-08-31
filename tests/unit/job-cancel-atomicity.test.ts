@@ -41,11 +41,13 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { getJob, listRuns, listTasks, saveJob, saveRuns, saveTasks } from "easy/plugin-sdk/easy-jobs";
-import { listWorkerRuns, recordWorkerSpawn } from "easy/plugin-sdk/easy-jobs";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { getJob, saveJob } from "../../easyclaw/src/jobs/store/jobs.js";
+import { listRuns, saveRuns } from "../../easyclaw/src/jobs/store/runs.js";
+import { listTasks, saveTasks } from "../../easyclaw/src/jobs/store/tasks.js";
+import { listWorkerRuns, recordWorkerSpawn } from "../../easyclaw/src/jobs/store/worker-ledger.js";
 import { createJobCancelTool } from "../../easyclaw/src/agents/tools/jobs/job-cancel.js";
-import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";
+import type { Job, Run, Task } from "../../easyclaw/src/orchestration/types.js";
 
 const JOB_ID = "job-cancel-atomicity";
 const RUN_ID = "run-a";

@@ -22,7 +22,7 @@ vi.mock("../../easyclaw/src/config/mutate.js", async (importOriginal) => {
 });
 
 import { resolveTools, sameResolvedConfig } from "easy/plugin-sdk/tool-policy";
-import { getAgentToolConfig, loadToolConfigCache } from "easy/plugin-sdk/easy-tool-registry";
+import { getAgentToolConfig, loadToolConfigCache } from "../../easyclaw/src/agents/tools/registry/agent-tool-config.js";
 import { isRetainedAgentToolPolicy, resolveAgentTools } from "../../easyclaw/src/agents/registry/provision.js";
 import { registerAgentToolsRpc } from "../../easyclaw/src/agents/tools/rpc.js";
 

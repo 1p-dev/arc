@@ -40,7 +40,7 @@ vi.mock("../../easyclaw/src/bindings/records.js", () => ({
   resolveConversationBindingRecord: bindingMock.resolveConversationBindingRecord,
 }));
 
-import { setDbPathForTests, closeDb } from "easy/plugin-sdk/easy-orchestration-db";
+import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb } from "../../easyclaw/src/easy-db/orchestration-store.js";
 import {
   DEFAULT_CONTACTS_WORKSPACE_ID,
   addChannel,

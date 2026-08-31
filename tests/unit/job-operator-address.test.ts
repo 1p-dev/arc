@@ -12,16 +12,16 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
 import {
   buildJobCancellationTurn,
   buildJobCompletionTurn,
 } from "../../easyclaw/src/jobs/orchestrator/completion-turn.js";
-import { resolveJobOperatorSession } from "easy/plugin-sdk/easy-jobs-core";
-import { getJob, saveJob } from "easy/plugin-sdk/easy-jobs";
+import { resolveJobOperatorSession } from "../../easyclaw/src/jobs/model/operator-address.js";
+import { getJob, saveJob } from "../../easyclaw/src/jobs/store/jobs.js";
 import { createJobProvideInputTool, createJobRequestInputTool } from "../../easyclaw/src/agents/tools/jobs/job-operator-input.js";
 import { createJobResumeTool } from "../../easyclaw/src/agents/tools/jobs/job-resume.js";
-import type { Job } from "easy/plugin-sdk/easy-orchestration";
+import type { Job } from "../../easyclaw/src/orchestration/types.js";
 
 const JOB_ID = "job-525";
 const OLD_CHAT = "agent:main:aa:chat-that-created-it";

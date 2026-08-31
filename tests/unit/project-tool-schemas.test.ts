@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { AgentCreateInput, AgentForgeInput, JobCreateInput } from "easy/plugin-sdk/easy-tool-registry";
+import { AgentCreateInput, AgentForgeInput, JobCreateInput } from "../../easyclaw/src/agents/tools/registry/tool-schemas.js";
 import { createContactListsManageTool } from "../../easyclaw/src/gateway/easy-registrations/runtime/contactsAgentTools.js";
 import { createFlowBuildTool } from "../../easyclaw/src/gateway/easy-registrations/runtime/flowBuildTool.js";
 import { createMemorySystemCreateTool } from "../../easyclaw/src/knowledge/memory-system-create.js";

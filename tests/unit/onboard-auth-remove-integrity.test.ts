@@ -60,8 +60,8 @@ vi.mock("easy/plugin-sdk/config-runtime", async (importOriginal) => ({
 // the fixture file, because this suite is about auth-store integrity and which
 // config references survive, not about the transaction. `writeConfigFile` is
 // called with the mutated config exactly when the real helper would persist.
-vi.mock("easy/plugin-sdk/easy-config", async (importOriginal) => {
-  const original = await importOriginal<typeof import("easy/plugin-sdk/easy-config")>();
+vi.mock("../../easyclaw/src/config/mutate.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../easyclaw/src/config/mutate.js")>();
   return {
     ...original,
     mutateConfigFile: async (mutator: (config: Record<string, any>) => unknown) => {
@@ -111,16 +111,15 @@ vi.mock("../../easyclaw/src/config/mutate.js", async (importOriginal) => {
     },
   };
 });
-vi.mock("easy/plugin-sdk/easy-gateway", () => ({
-  // Full surface: this seam carries both the loopback client and the subagent
-  // backends, so a factory naming only what this file stubs would blank the
-  // rest for every other importer in the graph. Entries below override these.
+vi.mock("../../easyclaw/src/gateway/loopback/client.js", () => ({
   connectGatewayClient: vi.fn(),
   LoopbackGatewayClient: class {},
+  withLoopbackGateway: vi.fn(),
+}));
+vi.mock("../../easyclaw/src/gateway/loopback/subagent-backend.js", () => ({
   createPluginSubagentBackend: vi.fn(),
   shouldFallbackToLoopbackSubagent: vi.fn(() => false),
   createLoopbackGatewaySubagentBackend: vi.fn(),
-  withLoopbackGateway: vi.fn(),
 }));
 
 describe("handleOnboardAuthRemove auth-store integrity (#351)", () => {

@@ -24,11 +24,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import type { TaggedLogger } from "easy/plugin-sdk/easy-infra";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import type { TaggedLogger } from "../../easyclaw/src/logging/tagged-log.js";
 import { resumeJob } from "../../easyclaw/src/jobs/orchestrator/orchestrator.js";
-import { getJob, saveJob, saveRuns, saveTasks } from "easy/plugin-sdk/easy-jobs";
-import type { Job, Run } from "easy/plugin-sdk/easy-orchestration";
+import { getJob, saveJob } from "../../easyclaw/src/jobs/store/jobs.js";
+import { saveRuns } from "../../easyclaw/src/jobs/store/runs.js";
+import { saveTasks } from "../../easyclaw/src/jobs/store/tasks.js";
+import type { Job, Run } from "../../easyclaw/src/orchestration/types.js";
 
 // Capacity is not what this suite is about: say "available" to both questions
 // so the only thing standing between a pass and a dispatch is the budget.

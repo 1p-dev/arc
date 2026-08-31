@@ -22,7 +22,7 @@ vi.mock("../../easyclaw/src/config/sessions.js", async (importOriginal) => {
   };
 });
 
-import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
 import {
   lastAbortMs,
   lastOperatorMessageMs,

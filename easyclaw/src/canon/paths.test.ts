@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resolveCanonicalAuthStorePath } from "../agents/auth-profiles/paths.js";
 import { resolveAgentsDir } from "../config/agent-files.js";
 import * as gatewayPaths from "../config/paths.js";
-import * as seam from "../plugin-sdk/easy-paths.js";
 import {
   CONFIG_FILENAME,
   resolveCanonicalConfigPath,
@@ -197,52 +196,9 @@ describe("canon paths: the old homes give the canon's answer", () => {
   });
 });
 
-describe("canon paths: the plugin seam serves the canon, not a copy", () => {
-  it("re-exports the exact canon functions", () => {
-    expect(seam.resolveEasyStateDir).toBe(resolveEasyStateDir);
-    expect(seam.resolveEasyConfigPath).toBe(resolveEasyConfigPath);
-    expect(seam.resolveEasyConfigHome).toBe(resolveEasyConfigHome);
-    expect(seam.resolveEasyAgentsDir).toBe(resolveEasyAgentsDir);
-    expect(seam.resolveEasyWorkspacesDir).toBe(resolveEasyWorkspacesDir);
-    expect(seam.resolveEasyCustomSkillsDir).toBe(resolveEasyCustomSkillsDir);
-    expect(seam.resolveEasyCanonicalAuthDir).toBe(resolveEasyCanonicalAuthDir);
-    expect(seam.resolveEasyWorkspaceBase).toBe(resolveEasyWorkspaceBase);
-    expect(seam.toFoldPath).toBe(toFoldPath);
-    expect(seam.easyStatePath).toBe(easyStatePath);
-    expect(seam.easyConfigHomePath).toBe(easyConfigHomePath);
-    expect(seam.easyWorkspaceStatePath).toBe(easyWorkspaceStatePath);
-  });
+// The seam-alias contract retired with the easy-paths seam (terminal sweep):
+// the canon names below are the only spellings left.
 
-  it("the plugin's old names answer as the canon does, on both layouts", () => {
-    const savedHome = process.env.HOME;
-    const savedState = process.env.OPENCLAW_STATE_DIR;
-    const savedOpenclawHome = process.env.OPENCLAW_HOME;
-    try {
-      const layouts: Array<{ home: string; stateDir?: string }> = [bareMetal(), k8s()];
-      for (const layout of layouts) {
-        process.env.HOME = layout.home;
-        delete process.env.OPENCLAW_HOME;
-        if (layout.stateDir) process.env.OPENCLAW_STATE_DIR = layout.stateDir;
-        else delete process.env.OPENCLAW_STATE_DIR;
-        expect(seam.getOpenclawDir()).toBe(resolveEasyStateDir());
-        expect(seam.getConfigPath()).toBe(resolveEasyConfigPath());
-        expect(seam.getConfigHome()).toBe(resolveEasyConfigHome());
-        expect(seam.getWorkspacesDir()).toBe(resolveEasyWorkspacesDir());
-        expect(seam.workspaceDir("bay")).toBe(easyWorkspaceDir("bay"));
-        expect(seam.getCanonicalAuthDir()).toBe(resolveEasyCanonicalAuthDir());
-        expect(seam.getCustomSkillsDir()).toBe(resolveEasyCustomSkillsDir());
-        expect(seam.statePath("a", "b")).toBe(easyStatePath("a", "b"));
-        expect(seam.configHomePath("a", "b")).toBe(easyConfigHomePath("a", "b"));
-      }
-    } finally {
-      process.env.HOME = savedHome;
-      if (savedState === undefined) delete process.env.OPENCLAW_STATE_DIR;
-      else process.env.OPENCLAW_STATE_DIR = savedState;
-      if (savedOpenclawHome === undefined) delete process.env.OPENCLAW_HOME;
-      else process.env.OPENCLAW_HOME = savedOpenclawHome;
-    }
-  });
-});
 
 describe("canon paths: workspace state", () => {
   it("sits at <workspace>/.openclaw/workspace-state.json, wherever the workspace is", () => {

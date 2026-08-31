@@ -12,13 +12,14 @@
  * is silent, needs concurrency to show, and is the reason the module exists --
  * so the sharing is pinned rather than assumed.
  */
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../../plugins/sdk-alias.js";
 import { clearJobLocksForTests, withJobLock } from "./job-mutex.js";
 
-type PluginSdkJobsOrchestration = typeof import("../../plugin-sdk/easy-jobs-orchestration.js");
+type PluginSdkJobsOrchestration = typeof import("../../jobs/orchestrator/job-mutex.js");
 
 let pluginGraph: PluginSdkJobsOrchestration;
 
@@ -27,15 +28,15 @@ const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 beforeAll(async () => {
   const modulePath = fileURLToPath(import.meta.url);
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
-  expect(aliasMap["easy/plugin-sdk/easy-jobs-orchestration"]?.replace(/\\/g, "/")).toMatch(
-    /\/src\/plugin-sdk\/easy-jobs-orchestration\.ts$/,
+  expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+    /\/src\/plugin-sdk\/config-runtime\.ts$/,
   );
   const jiti = createJiti(import.meta.url, {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
   pluginGraph = (await jiti.import(
-    "easy/plugin-sdk/easy-jobs-orchestration",
+    join(dirname(fileURLToPath(import.meta.url)), "..", "..", "jobs", "orchestrator", "job-mutex.ts"),
   )) as PluginSdkJobsOrchestration;
 });
 

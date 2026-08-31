@@ -15,7 +15,7 @@ const interleave = vi.hoisted(() => ({
   configPath: "",
   actualMutateConfigFile: undefined as
     | undefined
-    | typeof import("easy/plugin-sdk/easy-config").mutateConfigFile,
+    | typeof import("../../easyclaw/src/config/mutate.js").mutateConfigFile,
   onPackMutation: undefined as undefined | (() => void),
   onRawConfigWrite: undefined as undefined | (() => void),
 }));
@@ -47,7 +47,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 // Doubles follow the code: these modules moved into the gateway and import
 // their dependencies directly, so a double on the seam is inert.
 vi.mock("../../easyclaw/src/config/mutate.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("easy/plugin-sdk/easy-config")>();
+  const actual = await importOriginal<typeof import("../../easyclaw/src/config/mutate.js")>();
   interleave.actualMutateConfigFile = actual.mutateConfigFile;
   const mutateConfigFile: typeof actual.mutateConfigFile = async (mutator, options) => {
     interleave.onPackMutation?.();
@@ -57,7 +57,7 @@ vi.mock("../../easyclaw/src/config/mutate.js", async (importOriginal) => {
 });
 
 vi.mock("../../easyclaw/src/agents/tags/store.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("easy/plugin-sdk/easy-projects-scope")>()),
+  ...(await importOriginal<typeof import("../../easyclaw/src/agents/tags/store.js")>()),
   setAgentTags: vi.fn(),
 }));
 
@@ -108,7 +108,7 @@ beforeEach(async () => {
   resetConfigRuntime();
   interleave.onPackMutation = undefined;
   interleave.onRawConfigWrite = undefined;
-  await import("easy/plugin-sdk/easy-config");
+  await import("../../easyclaw/src/config/mutate.js");
 });
 
 afterEach(async () => {

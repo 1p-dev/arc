@@ -4,7 +4,7 @@ import * as http from "node:http";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import type { DomainEvent, DomainEventSink } from "easy/plugin-sdk/easy-domain-events";
+import type { DomainEvent, DomainEventSink } from "../../easyclaw/src/infra/domain-events/types.js";
 
 // End-to-end cover for the skip wiring: the sink must post a workspace scope
 // when it changed, stay silent when it did not, and -- the part worth an

@@ -52,7 +52,7 @@ vi.mock("../../easyclaw/src/config/sessions.js", async (importOriginal) => ({
   },
 }));
 
-import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
 import { sessionIndexGet } from "../../easyclaw/src/chat-catalog/session-index.js";
 import { createSessionsAdoptTool } from "../../easyclaw/src/agents/tools/sessions/session-recovery.js";
 

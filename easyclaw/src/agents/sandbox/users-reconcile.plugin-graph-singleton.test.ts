@@ -1,3 +1,4 @@
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { beforeAll, describe, expect, it, vi } from "vitest";
@@ -21,7 +22,7 @@ import { reconcileSandboxUsersOnStartup } from "./users-reconcile.js";
  * which is precisely why nobody would ever notice it. Hence a test.
  */
 
-type PluginSdkSandboxBoot = typeof import("../../plugin-sdk/easy-sandbox-boot.js");
+type PluginSdkSandboxBoot = typeof import("../../agents/sandbox/users-reconcile.js");
 
 describe("the sandbox-user boot gate across plugin loader module graphs", () => {
   let pluginGraph: PluginSdkSandboxBoot;
@@ -29,16 +30,16 @@ describe("the sandbox-user boot gate across plugin loader module graphs", () => 
   beforeAll(async () => {
     const modulePath = fileURLToPath(import.meta.url);
     const aliasMap = buildPluginLoaderAliasMap(modulePath);
-    expect(aliasMap["easy/plugin-sdk/easy-sandbox-boot"]?.replace(/\\/g, "/")).toMatch(
-      /\/src\/plugin-sdk\/easy-sandbox-boot\.ts$/,
+    expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+      /\/src\/plugin-sdk\/config-runtime\.ts$/,
     );
     const jiti = createJiti(import.meta.url, {
       ...buildPluginLoaderJitiOptions(aliasMap),
       tryNative: false,
     });
     pluginGraph = (await jiti.import(
-      "easy/plugin-sdk/easy-sandbox-boot",
-    )) as PluginSdkSandboxBoot;
+    join(dirname(fileURLToPath(import.meta.url)), "..", "..", "agents", "sandbox", "users-reconcile.ts"),
+  )) as PluginSdkSandboxBoot;
   }, 120_000);
 
   it("is a second evaluation, not the same module object", () => {

@@ -9,8 +9,8 @@ import {
   TOOLS_LOAD_NAME,
 } from "../../easyclaw/src/agents/required-runtime-tools.js";
 import { resolveTools, type ToolGroup } from "easy/plugin-sdk/tool-policy";
-import { listTools } from "easy/plugin-sdk/easy-tool-registry";
-import { listToolsets } from "easy/plugin-sdk/easy-tool-registry";
+import { listTools } from "../../easyclaw/src/agents/tools/registry/catalog.js";
+import { listToolsets } from "../../easyclaw/src/agents/tools/registry/toolsets.js";
 
 const testDirectory = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(testDirectory, "../..");

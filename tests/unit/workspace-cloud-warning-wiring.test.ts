@@ -8,7 +8,7 @@ import {
   closeEasyDb,
   setEasyDbPathForTests,
 } from "../../easyclaw/src/easy-db/database.js";
-import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
 import {
   createProject,
   DEFAULT_PROJECT_ID,
@@ -22,7 +22,7 @@ import {
 } from "../../easyclaw/src/workspaces/cloud-tools.js";
 import { createWorkspaceWriteFileTool } from "../../easyclaw/src/workspaces/tools.js";
 import { workspaceCreate } from "../../easyclaw/src/workspaces/manager.js";
-import type { Workspace } from "easy/plugin-sdk/easy-orchestration";
+import type { Workspace } from "../../easyclaw/src/orchestration/types.js";
 
 /**
  * The helpers behind these warnings have their own unit tests. This file covers

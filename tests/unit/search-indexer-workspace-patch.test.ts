@@ -4,7 +4,7 @@ import * as http from "node:http";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import type { DomainEvent, DomainEventSink } from "easy/plugin-sdk/easy-domain-events";
+import type { DomainEvent, DomainEventSink } from "../../easyclaw/src/infra/domain-events/types.js";
 
 // The per-file delta (#535). Before this, one changed file in a 2,350-file workspace
 // rebuilt, serialised and posted all 2,350 documents to /ingest/replace, whose

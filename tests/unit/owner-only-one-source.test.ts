@@ -8,7 +8,7 @@ import {
   isOwnerOnlyToolName,
   teachOwnerOnlyToolName,
 } from "easy/plugin-sdk/tool-policy";
-import { getTool, recordPluginTool } from "easy/plugin-sdk/easy-tool-registry";
+import { getTool, recordPluginTool } from "../../easyclaw/src/agents/tools/registry/catalog.js";
 import {
   __clearAllowlistCache,
   classifyNotFound,

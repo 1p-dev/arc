@@ -23,7 +23,7 @@ vi.mock("../../easyclaw/src/workspaces/manager.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   workspaceGet: workspaces.get,
 }));
-vi.mock("easy/plugin-sdk/easy-workspaces", async (importOriginal) => ({
+vi.mock("../../easyclaw/src/workspaces/manager.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   workspaceGet: workspaces.get,
 }));

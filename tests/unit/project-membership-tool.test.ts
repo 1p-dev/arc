@@ -18,8 +18,8 @@ import {
   getEasyDb,
   setEasyDbPathForTests,
 } from "../../easyclaw/src/easy-db/database.js";
-import { closeDb, getDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { getAgentTags } from "easy/plugin-sdk/easy-projects-scope";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { getAgentTags } from "../../easyclaw/src/agents/tags/store.js";
 import {
   DEFAULT_PROJECT_ID,
   bulkMembership,

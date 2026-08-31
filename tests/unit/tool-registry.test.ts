@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getTool, searchTools } from "easy/plugin-sdk/easy-tool-registry";
+import { getTool, searchTools } from "../../easyclaw/src/agents/tools/registry/catalog.js";
 import { isOwnerOnlyToolName } from "easy/plugin-sdk/tool-policy";
 
 describe("tool registry", () => {

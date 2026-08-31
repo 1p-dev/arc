@@ -11,7 +11,8 @@ import {
   writePromptConfig,
 } from "../../easyclaw/src/agents/prompt-config/config.js";
 import { createToolsManageTool } from "../../easyclaw/src/agents/tools/tools-manage.js";
-import { getTool, listToolsets, recordPluginTool } from "easy/plugin-sdk/easy-tool-registry";
+import { getTool, recordPluginTool } from "../../easyclaw/src/agents/tools/registry/catalog.js";
+import { listToolsets } from "../../easyclaw/src/agents/tools/registry/toolsets.js";
 
 describe("tools_manage", () => {
   let workspace: string;

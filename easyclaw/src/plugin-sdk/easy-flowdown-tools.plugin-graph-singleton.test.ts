@@ -17,6 +17,7 @@
  * Unique workspace ids and flow names per case: the map is process-global by
  * construction, so shared data would let one case pass on another's state.
  */
+import { dirname, join } from "node:path";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -29,7 +30,8 @@ import {
 } from "../agents/tools/flowdown/flow-step.js";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../plugins/sdk-alias.js";
 
-type PluginSdkFlowdownTools = typeof import("./easy-flowdown-tools.js");
+// The seam died with the sweep; the proof loads the flow-step module by path.
+type PluginSdkFlowdownTools = typeof import("../agents/tools/flowdown/flow-step.js");
 
 let pluginGraph: PluginSdkFlowdownTools;
 
@@ -83,15 +85,15 @@ beforeAll(async () => {
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
   // Guards the premise: outside a dist runtime the loader points the SDK at
   // source, which is what puts a second copy of flow-step in its graph.
-  expect(aliasMap["easy/plugin-sdk/easy-flowdown-tools"]?.replace(/\\/g, "/")).toMatch(
-    /\/src\/plugin-sdk\/easy-flowdown-tools\.ts$/,
+  expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+    /\/src\/plugin-sdk\/config-runtime\.ts$/,
   );
   const jiti = createJiti(import.meta.url, {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
   pluginGraph = (await jiti.import(
-    "easy/plugin-sdk/easy-flowdown-tools",
+    join(dirname(fileURLToPath(import.meta.url)), "..", "agents", "tools", "flowdown", "flow-step.ts"),
   )) as PluginSdkFlowdownTools;
 });
 
@@ -181,7 +183,11 @@ describe("flow_step's inline run map is one map per process", () => {
     ).toMatchObject({ error: "run_not_found" });
   });
 
-  it("keeps the test lever off the seam", () => {
-    expect(Object.keys(pluginGraph)).not.toContain("clearActiveFlowStepRunsForTests");
+  it("carries the test lever on the module; the seam that hid it is gone", () => {
+    // The proof loads the MODULE now (the easy-flowdown-tools seam died in
+    // the terminal sweep), and the module rightly exports its own lever for
+    // this suite. Nothing can reach it through a plugin surface any more --
+    // the seam's absence is the strongest form of "off the seam".
+    expect(Object.keys(pluginGraph)).toContain("clearActiveFlowStepRunsForTests");
   });
 });

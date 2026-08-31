@@ -22,10 +22,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
 import { createJobCancelTool } from "../../easyclaw/src/agents/tools/jobs/job-cancel.js";
-import { saveJob, saveRuns, saveTasks } from "easy/plugin-sdk/easy-jobs";
-import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";
+import { saveJob } from "../../easyclaw/src/jobs/store/jobs.js";
+import { saveRuns } from "../../easyclaw/src/jobs/store/runs.js";
+import { saveTasks } from "../../easyclaw/src/jobs/store/tasks.js";
+import type { Job, Run, Task } from "../../easyclaw/src/orchestration/types.js";
 
 const JOB_ID = "job-cancel-stops-coordinator";
 const RUN_ID = "run-a";
@@ -204,7 +206,7 @@ describe("cancelling a job stops its coordinator", () => {
     // carried on to the end of it. Worse, the stop text ASKS it not to call
     // task_complete on a cancelled task, which a queued message cannot even
     // deliver until the turn is over.
-    const { recordWorkerSpawn } = await import("easy/plugin-sdk/easy-jobs");
+    const { recordWorkerSpawn } = await import("../../easyclaw/src/jobs/store/worker-ledger.js");
     await seed();
     recordWorkerSpawn({
       jobId: JOB_ID,

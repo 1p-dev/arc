@@ -20,7 +20,7 @@ vi.mock("../../easyclaw/src/infra/domain-events/publishers.js", async (importOri
 
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { listSources, syncSources } from "../../easyclaw/src/context-sources/service.js";
-import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
 
 let directory: string;
 let projectName: string;

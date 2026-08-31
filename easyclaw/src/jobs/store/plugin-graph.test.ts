@@ -1,6 +1,6 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -31,7 +31,10 @@ import { insertTask, listTasks } from "./tasks.js";
  * writes through each, reading back through the other.
  */
 
-type PluginSdkJobs = typeof import("../../plugin-sdk/easy-jobs.js");
+type PluginSdkJobs = 
+  typeof import("../../jobs/store/jobs.js") &
+  typeof import("../../jobs/store/tasks.js")
+;
 
 const T = "2026-08-29T00:00:00.000Z";
 
@@ -44,14 +47,18 @@ describe("the jobs store across plugin loader module graphs", () => {
     const aliasMap = buildPluginLoaderAliasMap(modulePath);
     // Guards the premise: outside a dist runtime the loader points the SDK at
     // source, which is what puts a second copy of the store in its graph.
-    expect(aliasMap["easy/plugin-sdk/easy-jobs"]?.replace(/\\/g, "/")).toMatch(
-      /\/src\/plugin-sdk\/easy-jobs\.ts$/,
+    expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+      /\/src\/plugin-sdk\/config-runtime\.ts$/,
     );
     const jiti = createJiti(import.meta.url, {
       ...buildPluginLoaderJitiOptions(aliasMap),
       tryNative: false,
     });
-    pluginGraph = (await jiti.import("easy/plugin-sdk/easy-jobs")) as PluginSdkJobs;
+    pluginGraph = Object.assign(
+    {},
+    (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "jobs", "store", "jobs.ts"))) as object,
+    (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "jobs", "store", "tasks.ts"))) as object,
+  ) as PluginSdkJobs;
   });
 
   beforeEach(() => {

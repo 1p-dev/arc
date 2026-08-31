@@ -4,10 +4,7 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { resolveTools, type ResolvedToolConfig } from "easy/plugin-sdk/tool-policy";
-import {
-  loadToolConfigCache,
-  setAgentToolConfig,
-} from "easy/plugin-sdk/easy-tool-registry";
+import { loadToolConfigCache, setAgentToolConfig } from "../../easyclaw/src/agents/tools/registry/agent-tool-config.js";
 import {
   _resetUnknownRoleWarningsForTests,
   canonicaliseEngramAgentEntry,

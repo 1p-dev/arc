@@ -26,12 +26,14 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
 import { createJobCancelTool } from "../../easyclaw/src/agents/tools/jobs/job-cancel.js";
 import { createTaskAddTool } from "../../easyclaw/src/agents/tools/jobs/task-add.js";
-import { getJob, listRuns, listTasks, saveJob, saveRuns, saveTasks } from "easy/plugin-sdk/easy-jobs";
-import { recordWorkerSpawn } from "easy/plugin-sdk/easy-jobs";
-import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";
+import { getJob, saveJob } from "../../easyclaw/src/jobs/store/jobs.js";
+import { listRuns, saveRuns } from "../../easyclaw/src/jobs/store/runs.js";
+import { listTasks, saveTasks } from "../../easyclaw/src/jobs/store/tasks.js";
+import { recordWorkerSpawn } from "../../easyclaw/src/jobs/store/worker-ledger.js";
+import type { Job, Run, Task } from "../../easyclaw/src/orchestration/types.js";
 
 const JOB_ID = "job-cancel-queued";
 const RUN_ID = "run-a";

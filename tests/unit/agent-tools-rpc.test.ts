@@ -59,7 +59,7 @@ vi.mock("../../easyclaw/src/config/mutate.js", async (importOriginal) => {
   };
 });
 
-import { SKIP_WRITE } from "easy/plugin-sdk/easy-config";
+import { SKIP_WRITE } from "../../easyclaw/src/config/mutate.js";
 
 import { registerAgentToolsRpc } from "../../easyclaw/src/agents/tools/rpc.js";
 

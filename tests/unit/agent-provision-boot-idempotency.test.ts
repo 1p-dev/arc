@@ -3,9 +3,10 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import * as configModule from "easy/plugin-sdk/easy-config";
-import { SKIP_WRITE, mutateConfigFile } from "easy/plugin-sdk/easy-config";
-import { loadToolConfigCache } from "easy/plugin-sdk/easy-tool-registry";
+// The seam died with the flip; the spy targets the module the subject imports.
+import * as configModule from "../../easyclaw/src/config/mutate.js";
+import { SKIP_WRITE, mutateConfigFile } from "../../easyclaw/src/config/mutate.js";
+import { loadToolConfigCache } from "../../easyclaw/src/agents/tools/registry/agent-tool-config.js";
 // Through the canon, never a literal: the fixture's workspaces live wherever
 // `resolveEasyConfigHome` puts them, and hardcoding `<state>/workspaces` here
 // would pass on one layout and silently skip on another.

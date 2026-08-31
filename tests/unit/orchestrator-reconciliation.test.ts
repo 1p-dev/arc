@@ -2,21 +2,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import type { TaggedLogger } from "easy/plugin-sdk/easy-infra";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import type { TaggedLogger } from "../../easyclaw/src/logging/tagged-log.js";
 import { checkJob, resumeJob, type SubagentRun } from "../../easyclaw/src/jobs/orchestrator/orchestrator.js";
-import {
-  getJob,
-  insertTask,
-  saveJob,
-  saveRuns,
-  saveTasks,
-} from "easy/plugin-sdk/easy-jobs";
+import { getJob, saveJob } from "../../easyclaw/src/jobs/store/jobs.js";
+import { insertTask, saveTasks } from "../../easyclaw/src/jobs/store/tasks.js";
+import { saveRuns } from "../../easyclaw/src/jobs/store/runs.js";
 import {
   createJobProvideInputTool,
   createJobRequestInputTool,
 } from "../../easyclaw/src/agents/tools/jobs/job-operator-input.js";
-import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";
+import type { Job, Run, Task } from "../../easyclaw/src/orchestration/types.js";
 
 const JOB_ID = "job-orchestrator-reconciliation";
 const RUN_ID = "run-orchestrator-reconciliation";

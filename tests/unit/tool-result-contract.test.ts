@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  jsonToolResult,
-  jsonToolResultWithBlocks,
-  toolErrorResult,
-} from "easy/plugin-sdk/easy-tool-registry";
+import { jsonToolResult, jsonToolResultWithBlocks, toolErrorResult } from "../../easyclaw/src/agents/tools/registry/tool-result.js";
 
 /**
  * Chunk 05 characterisation: the three result builders the workspace, search

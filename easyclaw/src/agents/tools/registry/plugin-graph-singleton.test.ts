@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -32,7 +33,10 @@ import { getTool, listTools, recordPluginTool } from "./catalog.js";
  * `let` turns these red rather than silent.
  */
 
-type PluginSdkToolRegistry = typeof import("../../../plugin-sdk/easy-tool-registry.js");
+type PluginSdkToolRegistry = 
+  typeof import("../../../agents/tools/registry/agent-tool-config.js") &
+  typeof import("../../../agents/tools/registry/catalog.js")
+;
 
 let pluginGraph: PluginSdkToolRegistry;
 let directory = "";
@@ -43,14 +47,18 @@ beforeAll(async () => {
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
   // Guards the premise: outside a dist runtime the loader points the SDK at
   // source, which is what puts a second copy of these modules in its graph.
-  expect(aliasMap["easy/plugin-sdk/easy-tool-registry"]?.replace(/\\/g, "/")).toMatch(
-    /\/src\/plugin-sdk\/easy-tool-registry\.ts$/,
+  expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
+    /\/src\/plugin-sdk\/config-runtime\.ts$/,
   );
   const jiti = createJiti(import.meta.url, {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import("easy/plugin-sdk/easy-tool-registry")) as PluginSdkToolRegistry;
+  pluginGraph = Object.assign(
+    {},
+    (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "agents", "tools", "registry", "agent-tool-config.ts"))) as object,
+    (await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "agents", "tools", "registry", "catalog.ts"))) as object,
+  ) as PluginSdkToolRegistry;
 });
 
 beforeEach(() => {

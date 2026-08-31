@@ -9,11 +9,7 @@ import {
   setEasyDbPathForTests,
 } from "../../easyclaw/src/easy-db/database.js";
 
-import {
-  closeDb,
-  getDb,
-  setDbPathForTests,
-} from "easy/plugin-sdk/easy-orchestration-db";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
 import {
   assertProjectEntityType,
   bulkMembership,
@@ -33,12 +29,7 @@ import {
   unlinkEntity,
   updateProject,
 } from "easy/plugin-sdk/projects";
-import {
-  ensureProjectEntityLinked,
-  reconcileOrphanProjectLinks,
-  reconcileProjectEntityLinks,
-  registerOrchestrationEntityPresenceChecks,
-} from "easy/plugin-sdk/easy-projects-scope";
+import { ensureProjectEntityLinked, reconcileOrphanProjectLinks, reconcileProjectEntityLinks, registerOrchestrationEntityPresenceChecks } from "../../easyclaw/src/projects/entity-links.js";
 import { reconcileAgentProjectLinks } from "../../easyclaw/src/projects/entity-links.js";
 import { DEFAULT_PROJECT_ID, clearProjectEntityPresenceChecks } from "easy/plugin-sdk/projects";
 import {
@@ -50,7 +41,8 @@ import {
   sessionIndexSetProjectId,
   sessionIndexSetProjectIds,
 } from "../../easyclaw/src/chat-catalog/session-index.js";
-import { clearJobs, deleteJob, listJobsPaged, listJobsView } from "easy/plugin-sdk/easy-jobs";
+import { clearJobs, deleteJob, listJobsPaged } from "../../easyclaw/src/jobs/store/jobs.js";
+import { listJobsView } from "../../easyclaw/src/jobs/store/job-views.js";
 import { filterSearchHitsForProject } from "../../easyclaw/src/search/project-membership.js";
 import { resolveCreationProjectIds } from "easy/plugin-sdk/projects";
 import { createProjectListTool } from "../../easyclaw/src/agents/tools/project-list.js";

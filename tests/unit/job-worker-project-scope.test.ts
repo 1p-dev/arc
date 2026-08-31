@@ -6,20 +6,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { clearAgentProfileCache } from "../../easyclaw/src/agents/agent-registry.js";
-import { closeDb, setDbPathForTests } from "easy/plugin-sdk/easy-orchestration-db";
-import { buildJobSystemPrompt } from "easy/plugin-sdk/easy-jobs-core";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { buildJobSystemPrompt } from "../../easyclaw/src/jobs/model/prompt.js";
 import { createProject, linkEntity } from "easy/plugin-sdk/projects";
-import {
-  getJob,
-  getTask,
-  insertRun,
-  insertTask,
-  saveJob,
-} from "easy/plugin-sdk/easy-jobs";
+import { getJob, saveJob } from "../../easyclaw/src/jobs/store/jobs.js";
+import { getTask, insertTask } from "../../easyclaw/src/jobs/store/tasks.js";
+import { insertRun } from "../../easyclaw/src/jobs/store/runs.js";
 import { claimTaskInternal } from "../../easyclaw/src/agents/tools/jobs/task-claim.js";
 import { createTaskSpawnWorkerTool } from "../../easyclaw/src/agents/tools/jobs/task-spawn-worker.js";
 import type { AgentProfile } from "../../easyclaw/src/agents/registry/builtin-profiles.js";
-import type { Job, Run, Task } from "easy/plugin-sdk/easy-orchestration";
+import type { Job, Run, Task } from "../../easyclaw/src/orchestration/types.js";
 
 const PROJECT_AGENT = "project-agent";
 const OTHER_PROJECT_AGENT = "other-project-agent";
