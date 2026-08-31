@@ -196,12 +196,23 @@ function cfgWithWorkspace(): OpenClawConfig {
 async function bootAndSettle(cfg: OpenClawConfig): Promise<void> {
   runEasyBootSequence({ cfg, log });
   // Settle the fire-and-forget chains, then walk the delayed passes
-  // (500ms core memory, 3s fold backfill, 10s fold heal).
-  await vi.advanceTimersByTimeAsync(11_000);
+  // (500ms core memory, 3s fold backfill, 10s fold heal). The hydration and
+  // provisioning chains do REAL fs reads (the config fixture), whose
+  // completions arrive on the IO loop -- fake timers flush timer callbacks
+  // and microtasks but not IO, so interleave real setImmediate turns
+  // (deliberately left un-faked below) to let those land.
+  for (let i = 0; i < 12; i += 1) {
+    await vi.advanceTimersByTimeAsync(1_000);
+    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
+  }
 }
 
 beforeEach(() => {
-  vi.useFakeTimers();
+  // setImmediate stays real so bootAndSettle can yield to the IO loop.
+  vi.useFakeTimers({
+    toFake: ["setTimeout", "setInterval", "clearTimeout", "clearInterval"],
+  });
   stepMocks.order.length = 0;
   vi.clearAllMocks();
   resetBootState();
@@ -272,7 +283,10 @@ describe("runEasyBootSequence", () => {
     runEasyBootSequence({ cfg: cfgWithWorkspace(), log });
     const gate = profilesReadyGate();
     expect(gate).toBeInstanceOf(Promise);
-    await vi.advanceTimersByTimeAsync(11_000);
+    for (let i = 0; i < 12; i += 1) {
+      await vi.advanceTimersByTimeAsync(1_000);
+      await new Promise((resolve) => setImmediate(resolve));
+    }
     await expect(gate).resolves.toBeUndefined();
   });
 

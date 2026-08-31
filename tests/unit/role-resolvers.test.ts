@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { getAgentProfile } from "easy/plugin-sdk/easy-agents";
+import { getAgentProfile } from "../../easyclaw/src/agents/registry/profiles.js";
 import {
   getDefaultForceLoadedSkills,
   getDefaultHintedSkills,

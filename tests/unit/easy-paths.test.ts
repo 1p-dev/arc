@@ -10,12 +10,17 @@ import {
   getConfigPath,
   getCustomSkillsDir,
   getOpenclawDir,
-  getStateDir,
   getWorkspacesDir,
   statePath,
   workspaceDir,
-  workspaceStatePath,
 } from "easy/plugin-sdk/easy-paths";
+// getStateDir / workspaceStatePath were trimmed from the seam with chunk 23's
+// boot move (their last plugin consumers left); the contract they pinned is
+// the canon's, held to the same cases.
+import {
+  resolveEasyStateDir as getStateDir,
+  easyWorkspaceStatePath as workspaceStatePath,
+} from "../../easyclaw/src/canon/paths.js";
 import {
   resolveEasyCanonicalAuthDir,
   resolveEasyConfigHome,

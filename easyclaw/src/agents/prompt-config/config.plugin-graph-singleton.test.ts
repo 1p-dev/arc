@@ -22,8 +22,9 @@ import {
  * The prompt-config read cache is ONE per process across the plugin loader's
  * second graph.
  *
- * The plugin reaches this module through `easy/plugin-sdk/easy-prompt-config`,
- * and the loader evaluates it again in its own graph. A module-scoped
+ * The easy-prompt-config seam died with `boot/init.ts` (chunk 23), but the
+ * process-global concern outlives the seam route (the proof loads the module
+ * by path in the loader's jiti). A module-scoped
  * `new Map()` would therefore be two maps, and the failure would not be loud:
  * a write through one leaves the other serving the previous config for up to
  * the 5s TTL, and an explicit invalidation clears only half. That is a
@@ -35,7 +36,10 @@ import {
  * two-graph proof passed against the module it was written to reject.
  */
 
-type PluginSdkPromptConfig = typeof import("../../plugin-sdk/easy-prompt-config.js");
+// The seam died with boot/init.ts (chunk 23); the process-global concern
+// outlives the seam route, so the proof loads the module by path in the
+// loader's jiti -- the shape any future seam-riding copy would take.
+type PluginSdkPromptConfig = typeof import("./config.js");
 
 let pluginGraph: PluginSdkPromptConfig;
 let root = "";
@@ -70,7 +74,7 @@ beforeAll(async () => {
     tryNative: false,
   });
   pluginGraph = (await jiti.import(
-    "easy/plugin-sdk/easy-prompt-config",
+    path.join(path.dirname(fileURLToPath(import.meta.url)), "config.ts"),
   )) as PluginSdkPromptConfig;
 });
 

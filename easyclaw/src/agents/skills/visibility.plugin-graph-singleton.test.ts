@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -26,7 +26,9 @@ import {
  * fortnight removing. Nothing would raise; turns would just get slower.
  */
 
-type PluginSdkSkills = typeof import("../../plugin-sdk/easy-skills.js");
+// resolveSkillVisibilityFromInputs left the easy-skills seam with chunk 23's
+// trims; the proof loads the visibility module by path in the loader's jiti.
+type PluginSdkSkills = typeof import("./visibility.js");
 
 let pluginGraph: PluginSdkSkills;
 
@@ -40,7 +42,9 @@ beforeAll(async () => {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import("easy/plugin-sdk/easy-skills")) as PluginSdkSkills;
+  pluginGraph = (await jiti.import(
+    join(dirname(fileURLToPath(import.meta.url)), "visibility.ts"),
+  )) as PluginSdkSkills;
 });
 
 let home: string;

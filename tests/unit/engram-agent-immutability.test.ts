@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { resolveTools } from "easy/plugin-sdk/tool-policy";
 import { canonicaliseEngramAgentEntry } from "../../easyclaw/src/agents/registry/provision.js";
 import { getAgentProfile } from "../../easyclaw/src/agents/registry/profiles.js";
-import { getStateDir } from "easy/plugin-sdk/easy-paths";
+import { resolveEasyStateDir as getStateDir } from "../../easyclaw/src/canon/paths.js";
 import { setAgentToolConfig } from "easy/plugin-sdk/easy-tool-registry";
 import { teardownAgentRegistration } from "../../easyclaw/src/agents/registry/delete.js";
 import { promptConfigHandlers } from "../../easyclaw/src/agents/prompt-config/rpc.js";

@@ -224,7 +224,6 @@ describe("canon paths: the plugin seam serves the canon, not a copy", () => {
         delete process.env.OPENCLAW_HOME;
         if (layout.stateDir) process.env.OPENCLAW_STATE_DIR = layout.stateDir;
         else delete process.env.OPENCLAW_STATE_DIR;
-        expect(seam.getStateDir()).toBe(resolveEasyStateDir());
         expect(seam.getOpenclawDir()).toBe(resolveEasyStateDir());
         expect(seam.getConfigPath()).toBe(resolveEasyConfigPath());
         expect(seam.getConfigHome()).toBe(resolveEasyConfigHome());

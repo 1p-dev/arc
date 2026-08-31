@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -26,7 +26,10 @@ import { ensureSkillCatalog, resetSkillCatalogForTest } from "./wiring.js";
  * it is the discriminator.
  */
 
-type PluginSdkSkills = typeof import("../../../plugin-sdk/easy-skills.js");
+// catalogSkillMeta left the easy-skills seam with chunk 23's trims; the
+// process-global concern outlives the seam route, so the proof loads the
+// resolution module by path in the loader's jiti.
+type PluginSdkSkills = typeof import("../resolution.js");
 
 let pluginGraph: PluginSdkSkills;
 let home: string;
@@ -50,7 +53,9 @@ beforeAll(async () => {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import("easy/plugin-sdk/easy-skills")) as PluginSdkSkills;
+  pluginGraph = (await jiti.import(
+    join(dirname(fileURLToPath(import.meta.url)), "..", "resolution.ts"),
+  )) as PluginSdkSkills;
 });
 
 afterAll(() => {

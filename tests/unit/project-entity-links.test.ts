@@ -22,10 +22,10 @@ import {
 import { bulkMembership, createProject, linkEntity } from "easy/plugin-sdk/projects";
 import {
   ensureProjectEntityLinked,
-  reconcileAgentProjectLinks,
   reconcileProjectEntityLinks,
   registerOrchestrationEntityPresenceChecks,
 } from "easy/plugin-sdk/easy-projects-scope";
+import { reconcileAgentProjectLinks } from "../../easyclaw/src/projects/entity-links.js";
 
 let directory: string;
 

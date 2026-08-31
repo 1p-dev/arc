@@ -18,6 +18,7 @@
  * Every case runs `platform: "darwin"`, which makes `start()` a no-op, and
  * injects a service, so nothing here touches a socket or a keyring.
  */
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -28,7 +29,10 @@ import {
   startVaultBrokerControl,
 } from "./broker-control.js";
 
-type PluginSdkFlowdownTools = typeof import("../plugin-sdk/easy-flowdown-tools.js");
+// startVaultBrokerControl left the easy-flowdown-tools seam with chunk 23's
+// boot move (gateway boot calls vault/broker-control.ts directly); the proof
+// loads the module by path in the loader's jiti.
+type PluginSdkFlowdownTools = typeof import("./broker-control.js");
 
 let pluginGraph: PluginSdkFlowdownTools;
 
@@ -48,7 +52,7 @@ beforeAll(async () => {
     tryNative: false,
   });
   pluginGraph = (await jiti.import(
-    "easy/plugin-sdk/easy-flowdown-tools",
+    join(dirname(fileURLToPath(import.meta.url)), "broker-control.ts"),
   )) as PluginSdkFlowdownTools;
 });
 
@@ -99,8 +103,15 @@ describe("the vault broker control client is one client per process", () => {
    * business in the plugin's reach, and the colocated boot suite travelled with
    * the module to call it directly.
    */
-  it("keeps the test lever off the seam", () => {
+  it("keeps the test lever (and the boot starter) off the flowdown-tools seam", async () => {
+    // The module itself carries both -- the starter for gateway boot and the
+    // lever for its colocated suite.
     expect(Object.keys(pluginGraph)).toContain("startVaultBrokerControl");
-    expect(Object.keys(pluginGraph)).not.toContain("resetVaultBrokerControlForTests");
+    expect(Object.keys(pluginGraph)).toContain("resetVaultBrokerControlForTests");
+    // The seam carries neither: the lever never had business in the plugin's
+    // reach, and the starter left with the boot move (chunk 23).
+    const seam = await import("../plugin-sdk/easy-flowdown-tools.js");
+    expect(Object.keys(seam)).not.toContain("resetVaultBrokerControlForTests");
+    expect(Object.keys(seam)).not.toContain("startVaultBrokerControl");
   });
 });

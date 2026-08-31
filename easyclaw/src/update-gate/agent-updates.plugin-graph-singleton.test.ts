@@ -20,7 +20,10 @@ import { consumeUpdatesForAgent, hasPendingUpdates, initUpdates } from "./agent-
  * exactly that reason; this file is the evidence, in both directions.
  */
 
-type PluginSdkUpdateGate = typeof import("../plugin-sdk/update-gate.js");
+// The seam died with boot/init.ts (chunk 23); the process-global concern
+// outlives the seam route, so the proof loads the module by path in the
+// loader's jiti -- the shape any future seam-riding copy would take.
+type PluginSdkUpdateGate = typeof import("./agent-updates.js");
 
 const log = { info: vi.fn(), warn: vi.fn() };
 
@@ -35,14 +38,16 @@ describe("the silent update channel across plugin loader module graphs", () => {
     const aliasMap = buildPluginLoaderAliasMap(modulePath);
     // Guards the premise: outside a dist runtime the loader points the SDK at
     // source, which is what puts a second copy of this module in its graph.
-    expect(aliasMap["easy/plugin-sdk/update-gate"]?.replace(/\\/g, "/")).toMatch(
-      /\/src\/plugin-sdk\/update-gate\.ts$/,
+    expect(aliasMap["easy/plugin-sdk/easy-skills"]?.replace(/\\/g, "/")).toMatch(
+      /\/src\/plugin-sdk\/easy-skills\.ts$/,
     );
     const jiti = createJiti(import.meta.url, {
       ...buildPluginLoaderJitiOptions(aliasMap),
       tryNative: false,
     });
-    pluginGraph = (await jiti.import("easy/plugin-sdk/update-gate")) as PluginSdkUpdateGate;
+    pluginGraph = (await jiti.import(
+    path.join(path.dirname(fileURLToPath(import.meta.url)), "agent-updates.ts"),
+  )) as PluginSdkUpdateGate;
   });
 
   afterAll(async () => {

@@ -28,7 +28,10 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../../plugins/sdk-alias.js";
 import { getServedFile, listServedFiles, removeServedFile, serveFilePath } from "./serve-file.js";
 
-type PluginSdkHosting = typeof import("../../plugin-sdk/easy-hosting.js");
+// The seam died with boot/init.ts (chunk 23); the process-global concern
+// outlives the seam route, so the proof loads the module by path in the
+// loader's jiti -- the shape any future seam-riding copy would take.
+type PluginSdkHosting = typeof import("./serve-file.js");
 
 let pluginGraph: PluginSdkHosting;
 let root: string;
@@ -38,14 +41,16 @@ beforeAll(async () => {
   const aliasMap = buildPluginLoaderAliasMap(fileURLToPath(import.meta.url));
   // Guards the premise: outside a dist runtime the loader points the SDK at
   // source, which is what puts a second copy of the module in its graph.
-  expect(aliasMap["easy/plugin-sdk/easy-hosting"]?.replace(/\\/g, "/")).toMatch(
-    /\/src\/plugin-sdk\/easy-hosting\.ts$/,
+  expect(aliasMap["easy/plugin-sdk/easy-skills"]?.replace(/\\/g, "/")).toMatch(
+    /\/src\/plugin-sdk\/easy-skills\.ts$/,
   );
   const jiti = createJiti(import.meta.url, {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import("easy/plugin-sdk/easy-hosting")) as PluginSdkHosting;
+  pluginGraph = (await jiti.import(
+    path.join(path.dirname(fileURLToPath(import.meta.url)), "serve-file.ts"),
+  )) as PluginSdkHosting;
 });
 
 afterEach(() => {

@@ -2,7 +2,12 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { registeredAgentIdsFromConfig } from "../plugin-sdk/easy-config.js";
+// The seam alias `registeredAgentIdsFromConfig` was trimmed with chunk 23's
+// boot move; the projection it pinned is the gateway's own `listAgentIds`,
+// held to the same cases (the boot hydration calls it directly now).
+import { listAgentIds } from "../agents/agent-scope.js";
+const registeredAgentIdsFromConfig = (config: Record<string, unknown>): string[] =>
+  listAgentIds(config as never);
 import { readAgentEntryFile } from "./agent-files.js";
 
 // readAgentEntryFile is the tools-phase hook's source for a jailed agent's

@@ -35,11 +35,11 @@ import {
 } from "easy/plugin-sdk/projects";
 import {
   ensureProjectEntityLinked,
-  reconcileAgentProjectLinks,
   reconcileOrphanProjectLinks,
   reconcileProjectEntityLinks,
   registerOrchestrationEntityPresenceChecks,
 } from "easy/plugin-sdk/easy-projects-scope";
+import { reconcileAgentProjectLinks } from "../../easyclaw/src/projects/entity-links.js";
 import { DEFAULT_PROJECT_ID, clearProjectEntityPresenceChecks } from "easy/plugin-sdk/projects";
 import {
   sessionIndexBulkUpsert,

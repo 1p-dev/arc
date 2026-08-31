@@ -13,11 +13,11 @@ import { resetFoldSourceCredentialStoreForTests } from "./fold-source-credential
  * The Fold layer's three pieces of module state are ONE each per process,
  * across the plugin loader's second graph.
  *
- * Every Fold caller left in the plugin -- context sources, the memory tools,
- * the runtime service, the heal path -- reaches these modules through
- * `easy/plugin-sdk/easy-fold`, which the loader evaluates in its own graph,
- * while the gateway's own callers import them directly. Held in module scope
- * each graph would get its own:
+ * The last plugin caller left with `boot/init.ts` (chunk 23) and the
+ * easy-fold seam died with it, but the process-global concern outlives the
+ * seam route: any future seam that rides into these modules would compile a
+ * second copy, so the proof loads the module by path in the loader's jiti.
+ * Held in module scope each graph would get its own:
  *
  * - the endpoint config cache is read ONCE and never invalidated, so two
  *   caches read at two different moments means one graph can answer
@@ -33,7 +33,10 @@ import { resetFoldSourceCredentialStoreForTests } from "./fold-source-credential
  * and that was measured rather than assumed.
  */
 
-type PluginSdkFold = typeof import("../plugin-sdk/easy-fold.js");
+// The seam died with boot/init.ts (chunk 23); the process-global concern
+// outlives the seam route, so the proof loads the module by path in the
+// loader's jiti -- the shape any future seam-riding copy would take.
+type PluginSdkFold = typeof import("./fold-client.js");
 
 let pluginGraph: PluginSdkFold;
 let stateDir: string;
@@ -53,14 +56,16 @@ beforeAll(async () => {
 
   const modulePath = fileURLToPath(import.meta.url);
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
-  expect(aliasMap["easy/plugin-sdk/easy-fold"]?.replace(/\\/g, "/")).toMatch(
-    /\/src\/plugin-sdk\/easy-fold\.ts$/,
+  expect(aliasMap["easy/plugin-sdk/easy-skills"]?.replace(/\\/g, "/")).toMatch(
+    /\/src\/plugin-sdk\/easy-skills\.ts$/,
   );
   const jiti = createJiti(import.meta.url, {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import("easy/plugin-sdk/easy-fold")) as PluginSdkFold;
+  pluginGraph = (await jiti.import(
+    path.join(path.dirname(fileURLToPath(import.meta.url)), "fold-client.ts"),
+  )) as PluginSdkFold;
 });
 
 afterAll(async () => {

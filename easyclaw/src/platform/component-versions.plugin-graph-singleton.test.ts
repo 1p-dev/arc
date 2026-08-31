@@ -1,3 +1,4 @@
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -39,7 +40,9 @@ vi.mock("../search/search-indexer.js", () => ({
   getSearchIndexerStatus: async () => ({ version: sources.searchVersion }),
 }));
 
-type PluginSdkVersions = typeof import("../plugin-sdk/easy-component-versions.js");
+// startComponentVersionRefresh left the seam with chunk 23's boot move; the
+// proof loads the module by path in the loader's jiti.
+type PluginSdkVersions = typeof import("./component-versions.js");
 
 const SLOT = Symbol.for("easy.platform.component-versions");
 type Slot = { foldVersion: string | undefined; searchVersion: string | undefined; refreshTimer: unknown };
@@ -82,7 +85,9 @@ describe("the component-versions cache across plugin loader module graphs", () =
       /\/src\/plugin-sdk\/easy-component-versions\.ts$/,
     );
     const jiti = createJiti(import.meta.url, { ...buildPluginLoaderJitiOptions(aliasMap), tryNative: false });
-    pluginGraph = (await jiti.import("easy/plugin-sdk/easy-component-versions")) as PluginSdkVersions;
+    pluginGraph = (await jiti.import(
+      join(dirname(fileURLToPath(import.meta.url)), "component-versions.ts"),
+    )) as PluginSdkVersions;
   }, 120_000);
 
   afterEach(() => {

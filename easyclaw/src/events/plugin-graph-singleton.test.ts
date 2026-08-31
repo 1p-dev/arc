@@ -31,7 +31,10 @@ import {
  *   instance that is.
  */
 
-type PluginSdkSearch = typeof import("../plugin-sdk/easy-search.js");
+// initializePluginEvents left the easy-search seam with chunk 23's boot move
+// (gateway boot calls events/init.ts directly); the proof loads the module by
+// path in the loader's jiti -- the two-graph concern outlives the seam route.
+type PluginSdkSearch = typeof import("./init.js");
 
 let pluginGraph: PluginSdkSearch;
 let stateDir: string;
@@ -61,7 +64,9 @@ beforeAll(async () => {
     ...buildPluginLoaderJitiOptions(aliasMap),
     tryNative: false,
   });
-  pluginGraph = (await jiti.import("easy/plugin-sdk/easy-search")) as PluginSdkSearch;
+  pluginGraph = (await jiti.import(
+    path.join(path.dirname(fileURLToPath(import.meta.url)), "init.ts"),
+  )) as PluginSdkSearch;
 });
 
 afterAll(async () => {

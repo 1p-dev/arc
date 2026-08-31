@@ -8,7 +8,7 @@
  * budget below fails on that shape and passes on the roster projection.
  */
 import { describe, expect, it } from "vitest";
-import type { AgentProfile } from "easy/plugin-sdk/easy-agents";
+import type { AgentProfile } from "./builtin-profiles.js";
 import {
   AGENT_ROSTER_PROFILE_KEYS,
   buildAgentsProfilesResponse,

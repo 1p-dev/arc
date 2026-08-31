@@ -4,8 +4,10 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { SessionStore, resolveStorePath } from "easy/plugin-sdk/config-runtime";
-import { getStateDir } from "easy/plugin-sdk/easy-paths";
-import { getLoadedTools, loadTools } from "easy/plugin-sdk/easy-tool-visibility";
+import { resolveEasyStateDir as getStateDir } from "../../easyclaw/src/canon/paths.js";
+// The easy-tool-visibility seam died with chunk 23's tool move (23n); the
+// store under test is the gateway's own module.
+import { getLoadedTools, loadTools } from "../../easyclaw/src/agents/tools/policy/session-loaded-tools.js";
 
 /**
  * Chunk 07 stage two characterisation: the per-session loaded-tools accessors

@@ -205,10 +205,6 @@
       "types": "./dist/plugin-sdk/easy-agent-child-runtime.d.ts",
       "default": "./dist/plugin-sdk/easy-agent-child-runtime.js"
     },
-    "./plugin-sdk/easy-agent-provision": {
-      "types": "./dist/plugin-sdk/easy-agent-provision.d.ts",
-      "default": "./dist/plugin-sdk/easy-agent-provision.js"
-    },
     "./plugin-sdk/easy-agent-provisioning": {
       "types": "./dist/plugin-sdk/easy-agent-provisioning.d.ts",
       "default": "./dist/plugin-sdk/easy-agent-provisioning.js"
@@ -216,10 +212,6 @@
     "./plugin-sdk/easy-agent-tools-rpc": {
       "types": "./dist/plugin-sdk/easy-agent-tools-rpc.d.ts",
       "default": "./dist/plugin-sdk/easy-agent-tools-rpc.js"
-    },
-    "./plugin-sdk/easy-agent-workspace": {
-      "types": "./dist/plugin-sdk/easy-agent-workspace.d.ts",
-      "default": "./dist/plugin-sdk/easy-agent-workspace.js"
     },
     "./plugin-sdk/easy-agents": {
       "types": "./dist/plugin-sdk/easy-agents.d.ts",
@@ -232,10 +224,6 @@
     "./plugin-sdk/easy-auth-accounts": {
       "types": "./dist/plugin-sdk/easy-auth-accounts.d.ts",
       "default": "./dist/plugin-sdk/easy-auth-accounts.js"
-    },
-    "./plugin-sdk/easy-auth-boot": {
-      "types": "./dist/plugin-sdk/easy-auth-boot.d.ts",
-      "default": "./dist/plugin-sdk/easy-auth-boot.js"
     },
     "./plugin-sdk/easy-backup": {
       "types": "./dist/plugin-sdk/easy-backup.d.ts",
@@ -252,18 +240,6 @@
     "./plugin-sdk/easy-config": {
       "types": "./dist/plugin-sdk/easy-config.d.ts",
       "default": "./dist/plugin-sdk/easy-config.js"
-    },
-    "./plugin-sdk/easy-context-sources": {
-      "types": "./dist/plugin-sdk/easy-context-sources.d.ts",
-      "default": "./dist/plugin-sdk/easy-context-sources.js"
-    },
-    "./plugin-sdk/easy-core-agent-memory": {
-      "types": "./dist/plugin-sdk/easy-core-agent-memory.d.ts",
-      "default": "./dist/plugin-sdk/easy-core-agent-memory.js"
-    },
-    "./plugin-sdk/easy-dev-fake": {
-      "types": "./dist/plugin-sdk/easy-dev-fake.d.ts",
-      "default": "./dist/plugin-sdk/easy-dev-fake.js"
     },
     "./plugin-sdk/easy-domain-events": {
       "types": "./dist/plugin-sdk/easy-domain-events.d.ts",
@@ -285,10 +261,6 @@
       "types": "./dist/plugin-sdk/easy-flowdown-tools.d.ts",
       "default": "./dist/plugin-sdk/easy-flowdown-tools.js"
     },
-    "./plugin-sdk/easy-fold": {
-      "types": "./dist/plugin-sdk/easy-fold.d.ts",
-      "default": "./dist/plugin-sdk/easy-fold.js"
-    },
     "./plugin-sdk/easy-forge-spec": {
       "types": "./dist/plugin-sdk/easy-forge-spec.d.ts",
       "default": "./dist/plugin-sdk/easy-forge-spec.js"
@@ -300,14 +272,6 @@
     "./plugin-sdk/easy-gateway": {
       "types": "./dist/plugin-sdk/easy-gateway.d.ts",
       "default": "./dist/plugin-sdk/easy-gateway.js"
-    },
-    "./plugin-sdk/easy-gateway-warmup": {
-      "types": "./dist/plugin-sdk/easy-gateway-warmup.d.ts",
-      "default": "./dist/plugin-sdk/easy-gateway-warmup.js"
-    },
-    "./plugin-sdk/easy-hosting": {
-      "types": "./dist/plugin-sdk/easy-hosting.d.ts",
-      "default": "./dist/plugin-sdk/easy-hosting.js"
     },
     "./plugin-sdk/easy-infra": {
       "types": "./dist/plugin-sdk/easy-infra.d.ts",
@@ -325,21 +289,9 @@
       "types": "./dist/plugin-sdk/easy-jobs-orchestration.d.ts",
       "default": "./dist/plugin-sdk/easy-jobs-orchestration.js"
     },
-    "./plugin-sdk/easy-knowledge": {
-      "types": "./dist/plugin-sdk/easy-knowledge.d.ts",
-      "default": "./dist/plugin-sdk/easy-knowledge.js"
-    },
     "./plugin-sdk/easy-llm-capture-hooks": {
       "types": "./dist/plugin-sdk/easy-llm-capture-hooks.d.ts",
       "default": "./dist/plugin-sdk/easy-llm-capture-hooks.js"
-    },
-    "./plugin-sdk/easy-model-boot-writers": {
-      "types": "./dist/plugin-sdk/easy-model-boot-writers.d.ts",
-      "default": "./dist/plugin-sdk/easy-model-boot-writers.js"
-    },
-    "./plugin-sdk/easy-model-routing-check": {
-      "types": "./dist/plugin-sdk/easy-model-routing-check.d.ts",
-      "default": "./dist/plugin-sdk/easy-model-routing-check.js"
     },
     "./plugin-sdk/easy-model-tool-support": {
       "types": "./dist/plugin-sdk/easy-model-tool-support.d.ts",
@@ -376,10 +328,6 @@
     "./plugin-sdk/easy-projects-scope": {
       "types": "./dist/plugin-sdk/easy-projects-scope.d.ts",
       "default": "./dist/plugin-sdk/easy-projects-scope.js"
-    },
-    "./plugin-sdk/easy-prompt-config": {
-      "types": "./dist/plugin-sdk/easy-prompt-config.d.ts",
-      "default": "./dist/plugin-sdk/easy-prompt-config.js"
     },
     "./plugin-sdk/easy-routing": {
       "types": "./dist/plugin-sdk/easy-routing.d.ts",
@@ -836,10 +784,6 @@
     "./plugin-sdk/twitch": {
       "types": "./dist/plugin-sdk/twitch.d.ts",
       "default": "./dist/plugin-sdk/twitch.js"
-    },
-    "./plugin-sdk/update-gate": {
-      "types": "./dist/plugin-sdk/update-gate.d.ts",
-      "default": "./dist/plugin-sdk/update-gate.js"
     },
     "./plugin-sdk/vault": {
       "types": "./dist/plugin-sdk/vault.d.ts",
