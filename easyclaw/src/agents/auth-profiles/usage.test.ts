@@ -561,6 +561,61 @@ describe("clearExpiredCooldowns", () => {
     expect(stats?.failureCounts).toBeUndefined();
   });
 
+  /**
+   * The account-wide usage window. The branch that drops it has been here since
+   * the per-account cooldown redesign but carried no case of its own, which is
+   * how two anthropic accounts holding a twenty-hour-stale `usageCooldownUntil`
+   * on mai (2026-08-31) read as an unpruned field rather than what they are.
+   *
+   * Scope worth stating with the pin: this sweep runs on the store the caller
+   * holds and nothing writes it back (`resolveAuthProfileOrder` is its only
+   * caller), so an expired window is dropped for the resolution in hand and the
+   * value on disk survives until some other write replaces it.
+   */
+  it("clears an expired usage window and its reason", () => {
+    const store = makeStore({
+      "anthropic:default": {
+        usageCooldownUntil: Date.now() - 20 * 3_600_000,
+        usageCooldownReason: "5h-limit",
+        errorCount: 2,
+      },
+    });
+
+    expect(clearExpiredCooldowns(store)).toBe(true);
+
+    const stats = store.usageStats?.["anthropic:default"];
+    expect(stats?.usageCooldownUntil).toBeUndefined();
+    expect(stats?.usageCooldownReason).toBeUndefined();
+    expect(stats?.errorCount).toBe(0);
+  });
+
+  it("keeps a usage window that has not expired", () => {
+    const future = Date.now() + 20 * 3_600_000;
+    const store = makeStore({
+      "anthropic:default": { usageCooldownUntil: future, usageCooldownReason: "weekly-limit" },
+    });
+
+    expect(clearExpiredCooldowns(store)).toBe(false);
+
+    const stats = store.usageStats?.["anthropic:default"];
+    expect(stats?.usageCooldownUntil).toBe(future);
+    expect(stats?.usageCooldownReason).toBe("weekly-limit");
+  });
+
+  it("drops an expired usage window while a live one on another profile stays", () => {
+    const future = Date.now() + 3_600_000;
+    const store = makeStore({
+      "anthropic:default": { usageCooldownUntil: Date.now() - 1_000, usageCooldownReason: "meter" },
+      "anthropic:work": { usageCooldownUntil: future, usageCooldownReason: "weekly-limit" },
+    });
+
+    expect(clearExpiredCooldowns(store)).toBe(true);
+
+    expect(store.usageStats?.["anthropic:default"]?.usageCooldownUntil).toBeUndefined();
+    expect(store.usageStats?.["anthropic:work"]?.usageCooldownUntil).toBe(future);
+    expect(store.usageStats?.["anthropic:work"]?.usageCooldownReason).toBe("weekly-limit");
+  });
+
   it("handles independent expiry: cooldown expired but disabled still active", () => {
     const future = Date.now() + 3_600_000;
     const store = makeStore({
