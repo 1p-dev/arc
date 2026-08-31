@@ -44,11 +44,74 @@ export {
 
 const log = createSubsystemLogger("errors");
 
-export function formatBillingErrorMessage(provider?: string, model?: string): string {
+/** A remedy the reader can act on: somewhere to go, or something to do. */
+const PROVIDER_STATED_REMEDY_RE =
+  /\bhttps?:\/\/|\b(?:add|buy|purchase|top ?up|upgrade|subscribe|renew|recharge|enable|visit|go to|contact|switch to)\b/i;
+/** Short enough to be a code or a fragment rather than a stated remedy. */
+const PROVIDER_STATED_MIN_LENGTH = 40;
+const PROVIDER_STATED_MAX_LENGTH = 300;
+
+/**
+ * The provider's OWN sentence out of a 4xx refusal, when it carries a remedy
+ * ours cannot. x.ai's entitlement refusal is "You have run out of credits or
+ * need a Grok subscription. Add credits at <url> or upgrade at <url>." -- it
+ * names where to go, which no generic copy of ours can, and the platform threw
+ * it away in favour of "reconnect this provider" (mai, 2026-08-31).
+ *
+ * ACTIONABLE is the whole test, and it is why this returns undefined far more
+ * often than it answers. A bare "insufficient credits" or "Payment Required"
+ * states the problem and no remedy, so the generic billing copy -- which does
+ * carry one ("top up or switch to a different API key") -- stays the better
+ * sentence and keeps its bytes. Anything payload-shaped is refused outright so
+ * no blob can reach a card.
+ */
+export function extractProviderStatedRefusal(raw: string): string | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  const withoutStatus = extractLeadingHttpStatus(trimmed)?.rest ?? trimmed;
+  const unquoted = withoutStatus.replace(/^(["'])([\s\S]*)\1$/, "$2").trim();
+  if (
+    unquoted.length < PROVIDER_STATED_MIN_LENGTH ||
+    unquoted.length > PROVIDER_STATED_MAX_LENGTH
+  ) {
+    return undefined;
+  }
+  if (/[{}]|"\s*:\s*|\bhtml\b|<[a-z]/i.test(unquoted)) {
+    return undefined;
+  }
+  // Prose, not a code: at least one sentence with a verb-sized word run.
+  if (!/[a-z]{3}\s+[a-z]{2}/i.test(unquoted)) {
+    return undefined;
+  }
+  if (!PROVIDER_STATED_REMEDY_RE.test(unquoted)) {
+    return undefined;
+  }
+  return /[.!?]$/.test(unquoted) ? unquoted : `${unquoted}.`;
+}
+
+export function formatBillingErrorMessage(
+  provider?: string,
+  model?: string,
+  opts?: {
+    /** The provider's own actionable sentence, when the body carried one. */
+    providerStated?: string;
+  },
+): string {
   const providerName = provider?.trim();
   const modelName = model?.trim();
   const providerLabel =
     providerName && modelName ? `${providerName} (${modelName})` : providerName || undefined;
+  const stated = opts?.providerStated?.trim();
+  if (stated) {
+    // One owner for the sentence, and the remedy is the provider's, because
+    // ours ("top up or switch to a different API key") is wrong for an OAuth or
+    // subscription account and cannot name where to go.
+    return providerLabel
+      ? `⚠️ ${providerLabel} refused this request — ${stated}`
+      : `⚠️ The API provider refused this request — ${stated}`;
+  }
   if (providerLabel) {
     return `⚠️ ${providerLabel} returned a billing error — your API key has run out of credits or has an insufficient balance. Check your ${providerName} billing dashboard and top up or switch to a different API key.`;
   }
@@ -563,6 +626,17 @@ export function classifyFailoverReasonFromHttpStatus(
     if (status === 403 && message && isModelNotFoundErrorMessage(message)) {
       return "model_not_found";
     }
+    // A 4xx whose body states an ENTITLEMENT problem is a billing verdict, not
+    // a credential one -- the same body-before-status rule the 400/422 and 429
+    // branches already follow. x.ai's 403 "You have run out of credits or need
+    // a Grok subscription" classified as `auth`, whose reason policy carries
+    // `oauthRefreshRescue: true`, so the wrong bucket did not merely word the
+    // advice badly: it spent a sign-in refresh on an account whose credential
+    // was fine (mai, 2026-08-31, a fresh OAuth profile written one minute
+    // before the same refusal repeated).
+    if (message && isBillingErrorMessage(message)) {
+      return "billing";
+    }
     if (message && isAuthPermanentErrorMessage(message)) {
       return "auth_permanent";
     }
@@ -745,7 +819,10 @@ export function formatAssistantErrorText(
   // transient "rate limit" copy that a bare "429" would otherwise trigger below
   // (providers like z.ai/GLM overload 429 for "insufficient balance / recharge").
   if (isBillingErrorMessage(raw)) {
-    return formatBillingErrorMessage(opts?.provider, opts?.model ?? msg.model);
+    const stated = extractProviderStatedRefusal(raw);
+    return formatBillingErrorMessage(opts?.provider, opts?.model ?? msg.model, {
+      ...(stated ? { providerStated: stated } : {}),
+    });
   }
 
   if (isRevokedAuthTokenErrorMessage(raw)) {

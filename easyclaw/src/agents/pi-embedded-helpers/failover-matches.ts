@@ -102,6 +102,18 @@ const ERROR_PATTERNS = {
     // is a genuine rate limit.)
     "no resource package",
     "please recharge",
+    // ENTITLEMENT refusals: the provider is not rejecting the credential, it is
+    // saying the account is not entitled to serve the request. x.ai answers 403
+    // with "You have run out of credits or need a Grok subscription. Add credits
+    // at ... or upgrade at ..." (mai, 2026-08-31 18:39): matched by none of the
+    // above, so it fell through to the auth patterns' bare /\b403\b/ and cost
+    // the operator a re-sign-in cycle that could not have fixed it. Deliberately
+    // NOT a bare "credits" or "subscription": both appear in usage prose that is
+    // not a refusal.
+    /\b(?:out of|no remaining|exhausted your)\s+credits\b/i,
+    /\b(?:add|buy|purchase|top up)\s+(?:more\s+)?credits\b/i,
+    /\bneeds?\s+(?:a|an|the)?\s*[\w.-]{0,20}\s*subscription\b/i,
+    /\bsubscription\s+required\b/i,
   ],
   authPermanent: [
     ...REVOKED_AUTH_TOKEN_PATTERNS,
