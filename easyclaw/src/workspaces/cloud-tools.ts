@@ -25,12 +25,13 @@ import {
 } from "./manager.js";
 import { classifySyncError, defaultLocalSubPathFor } from "./mounts.js";
 import {
+  dropboxNamespaceNote,
   parseSyncError,
   workspaceOAuthStart,
   workspaceOAuthStatus,
   workspaceProvidersList,
   workspaceRcloneStatus,
-  workspaceRemoteListDir,
+  workspaceRemoteBrowse,
   workspaceRemoteMkdir,
   workspaceRemotesList,
 } from "./sync.js";
@@ -435,13 +436,22 @@ export function createWorkspaceCloudBrowseTool(context: WorkspaceCallerContext =
       try {
         const projectId = resolveWorkspaceCallerProjectId(context) ?? undefined;
         const remote = await findRemote(remoteId, context);
-        const folders = await workspaceRemoteListDir({ remoteId: remote.id, path, projectId });
+        const { folders, dropboxNamespace } = await workspaceRemoteBrowse({
+          remoteId: remote.id,
+          path,
+          projectId,
+        });
+        // A namespace or permission problem must never read as "this folder is
+        // empty": that sentence sent issue #296 round three times.
+        const namespaceNote = dropboxNamespaceNote(dropboxNamespace);
+        const note =
+          namespaceNote ?? (folders.length === 0 ? "No sub-folders here (files are not listed)." : undefined);
         return ok({
           remoteId: remote.id,
           provider: remote.provider,
           path: path || "",
           folders,
-          ...(folders.length === 0 ? { note: "No sub-folders here (files are not listed)." } : {}),
+          ...(note ? { note } : {}),
         });
       } catch (error) {
         return err("workspace_cloud_browse_failed", (error as Error).message);

@@ -117,6 +117,27 @@ async function resolveOneDriveRemoteParams(input: { accessToken: string }): Prom
 const DROPBOX_ACCOUNT_URL = "https://api.dropboxapi.com/2/users/get_current_account";
 
 /**
+ * The Dropbox app permission the namespace lookup needs. Without it
+ * `users/get_current_account` is refused, we never learn the team root, and
+ * the member namespace is all anyone can browse -- the whole of #296.
+ */
+export const DROPBOX_NAMESPACE_SCOPE = "account_info.read";
+
+/**
+ * Which required scopes a Dropbox grant is missing.
+ *
+ * Dropbox returns the granted scopes on the token response, so at connect time
+ * we already hold the answer to "can this connection ever see team folders".
+ * An absent or empty `scope` means Dropbox told us nothing -- older grants and
+ * unscoped apps -- and silence is not evidence of a gap, so it reports none.
+ */
+export function dropboxMissingScopes(granted: string | undefined): string[] {
+  if (typeof granted !== "string" || granted.trim().length === 0) return [];
+  const held = new Set(granted.split(/\s+/u).filter(Boolean));
+  return held.has(DROPBOX_NAMESPACE_SCOPE) ? [] : [DROPBOX_NAMESPACE_SCOPE];
+}
+
+/**
  * The rclone parameters a Dropbox account needs, from its `root_info`.
  *
  * Dropbox's own test for "this member is on a team space" is that the root and
@@ -136,37 +157,69 @@ export function dropboxTeamNamespaceParams(rootInfo: unknown): Record<string, un
 }
 
 /**
- * Unlike OneDrive's resolver this never throws. A Dropbox remote is perfectly
- * usable without a namespace, so failing the whole OAuth callback for every
- * Dropbox user would trade a Business bug for a total outage. A refusal here
- * (`missing_scope/account_info.read` means the Dropbox app lacks that
- * permission) is logged so the next report of an empty team root arrives with
- * the reason attached.
+ * Why a Dropbox remote is or is not browsing its team space.
+ *
+ * The first version of this returned a boolean, and that is most of why #296
+ * was reported three times: "not a team account", "Dropbox refused us the
+ * permission" and "the token is dead" all collapsed into `false`, and the
+ * caller turned `false` into "no sub-folders here". Each state now arrives
+ * with the provider's own words attached.
  */
-async function resolveDropboxRemoteParams(input: { accessToken: string }): Promise<Record<string, unknown>> {
+export type DropboxNamespaceOutcome =
+  | { status: "not_dropbox" }
+  | { status: "remote_unavailable" }
+  | { status: "already_pinned"; namespace: string }
+  | { status: "personal_account" }
+  | { status: "pinned"; namespace: string }
+  | { status: "missing_scope"; scope: string; detail: string }
+  | { status: "lookup_failed"; detail: string };
+
+type DropboxNamespaceLookup =
+  | { ok: true; params: Record<string, unknown> }
+  | { ok: false; missingScope: boolean; detail: string };
+
+/** `users/get_current_account`, with the refusal kept rather than flattened. */
+async function lookupDropboxNamespace(accessToken: string): Promise<DropboxNamespaceLookup> {
   try {
     const response = await fetch(DROPBOX_ACCOUNT_URL, {
       method: "POST",
-      headers: { authorization: `Bearer ${input.accessToken}` },
+      headers: { authorization: `Bearer ${accessToken}` },
     });
     const body = (await response.json().catch(() => ({}))) as {
       root_info?: unknown;
       error_summary?: unknown;
     };
     if (!response.ok) {
-      const summary =
+      const detail =
         typeof body.error_summary === "string" && body.error_summary.length > 0
           ? body.error_summary
           : `http_${response.status}`;
-      throw new Error(summary);
+      // Dropbox names the scope it wanted, so the operator never has to guess
+      // which of the app's permissions is the missing one.
+      return { ok: false, missingScope: detail.includes(DROPBOX_NAMESPACE_SCOPE), detail };
     }
-    return dropboxTeamNamespaceParams(body.root_info);
+    return { ok: true, params: dropboxTeamNamespaceParams(body.root_info) };
   } catch (error) {
-    console.warn(
-      `[workspace-sync] dropbox team namespace unresolved, falling back to the member namespace: ${String(error)}`,
-    );
-    return {};
+    return { ok: false, missingScope: false, detail: String(error) };
   }
+}
+
+/**
+ * Unlike OneDrive's resolver this never throws. A Dropbox remote is perfectly
+ * usable without a namespace, so failing the whole OAuth callback for every
+ * Dropbox user would trade a Business bug for a total outage. A refusal here
+ * (`missing_scope/account_info.read` means the Dropbox app lacks that
+ * permission) is logged so the next report of an empty team root arrives with
+ * the reason attached, and the browse path repeats the lookup and reports it
+ * where the customer can actually see it.
+ */
+async function resolveDropboxRemoteParams(input: { accessToken: string }): Promise<Record<string, unknown>> {
+  const lookup = await lookupDropboxNamespace(input.accessToken);
+  if (lookup.ok) return lookup.params;
+  console.warn(
+    `[workspace-sync] dropbox team namespace unresolved, falling back to the member namespace: ${lookup.detail}`,
+  );
+  return {};
 }
 
 export const PROVIDERS: Record<OAuthProvider, ProviderDescriptor> = {
@@ -1097,6 +1150,19 @@ export async function handleWorkspaceOAuthCallback(params: {
       redirectUri: relayCallbackUrl(),
     });
 
+    // Dropbox returns the granted scopes here, which is the cheapest possible
+    // answer to "can this connection ever see team folders" -- no extra call,
+    // and it is known before the namespace lookup is even attempted (#296).
+    if (session.provider === "dropbox") {
+      const missing = dropboxMissingScopes(token.scope);
+      if (missing.length > 0) {
+        console.warn(
+          `[workspace-sync] dropbox connected without ${missing.join(", ")}: team folders cannot be ` +
+            "listed for a Business account until that permission is enabled on the Dropbox app",
+        );
+      }
+    }
+
     const descriptor = PROVIDERS[session.provider];
     const extraParams = descriptor.remoteParams
       ? await descriptor.remoteParams({ accessToken: token.access_token })
@@ -1762,33 +1828,57 @@ export async function workspaceRemoteSize(params: {
  * Pin an already-connected Dropbox remote to its team namespace.
  *
  * Remotes created before #296 carry no `root_namespace`, so rclone binds the
- * member namespace and a team-space account browses an empty root forever.
- * Rather than making every affected customer reconnect, re-create the remote
- * under its own name with the namespace attached -- the same call connect
- * makes, so there stays exactly one path that writes an rclone remote.
+ * member namespace and a team-space account never sees a team folder. Rather
+ * than making every affected customer reconnect, re-create the remote under
+ * its own name with the namespace attached -- the same call connect makes, so
+ * there stays exactly one path that writes an rclone remote.
  *
- * Returns true only when the remote actually changed and the caller should
- * list again. Every failure is a false: an unrepaired remote lists what it
- * listed before, which is the behaviour we already had.
+ * The condition to check is whether the remote carries a namespace, NOT
+ * whether its listing came back empty. Those look alike only for a member
+ * whose own Dropbox folder happens to be empty. The first version of this
+ * fired on an empty listing, which is why the reopening evidence reads "two
+ * return the personal namespace, four return an empty root": the two had a
+ * folder of their own, so the repair could never reach them.
  */
 export async function healDropboxTeamNamespace(remote: {
   provider: string;
   remoteName: string;
-}): Promise<boolean> {
-  if (remote.provider !== "dropbox") return false;
+}): Promise<DropboxNamespaceOutcome> {
+  if (remote.provider !== "dropbox") return { status: "not_dropbox" };
 
   const config = await rcloneRemoteConfig(remote.remoteName).catch(() => undefined);
-  if (!config) return false;
-  // Already pinned: an empty root is then the honest answer, not a defect.
-  if (typeof config.root_namespace === "string" && config.root_namespace.length > 0) return false;
+  if (!config) return { status: "remote_unavailable" };
+  // Already pinned: whatever it lists is the honest answer, and no Dropbox
+  // call is spent on a healthy connection.
+  if (typeof config.root_namespace === "string" && config.root_namespace.length > 0) {
+    return { status: "already_pinned", namespace: config.root_namespace };
+  }
   const tokenJson = typeof config.token === "string" ? config.token : undefined;
-  if (!tokenJson) return false;
+  if (!tokenJson) return { status: "remote_unavailable" };
+
+  let accessToken: string;
+  try {
+    accessToken = await freshAccessToken("dropbox", tokenJson);
+  } catch (error) {
+    return { status: "lookup_failed", detail: String(error) };
+  }
+
+  const lookup = await lookupDropboxNamespace(accessToken);
+  if (!lookup.ok) {
+    console.warn(
+      `[workspace-sync] dropbox namespace lookup refused for ${remote.remoteName}: ${lookup.detail}`,
+    );
+    return lookup.missingScope
+      ? { status: "missing_scope", scope: DROPBOX_NAMESPACE_SCOPE, detail: lookup.detail }
+      : { status: "lookup_failed", detail: lookup.detail };
+  }
+
+  const namespace = lookup.params.root_namespace;
+  if (typeof namespace !== "string" || namespace.length === 0) {
+    return { status: "personal_account" };
+  }
 
   try {
-    const accessToken = await freshAccessToken("dropbox", tokenJson);
-    const extraParams = await resolveDropboxRemoteParams({ accessToken });
-    if (typeof extraParams.root_namespace !== "string") return false;
-
     const { clientId, clientSecret } = providerEnv("dropbox");
     await createRcloneRemote({
       remoteName: remote.remoteName,
@@ -1796,17 +1886,53 @@ export async function healDropboxTeamNamespace(remote: {
       tokenJson,
       clientId,
       clientSecret,
-      extraParams,
+      extraParams: lookup.params,
     });
-    console.info(
-      `[workspace-sync] repaired dropbox remote ${remote.remoteName} onto its team namespace`,
-    );
-    return true;
   } catch (error) {
     console.warn(
       `[workspace-sync] dropbox namespace repair failed for ${remote.remoteName}: ${String(error)}`,
     );
-    return false;
+    return { status: "lookup_failed", detail: String(error) };
+  }
+
+  console.info(
+    `[workspace-sync] repaired dropbox remote ${remote.remoteName} onto team namespace ${namespace}`,
+  );
+  return { status: "pinned", namespace };
+}
+
+/**
+ * The sentence the operator or the customer's agent reads.
+ *
+ * Every branch names the provider's own actionable fact: which permission
+ * Dropbox refused, what it said when the lookup failed, or that the listing
+ * moved to the team space. Only the cases where nothing about the namespace
+ * is wrong fall through to the plain empty-folder note.
+ */
+export function dropboxNamespaceNote(
+  outcome: DropboxNamespaceOutcome | undefined,
+): string | undefined {
+  switch (outcome?.status) {
+    case "missing_scope":
+      return (
+        `This Dropbox app is missing the '${outcome.scope}' permission, so Dropbox refused to say ` +
+        "which namespace this account uses. Only the member's own folder is visible and team folders " +
+        `cannot be listed. Enable '${outcome.scope}' on the Dropbox app, then reconnect this account. ` +
+        `Dropbox said: ${outcome.detail}`
+      );
+    case "lookup_failed":
+      return (
+        "Dropbox could not confirm which namespace this account uses, so only the member's own folder " +
+        "is visible; if this is a Business account, its team folders are not listed here. " +
+        `Dropbox said: ${outcome.detail}`
+      );
+    case "pinned":
+      return (
+        "This is a Dropbox Business account, so the listing has moved to the team space where team " +
+        "folders live. The member's own Dropbox folder appears here as one of the entries."
+      );
+    default:
+      return undefined;
   }
 }
 
@@ -1849,30 +1975,56 @@ async function listRemoteDirEntries(
   return entries;
 }
 
-export async function workspaceRemoteListDir(params: {
+/**
+ * Browse a remote, reporting anything that makes the listing not mean what it
+ * appears to mean.
+ *
+ * For Dropbox this is where a connection made before #296 repairs itself. The
+ * check is on the remote's own config rather than on the listing being empty,
+ * so a team member with folders of their own is reached too; it costs one
+ * local `config/dump`, and an already-pinned remote stops there without
+ * spending a Dropbox call. It runs at the root only: once the namespace
+ * changes, a sub-path resolved in the old namespace no longer refers to
+ * anything, so the retry would be meaningless.
+ */
+export async function workspaceRemoteBrowse(params: {
   remoteId: string;
   path?: string;
   projectId?: string;
-}): Promise<Array<{ name: string; path: string }>> {
+}): Promise<{
+  folders: Array<{ name: string; path: string }>;
+  dropboxNamespace?: DropboxNamespaceOutcome;
+}> {
   const remote = getRemoteOrThrow(params.remoteId);
   requireWorkspaceRemoteProjectAccess(remote, params.projectId);
   const { path } = params;
   const remotePath = path ? path.replace(/^\/+|\/+$/g, "") : "";
   let entries = await listRemoteDirEntries(remote, remotePath);
 
-  // An empty root is the exact symptom of a Dropbox remote stuck on the member
-  // namespace, and the only moment worth spending a namespace lookup on: a
-  // sub-path cannot be reached at all while the root lists nothing (#296).
-  if (entries.length === 0 && remotePath === "" && (await healDropboxTeamNamespace(remote))) {
-    entries = await listRemoteDirEntries(remote, remotePath);
+  let dropboxNamespace: DropboxNamespaceOutcome | undefined;
+  if (remotePath === "" && remote.provider === "dropbox") {
+    dropboxNamespace = await healDropboxTeamNamespace(remote);
+    if (dropboxNamespace.status === "pinned") {
+      entries = await listRemoteDirEntries(remote, remotePath);
+    }
   }
 
-  return entries
+  const folders = entries
     .filter((item) => item.IsDir)
     .map((item) => ({
       name: item.Name as string,
       path: remotePath ? `${remotePath}/${item.Name as string}` : item.Name as string,
     }));
+
+  return { folders, dropboxNamespace };
+}
+
+export async function workspaceRemoteListDir(params: {
+  remoteId: string;
+  path?: string;
+  projectId?: string;
+}): Promise<Array<{ name: string; path: string }>> {
+  return (await workspaceRemoteBrowse(params)).folders;
 }
 
 export async function workspaceRemoteMkdir(params: {
