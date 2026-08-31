@@ -88,6 +88,8 @@ The brief states `mode: simple` and tells the worker to:
 4. implement, test, preflight and call `flow_build` in the same context;
 5. return typed acceptance and readiness evidence through `task_complete`.
 
+For an AGENT-shape flow (`shape: agent` in the `FLOW.md`) the compiler omits `artifact` from `flow_build`: the build instantiates the shared concierge backbone and runs the acceptance cases against it, so there is no artifact to write.
+
 ### Complex path: reasoning planner, then coding worker
 
 Create a plan task and spawn:

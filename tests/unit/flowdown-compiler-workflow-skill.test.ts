@@ -26,6 +26,13 @@ describe("Flowdown compiler workflow skills", () => {
     expect(coordinator).toContain("same coordinator session and a task in the current run after the sealed pre-flight");
     expect(coordinator).toContain("You may amend a planning error before compiler dispatch");
     expect(coordinator).toContain("Do not update either plan during worker close-out");
+    // The agent-shape arm. The only written statement of it lived in
+    // `flow_build`'s own tool description, so a compiler reading the skill saw
+    // one path -- write an artifact -- and no sign that the other exists.
+    expect(coordinator).toContain(
+      "For an AGENT-shape flow (`shape: agent` in the `FLOW.md`) the compiler omits `artifact` from `flow_build`",
+    );
+    expect(coordinator).toContain("instantiates the shared concierge backbone");
     expect(coordinator).not.toContain('"whyAfterPreflight"');
     expect(coordinator).not.toContain('"kind": "runtime-discovery"');
 
