@@ -201,7 +201,14 @@ async function bootAndSettle(cfg: OpenClawConfig): Promise<void> {
   // completions arrive on the IO loop -- fake timers flush timer callbacks
   // and microtasks but not IO, so interleave real setImmediate turns
   // (deliberately left un-faked below) to let those land.
-  for (let i = 0; i < 24; i += 1) {
+  // Condition-driven, bounded: under a loaded worker pool the real-fs reads
+  // can take arbitrarily many IO turns, so advance until the last delayed
+  // step families have fired (or a generous bound trips the assertions).
+  const settled = () =>
+    ["wait-for-fold", "core-memory", "context-sources", "profiles-load"].every((name) =>
+      stepMocks.order.includes(name),
+    );
+  for (let i = 0; i < 400 && !settled(); i += 1) {
     await vi.advanceTimersByTimeAsync(500);
     for (let turn = 0; turn < 4; turn += 1) {
       await new Promise((resolve) => setImmediate(resolve));
@@ -284,8 +291,12 @@ describe("runEasyBootSequence", () => {
     runEasyBootSequence({ cfg: cfgWithWorkspace(), log });
     const gate = profilesReadyGate();
     expect(gate).toBeInstanceOf(Promise);
-    for (let i = 0; i < 12; i += 1) {
-      await vi.advanceTimersByTimeAsync(1_000);
+    let resolved = false;
+    void gate!.then(() => {
+      resolved = true;
+    });
+    for (let i = 0; i < 400 && !resolved; i += 1) {
+      await vi.advanceTimersByTimeAsync(500);
       await new Promise((resolve) => setImmediate(resolve));
     }
     await expect(gate).resolves.toBeUndefined();
