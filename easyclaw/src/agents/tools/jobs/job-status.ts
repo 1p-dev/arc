@@ -3,7 +3,7 @@ import { getJob } from "../../../jobs/store/jobs.js";
 import { listMessages } from "../../../jobs/store/mailbox.js";
 import { listRuns } from "../../../jobs/store/runs.js";
 import { listTasks } from "../../../jobs/store/tasks.js";
-import type { Job } from "../../../orchestration/types.js";
+import type { FlowdownCompileWorkflow, Job } from "../../../orchestration/types.js";
 import { getAgentProfile } from "../../registry/profiles.js";
 import { MAX_LISTED_PLAN_ITEMS, readJobPlanProgress } from "../../../jobs/model/plan-progress.js";
 import { orderJobRuns } from "../../../jobs/model/run-order.js";
@@ -124,6 +124,38 @@ function buildAttentionState(job: Job) {
     };
   }
   return { state: job.status, flags, recommendedActions };
+}
+
+/**
+ * The sealed Flowdown compile snapshot, as the coordinator may read it (#654).
+ *
+ * Everything `flowdown-compile-coordinator` § 1 enumerates -- the source,
+ * review, capability-report and ingress-contract digests, the readiness record,
+ * the consumed dispatch permit, the credential identities and the server's own
+ * verification -- minus the two admission nonces. Those stay server-side: every
+ * downstream gate (`task_spawn_worker`, `job_run`, `job_provide_input`)
+ * revalidates the STORED snapshot rather than a caller-supplied copy, so a
+ * coordinator holding a token could do nothing with it that it cannot already
+ * do without one.
+ */
+function summariseFlowdownWorkflow(
+  workflow: FlowdownCompileWorkflow | undefined,
+): Record<string, unknown> | null {
+  if (workflow?.kind !== "flowdown-compile") return null;
+  const { token: _preflightToken, ...operatorPreflight } = workflow.operatorPreflight;
+  const { token: _permitToken, ...dispatchPermit } = workflow.dispatchPermit;
+  return {
+    kind: workflow.kind,
+    operation: workflow.operation ?? "compile",
+    ...(workflow.baseBuildId ? { baseBuildId: workflow.baseBuildId } : {}),
+    flowPath: workflow.flowPath,
+    ...(workflow.workspaceId ? { workspaceId: workflow.workspaceId } : {}),
+    operatorPreflight,
+    ...(workflow.readiness ? { readiness: workflow.readiness } : {}),
+    dispatchPermit,
+    ...(workflow.credentials?.length ? { credentials: workflow.credentials } : {}),
+    verification: workflow.verification,
+  };
 }
 
 export function createJobStatusTool() {
@@ -253,6 +285,8 @@ export function createJobStatusTool() {
         };
       });
 
+      const summaryWorkflow = summariseFlowdownWorkflow(enrichedJob.team.config.workflow);
+
       // The summary is the answer. The whole job document used to come back on
       // every call -- the brief, every run repeating it as `instruction`, every
       // task's description, result and logs, and the last ten messages. A
@@ -284,6 +318,16 @@ export function createJobStatusTool() {
         team: {
           coordinator: enrichedJob.team.coordinator.agentId,
           members: enrichedMembers.map((member) => ({ agentId: member.agentId, role: member.role })),
+          // ...and so does the sealed Flowdown workflow (#654). Trimming
+          // `team.config` away took the compile coordinator's only route to the
+          // snapshot `job_create` verified -- its own system context never
+          // carried it -- while `flowdown-compile-coordinator` § 1 is told to
+          // require exactly that record. Left with nothing, a coordinator fell
+          // back to re-deriving the pre-flight, which without the sealed ingress
+          // contract cannot answer ready, and returned `preflight_incomplete`
+          // with no worker dispatched. It is a fixed handful of hashes and ids,
+          // so it does not reopen the size problem this summary exists to fix.
+          ...(summaryWorkflow ? { config: { workflow: summaryWorkflow } } : {}),
         },
       };
 

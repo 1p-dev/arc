@@ -31,6 +31,8 @@ Require the durable job snapshot created by `job_create`:
 - resolved runtime catalogue and reference paths;
 - deterministic `simple` or `complex` classification.
 
+`job_status` returns that snapshot at `job.team.config.workflow`: the sealed operator pre-flight, the readiness record with its ingress-contract digest, the consumed dispatch permit, the credential identities, and the server's own `verification` record. The admission nonces stay server-side, because every downstream gate revalidates the stored snapshot rather than a copy you pass it.
+
 A missing verification record, changed source or review hash, mismatched ingress contract, or foreseeable unresolved operator choice returns `preflight_incomplete` to build chat before any worker is spawned. `job_create` has already performed the interactive pre-flight verification and `task_spawn_worker` revalidates the stored snapshot before claiming work. Do not rerun `flowdown_check_capabilities` or prebuild readiness in the coordinator merely to reproduce those checks, and do not use `job_request_input` to perform routine build-chat setup from inside the job.
 
 A blocking readiness check returns to build chat. If only real activation proof is pending, continue but require the worker to pass `triggerState:"disabled"` to `flow_build`.
@@ -70,7 +72,7 @@ Record the server-classified mode and the first failed simple condition in the j
 
 Use `task_spawn_worker`; it links and starts the worker atomically. The brief carries paths and compact typed evidence, never copied skill bodies or raw provider records.
 
-Every planner and compiler brief must copy the stored capability report's exact runtime root, catalogue path and recommended reference path. A reference name without its path is not enough. Never dispatch a worker that would need to rediscover a known path. When the stored snapshot omits one, call `flowdown_check_capabilities` on the sealed `flowPath` and use its `references`; return `preflight_incomplete` only if that also fails.
+Every planner and compiler brief must copy the exact runtime root, catalogue path and recommended reference path. A reference name without its path is not enough, and a worker must never have to rediscover a known path. The job snapshot carries no reference paths, so read them from `flowdown_check_capabilities` on the sealed `flowPath`. That call re-derives a dispatch verdict from the arguments you gave it, which is a different question from the one the job already answered: without the build chat's sealed ingress contract it reports `readyForJobDispatch: false` with reason `ingress_contract_required`, and its `references` are correct regardless. The dispatch verdict is the job's own `verification` record. Return `preflight_incomplete` when the `references` themselves are missing.
 
 ### Simple path: one coding worker
 

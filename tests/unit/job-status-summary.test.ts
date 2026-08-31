@@ -218,3 +218,156 @@ describe("job_status summary", () => {
     expect(body.task).toMatchObject({ error: "task_not_found", taskId: "task-9999" });
   });
 });
+
+/**
+ * Issue #654: the summary above dropped `team.config`, and with it the sealed
+ * Flowdown compile snapshot -- the only record of the operator pre-flight, the
+ * readiness report and the consumed dispatch permit that `job_create` verified.
+ *
+ * That snapshot is what `flowdown-compile-coordinator` § 1 is told to require.
+ * With no route to it (the coordinator's system context never carried it either)
+ * a compile coordinator fell back to re-running `flowdown_check_capabilities`,
+ * which without the sealed ingress contract answers `readyForJobDispatch: false`
+ * -- so it returned `preflight_incomplete` and completed the job with no worker
+ * dispatched. Only flows whose ingress needs no readiness report escaped, which
+ * is why plain state-machine and agent-shape compiles kept working.
+ *
+ * The snapshot is a fixed handful of hashes and ids, so restoring it does not
+ * reopen the size problem these tests exist to hold shut.
+ */
+const FLOWDOWN_JOB_ID = "33333333-3333-4333-8333-333333333333";
+const SOURCE_HASH = "a".repeat(64);
+const REVIEW_HASH = "b".repeat(64);
+const CAPABILITY_DIGEST = "c".repeat(64);
+const INGRESS_DIGEST = "d".repeat(64);
+const PREFLIGHT_TOKEN = "e".repeat(64); // secret-scan-ok: fixture nonce, asserted absent below.
+const PERMIT_TOKEN = "f".repeat(64); // secret-scan-ok: fixture nonce, asserted absent below.
+
+function buildFlowdownJob(): Job {
+  const now = new Date().toISOString();
+  return {
+    id: FLOWDOWN_JOB_ID,
+    slug: "compile-verify-draft",
+    title: "Compile Verify Draft",
+    shortDescription: "Compile the verify-draft flow.",
+    description: BRIEF,
+    status: "active",
+    createdAt: now,
+    updatedAt: now,
+    workspaces: [{ provider: "local", uri: "/workspaces/acme", workspaceId: "ws-1", path: "jobs/2026/Aug/compile" }],
+    team: {
+      coordinator: { agentId: "coordinator", role: "coordinator", mode: "delegate" },
+      members: [{ agentId: "flowdown-compiler", role: "compiler" }],
+      config: {
+        planApproval: false,
+        requirePlanning: false,
+        workflow: {
+          kind: "flowdown-compile",
+          operation: "compile",
+          flowPath: "/workspaces/acme/flows/verify-draft/FLOW.md",
+          workspaceId: "ws-1",
+          operatorPreflight: { version: 1, sourceHash: SOURCE_HASH, reviewHash: REVIEW_HASH, token: PREFLIGHT_TOKEN },
+          readiness: {
+            version: 1,
+            reportId: "report-1",
+            sourceHash: SOURCE_HASH,
+            ingressContractDigest: INGRESS_DIGEST,
+            readyForBuild: true,
+            generatedAt: now,
+          },
+          dispatchPermit: {
+            version: 1,
+            sourceHash: SOURCE_HASH,
+            reviewHash: REVIEW_HASH,
+            capabilityReportDigest: CAPABILITY_DIGEST,
+            capabilitiesReady: true,
+            externalIngress: true,
+            readinessReportId: "report-1",
+            token: PERMIT_TOKEN,
+          },
+          credentials: [{ name: "support-mailbox", bindingId: "binding-1", consumer: "artifact", purpose: "reply" }],
+          verification: {
+            version: 1,
+            operation: "compile",
+            baseBuildId: null,
+            verifiedAt: now,
+            sourceHash: SOURCE_HASH,
+            reviewHash: REVIEW_HASH,
+            capabilityReportDigest: CAPABILITY_DIGEST,
+            externalIngress: true,
+            readinessRequired: true,
+            readinessReportId: "report-1",
+            ingressContractDigest: INGRESS_DIGEST,
+            flowPath: "/workspaces/acme/flows/verify-draft/FLOW.md",
+            workspaceId: "ws-1",
+            complexity: { version: 1, mode: "simple", reason: null, signals: [] },
+          },
+        },
+      },
+    },
+    runs: [],
+    plan: undefined,
+    planUpdatedAt: undefined,
+  } as unknown as Job;
+}
+
+async function flowdownStatus(args: Record<string, unknown> = {}) {
+  await saveJob(buildFlowdownJob());
+  const result = await createJobStatusTool().execute("status", { jobId: FLOWDOWN_JOB_ID, ...args });
+  const text = String(result.content[0].text);
+  return { text, body: JSON.parse(text) as Record<string, any> };
+}
+
+describe("job_status carries the sealed Flowdown workflow (#654)", () => {
+  it("returns the snapshot the compile coordinator is told to require", async () => {
+    const { body } = await flowdownStatus();
+    const workflow = body.job.team.config.workflow;
+
+    expect(workflow).toMatchObject({
+      kind: "flowdown-compile",
+      operation: "compile",
+      flowPath: "/workspaces/acme/flows/verify-draft/FLOW.md",
+      workspaceId: "ws-1",
+      operatorPreflight: { sourceHash: SOURCE_HASH, reviewHash: REVIEW_HASH },
+      readiness: { reportId: "report-1", ingressContractDigest: INGRESS_DIGEST, readyForBuild: true },
+      dispatchPermit: { capabilityReportDigest: CAPABILITY_DIGEST, readinessReportId: "report-1" },
+      credentials: [{ name: "support-mailbox", bindingId: "binding-1" }],
+      verification: {
+        readinessRequired: true,
+        ingressContractDigest: INGRESS_DIGEST,
+        capabilityReportDigest: CAPABILITY_DIGEST,
+        complexity: { mode: "simple" },
+      },
+    });
+  });
+
+  /**
+   * The admission nonces are not part of what the coordinator needs: every
+   * downstream check (`task_spawn_worker`, `job_run`) revalidates the STORED
+   * snapshot, never a caller-supplied copy. They stay server-side.
+   */
+  it("does not hand the coordinator the admission nonces", async () => {
+    const { text, body } = await flowdownStatus();
+    const workflow = body.job.team.config.workflow;
+
+    expect(workflow.operatorPreflight).not.toHaveProperty("token");
+    expect(workflow.dispatchPermit).not.toHaveProperty("token");
+    expect(text).not.toContain(PREFLIGHT_TOKEN);
+    expect(text).not.toContain(PERMIT_TOKEN);
+  });
+
+  /**
+   * Control on the size cut this file exists to hold: the snapshot is a fixed
+   * handful of fields, and an ordinary job still carries no `config` at all.
+   */
+  it("adds nothing to a job that has no Flowdown workflow", async () => {
+    const { body } = await status();
+    expect(body.job.team).toMatchObject({ coordinator: "coordinator" });
+    expect(body.job.team).not.toHaveProperty("config");
+  });
+
+  it("keeps the flowdown answer small", async () => {
+    const { text } = await flowdownStatus();
+    expect(text.length).toBeLessThan(8_000);
+  });
+});

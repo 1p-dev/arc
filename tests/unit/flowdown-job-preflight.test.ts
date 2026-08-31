@@ -1222,6 +1222,44 @@ Return the calculated result.
     });
   });
 
+  /**
+   * #654. A caller that supplies NO ingress contract is not the same situation
+   * as one whose sealed contract does not cover the source, and reporting both
+   * as `ingress_contract_mismatch` sent a compile coordinator to the wrong
+   * remedy: its sealed job was fine, but the sentence told it the issued
+   * readiness report was broken, so it returned `preflight_incomplete` before
+   * dispatching any worker. Refuse by name, and say what to pass.
+   */
+  it("names an absent ingress contract instead of blaming the issued readiness report", async () => {
+    const fixture = createSignedFlow();
+    const tool = createFlowdownCheckCapabilitiesTool(
+      setup.defaultWorkspace.localPath,
+      { agentId: "main", projectId: setup.project.id },
+    );
+    const result = resultJson(await tool.execute("no-ingress-contract", {
+      path: fixture.relativeFlowPath,
+      workspaceId: setup.defaultWorkspace.id,
+      available: ["channel:email"],
+    }));
+
+    expect(result).toMatchObject({
+      readyForJobDispatch: false,
+      readinessForJobDispatch: {
+        required: true,
+        ready: false,
+        ingressContractDigest: null,
+        reason: "ingress_contract_required",
+      },
+      dispatchPermit: null,
+    });
+    const message = String((result.readinessForJobDispatch as Record<string, unknown>).reasonMessage);
+    expect(message).toContain("ingress");
+    expect(message).not.toContain("does not cover");
+    // Control: the reference paths a coordinator re-runs this tool FOR still
+    // come back, so an absent contract never costs it those.
+    expect(result.references).toMatchObject({ runtimeRoot: expect.any(String) });
+  });
+
   it("cannot mint a dispatch permit from caller-invented capabilities", async () => {
     const fixture = createSignedFlow({
       source: `# Flow: preflight-example

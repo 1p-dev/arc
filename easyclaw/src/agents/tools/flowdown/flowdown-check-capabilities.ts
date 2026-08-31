@@ -161,23 +161,33 @@ function addCompileContext(
         })
       : null;
   const readinessReady = !ingressProfile.readinessRequired || readinessVerification?.ok === true;
+  // #654: a caller that supplied NO contract is not a caller whose sealed
+  // contract fails to cover the source, and calling both `ingress_contract_
+  // mismatch` sent a compile coordinator -- re-running this tool only for its
+  // `references` -- to the wrong remedy: its job's seal was sound, but the
+  // sentence said the issued readiness report was broken, so it returned
+  // preflight_incomplete before dispatching a worker. Name the two apart.
   const readinessReason =
     readinessVerification && !readinessVerification.ok
       ? readinessVerification.reason
-      : ingressProfile.readinessRequired && !contractCoversSource
-        ? "ingress_contract_mismatch"
-        : undefined;
+      : ingressProfile.readinessRequired && !ingress
+        ? "ingress_contract_required"
+        : ingressProfile.readinessRequired && !contractCoversSource
+          ? "ingress_contract_mismatch"
+          : undefined;
   // The registry already composes a sentence for every verdict it refuses on;
   // reporting only its code left the caller to guess what `readiness_stale`
   // meant. Code and sentence travel as separate fields, and the sentence stays
-  // the registry's (the mismatch branch is this tool's own verdict, so its
-  // sentence is written here).
+  // the registry's (the two contract branches are this tool's own verdicts, so
+  // their sentences are written here).
   const readinessReasonMessage =
     readinessVerification && !readinessVerification.ok
       ? readinessVerification.message
-      : readinessReason === "ingress_contract_mismatch"
-        ? "The issued readiness report's ingress contract does not cover this flow's sources, so a job cannot be dispatched from it. Re-run flowdown_check_readiness for this flow."
-        : undefined;
+      : readinessReason === "ingress_contract_required"
+        ? "This flow's trigger declares channel or webhook ingress, so a dispatch permit needs the sealed ingress contract passed as `ingress` -- the same entries the build chat sealed, whose digest the job's workflow snapshot names. Nothing else in this report depends on it: the capability verdict and `references` above stand."
+        : readinessReason === "ingress_contract_mismatch"
+          ? "The issued readiness report's ingress contract does not cover this flow's sources, so a job cannot be dispatched from it. Re-run flowdown_check_readiness for this flow."
+          : undefined;
   const capabilityReportDigest = digestCapabilityReport(report);
   const semanticLint = inspectCurrentFlowdownSemanticLint({
     sourceHash: operatorPreflight.sourceHash,
