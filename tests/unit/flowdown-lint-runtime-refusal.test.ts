@@ -190,3 +190,36 @@ describe("flowdown_lint passthrough runtime refusals", () => {
     expect(second.result).toBe("INCOMPLETE");
   });
 });
+
+describe("recovering a semantic-lint record stranded pending", () => {
+  // RECOVERY pin, not a defect pin: it passes with the fix reverted, and it is
+  // here because nothing pinned the path the deploy depends on. mai carries
+  // three rows stuck `pending` from the TypeError (latest 2026-08-31 13:59:54
+  // UTC), and the question that decides whether the first post-fix lint works
+  // is whether a stranded row is reaped and re-lintable rather than answered
+  // off. `resetInterruptedSemanticLints` runs on every store OPEN, so the
+  // restart that carries a deploy is the reaper.
+  it("reaps the stranded row on the next store open and starts a fresh lint", async () => {
+    const start = vi.fn((params: { taskId?: string }) => ({
+      taskId: params.taskId!,
+      hiddenSessionKey: `agent:passthrough:prepared-task:${params.taskId!}`,
+    }));
+    const run = vi.fn(async () => ({ status: "complete" }));
+    const runtime = () => ({ preparedAgentTask: { start, run } });
+
+    const first = report(await lintTool(runtime).execute("lint", { path: flowPath }));
+    expect(first.result).toBe("PENDING");
+    expect(storedStatus()).toBe("pending");
+
+    // The gateway restarts. Dropping the connection makes the next read reopen
+    // the store, which is where the interrupted-lint repair runs.
+    closeDb();
+    expect(storedStatus()).toBe("incomplete");
+
+    // The next lint must dispatch NEW work rather than report the dead record.
+    const second = report(await lintTool(runtime).execute("lint", { path: flowPath }));
+    expect(second.result).toBe("PENDING");
+    expect(second.semanticLint.id).not.toBe(first.semanticLint.id);
+    expect(start).toHaveBeenCalledTimes(2);
+  });
+});
