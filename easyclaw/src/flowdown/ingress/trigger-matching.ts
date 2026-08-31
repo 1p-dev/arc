@@ -119,27 +119,42 @@ export function assertFlowTriggerActivationReady(params: {
     );
   }
   if (!flowTriggerRequiresStagedActivation(params.subscription)) return;
+
+  // #655. Staged activation readiness attests EXTERNAL admission: that a
+  // channel account will let the sender through, that a webhook route exists
+  // and authenticates. An internal event type -- `workspace.file_written`, a
+  // flow provider's own `zendesk.ticket.created` -- has no such admission to
+  // attest, and the ingress contract cannot even describe it (its parser admits
+  // channel and webhook only), so demanding a report here left the trigger
+  // permanently disabled with no valid input that could free it. What gates an
+  // internal trigger is its accepted build, and the source freshness the
+  // external arm demands applies just as much -- refused by its own name,
+  // because no readiness report is involved in this one.
+  if (flowTriggerDeclaresInternalEventIngress(params.subscription)) {
+    const freshness = activationBuildFreshness(build, params.subscription);
+    if (!freshness.ok) {
+      throw new Error(
+        "activation_build_stale: the accepted build does not match the trigger's current source and path. Recompile the flow (flow_build).",
+      );
+    }
+    return;
+  }
+
   if (typeof params.readinessReportId !== "string" || !params.readinessReportId.trim()) {
     throw new Error(
       "activation_readiness_required: external ingress stays disabled until flowdown_check_readiness phase=activation issues a ready report",
     );
   }
 
-  if (!build.sourceHash) {
+  const freshness = activationBuildFreshness(build, params.subscription);
+  if (!freshness.ok) {
     throw new Error(
-      "activation_readiness_stale: the external trigger has no current accepted build with an available artifact",
+      freshness.reason === "no_build_source_hash"
+        ? "activation_readiness_stale: the external trigger has no current accepted build with an available artifact"
+        : "activation_readiness_stale: the accepted build does not match the trigger's current source and path",
     );
   }
-  const currentSourceHash = computeFlowSourceHash(params.subscription.flowPath);
-  if (
-    !currentSourceHash ||
-    build.sourceHash !== currentSourceHash ||
-    !samePath(build.flowPath, params.subscription.flowPath)
-  ) {
-    throw new Error(
-      "activation_readiness_stale: the accepted build does not match the trigger's current source and path",
-    );
-  }
+  const currentSourceHash = freshness.sourceHash;
 
   let ingress: FlowdownIngressExpectation[];
   try {
@@ -177,6 +192,61 @@ function activationIngressMatchesSubscription(
   subscription: FlowTriggerSubscription,
 ): boolean {
   return flowTriggerSubscriptionCoveredByIngressContract(subscription, expectation);
+}
+
+/**
+ * Is the accepted build still the build for the source on disk?
+ *
+ * One owner for the question both activation arms ask, so they cannot drift;
+ * each keeps its own sentence, because "stale readiness report" and "stale
+ * build" are different things to tell an agent.
+ */
+function activationBuildFreshness(
+  build: { sourceHash: string | null; flowPath: string },
+  subscription: FlowTriggerSubscription,
+): { ok: true; sourceHash: string } | { ok: false; reason: "no_build_source_hash" | "source_moved" } {
+  if (!build.sourceHash) return { ok: false, reason: "no_build_source_hash" };
+  const currentSourceHash = computeFlowSourceHash(subscription.flowPath);
+  if (
+    !currentSourceHash ||
+    build.sourceHash !== currentSourceHash ||
+    !samePath(build.flowPath, subscription.flowPath)
+  ) {
+    return { ok: false, reason: "source_moved" };
+  }
+  return { ok: true, sourceHash: currentSourceHash };
+}
+
+/**
+ * Does this subscription's declaration name an INTERNAL event type -- one no
+ * channel adapter delivers and no webhook route receives, so there is no
+ * external admission for `flowdown_check_readiness` to attest?
+ *
+ * Positive and narrow on purpose (#655). It answers true only for a row that
+ * actually names an event type which is neither of the two the ingress contract
+ * can cover, and carries no channel or webhook marker anywhere. Everything else
+ * -- a prose-only row whose sentence describes an inbound email, a poller, an
+ * unrecognised shape -- stays on the external arm and keeps needing a report,
+ * because a row we cannot read is not a row we can call internal.
+ *
+ * What still gates an internal trigger is where it comes from: a flow provider
+ * must be approved and active before `emitProviderEvent` dispatches to it, and
+ * nothing else in the gateway publishes onto that path at all.
+ */
+export function flowTriggerDeclaresInternalEventIngress(
+  subscription: FlowTriggerSubscription,
+): boolean {
+  const declaration = isPlainObject(subscription.declaration) ? subscription.declaration : {};
+  const filter = isPlainObject(declaration.filter) ? declaration.filter : {};
+  const type = firstString(subscription.type, declaration.type)?.toLowerCase();
+  const kind = firstString(declaration.kind)?.toLowerCase();
+  if (type !== "event") return false;
+  if (kind === "webhook" || kind === "poller" || kind === "channel") return false;
+  const eventType = firstString(declaration.eventType)?.toLowerCase();
+  if (!eventType || eventType === "channel.message" || eventType === "webhook.fired") return false;
+  const ingressSource = firstString(declaration.source, filter.source)?.toLowerCase();
+  if (ingressSource === "channel" || ingressSource === "webhook") return false;
+  return !firstString(declaration.channel, filter.channel);
 }
 
 export function flowTriggerSubscriptionCoveredByIngressContract(

@@ -113,6 +113,12 @@ matching inbound, run the dispatcher debug:
   `[telegram] [main] starting provider` at boot, then absence of
   errors when the bot polls.
 
+### Internal event triggers
+
+An event row whose `eventType` is neither `channel.message` nor `webhook.fired` — a flow provider's own `zendesk.ticket.created`, an internal `workspace.file_written` — reaches flows through the provider runtime. `emitProviderEvent` dispatches it only from a provider that is approved and active, matching the row's `eventType`, `eventTypes` or its declaration tokens; nothing else in the gateway publishes onto that path. So provider approval is that trigger's admission gate, and a row nobody emits for simply never fires.
+
+These rows register `disabled` like every other compiled trigger, and `flow_triggers_set_state` arms them with no `readinessReportId` and no `ingress`: activation readiness attests channel-account admission and webhook routes, and an internal event has neither. What it does require is a live accepted build — `no_build`, `artifact_missing` and `activation_build_stale` name the three ways that fails, and a fresh `flow_build` clears all three.
+
 ### Conversation locks
 
 Locks are **opt-in**. A flow's artifact takes a conversation lock only
