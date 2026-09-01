@@ -25,6 +25,7 @@ export type {
   ConfigSourceIdentity,
   ConfigWriteLease,
   ConfigWriteOptions,
+  ReadConfigFileSnapshotForWriteOptions,
   ReadConfigFileSnapshotForWriteResult,
 } from "./io.js";
 export { migrateLegacyConfig } from "./legacy-migrate.js";

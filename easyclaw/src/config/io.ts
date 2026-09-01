@@ -221,6 +221,18 @@ export type ConfigWriteOptions = {
   writerLabel?: string;
 };
 
+export type ReadConfigFileSnapshotForWriteOptions = {
+  /**
+   * Carried straight into the returned `writeOptions`, so a caller that takes
+   * its baseline here names itself in the `Config overwrite:` and `agent-files:`
+   * lines without having to remember to merge a label in at the write. Every
+   * typed RPC write path was reading `writer=unlabelled` until this existed
+   * (#664), which is the same "a writer that cannot be named cannot be fixed"
+   * problem `writerLabel` was added for.
+   */
+  writerLabel?: string;
+};
+
 export type ReadConfigFileSnapshotForWriteResult = {
   snapshot: ConfigFileSnapshot;
   writeOptions: ConfigWriteOptions;
@@ -1788,7 +1800,9 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
     return result.snapshot;
   }
 
-  async function readConfigFileSnapshotForWrite(): Promise<ReadConfigFileSnapshotForWriteResult> {
+  async function readConfigFileSnapshotForWrite(
+    options: ReadConfigFileSnapshotForWriteOptions = {},
+  ): Promise<ReadConfigFileSnapshotForWriteResult> {
     // A write baseline must hash the exact bytes. The mtime+size cache is only
     // a performance cache and cannot detect same-size/same-mtime raw edits.
     const result = await readConfigFileSnapshotInternal({
@@ -1808,6 +1822,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
         envSnapshotForRestore: result.envSnapshotForRestore,
         expectedConfigPath: configPath,
         expectedConfigSource: result.sourceIdentity,
+        ...(options.writerLabel ? { writerLabel: options.writerLabel } : {}),
       },
     };
   }
@@ -3230,8 +3245,10 @@ export async function readGatewayBootConfigSnapshot(): Promise<ConfigFileSnapsho
   return await createConfigIO().readGatewayBootConfigSnapshot();
 }
 
-export async function readConfigFileSnapshotForWrite(): Promise<ReadConfigFileSnapshotForWriteResult> {
-  return await createConfigIO().readConfigFileSnapshotForWrite();
+export async function readConfigFileSnapshotForWrite(
+  options: ReadConfigFileSnapshotForWriteOptions = {},
+): Promise<ReadConfigFileSnapshotForWriteResult> {
+  return await createConfigIO().readConfigFileSnapshotForWrite(options);
 }
 
 export async function writeRawConfigStructuralTransaction<T>(params: {
