@@ -201,10 +201,44 @@ describe("ProviderUsageOrchestrator", () => {
     expect(secondSummary.providers[0]?.windows[0]?.usedPercent).toBe(25);
   });
 
-  it("does not let force bypass the provider floor", async () => {
+  // `force` used to mark the projection stale and nothing else, so the header's
+  // refresh button could only ever redraw the same numbers. It now clears the
+  // floors WE chose, because the operator pressing it is the one who carries
+  // the cost of asking. The three tests below fence what it must NOT clear.
+  it("lets the operator's manual refresh clear the floor we chose", async () => {
     const orchestrator = new ProviderUsageOrchestrator();
     const auth = anthropic("anthropic:one");
-    const read = vi.fn(async () => snapshot(auth, 25));
+    let percent = 25;
+    const read = vi.fn(async () => snapshot(auth, percent));
+    await orchestrator.load({ auths: [auth], now: start, read });
+    percent = 40;
+
+    const forced = await orchestrator.load({
+      auths: [auth],
+      now: start + minute,
+      force: true,
+      read,
+    });
+
+    // Four minutes inside the ten-minute cadence, and it still went and asked.
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(forced.providers[0]).toMatchObject({
+      stale: false,
+      lastSuccessAt: start + minute,
+      windows: [{ label: "Current", usedPercent: 40 }],
+    });
+  });
+
+  it("still leaves a provider that asked to be left alone alone", async () => {
+    const orchestrator = new ProviderUsageOrchestrator();
+    const auth = anthropic("anthropic:backoff");
+    const retryAt = start + 42 * minute;
+    const read = vi.fn(async () => ({
+      ...snapshot(auth, 0),
+      windows: [],
+      error: "slow down",
+      refreshIssue: { message: "slow down", observedAt: start, retryAt },
+    }));
     await orchestrator.load({ auths: [auth], now: start, read });
 
     const forced = await orchestrator.load({
@@ -214,12 +248,59 @@ describe("ProviderUsageOrchestrator", () => {
       read,
     });
 
+    // The operator can waive our caution. They cannot waive the provider's
+    // Retry-After on the provider's behalf -- that is how an account gets
+    // penalised for ignoring a limit it was told about.
     expect(read).toHaveBeenCalledTimes(1);
-    expect(forced.providers[0]).toMatchObject({
-      stale: true,
-      lastSuccessAt: start,
-      nextRefreshAt: start + 10 * minute,
+    expect(forced.providers[0]?.nextRefreshAt).toBe(retryAt);
+  });
+
+  it("rate-limits the override itself, so a held-down button is not a request loop", async () => {
+    const orchestrator = new ProviderUsageOrchestrator();
+    const auth = anthropic("anthropic:one");
+    const read = vi.fn(async () => snapshot(auth, 25));
+    await orchestrator.load({ auths: [auth], now: start, read });
+
+    await orchestrator.load({ auths: [auth], now: start + minute, force: true, read });
+    await orchestrator.load({ auths: [auth], now: start + minute + 5_000, force: true, read });
+    await orchestrator.load({ auths: [auth], now: start + minute + 20_000, force: true, read });
+
+    // Three presses in twenty seconds, one extra request.
+    expect(read).toHaveBeenCalledTimes(2);
+
+    const later = await orchestrator.load({
+      auths: [auth],
+      now: start + 2 * minute,
+      force: true,
+      read,
     });
+
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(later.providers[0]?.lastSuccessAt).toBe(start + 2 * minute);
+  });
+
+  it("keeps climbing the rate-limit ladder across a forced retry", async () => {
+    const orchestrator = new ProviderUsageOrchestrator();
+    const auth = anthropic("anthropic:limited");
+    const read = vi.fn(async () => ({
+      ...snapshot(auth, 0),
+      windows: [],
+      error: "HTTP 429: slow down",
+    }));
+    await orchestrator.load({ auths: [auth], now: start, read });
+
+    const forced = await orchestrator.load({
+      auths: [auth],
+      now: start + minute,
+      force: true,
+      read,
+    });
+
+    // Second failure, so 15m doubles to 30m from the forced attempt. Resetting
+    // the count on every press would pin an account being throttled at the
+    // bottom rung for as long as the operator kept pressing.
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(forced.providers[0]?.nextRefreshAt).toBe(start + minute + 30 * minute);
   });
 
   it("lets a replaced credential bypass the old credential's floor once", async () => {
@@ -260,15 +341,17 @@ describe("ProviderUsageOrchestrator", () => {
       windows: [{ usedPercent: 35 }],
     });
 
-    const forced = await orchestrator.load({
+    // Once, not a standing licence: an ordinary load a minute later is back
+    // under the new credential's own floor. (Probed without `force`, which is
+    // now a licence of its own -- see the manual-refresh tests above.)
+    const settled = await orchestrator.load({
       auths: [renewed],
       now: start + 2 * minute,
-      force: true,
       read,
     });
     expect(read).toHaveBeenCalledTimes(2);
-    expect(forced.providers[0]).toMatchObject({
-      stale: true,
+    expect(settled.providers[0]).toMatchObject({
+      stale: false,
       nextRefreshAt: start + 11 * minute,
     });
   });
@@ -310,7 +393,6 @@ describe("ProviderUsageOrchestrator", () => {
     const renamed = await orchestrator.load({
       auths: [{ ...auth, displayName: "New name" }],
       now: start + minute,
-      force: true,
       read,
     });
 

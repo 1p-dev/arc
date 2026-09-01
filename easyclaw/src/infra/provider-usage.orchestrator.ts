@@ -21,6 +21,15 @@ const MAX_BACKOFF_MS = 60 * MINUTE_MS;
  */
 const FIRST_READ_RETRY_DELAY_MS = 15_000;
 const FIRST_READ_FAST_RETRIES = 2;
+/**
+ * How often a manual refresh may clear the floors for one account.
+ *
+ * An operator asking for a reading now is a good reason to skip a ten-minute
+ * poll cadence. A button pressed six times in six seconds is not six good
+ * reasons, and without this the override is an unbounded request loop aimed at
+ * a provider that has usually just asked us to slow down.
+ */
+const MANUAL_OVERRIDE_MIN_INTERVAL_MS = 30_000;
 const DEFAULT_PROVIDER_CONCURRENCY = 2;
 const DEFAULT_USAGE_POLICY: ProviderUsagePolicy = {
   enabled: true,
@@ -135,6 +144,8 @@ type AccountState = {
   rateLimitFailures: number;
   /** Failed reads before this account ever produced one, capped by the fast-retry budget. */
   firstReadFailures: number;
+  /** When a manual refresh last cleared this account's floor, for rate-limiting the override itself. */
+  lastManualOverrideAt?: number;
   refreshIssue?: ProviderUsageRefreshIssue;
 };
 
@@ -354,6 +365,7 @@ export class ProviderUsageOrchestrator {
       }
       if (options.force) {
         state.invalidated = true;
+        this.applyManualOverride(state, options.now);
       }
       orderedStates.push(state);
 
@@ -396,6 +408,38 @@ export class ProviderUsageOrchestrator {
     return obsolete.then(async () => {
       await this.startRefresh(state, policy, now, read);
     });
+  }
+
+  /**
+   * A manual refresh clears the floors WE chose: the poll cadence, the minimum
+   * interval, our own exponential rate-limit backoff. The operator is standing
+   * in front of the panel asking for a reading now, and is the one who carries
+   * the cost of asking. `force` reaches here from nothing but that button.
+   *
+   * Two things it does not clear. A provider's own retryAt, read from its
+   * Retry-After: when a provider has said "come back at T", ignoring it is how
+   * an account gets penalised, and the operator cannot consent on the
+   * provider's behalf. (The first-read fast retry already follows this rule.)
+   * And its own repetition, hence the interval above.
+   *
+   * `rateLimitFailures` is deliberately left standing, so a forced attempt that
+   * fails again continues the escalation from where it was instead of dropping
+   * back to the bottom rung of the ladder every time the operator asks.
+   */
+  private applyManualOverride(state: AccountState, now: number): void {
+    // A request is already out. Asking again cannot make it arrive sooner, and
+    // clearing the floor here leaves it cleared for whoever loads next -- an
+    // ordinary poll would then fire immediately, which is the floor gone for a
+    // caller that never asked to skip it.
+    if (state.inFlight) {
+      return;
+    }
+    const last = state.lastManualOverrideAt;
+    if (last !== undefined && now - last < MANUAL_OVERRIDE_MIN_INTERVAL_MS) {
+      return;
+    }
+    state.lastManualOverrideAt = now;
+    state.nextRefreshAt = Math.max(now, state.refreshIssue?.retryAt ?? 0);
   }
 
   private startRefresh(

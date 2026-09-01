@@ -576,8 +576,11 @@ export const usageHandlers: GatewayRequestHandlers = {
       return;
     }
     // The central account orchestrator owns provider-specific request floors,
-    // backoff and concurrent-load dedup across every caller. `force` marks the
-    // projection stale, but never bypasses an upstream floor or active backoff.
+    // backoff and concurrent-load dedup across every caller. `force` is the
+    // operator pressing refresh in the header status panel, and nothing else in
+    // the product sends it: an automatic caller that wants fresher data waits
+    // for the floor like everything else. It clears the floors we chose, never
+    // a provider's own Retry-After, and at most once every 30s per account.
     const summary = await loadProviderUsageSummaryCached({
       force: (params as { force?: boolean } | undefined)?.force === true,
     });
