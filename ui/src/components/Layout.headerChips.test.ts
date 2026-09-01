@@ -19,6 +19,7 @@ import {
   headerChipAlertStateKey,
   headerChipHasAlert,
   resolveHeaderProviderAlert,
+  sortHeaderChipsByProviderOrder,
 } from "./Layout";
 import {
   firstDegradedProviderTabValue,
@@ -766,5 +767,70 @@ describe("header chips: the operator's own offs are decluttered", () => {
   it("leaves a provider with no operator disables alone", () => {
     const chips = chipsFor(accountsWith([["anthropic:default", { provider: "anthropic" }]]));
     expect(chips.filter((c) => c.family === "Claude")).toHaveLength(1);
+  });
+});
+
+/**
+ * The header's tabs were built in a fixed sequence while the Providers page
+ * sorts by the operator's saved `providerOrder`, so the two lists disagreed
+ * about which provider comes first -- including which one the fallback engine
+ * actually tries first.
+ */
+describe("header chips follow the operator's provider order", () => {
+  const chip = (family: string, provider?: string, profileId?: string) => ({
+    key: profileId ?? family,
+    family,
+    profileId,
+    provider: provider ? ({ provider, displayName: family, windows: [] }) : null,
+    percents: [],
+    max: 0,
+    tokenUsage: null,
+    account: null,
+  }) as unknown as Parameters<typeof sortHeaderChipsByProviderOrder>[0][number];
+
+  it("reorders to match, and sorts the unranked last", () => {
+    const chips = [
+      chip("Claude", "anthropic"),
+      chip("ChatGPT", "openai-codex"),
+      chip("Kimi API", "moonshot"),
+    ];
+
+    const sorted = sortHeaderChipsByProviderOrder(chips, ["moonshot", "openai-codex"]);
+
+    // moonshot and openai-codex are ranked; anthropic is not, so it follows
+    // them -- the same rule the Providers page applies to the same list.
+    expect(sorted.map((c) => c.family)).toEqual(["Kimi API", "ChatGPT", "Claude"]);
+  });
+
+  it("keeps several accounts of one provider in the order they were built", () => {
+    const chips = [
+      chip("ChatGPT", "openai-codex"),
+      chip("Claude", "anthropic", "anthropic:default"),
+      chip("Claude", "anthropic", "anthropic:work"),
+    ];
+
+    const sorted = sortHeaderChipsByProviderOrder(chips, ["anthropic", "openai-codex"]);
+
+    expect(sorted.map((c) => c.profileId ?? c.family)).toEqual([
+      "anthropic:default",
+      "anthropic:work",
+      "ChatGPT",
+    ]);
+  });
+
+  it("leaves the built-in sequence alone when no order is configured", () => {
+    const chips = [chip("Claude", "anthropic"), chip("ChatGPT", "openai-codex")];
+
+    // An older gateway, or a routing store that did not answer. Shuffling
+    // toward some default would be worse than doing nothing.
+    expect(sortHeaderChipsByProviderOrder(chips, [])).toBe(chips);
+  });
+
+  it("ranks the keyless indicators by their real provider ids", () => {
+    const chips = [chip("Claude", "anthropic"), chip("Ollama"), chip("Grok")];
+
+    const sorted = sortHeaderChipsByProviderOrder(chips, ["xai", "ollama", "anthropic"]);
+
+    expect(sorted.map((c) => c.family)).toEqual(["Grok", "Ollama", "Claude"]);
   });
 });

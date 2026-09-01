@@ -11,6 +11,7 @@ import {
   type ProviderAccountIssue,
 } from "@/gateway/providerUsage";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+import { useRoutingApi } from "@/gateway/routing";
 import { UsageBar } from "@/components/UsageBar";
 import { allAccountsOperatorDisabled } from "@/gateway/providerAccounts";
 import { toast } from "sonner";
@@ -709,6 +710,59 @@ export function buildHeaderChips(args: {
   ];
 }
 
+/**
+ * The provider id a chip belongs to, for ordering only.
+ *
+ * Deliberately separate from `providerStatusId`, which answers a different
+ * question (which vendor status page to link to) and would start offering one
+ * for Ollama if this were folded into it.
+ */
+export function headerChipProviderId(chip: HeaderChip): string | undefined {
+  const direct = chip.provider?.provider ?? chip.account?.provider;
+  if (direct) return direct.toLowerCase();
+  const ids = CHIP_PROVIDER_IDS[chip.family];
+  if (ids?.length) return ids[0];
+  if (chip.family === "Ollama") return "ollama";
+  if (chip.family === "Grok") return "xai";
+  return undefined;
+}
+
+/**
+ * Put the header's provider tabs in the operator's own order.
+ *
+ * The tabs were built in a hardcoded sequence (Claude, ChatGPT, Kimi, Ollama,
+ * Grok) while the Providers page sorts by `providerOrder` from the routing
+ * table -- the order the operator set by dragging the cards, and the order the
+ * fallback engine actually tries. So the two lists disagreed, and the header
+ * gave no clue which provider is first in line.
+ *
+ * Stable within a provider: several Claude accounts keep the order
+ * buildHeaderChips produced. Matching the Providers page's per-ACCOUNT
+ * ordering would need `accountOrder`, which onboard.status carries but
+ * ProviderAccountsMap does not currently keep.
+ *
+ * An empty or absent order (older gateway, routing store unavailable) leaves
+ * the built-in sequence alone rather than shuffling toward some default.
+ */
+export function sortHeaderChipsByProviderOrder(
+  chips: HeaderChip[],
+  providerOrder: readonly string[],
+): HeaderChip[] {
+  if (providerOrder.length === 0) return chips;
+  const rank = new Map(providerOrder.map((id, index) => [id.toLowerCase(), index]));
+  const rankOf = (chip: HeaderChip): number => {
+    const id = headerChipProviderId(chip);
+    const found = id === undefined ? undefined : rank.get(id);
+    // Anything the operator has not ranked sorts after everything they have,
+    // which is what the Providers page does with the same list.
+    return found ?? providerOrder.length;
+  };
+  return chips
+    .map((chip, index) => ({ chip, index }))
+    .sort((a, b) => rankOf(a.chip) - rankOf(b.chip) || a.index - b.index)
+    .map((entry) => entry.chip);
+}
+
 export type HeaderStatusTab = {
   value: string;
   label: string;
@@ -1168,6 +1222,7 @@ function ProviderStatusTab({
 
 function HeaderStatusIndicator() {
   const navigate = useNavigate();
+  const { status: gatewayStatus } = useGatewayStatus();
   const { data: providerData, refreshing: usageRefreshing } = useProviderUsage();
   const { data: accounts } = useProviderAccounts();
   const { data: cooldowns, refetch: refetchCooldowns } = useProviderCooldownState();
@@ -1183,7 +1238,25 @@ function HeaderStatusIndicator() {
   const [tabScroll, setTabScroll] = useState({ canScrollLeft: false, canScrollRight: false });
   const [hiddenTabValues, setHiddenTabValues] = useState<string[]>([]);
 
-  const chips = useMemo(
+  // The operator's provider order, the same list the Providers page sorts its
+  // cards by. Read when the panel opens as well as on connect, so a reorder
+  // made on that page is reflected the next time the panel is looked at
+  // instead of on the next reload.
+  const routingApi = useRoutingApi();
+  const [providerOrder, setProviderOrder] = useState<string[]>([]);
+  useEffect(() => {
+    if (gatewayStatus !== "connected") return;
+    let cancelled = false;
+    void routingApi.getTable().then(
+      (table) => {
+        if (!cancelled) setProviderOrder(table.providerOrder ?? []);
+      },
+      () => { /* routing store unavailable: keep the built-in order */ },
+    );
+    return () => { cancelled = true; };
+  }, [routingApi, gatewayStatus, open]);
+
+  const unorderedChips = useMemo(
     () =>
       buildHeaderChips({
         providers: providerData?.providers ?? [],
@@ -1201,6 +1274,10 @@ function HeaderStatusIndicator() {
       providerData?.updatedAt,
       usageRefreshing,
     ],
+  );
+  const chips = useMemo(
+    () => sortHeaderChipsByProviderOrder(unorderedChips, providerOrder),
+    [unorderedChips, providerOrder],
   );
   const tabs = useMemo(() => buildHeaderStatusTabs(chips), [chips]);
   // Polled here rather than inside the panel: the tab strip shows the live
