@@ -8,6 +8,14 @@ vi.mock("../config/config.js", async (importOriginal) => {
   return {
     ...actual,
     loadConfig: vi.fn(),
+    // Stubbed with the write, not left real: the real one reads the config file
+    // this process resolves to, and this is a unit suite with no fixture on
+    // disk. The write baseline is proven against real config I/O next door in
+    // `profiles-service.write-baseline.test.ts` (#664).
+    readConfigFileSnapshotForWrite: vi.fn(async () => ({
+      snapshot: null,
+      writeOptions: { expectedConfigSource: "test-baseline" },
+    })),
     writeConfigFile: vi.fn(async () => {}),
   };
 });
@@ -137,6 +145,8 @@ describe("BrowserProfilesService", () => {
           }),
         }),
       }),
+      // The write baseline the service now reads first (#664).
+      expect.objectContaining({ expectedConfigSource: "test-baseline" }),
     );
   });
 
@@ -172,6 +182,7 @@ describe("BrowserProfilesService", () => {
           }),
         }),
       }),
+      expect.objectContaining({ expectedConfigSource: "test-baseline" }),
     );
   });
 
