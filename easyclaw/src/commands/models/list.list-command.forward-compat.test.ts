@@ -16,10 +16,17 @@ const OPENAI_CODEX_MODEL = {
 // discovered-vs-catalog-only split, and a past id-rename sweep collapsed both
 // fixtures onto one id, silently deleting the split. Derive every reference
 // from the fixtures rather than repeating the literals.
-const OPENAI_CODEX_53_MODEL = {
+//
+// It must also be an id the WITHDRAWAL list does not match (removed-models.ts).
+// This was gpt-5.3-codex, which OpenAI withdrew (b58ce7480): every row in these
+// fixtures was then suppressed, the table was never printed, and both tests
+// failed inside the shared runAllOpenAiCodexCommand helper rather than on
+// anything they meant to assert. gpt-5.4 above survives only because the
+// patterns require a "-codex" suffix.
+const OPENAI_CODEX_DISCOVERED_MODEL = {
   ...OPENAI_CODEX_MODEL,
-  id: "gpt-5.3-codex",
-  name: "GPT-5.3 Codex",
+  id: "gpt-5.6-sol",
+  name: "GPT-5.6 Sol",
 };
 
 const mocks = vi.hoisted(() => {
@@ -100,13 +107,13 @@ function lastPrintedRows<T>() {
   return (mocks.printModelTable.mock.calls.at(-1)?.[0] ?? []) as T[];
 }
 
-function mockDiscoveredCodex53Registry() {
+function mockDiscoveredCodexRegistry() {
   mocks.resolveConfiguredEntries.mockReturnValueOnce({ entries: [] });
   mocks.loadModelRegistry.mockResolvedValueOnce({
-    models: [{ ...OPENAI_CODEX_53_MODEL }],
-    availableKeys: new Set([`openai-codex/${OPENAI_CODEX_53_MODEL.id}`]),
+    models: [{ ...OPENAI_CODEX_DISCOVERED_MODEL }],
+    availableKeys: new Set([`openai-codex/${OPENAI_CODEX_DISCOVERED_MODEL.id}`]),
     registry: {
-      getAll: () => [{ ...OPENAI_CODEX_53_MODEL }],
+      getAll: () => [{ ...OPENAI_CODEX_DISCOVERED_MODEL }],
     },
   });
 }
@@ -282,12 +289,12 @@ describe("modelsListCommand forward-compat", () => {
 
   describe("--all catalog supplementation", () => {
     it("includes synthetic codex gpt-5.4 in --all output when catalog supports it", async () => {
-      mockDiscoveredCodex53Registry();
+      mockDiscoveredCodexRegistry();
       mocks.loadModelCatalog.mockResolvedValueOnce([
         {
           provider: "openai-codex",
-          id: OPENAI_CODEX_53_MODEL.id,
-          name: OPENAI_CODEX_53_MODEL.name,
+          id: OPENAI_CODEX_DISCOVERED_MODEL.id,
+          name: OPENAI_CODEX_DISCOVERED_MODEL.name,
           input: ["text"],
           contextWindow: 272000,
         },
@@ -309,8 +316,8 @@ describe("modelsListCommand forward-compat", () => {
           if (provider !== "openai-codex") {
             return undefined;
           }
-          if (modelId === OPENAI_CODEX_53_MODEL.id) {
-            return { ...OPENAI_CODEX_53_MODEL };
+          if (modelId === OPENAI_CODEX_DISCOVERED_MODEL.id) {
+            return { ...OPENAI_CODEX_DISCOVERED_MODEL };
           }
           if (modelId === OPENAI_CODEX_MODEL.id) {
             return { ...OPENAI_CODEX_MODEL };
@@ -321,7 +328,7 @@ describe("modelsListCommand forward-compat", () => {
       await runAllOpenAiCodexCommand();
       expect(lastPrintedRows<{ key: string; available: boolean }>()).toEqual([
         expect.objectContaining({
-          key: `openai-codex/${OPENAI_CODEX_53_MODEL.id}`,
+          key: `openai-codex/${OPENAI_CODEX_DISCOVERED_MODEL.id}`,
         }),
         expect.objectContaining({
           key: `openai-codex/${OPENAI_CODEX_MODEL.id}`,
@@ -331,12 +338,12 @@ describe("modelsListCommand forward-compat", () => {
     });
 
     it("keeps discovered rows in --all output when catalog lookup is empty", async () => {
-      mockDiscoveredCodex53Registry();
+      mockDiscoveredCodexRegistry();
       mocks.loadModelCatalog.mockResolvedValueOnce([]);
       await runAllOpenAiCodexCommand();
       expect(lastPrintedRows<{ key: string }>()).toEqual([
         expect.objectContaining({
-          key: `openai-codex/${OPENAI_CODEX_53_MODEL.id}`,
+          key: `openai-codex/${OPENAI_CODEX_DISCOVERED_MODEL.id}`,
         }),
       ]);
     });
@@ -367,15 +374,15 @@ describe("modelsListCommand forward-compat", () => {
             maxTokens: 32000,
             cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
           },
-          { ...OPENAI_CODEX_53_MODEL },
+          { ...OPENAI_CODEX_DISCOVERED_MODEL },
         ],
         availableKeys: new Set([
           "openai/gpt-5.3-codex-spark",
           "azure-openai-responses/gpt-5.3-codex-spark",
-          `openai-codex/${OPENAI_CODEX_53_MODEL.id}`,
+          `openai-codex/${OPENAI_CODEX_DISCOVERED_MODEL.id}`,
         ]),
         registry: {
-          getAll: () => [{ ...OPENAI_CODEX_53_MODEL }],
+          getAll: () => [{ ...OPENAI_CODEX_DISCOVERED_MODEL }],
         },
       });
       mocks.loadModelCatalog.mockResolvedValueOnce([]);
@@ -386,7 +393,7 @@ describe("modelsListCommand forward-compat", () => {
       expect(mocks.printModelTable).toHaveBeenCalled();
       expect(lastPrintedRows<{ key: string }>()).toEqual([
         expect.objectContaining({
-          key: `openai-codex/${OPENAI_CODEX_53_MODEL.id}`,
+          key: `openai-codex/${OPENAI_CODEX_DISCOVERED_MODEL.id}`,
         }),
       ]);
     });
