@@ -551,8 +551,6 @@ export type HeaderChip = {
   max: number;
   tokenUsage: SessionTokenUsage | null;
   account: ProviderAccount | null;
-  usageUpdatedAt?: number;
-  usageRefreshing?: boolean;
 };
 
 /**
@@ -575,13 +573,11 @@ export function buildHeaderChips(args: {
   accounts: ProviderAccountsMap | null;
   ollamaTokens: SessionTokenUsage | null;
   grokTokens: SessionTokenUsage | null;
-  updatedAt?: number;
-  refreshing?: boolean;
   /** Injectable clock: a timed operator disable expires by derivation, so the
    *  filter below needs a "now" the tests can pin. */
   now?: number;
 }): HeaderChip[] {
-  const { providers, accounts, ollamaTokens, grokTokens, updatedAt, refreshing } = args;
+  const { providers, accounts, ollamaTokens, grokTokens } = args;
   const now = args.now ?? Date.now();
 
   const familyChips = (family: "Claude" | "ChatGPT"): HeaderChip[] => {
@@ -604,8 +600,6 @@ export function buildHeaderChips(args: {
         max: percents.length > 0 ? Math.max(...percents) : 0,
         tokenUsage: null,
         account,
-        usageUpdatedAt: updatedAt,
-        usageRefreshing: refreshing,
       };
     };
 
@@ -675,8 +669,6 @@ export function buildHeaderChips(args: {
         max: percents.length > 0 ? Math.max(...percents) : 0,
         tokenUsage: null,
         account: null,
-        usageUpdatedAt: updatedAt,
-        usageRefreshing: refreshing,
       },
     ];
   };
@@ -1271,17 +1263,8 @@ function HeaderStatusIndicator() {
         accounts: accounts ?? null,
         ollamaTokens,
         grokTokens,
-        updatedAt: providerData?.updatedAt,
-        refreshing: usageRefreshing,
       }),
-    [
-      accounts,
-      grokTokens,
-      ollamaTokens,
-      providerData?.providers,
-      providerData?.updatedAt,
-      usageRefreshing,
-    ],
+    [accounts, grokTokens, ollamaTokens, providerData?.providers],
   );
   const chips = useMemo(
     () => sortHeaderChipsByProviderOrder(unorderedChips, providerOrder, accounts?.accountOrder),
@@ -1446,12 +1429,10 @@ function HeaderStatusIndicator() {
     refreshLocalProviderStatus();
   }, [refetchProviderUsage, refreshLocalProviderStatus]);
   const activeChip = tabs.find((tab) => tab.value === activeTab)?.chip ?? null;
-  const panelFreshness = headerStatusFreshness(
-    activeChip,
-    providerData?.updatedAt,
-    usageRefreshing,
-    nowTick,
-  );
+  const panelFreshness = headerStatusFreshness(activeChip, providerData?.updatedAt, nowTick);
+  // Spin for the gateway's own in-flight read as well as ours, so the icon
+  // tells the truth whoever asked.
+  const refreshInFlight = usageRefreshing || Boolean(activeChip?.provider?.refreshing);
   const handleOpenChange = useCallback((nextOpen: boolean) => {
     setOpen(nextOpen);
     if (!nextOpen) return;
@@ -1723,19 +1704,17 @@ function HeaderStatusIndicator() {
             <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border px-3 py-1.5">
               <div className="flex min-w-0 items-center gap-1">
                 {panelFreshness ? (
-                  <span className="truncate text-[10px] text-muted-foreground/70">
-                    {panelFreshness}
-                  </span>
+                  <span className="truncate text-xs text-muted-foreground">{panelFreshness}</span>
                 ) : null}
                 <button
                   type="button"
                   onClick={refreshProviderPanel}
-                  disabled={usageRefreshing}
-                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+                  aria-busy={refreshInFlight}
+                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                   aria-label="Refresh provider status"
                   title="Refresh now"
                 >
-                  <RefreshCw className={`h-3.5 w-3.5 ${usageRefreshing ? "animate-spin" : ""}`} />
+                  <RefreshCw className={`h-4 w-4 ${refreshInFlight ? "animate-spin" : ""}`} />
                 </button>
               </div>
               <button
@@ -1744,7 +1723,7 @@ function HeaderStatusIndicator() {
                   setOpen(false);
                   navigate("/admin/providers");
                 }}
-                className="shrink-0 rounded-md px-2 py-1 text-xs font-medium text-primary transition-colors hover:bg-accent"
+                className="shrink-0 rounded-md px-2 py-1 text-sm font-medium text-primary transition-colors hover:bg-accent"
               >
                 Manage providers →
               </button>
@@ -1780,26 +1759,28 @@ function HeaderStatusIndicator() {
  * meter actually needs. Indicators with no usage snapshot of their own (Ollama,
  * Grok, background services) fall back to when the usage sweep last ran, which
  * is the only reading that exists for them.
+ *
+ * Deliberately blind to whether a refresh is in flight. Letting it through
+ * swapped the label to "... · refreshing" and back inside a few hundred
+ * milliseconds, and since the string changes width the whole row twitched --
+ * an operator pressing refresh read it as a blink. The spinning icon beside it
+ * already says a request is out, and it says so without moving anything.
  */
 export function headerStatusFreshness(
   chip: HeaderChip | null,
   fallbackUpdatedAt: number | undefined,
-  refreshing: boolean,
   now: number,
 ): string | null {
-  const updatedAt = chip?.usageUpdatedAt ?? fallbackUpdatedAt;
-  const inFlight = chip?.usageRefreshing ?? refreshing;
   const provider = chip?.provider;
   if (provider) {
     return formatProviderUsageFreshness(
-      inFlight && !provider.refreshing ? { ...provider, refreshing: true } : provider,
-      updatedAt,
+      provider.refreshing ? { ...provider, refreshing: false } : provider,
+      fallbackUpdatedAt,
       now,
     );
   }
-  if (inFlight) return "Refreshing";
-  return updatedAt !== undefined && Number.isFinite(updatedAt)
-    ? `Updated ${formatDurationSpan(now - updatedAt, "elapsed")} ago`
+  return fallbackUpdatedAt !== undefined && Number.isFinite(fallbackUpdatedAt)
+    ? `Updated ${formatDurationSpan(now - fallbackUpdatedAt, "elapsed")} ago`
     : null;
 }
 
@@ -1820,6 +1801,22 @@ function ProviderUsagePanel({ provider }: { provider: ProviderUsageSnapshot }) {
             provider.refreshIssue?.message ??
             legacyError ??
             "Usage information is temporarily unavailable."}
+        </p>
+      </div>
+    );
+  }
+
+  // Never render an empty box. With no windows and no balance there is nothing
+  // else in this tab, and the freshness line that used to fill that gap now
+  // reads once in the panel footer.
+  if (provider.windows.length === 0 && !provider.balance) {
+    const everRead = provider.lastSuccessAt !== undefined || provider.observedAt !== undefined;
+    return (
+      <div className="px-3 py-3">
+        <p className="text-xs text-muted-foreground">
+          {everRead
+            ? "No usage limits reported for this account."
+            : "Waiting for the first usage reading."}
         </p>
       </div>
     );

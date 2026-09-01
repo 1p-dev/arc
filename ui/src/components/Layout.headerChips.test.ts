@@ -946,7 +946,7 @@ describe("status panel freshness line", () => {
       },
     });
 
-    expect(headerStatusFreshness(chip, now - 60_000, false, now)).toBe("Updated 5m ago");
+    expect(headerStatusFreshness(chip, now - 60_000, now)).toBe("Updated 5m ago");
   });
 
   it("keeps the retry schedule, which is the part worth reading on a stale meter", () => {
@@ -961,9 +961,7 @@ describe("status panel freshness line", () => {
       },
     });
 
-    expect(headerStatusFreshness(chip, undefined, false, now)).toBe(
-      "Updated 5m ago · retrying in 2m",
-    );
+    expect(headerStatusFreshness(chip, undefined, now)).toBe("Updated 5m ago · retrying in 2m");
   });
 
   it("falls back to the sweep time for an indicator with no snapshot of its own", () => {
@@ -971,19 +969,32 @@ describe("status panel freshness line", () => {
     // when the sweep ran is the only freshness they have.
     const chip = chipWith({ key: "Ollama", family: "Ollama", profileId: undefined });
 
-    expect(headerStatusFreshness(chip, now - 3 * 60_000, false, now)).toBe("Updated 3m ago");
+    expect(headerStatusFreshness(chip, now - 3 * 60_000, now)).toBe("Updated 3m ago");
   });
 
-  it("says so while a refresh is in flight", () => {
-    const chip = chipWith({ key: "Ollama", family: "Ollama", profileId: undefined });
+  it("holds still while a refresh is in flight, rather than blinking", () => {
+    // Pressing refresh used to swap this to "... · refreshing" and back within a
+    // few hundred ms. The string changes width, so the row twitched. The
+    // spinning icon says a request is out without moving anything.
+    const settled = {
+      provider: "anthropic",
+      displayName: "Claude",
+      windows: [],
+      lastSuccessAt: now - 5 * 60_000,
+    };
+    const chip = chipWith({ provider: settled });
+    const refreshingChip = chipWith({ provider: { ...settled, refreshing: true } });
 
-    expect(headerStatusFreshness(chip, now - 3 * 60_000, true, now)).toBe("Refreshing");
+    expect(headerStatusFreshness(refreshingChip, undefined, now)).toBe(
+      headerStatusFreshness(chip, undefined, now),
+    );
+    expect(headerStatusFreshness(refreshingChip, undefined, now)).toBe("Updated 5m ago");
   });
 
   it("stays silent rather than inventing a time before the first reading", () => {
     // The background services tab has no chip at all, and a panel opened before
     // the first sweep has no time to show. Neither should read as an age.
-    expect(headerStatusFreshness(null, undefined, false, now)).toBeNull();
-    expect(headerStatusFreshness(chipWith({}), undefined, false, now)).toBeNull();
+    expect(headerStatusFreshness(null, undefined, now)).toBeNull();
+    expect(headerStatusFreshness(chipWith({}), undefined, now)).toBeNull();
   });
 });
