@@ -49,6 +49,7 @@ import {
   validateAgentsUpdateParams,
 } from "../protocol/index.js";
 import { listAgentsForGateway } from "../session-utils.js";
+import { CONFIG_WRITE_CONFLICT_MESSAGE } from "./config-write-conflict.js";
 import type { GatewayRequestHandlers, RespondFn } from "./types.js";
 
 const BOOTSTRAP_FILE_NAMES = [
@@ -60,13 +61,10 @@ const BOOTSTRAP_FILE_NAMES = [
 const BOOTSTRAP_FILE_NAMES_POST_ONBOARDING = BOOTSTRAP_FILE_NAMES.filter(
   (name) => name !== DEFAULT_BOOTSTRAP_FILENAME,
 );
-// Said only when the retry below has ALSO lost. "Reload the agent list and
-// retry" was the old wording and it prescribed a remedy that cannot work for a
-// caller whose baseline is already fresh (#572): such a caller is not stale, it
-// is overtaken, so re-reading changes nothing. What is true is that something
-// else is writing config right now.
-const CONFIG_WRITE_CONFLICT_MESSAGE =
-  "another process was writing the config at the same time; nothing was changed -- try again shortly";
+// `CONFIG_WRITE_CONFLICT_MESSAGE` is said only when the retry below has ALSO
+// lost. It moved to its own module when `skills.update` joined the handlers
+// that say it (#664); the reasoning for the wording is there.
+//
 // What these writers call themselves in the `Config overwrite:` and
 // `agent-files:` journal lines. Typed RPC paths read `writer=unlabelled` until
 // #664 because the baseline read carried no label, so an unexpected agent-file

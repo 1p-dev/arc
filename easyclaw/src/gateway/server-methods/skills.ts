@@ -10,7 +10,12 @@ import { buildWorkspaceSkillStatus } from "../../agents/skills-status.js";
 import { loadWorkspaceSkillEntries, type SkillEntry } from "../../agents/skills.js";
 import { listAgentWorkspaceDirs } from "../../agents/workspace-dirs.js";
 import type { OpenClawConfig } from "../../config/config.js";
-import { loadConfig, writeConfigFile } from "../../config/config.js";
+import {
+  isConfigWriteConflictError,
+  loadConfig,
+  readConfigFileSnapshotForWrite,
+  writeConfigFile,
+} from "../../config/config.js";
 import { getRemoteSkillEligibility } from "../../infra/skills-remote.js";
 import { resolveProjectSkillLibraryRoot } from "../../projects/skills-store.js";
 import { getProject } from "../../projects/store.js";
@@ -26,7 +31,14 @@ import {
   validateSkillsStatusParams,
   validateSkillsUpdateParams,
 } from "../protocol/index.js";
+import { CONFIG_WRITE_CONFLICT_MESSAGE } from "./config-write-conflict.js";
 import type { GatewayRequestHandlers } from "./types.js";
+
+// What this writer calls itself in the `Config overwrite:` journal line. Typed
+// RPC paths read `writer=unlabelled` until #664, so an unexpected config change
+// could be attributed only by log adjacency -- which has now named the wrong
+// code three times.
+const SKILLS_UPDATE_WRITER_LABEL = "gateway/skills.update";
 
 export function formatSkillStatusEntryForWire(
   entry: ReturnType<typeof buildWorkspaceSkillStatus>["skills"][number],
@@ -284,6 +296,21 @@ export const skillsHandlers: GatewayRequestHandlers = {
       apiKey?: string;
       env?: Record<string, string>;
     };
+    // On a gateway `loadConfig()` returns the runtime snapshot, which is rebuilt
+    // during boot and carries no read provenance -- so spreading it into a
+    // candidate preserves nothing, and `writeConfigFile` refuses the result with
+    // a concurrency message no concurrent writer earned (#664). Take the
+    // baseline from the file itself, exactly as `agents.*` do.
+    //
+    // BEFORE the `loadConfig()` the candidate is built from, never after. A
+    // baseline read afterwards would name a file state newer than the config the
+    // candidate was derived from, so an edit that landed in between would be
+    // overwritten by a write that believes it is current -- the
+    // compare-and-swap turned off rather than satisfied. Taken first it can only
+    // ever refuse too eagerly.
+    const { writeOptions } = await readConfigFileSnapshotForWrite({
+      writerLabel: SKILLS_UPDATE_WRITER_LABEL,
+    });
     const cfg = loadConfig();
     const skills = cfg.skills ? { ...cfg.skills } : {};
     const entries = skills.entries ? { ...skills.entries } : {};
@@ -321,7 +348,23 @@ export const skillsHandlers: GatewayRequestHandlers = {
       ...cfg,
       skills,
     };
-    await writeConfigFile(nextConfig);
+    try {
+      await writeConfigFile(nextConfig, writeOptions);
+    } catch (error) {
+      // Before #664 there was no catch at all here, so a lost compare-and-swap
+      // left the handler as a rejected promise rather than a typed error naming
+      // a remedy. Only the conflict is absorbed; every other failure still
+      // escapes exactly as it did.
+      if (!isConfigWriteConflictError(error)) {
+        throw error;
+      }
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, CONFIG_WRITE_CONFLICT_MESSAGE),
+      );
+      return;
+    }
     respond(true, { ok: true, skillKey: p.skillKey, config: current }, undefined);
   },
 };
