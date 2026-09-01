@@ -8,14 +8,15 @@
  *                      file, per-agent registration and session stores, the
  *                      databases. `/data/state` on a k8s tenant, the config
  *                      home on mai.
- *   the CONFIG HOME -- an existing `~/.openclaw` first; `~/.easy` only when
- *                      it ALONE exists; `~/.openclaw` again when neither does
- *                      (`config-path.ts`'s resolvePreferredConfigHome,
- *                      verified live: both present -> `.openclaw`). Under the
- *                      effective home (`EASY_HOME`, or `OPENCLAW_HOME`, else
- *                      HOME). The intentionally HOME-managed trees:
- *                      workspaces, synced and custom skills, skill-data,
- *                      agent templates, extensions, the canonical auth store.
+ *   the CONFIG HOME -- an existing `~/.openclaw` first; else `~/.easy` (the
+ *                      fresh-install default since the amended 1.1 ruling;
+ *                      both present -> `.openclaw`, and a migrated install's
+ *                      `~/.easy` is a symlink AT the real `~/.openclaw`, so
+ *                      either answer reaches one tree). Under the effective
+ *                      home (`EASY_HOME`, or `OPENCLAW_HOME`, else HOME). The
+ *                      intentionally HOME-managed trees: workspaces, synced
+ *                      and custom skills, skill-data, agent templates,
+ *                      extensions, the canonical auth store.
  *
  * Both names work everywhere and mean the same thing (R1 stage 1): the Easy
  * spelling is preferred, the old one accepted, and nothing here creates a tree
@@ -86,11 +87,10 @@ export function resolveEasyConfigPath(env: Env = process.env): string {
 
 /**
  * The config home under the effective home (`EASY_HOME`, else `OPENCLAW_HOME`,
- * else HOME, else the OS home): an existing `~/.openclaw` first, `~/.easy`
- * only when it alone exists, `~/.openclaw` again when neither does
- * (`config-path.ts`'s resolvePreferredConfigHome). NOT the state dir: on a
- * k8s tenant the two diverge, and mixing them up stays invisible until it
- * reaches one.
+ * else HOME, else the OS home): an existing `~/.openclaw` first, else
+ * `~/.easy` (the fresh-install default; `config-path.ts`'s
+ * resolvePreferredConfigHome). NOT the state dir: on a k8s tenant the two
+ * diverge, and mixing them up stays invisible until it reaches one.
  */
 export function resolveEasyConfigHome(
   env: Env = process.env,

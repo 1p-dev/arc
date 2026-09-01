@@ -70,13 +70,15 @@ describe("canon config-path: pre-canon behaviour pinned", () => {
     expect(resolveStateDir(env)).toBe(path.resolve(home, "state"));
   });
 
-  it("state dir: prefers existing ~/.openclaw, falls back to an existing legacy dir, else the new default", () => {
+  it("state dir: prefers existing ~/.openclaw, falls back to an existing legacy dir, else the Easy default", () => {
     const home = makeTempHome();
     const env = envWithHome(home);
     const newDir = path.join(home, NEW_STATE_DIRNAME);
     const legacyDir = path.join(home, LEGACY_STATE_DIRNAMES[0]);
 
-    expect(resolveStateDir(env)).toBe(newDir);
+    // Nothing exists: the fresh-install default is ~/.easy (amended 1.1
+    // ruling; a fresh install never learns the old name).
+    expect(resolveStateDir(env)).toBe(path.join(home, ".easy"));
 
     fs.mkdirSync(legacyDir, { recursive: true });
     expect(resolveStateDir(env)).toBe(legacyDir);
@@ -91,11 +93,19 @@ describe("canon config-path: pre-canon behaviour pinned", () => {
     expect(resolveCanonicalConfigPath(env)).toBe(path.resolve(home, "cfg", "openclaw.json5"));
   });
 
-  it("canonical config path defaults to <stateDir>/openclaw.json", () => {
+  it("canonical config path: openclaw.json where it exists, easy.json for a first write", () => {
     const home = makeTempHome();
-    const env = envWithHome(home, { OPENCLAW_STATE_DIR: path.join(home, "state") });
+    const stateDir = path.join(home, "state");
+    const env = envWithHome(home, { OPENCLAW_STATE_DIR: stateDir });
+    // Empty state dir: a first write creates the Easy name (amended 1.1).
+    fs.mkdirSync(stateDir, { recursive: true });
     expect(resolveCanonicalConfigPath(env)).toBe(
-      path.join(path.resolve(home, "state"), CONFIG_FILENAME),
+      path.join(path.resolve(stateDir), "easy.json"),
+    );
+    // An existing old-named config still wins, untouched.
+    fs.writeFileSync(path.join(stateDir, CONFIG_FILENAME), "{}\n", "utf-8");
+    expect(resolveCanonicalConfigPath(env)).toBe(
+      path.join(path.resolve(stateDir), CONFIG_FILENAME),
     );
   });
 

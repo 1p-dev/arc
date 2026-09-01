@@ -35,23 +35,27 @@ export const CONFIG_FILENAME = "openclaw.json";
 export const LEGACY_CONFIG_FILENAMES = ["clawdbot.json", "moldbot.json"] as const;
 
 /**
- * The Easy spellings, answered ONLY when no older name is present (R1 stage 1).
+ * The Easy spellings (R1 stage 1; fresh-default flip per the amended 1.1
+ * ruling, 2026-09-01).
  *
- * Nothing here creates either one, and neither is the default. The order is
- * old-name-first on purpose, and it is a safety rule, not a taste: existence is
- * all this stage has to go on, and on a tenant the config home is a PVC mount
- * under a HOME whose other entries are ephemeral. A stray `mkdir ~/.easy` by a
- * shell user or by the customer's own agent would otherwise move the
- * workspaces, the skill trees and the canonical auth store onto the layer that
- * disappears at restart, and an empty `easy.json` dropped beside the real
- * config would become the live config. An old name present therefore always
- * wins; the Easy name answers only where the old one is genuinely absent,
- * which is a fresh install.
+ * The order stays old-name-first on purpose, and it is a safety rule, not a
+ * taste: on a tenant the config home is a PVC mount under a HOME whose other
+ * entries are ephemeral, so an old name present ALWAYS wins -- a stray
+ * `mkdir ~/.easy` by a shell user or the customer's own agent must not move
+ * the workspaces, the skill trees and the canonical auth store onto the layer
+ * that disappears at restart, and an empty `easy.json` dropped beside the
+ * real config must not become the live config.
  *
- * The one-time move onto these names is stage 3: marker-gated, in the gateway
- * process, inside a rollback window. A marker is what turns "this directory
- * exists" into "this install was moved", and until one exists the conservative
- * order above is the whole guard.
+ * What the amended ruling changed is the two ends of the ladder, not its
+ * order: a FRESH install (nothing at any name) is born on the Easy names,
+ * and an EXISTING install is NEVER moved -- external systems hold absolute
+ * paths into its tree (Fold binds, rclone sync, inotify watchers, tenant
+ * skills), so the first-boot migration (`migrations/easy-name-aliases.ts`)
+ * only adds `~/.easy` and `easy.json` as symlinks BESIDE the real old-named
+ * entries, which this resolver answers exactly as before. On k8s the fresh
+ * branch is unreachable (the PVC mountpoint exists by definition) and the
+ * migration refuses by hard guard: tenants converge through chart and env
+ * updates, on infra's schedule.
  */
 export const EASY_STATE_DIRNAME = ".easy";
 export const EASY_CONFIG_FILENAME = "easy.json";
@@ -86,12 +90,21 @@ function existsQuietly(candidate: string): boolean {
 }
 
 /**
- * The home-relative config home: `~/.openclaw` whenever it exists, `~/.easy`
- * only when it does not, and `~/.openclaw` when neither does. Creates nothing.
+ * The home-relative config home: `~/.openclaw` whenever it exists, else
+ * `~/.easy`. Creates nothing.
+ *
+ * An EXISTING old-named install always wins (and, per the amended 1.1 ruling,
+ * is never moved -- the first-boot migration only adds `~/.easy` as a symlink
+ * beside it, which this resolver never needs to inspect: the real directory
+ * it answers is the same tree the link reaches). The neither-exists fallback
+ * is `~/.easy` since the same ruling: a FRESH install is born on the Easy
+ * name and never learns the old one. On a k8s tenant the fresh branch is
+ * unreachable -- the PVC mountpoint at `~/.openclaw` exists by definition of
+ * being mounted, so a tenant keeps resolving the chart-owned old name.
  *
  * `resolveNewStateDir` stays the CANONICAL `~/.openclaw` on purpose: it is the
- * destination `infra/state-migrations.ts` moves a legacy tree to, and moving
- * onto the Easy name is stage 3's decision, not a side effect of this one.
+ * destination `infra/state-migrations.ts` moves a legacy tree to, and such a
+ * tree is an existing install, which keeps its old name.
  */
 export function resolvePreferredConfigHome(
   homedir: () => string = resolveDefaultHomeDir,
@@ -104,15 +117,16 @@ export function resolvePreferredConfigHome(
   if (existsQuietly(newDir)) {
     return newDir;
   }
-  const easyDir = easyStateDir(homedir);
-  return existsQuietly(easyDir) ? easyDir : newDir;
+  return easyStateDir(homedir);
 }
 
 /**
- * The config filename inside `dir`: `easy.json` only when NO older name is
- * present there, else `openclaw.json`. Creates nothing; a directory with none
- * of them answers `openclaw.json`, so a first write still creates the name
- * every install already has.
+ * The config filename inside `dir`: `openclaw.json` whenever an older name is
+ * present there, else `easy.json`. Creates nothing. An existing old-named
+ * config always wins (and is never renamed -- the migration only links
+ * `easy.json` at it); the none-present fallback is `easy.json` since the
+ * amended 1.1 ruling, so a FIRST write creates the Easy name and a fresh
+ * install never learns the old one.
  */
 export function resolveConfigFilenameIn(
   dir: string,
@@ -127,7 +141,7 @@ export function resolveConfigFilenameIn(
   if (olderPresent) {
     return CONFIG_FILENAME;
   }
-  return existsQuietly(path.join(dir, EASY_CONFIG_FILENAME)) ? EASY_CONFIG_FILENAME : CONFIG_FILENAME;
+  return EASY_CONFIG_FILENAME;
 }
 
 /** Config filenames in preference order for one directory: current, legacy, Easy. */
@@ -151,7 +165,9 @@ export function resolveNewStateDir(homedir: () => string = resolveDefaultHomeDir
  * State directory for mutable data (sessions, logs, caches).
  * Can be overridden via EASY_STATE_DIR, or OPENCLAW_STATE_DIR.
  * Default: an existing ~/.openclaw, else an existing legacy dir, else an
- * existing ~/.easy, else ~/.openclaw.
+ * existing ~/.easy, else ~/.easy (the fresh-install default since the amended
+ * 1.1 ruling: an existing old-named tree always wins and is never moved; a
+ * fresh install is born on the Easy name).
  */
 export function resolveStateDir(
   env: NodeJS.ProcessEnv = process.env,
@@ -166,12 +182,9 @@ export function resolveStateDir(
   if (env.OPENCLAW_TEST_FAST === "1") {
     return newDir;
   }
-  const candidates = [
-    newDir,
-    ...legacyStateDirs(effectiveHomedir),
-    easyStateDir(effectiveHomedir),
-  ];
-  return candidates.find(existsQuietly) ?? newDir;
+  const easyDir = easyStateDir(effectiveHomedir);
+  const candidates = [newDir, ...legacyStateDirs(effectiveHomedir), easyDir];
+  return candidates.find(existsQuietly) ?? easyDir;
 }
 
 function resolveUserPath(
@@ -185,8 +198,8 @@ function resolveUserPath(
 /**
  * Config file path (JSON or JSON5).
  * Can be overridden via EASY_CONFIG_PATH, or OPENCLAW_CONFIG_PATH.
- * Default: `<stateDir>/easy.json` when that exists, else
- * `<stateDir>/openclaw.json`.
+ * Default: `<stateDir>/openclaw.json` when an older name is present in the
+ * state dir, else `<stateDir>/easy.json` (the fresh-install default).
  */
 export function resolveCanonicalConfigPath(
   env: NodeJS.ProcessEnv = process.env,
@@ -239,9 +252,9 @@ export function resolveConfigPath(
   if (existing) {
     return existing;
   }
-  // No candidate exists, `easy.json` among them, so the canonical name is the
-  // one a first write should create.
-  const fallback = path.join(stateDir, CONFIG_FILENAME);
+  // No candidate exists, so a first write creates the Easy name (the
+  // fresh-install default since the amended 1.1 ruling).
+  const fallback = path.join(stateDir, EASY_CONFIG_FILENAME);
   if (stateOverride) {
     return fallback;
   }

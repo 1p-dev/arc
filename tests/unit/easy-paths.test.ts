@@ -81,10 +81,20 @@ afterEach(() => {
 describe("bare metal: the state dir is the config home", () => {
   it("state dir, config home and config path all sit under ~/.openclaw", () => {
     const { configHome } = layoutBareMetal();
+    // An existing install: the config file is present under the old name.
+    // (Since the amended 1.1 ruling a config-less directory answers
+    // easy.json for a FIRST write; the existing-install answer is pinned
+    // here and the fresh default in its own case below.)
+    fs.writeFileSync(path.join(configHome, "openclaw.json"), "{}\n", "utf-8");
     expect(getConfigHome()).toBe(configHome);
     expect(getStateDir()).toBe(configHome);
     expect(getStateDir()).toBe(getConfigHome());
     expect(getConfigPath()).toBe(path.join(configHome, "openclaw.json"));
+  });
+
+  it("a first write on an existing old-named home creates easy.json (fresh-file default)", () => {
+    const { configHome } = layoutBareMetal();
+    expect(getConfigPath()).toBe(path.join(configHome, "easy.json"));
   });
 
   it("state-dir files and config-home files land in the same tree", () => {
@@ -102,6 +112,8 @@ describe("bare metal: the state dir is the config home", () => {
 describe("k8s: the state dir is a separate mount, the config home stays under HOME", () => {
   it("runtime state resolves to OPENCLAW_STATE_DIR", () => {
     const { stateDir } = layoutK8s();
+    // A provisioned tenant: the seed config exists under the old name.
+    fs.writeFileSync(path.join(stateDir, "openclaw.json"), "{}\n", "utf-8");
     expect(getStateDir()).toBe(stateDir);
     expect(getConfigPath()).toBe(path.join(stateDir, "openclaw.json"));
     expect(statePath("agents", "main", "sessions")).toBe(
@@ -121,6 +133,7 @@ describe("k8s: the state dir is a separate mount, the config home stays under HO
 
   it("a same-named config file under the config home is NOT the live config", () => {
     const { configHome, stateDir } = layoutK8s();
+    fs.writeFileSync(path.join(stateDir, "openclaw.json"), "{}\n", "utf-8");
     fs.writeFileSync(path.join(configHome, "openclaw.json"), "{}\n", "utf-8");
     expect(getConfigPath()).toBe(path.join(stateDir, "openclaw.json"));
   });
@@ -137,10 +150,12 @@ describe("explicit overrides", () => {
 
   it("OPENCLAW_HOME moves the config home, including a ~-prefixed value", () => {
     layoutBareMetal();
+    // Barren homes under the override answer the Easy name since the
+    // amended 1.1 ruling: a fresh location is born on ~/.easy.
     process.env.OPENCLAW_HOME = "/opt/oc-home";
-    expect(getConfigHome()).toBe(path.join("/opt/oc-home", ".openclaw"));
+    expect(getConfigHome()).toBe(path.join("/opt/oc-home", ".easy"));
     process.env.OPENCLAW_HOME = "~/nested";
-    expect(getConfigHome()).toBe(path.join(os.homedir(), "nested", ".openclaw"));
+    expect(getConfigHome()).toBe(path.join(os.homedir(), "nested", ".easy"));
   });
 
   it('a blank, "undefined" or "null" OPENCLAW_HOME falls back to the OS home', () => {
@@ -200,6 +215,7 @@ describe("env overrides are read the gateway's way (trim, ~-expand, resolve)", (
 
   it("a blank OPENCLAW_CONFIG_PATH is ignored", () => {
     const { stateDir } = layoutK8s();
+    fs.writeFileSync(path.join(stateDir, "openclaw.json"), "{}\n", "utf-8");
     process.env.OPENCLAW_CONFIG_PATH = "   ";
     expect(getConfigPath()).toBe(path.join(stateDir, "openclaw.json"));
   });
