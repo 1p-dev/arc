@@ -688,6 +688,139 @@ describe("container config bootstrap", () => {
     ).toEqual(originalAgents);
   });
 
+  it("leaves a tenant-installed load path alone, present or absent (fleet variant V2)", () => {
+    // One tenant in the 0.3.177 fleet sweep carries a load path under its OWN
+    // PVC state dir. It is not on any retirement list and never will be: the
+    // scrubs drop what the lists NAME, never what merely fails to resolve.
+    // Dropping unresolvable paths would look like a tidy fix for the same
+    // outage and would silently delete a customer's plugin registration.
+    const retiredRoot = path.join(bundledRoot, "easy-models");
+    writePluginManifest(path.join(bundledRoot, "dist", "extensions", "easy-models"), "easy-models");
+    const stateDir = path.join(root, "state");
+    const tenantPresent = path.join(stateDir, "plugins", "slack-mirror");
+    const tenantAbsent = path.join(stateDir, "plugins", "gone-mirror");
+    writePluginManifest(tenantPresent, "slack-mirror");
+    expect(fs.existsSync(tenantAbsent)).toBe(false);
+
+    const applied = applyContainerConfigBootstrap(
+      {
+        plugins: {
+          load: { paths: [retiredRoot, tenantPresent, tenantAbsent] },
+          entries: { "slack-mirror": { enabled: true, config: { keep: "byte-exact" } } },
+          installs: { "slack-mirror": { source: "path", installPath: tenantPresent } },
+        },
+      },
+      env,
+    );
+
+    // The tenant's own paths and records survive verbatim, in order, whether or
+    // not the directory is there.
+    expect(applied?.config.plugins.load.paths).toEqual([tenantPresent, tenantAbsent]);
+    expect(applied?.config.plugins.entries["slack-mirror"]).toEqual({
+      enabled: true,
+      config: { keep: "byte-exact" },
+    });
+    expect(applied?.config.plugins.installs["slack-mirror"]).toEqual({
+      source: "path",
+      installPath: tenantPresent,
+    });
+    // Control on the same fixture: the scrub did run, and it dropped the one
+    // path its list names. Without this the assertions above pass against a
+    // reconcile that did nothing at all.
+    expect(applied?.changes).toContain(`removed retired image-owned plugin path ${retiredRoot}`);
+  });
+
+  it("keeps a load path that reaches the dist tree through the <root>/extensions symlink (fleet variant V1)", () => {
+    // Four tenants name `<root>/extensions/telegram`. The image symlinks
+    // `<root>/extensions` -> `<root>/dist/extensions` (Dockerfile), so the path
+    // resolves and discovery is happy. Nothing in the reconcile may rewrite or
+    // drop it: `<root>/extensions` is not a quarantined discovery root (only
+    // the STATE dir's `extensions/` is), and telegram is on no retirement list.
+    const distExtensions = path.join(bundledRoot, "dist", "extensions");
+    writePluginManifest(path.join(distExtensions, "telegram"), "telegram");
+    writePluginManifest(path.join(distExtensions, "easy-models"), "easy-models");
+    fs.symlinkSync(distExtensions, path.join(bundledRoot, "extensions"), "junction");
+    const aliasPath = path.join(bundledRoot, "extensions", "telegram");
+    expect(fs.existsSync(path.join(aliasPath, "openclaw.plugin.json"))).toBe(true);
+
+    const retiredRoot = path.join(bundledRoot, "easy-models");
+    const applied = applyContainerConfigBootstrap(
+      { plugins: { load: { paths: [aliasPath, retiredRoot] } } },
+      env,
+    );
+
+    expect(applied?.config.plugins.load.paths).toEqual([aliasPath]);
+    // Control: the scrub ran on the same fixture and took only its own row.
+    expect(applied?.changes).toContain(`removed retired image-owned plugin path ${retiredRoot}`);
+  });
+
+  it("never deletes a tenant's own broken load path, and still boots degraded rather than fatal (V2, end to end)", async () => {
+    // The combined shape: retired roots to drop AND a tenant path that does not
+    // resolve. Two things must hold. The tenant's row is never removed from
+    // disk -- the scrubs drop what their lists NAME, and the central writer
+    // refuses a candidate that is still invalid, so the retirement scrub cannot
+    // ride out on a config the tenant's own broken row keeps invalid. And the
+    // boot is degraded, not fatal: the sanitizer drops the row in memory only.
+    //
+    // The cost, recorded here rather than fixed: such a tenant never converges.
+    // Every boot re-attempts the scrub, the write is refused for the unrelated
+    // row, and the gateway comes up with no plugin load paths at all until the
+    // tenant's row is repaired. Fixing that means either indexing the missing-
+    // path diagnostic or letting the writer commit a partially-invalid config,
+    // and both are behaviour changes well outside a boot-ordering fix.
+    const stateDir = path.join(root, "state");
+    fs.mkdirSync(stateDir, { recursive: true });
+    const configPath = path.join(stateDir, "openclaw.json");
+    const retiredRoot = path.join(bundledRoot, "easy-models");
+    const tenantAbsent = path.join(stateDir, "plugins", "gone-mirror");
+    writePluginManifest(path.join(bundledRoot, "dist", "extensions", "easy-models"), "easy-models");
+    fs.writeFileSync(
+      configPath,
+      `${JSON.stringify({ plugins: { load: { paths: [retiredRoot, tenantAbsent] } } }, null, 2)}\n`,
+      "utf-8",
+    );
+    const runtimeEnv = {
+      ...env,
+      VITEST: "true",
+      OPENCLAW_CONFIG_PATH: configPath,
+      OPENCLAW_CONFIG_RECOVERY: "0",
+      OPENCLAW_DISABLE_CONFIG_CACHE: "1",
+    };
+
+    let bootSnapshot: Awaited<ReturnType<typeof readGatewayBootConfigSnapshot>> | undefined;
+    let reconciled:
+      | Awaited<ReturnType<typeof reconcileContainerConfigBeforePluginDiscovery>>
+      | undefined;
+    const warnings: string[] = [];
+    await withEnvAsync(runtimeEnv, async () => {
+      reconciled = await reconcileContainerConfigBeforePluginDiscovery({
+        env: runtimeEnv,
+        logger: { info: () => {}, warn: (message) => warnings.push(message) },
+      });
+      bootSnapshot = await readGatewayBootConfigSnapshot();
+    });
+
+    // The write is refused because the candidate is STILL invalid for the
+    // tenant's row, and the reconcile defers loudly instead of forcing it.
+    expect(reconciled?.changed).toBe(false);
+    expect(reconciled?.reason).toBe("write-failed");
+    expect(warnings.join("\n")).toContain("container config reconciliation deferred");
+
+    const persisted = JSON.parse(fs.readFileSync(configPath, "utf-8"));
+    expect(persisted.plugins.load.paths).toEqual([retiredRoot, tenantAbsent]);
+    // Degraded, not fatal: the boot drops the unresolvable row in memory only.
+    expect(bootSnapshot?.valid).toBe(true);
+    expect(bootSnapshot?.sanitized).toBe(true);
+    // And it drops it COARSELY: validation reports the missing path at
+    // `plugins.load.paths` with no index, so the sanitizer deletes the whole
+    // array for that boot rather than the one row. Pinned as the current truth,
+    // not endorsed -- a tenant with one dead path and one live one loses both
+    // until the dead row is fixed. Narrowing it means indexing the diagnostic in
+    // config/validation.ts, which is a behaviour change of its own.
+    expect(bootSnapshot?.droppedPaths).toContain("plugins.load.paths");
+    expect(bootSnapshot?.config.plugins?.load?.paths).toBeUndefined();
+  });
+
   it("orders boot recovery, agent migration, and container reconciliation before plugin loading", () => {
     const serverSource = fs.readFileSync(
       path.join(import.meta.dirname, "..", "gateway", "server.impl.ts"),
