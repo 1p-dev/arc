@@ -1,4 +1,4 @@
-import { describe, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   buildForwardCompatTemplate,
   expectResolvedForwardCompatFallbackWithRegistryResult,
@@ -14,13 +14,6 @@ const ANTHROPIC_OPUS_TEMPLATE = buildForwardCompatTemplate({
   baseUrl: "https://api.anthropic.com",
 });
 
-const ANTHROPIC_OPUS_EXPECTED = {
-  provider: "anthropic",
-  id: "claude-opus-4-6",
-  api: "anthropic-messages",
-  baseUrl: "https://api.anthropic.com",
-  reasoning: true,
-};
 
 const ANTHROPIC_SONNET_TEMPLATE = buildForwardCompatTemplate({
   id: "claude-sonnet-4-5",
@@ -30,13 +23,6 @@ const ANTHROPIC_SONNET_TEMPLATE = buildForwardCompatTemplate({
   baseUrl: "https://api.anthropic.com",
 });
 
-const ANTHROPIC_SONNET_EXPECTED = {
-  provider: "anthropic",
-  id: "claude-sonnet-4-6",
-  api: "anthropic-messages",
-  baseUrl: "https://api.anthropic.com",
-  reasoning: true,
-};
 
 const ZAI_GLM5_CASE = {
   provider: "zai",
@@ -85,42 +71,41 @@ function createRegistry(
   } as never;
 }
 
-function runAnthropicOpusForwardCompatFallback() {
-  expectResolvedForwardCompatFallbackWithRegistryResult({
-    result: resolveModelWithRegistry({
+// RATIFIED by operator ruling on 2026-09-01: a retired Anthropic id is NOT
+// synthesised from a sibling template at resolve time. These two cases used to
+// assert the opposite. The one dispatch path (a033b462b) resolves an explicit
+// id or fails, and failing honestly beats silently swapping in a model the
+// operator never chose -- the misreport class this round has been closing.
+// claude-sonnet-4-6 is parked in DISABLED and claude-opus-4-6 is not curated at
+// all, so neither has a row to resolve to.
+//
+// The forward-compat guarantee did not vanish, it MOVED: the boot scan in
+// catalog/model-routing-check.ts rewrites a stale PERSISTED pin to the provider
+// flagship. That is already pinned by "replaces a stale anthropic primary with
+// the flagship" in model-routing-check.test.ts, so it is cited here rather than
+// duplicated. What is lost, knowingly, is the request-time mapping for an API
+// caller passing an old id: it now gets an honest miss.
+function expectNoSiblingSynthesis(params: {
+  modelId: string;
+  templateId: string;
+  template: Record<string, unknown>;
+}) {
+  expect(
+    resolveModelWithRegistry({
       provider: "anthropic",
-      modelId: "claude-opus-4-6",
+      modelId: params.modelId,
       agentDir: "/tmp/agent",
       modelRegistry: createRegistry([
         {
           provider: "anthropic",
-          modelId: "claude-opus-4-5",
-          model: ANTHROPIC_OPUS_TEMPLATE,
+          modelId: params.templateId,
+          model: params.template,
         },
       ]),
       runtimeHooks: createRuntimeHooks(),
     }),
-    expectedModel: ANTHROPIC_OPUS_EXPECTED,
-  });
-}
-
-function runAnthropicSonnetForwardCompatFallback() {
-  expectResolvedForwardCompatFallbackWithRegistryResult({
-    result: resolveModelWithRegistry({
-      provider: "anthropic",
-      modelId: "claude-sonnet-4-6",
-      agentDir: "/tmp/agent",
-      modelRegistry: createRegistry([
-        {
-          provider: "anthropic",
-          modelId: "claude-sonnet-4-5",
-          model: ANTHROPIC_SONNET_TEMPLATE,
-        },
-      ]),
-      runtimeHooks: createRuntimeHooks(),
-    }),
-    expectedModel: ANTHROPIC_SONNET_EXPECTED,
-  });
+    `anthropic/${params.modelId} must not be synthesised from ${params.templateId}`,
+  ).toBeUndefined();
 }
 
 function runZaiForwardCompatFallback() {
@@ -144,15 +129,25 @@ function runZaiForwardCompatFallback() {
 }
 
 describe("resolveModel forward-compat tail", () => {
-  it(
-    "builds an anthropic forward-compat fallback for claude-opus-4-6",
-    runAnthropicOpusForwardCompatFallback,
-  );
+  it("does not synthesise a retired claude-opus-4-6 from its 4-5 sibling", () => {
+    expectNoSiblingSynthesis({
+      modelId: "claude-opus-4-6",
+      templateId: "claude-opus-4-5",
+      template: ANTHROPIC_OPUS_TEMPLATE,
+    });
+  });
 
-  it(
-    "builds an anthropic forward-compat fallback for claude-sonnet-4-6",
-    runAnthropicSonnetForwardCompatFallback,
-  );
+  it("does not synthesise a retired claude-sonnet-4-6 from its 4-5 sibling", () => {
+    expectNoSiblingSynthesis({
+      modelId: "claude-sonnet-4-6",
+      templateId: "claude-sonnet-4-5",
+      template: ANTHROPIC_SONNET_TEMPLATE,
+    });
+  });
 
-  it("builds a zai forward-compat fallback for glm-5", runZaiForwardCompatFallback);
+  // The ratification is NOT a blanket removal, and this case is the control
+  // that proves it: a provider whose dynamic-model hook handles the id still
+  // resolves one. Without it, a future change could delete dynamic resolution
+  // entirely and both assertions above would still pass.
+  it("still resolves a zai forward-compat model through the provider hook", runZaiForwardCompatFallback);
 });
