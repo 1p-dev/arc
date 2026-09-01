@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   CURATED,
   capabilitiesDeclareNoToolUse,
+  curatedSupportsForcedToolChoice,
   type CuratedModel,
   toModelDefinition,
 } from "./curated-models.js";
@@ -125,5 +126,34 @@ describe("the shipped catalogue", () => {
     for (const model of all) {
       expect(model.compat ?? {}).not.toHaveProperty("supportsTools");
     }
+  });
+});
+
+describe("curatedSupportsForcedToolChoice", () => {
+  it("denies only an explicit false, so silence never downgrades a caller", () => {
+    // Opt-OUT, like supportsTools. An ungraded or uncurated model must keep the
+    // caller's forced tool_choice: a wrong false silently weakens every
+    // provider, while a wrong true is one visible 400.
+    expect(curatedSupportsForcedToolChoice("anthropic", "claude-opus-5")).toBe(true);
+    expect(curatedSupportsForcedToolChoice("anthropic", "not-a-real-model")).toBe(true);
+    expect(curatedSupportsForcedToolChoice("no-such-provider", "whatever")).toBe(true);
+  });
+
+  it("denies Fable 5.1, which 400s on a forced tool choice", () => {
+    // The one documented refusal: tool_choice {"type":"any"} and
+    // {"type":"tool",...} both return 400 invalid_request_error on 5.1.
+    expect(curatedSupportsForcedToolChoice("anthropic", "claude-fable-5-1")).toBe(false);
+  });
+
+  it("refuses forcing without stranding the row out of tool-using routes", () => {
+    // The trap this field exists to avoid. Grading the refusal as
+    // tool-use: "unsupported" would project compat.supportsTools:false, and a
+    // tool-using fallback chain would then refuse the model outright -- worse
+    // than the 400 it was meant to fix. Fable 5.1 uses tools well; it only
+    // refuses being FORCED to call one.
+    const fable = CURATED.anthropic.find((model) => model.id === "claude-fable-5-1");
+    expect(fable?.forcedToolChoice).toBe(false);
+    expect(fable?.capabilities?.["tool-use"]).not.toBe("unsupported");
+    expect(toModelDefinition(fable!).compat?.supportsTools).toBeUndefined();
   });
 });

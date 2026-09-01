@@ -311,12 +311,34 @@ export interface CuratedModel extends CuratedModelMeta {
   compat?: CuratedModelCompat;
   /**
    * Model accepts mid-conversation `{"role": "system"}` messages inside
-   * `messages` (Anthropic GA feature: Opus 4.8, Opus 5, Fable 5, Mythos 5 —
-   * NOT Sonnet 5 or the 4.6/4.7 line; unsupported ids 400). Read via
+   * `messages` (Anthropic GA feature: Opus 4.8, Opus 5, Fable 5.1, Mythos 5.1
+   * — NOT Sonnet 5 or the 4.6/4.7 line; unsupported ids 400). Read via
    * curatedSystemRoleMessages; the Anthropic wire wrapper promotes typed
    * system entries to the system role only when this is set.
    */
   systemRoleMessages?: boolean;
+  /**
+   * Model accepts a FORCED tool choice on the wire: Anthropic
+   * `tool_choice: {"type":"any"}` or `{"type":"tool","name":...}`, and the
+   * equivalent on other APIs.
+   *
+   * Absent means SUPPORTED, and that direction is deliberate. Nearly every
+   * model accepts forcing, so a wrong `false` would silently downgrade every
+   * caller's explicit `tool_choice` to "auto" across all providers, while a
+   * wrong `true` surfaces as one visible 400 from the model that refuses.
+   * Fail loud, not silent. This is the same opt-out shape as
+   * `capabilitiesDeclareNoToolUse`, and the OPPOSITE of
+   * `systemRoleMessages`, which is allowlist-shaped because sending an
+   * unsupported system role is a hard 400 everywhere.
+   *
+   * Set `false` only where the provider documents the refusal. Claude Fable
+   * 5.1 and Mythos 5.1 return 400 invalid_request_error.
+   *
+   * Read via `curatedSupportsForcedToolChoice`. Never re-derive this from a
+   * model-id list in a consumer: provider-capability-parity.contract.test.ts
+   * exists because exactly that drifted before.
+   */
+  forcedToolChoice?: boolean;
   /**
    * Tokenizer identity. Two models share a family if and only if a
    * prompt-token measurement taken on one is exact for the other. Thread size
@@ -593,6 +615,12 @@ const ANTHROPIC: CuratedModel[] = [
       note: "Always thinks — reasoning cannot be switched off.",
     },
     systemRoleMessages: true,
+    // 5.1 refuses a FORCED tool choice: tool_choice {"type":"any"} and
+    // {"type":"tool","name":...} both return 400. It takes tools normally and
+    // uses them well, so this must NEVER be graded tool-use: "unsupported" --
+    // that projects compat.supportsTools:false and would strand the most
+    // capable row in the catalogue out of every tool-using route.
+    forcedToolChoice: false,
   },
   {
     id: "claude-opus-4-8",
@@ -2724,6 +2752,20 @@ export function uncuratedFamilyEffortDefault(
  */
 export function curatedSystemRoleMessages(provider: string, id: string): boolean {
   return findCuratedRowFuzzy(provider, id)?.systemRoleMessages === true;
+}
+
+/**
+ * True when the curated row accepts a FORCED tool choice (dated snapshot ids
+ * resolve to their row). Uncurated and ungraded ids are TRUE: forcing works
+ * nearly everywhere, so silence must never downgrade a caller's explicit
+ * `tool_choice`. Only an explicit `forcedToolChoice: false` denies it.
+ *
+ * Deliberately opt-OUT, unlike curatedSystemRoleMessages. The asymmetry is the
+ * point: a wrong `false` here silently weakens every provider, whereas a wrong
+ * `true` is a single visible 400 from the one model that refuses.
+ */
+export function curatedSupportsForcedToolChoice(provider: string, id: string): boolean {
+  return findCuratedRowFuzzy(provider, id)?.forcedToolChoice !== false;
 }
 
 /**
