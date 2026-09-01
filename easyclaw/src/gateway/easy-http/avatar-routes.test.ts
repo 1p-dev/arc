@@ -1,0 +1,232 @@
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { OpenClawConfig } from "../../config/config.js";
+import { clearAgentAvatarImageCacheForTests } from "../../agents/avatar-http-image.js";
+import { resolveAvatarPoolDir } from "../../canon/avatar-assets.js";
+import { listAgentsForGateway } from "../session-utils.js";
+import { createAgentAvatarHttpHandler, createAvatarPoolHttpHandler } from "./routes.js";
+
+/**
+ * #659. `/__avatars__/<agentId>` served `Cache-Control: public, max-age=300`
+ * with no validator, while the URL that reaches it is already fingerprinted:
+ * `session-utils` stamps `?v=<avatar mtime, base 36>` on it. So the content at a
+ * given URL never changes, yet every browser refetched the whole body (36 KB on
+ * the reported tenant) five minutes after the last view, with no way to
+ * revalidate.
+ *
+ * These pins drive the REAL handlers -- the same functions the registrar
+ * installs -- over a real avatar file, with nothing between doubled but the
+ * response object. The headline case takes its URL from `listAgentsForGateway`
+ * rather than composing one, because the fingerprint is a wire contract between
+ * two modules and a hand-written URL would only prove the route agrees with the
+ * test.
+ */
+
+const NOT_AN_IMAGE = "avatar-bytes-not-a-real-image";
+
+let stateDir = "";
+let workspaceDir = "";
+let avatarPath = "";
+
+function makeHandler() {
+  return createAgentAvatarHttpHandler({ stateDir, logger: { warn: () => {} } });
+}
+
+type Recorded = {
+  status: number;
+  headers: Record<string, string>;
+  body?: Buffer | string;
+  ended: boolean;
+};
+
+function createResponseRecorder(): { recorded: Recorded; res: any } {
+  const recorded: Recorded = { status: 0, headers: {}, ended: false };
+  const res = {
+    writeHead(status: number, headers?: Record<string, unknown>) {
+      recorded.status = status;
+      recorded.headers = {};
+      for (const [key, value] of Object.entries(headers ?? {})) {
+        recorded.headers[key.toLowerCase()] = String(value);
+      }
+      return res;
+    },
+    end(body?: Buffer | string) {
+      recorded.body = body;
+      recorded.ended = true;
+      return res;
+    },
+  };
+  return { recorded, res };
+}
+
+async function serve(
+  url: string,
+  headers: Record<string, string> = {},
+  routeHandler = makeHandler(),
+): Promise<Recorded> {
+  const { recorded, res } = createResponseRecorder();
+  await routeHandler({ url, method: "GET", headers }, res);
+  return recorded;
+}
+
+function bodyLength(recorded: Recorded): number {
+  if (recorded.body === undefined) return 0;
+  return typeof recorded.body === "string"
+    ? Buffer.byteLength(recorded.body)
+    : recorded.body.length;
+}
+
+/** The URL the gateway actually advertises for this agent, fingerprint and all. */
+function advertisedAvatarUrl(): string {
+  const cfg = {
+    session: { mainKey: "main" },
+    // `identity.avatar` is what makes listAgentsForGateway advertise a URL at
+    // all (session-utils only builds one for a configured avatar filename).
+    agents: {
+      list: [
+        { id: "main", default: true, workspace: workspaceDir, identity: { avatar: "avatar.webp" } },
+      ],
+    },
+  } as OpenClawConfig;
+  const url = listAgentsForGateway(cfg).agents[0]?.identity?.avatarUrl;
+  if (typeof url !== "string") throw new Error("no avatarUrl advertised for the fixture agent");
+  return url;
+}
+
+beforeEach(async () => {
+  clearAgentAvatarImageCacheForTests();
+  stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-avatar-cache-"));
+  workspaceDir = path.join(stateDir, "workspaces", "main");
+  await fs.mkdir(workspaceDir, { recursive: true });
+  avatarPath = path.join(workspaceDir, "avatar.webp");
+  // Deliberately not a real image: the transcoder rejects it and the loader
+  // falls back to serving the source bytes, which is the documented legacy path
+  // and makes the served body byte-exact without doubling the transcoder.
+  await fs.writeFile(avatarPath, NOT_AN_IMAGE, "utf8");
+  await fs.mkdir(path.join(stateDir, "agents", "main"), { recursive: true });
+  await fs.writeFile(
+    path.join(stateDir, "agents", "main", "agent.json"),
+    JSON.stringify({ agent: { id: "main", workspace: workspaceDir } }),
+    "utf8",
+  );
+});
+
+afterEach(async () => {
+  clearAgentAvatarImageCacheForTests();
+  if (stateDir) await fs.rm(stateDir, { recursive: true, force: true });
+});
+
+describe("/__avatars__ cache policy (#659)", () => {
+  it("PIN: the advertised fingerprinted URL is served immutably", async () => {
+    const advertised = advertisedAvatarUrl();
+    // Control on the fixture: the URL really does carry a fingerprint, so the
+    // assertion below is about a matching v and not about an absent one.
+    expect(advertised).toMatch(/^\/__avatars__\/main\?v=.+$/);
+
+    const recorded = await serve(advertised);
+
+    expect(recorded.status).toBe(200);
+    expect(recorded.headers["cache-control"]).toBe("public, max-age=31536000, immutable");
+    expect(bodyLength(recorded)).toBe(Buffer.byteLength(NOT_AN_IMAGE));
+  });
+
+  it("PIN: a request with no fingerprint keeps a short max-age but gains validators", async () => {
+    const recorded = await serve("/__avatars__/main");
+
+    expect(recorded.status).toBe(200);
+    expect(recorded.headers["cache-control"]).toBe("public, max-age=300");
+    expect(recorded.headers["etag"]).toMatch(/^"[0-9a-f]+-[0-9a-f]+"$/);
+    expect(recorded.headers["last-modified"]).toBeTruthy();
+  });
+
+  it("PIN: a stale fingerprint is revalidatable, not immutable", async () => {
+    const recorded = await serve("/__avatars__/main?v=staleversion");
+
+    expect(recorded.status).toBe(200);
+    expect(recorded.headers["cache-control"]).toBe("public, max-age=300");
+    expect(recorded.headers["etag"]).toBeTruthy();
+  });
+
+  it("PIN: If-None-Match on the served ETag answers 304 with no body", async () => {
+    const first = await serve("/__avatars__/main");
+    const etag = first.headers["etag"]!;
+    // Control: the 200 really did carry a body, so the 304 below saves one.
+    expect(bodyLength(first)).toBe(Buffer.byteLength(NOT_AN_IMAGE));
+
+    const revalidated = await serve("/__avatars__/main", { "if-none-match": etag });
+
+    expect(revalidated.status).toBe(304);
+    expect(bodyLength(revalidated)).toBe(0);
+    expect(revalidated.headers["content-length"]).toBeUndefined();
+  });
+
+  it("PIN: If-Modified-Since at the served Last-Modified answers 304", async () => {
+    const first = await serve("/__avatars__/main");
+
+    const revalidated = await serve("/__avatars__/main", {
+      "if-modified-since": first.headers["last-modified"]!,
+    });
+
+    expect(revalidated.status).toBe(304);
+    expect(bodyLength(revalidated)).toBe(0);
+  });
+
+  it("CONTROL: a non-matching If-None-Match still gets the full body", async () => {
+    const recorded = await serve("/__avatars__/main", { "if-none-match": '"deadbeef-1"' });
+
+    expect(recorded.status).toBe(200);
+    expect(bodyLength(recorded)).toBe(Buffer.byteLength(NOT_AN_IMAGE));
+  });
+
+  it("PIN: rewriting the avatar retires the old fingerprint's immutable answer", async () => {
+    const before = advertisedAvatarUrl();
+    // A later mtime is what avatar_set produces; force one rather than sleeping.
+    const future = new Date(Date.now() + 60_000);
+    await fs.utimes(avatarPath, future, future);
+    clearAgentAvatarImageCacheForTests();
+
+    const after = advertisedAvatarUrl();
+    expect(after).not.toBe(before);
+    // The stale URL must not be answered immutably, or a client would hold the
+    // superseded face for a year.
+    expect((await serve(before)).headers["cache-control"]).toBe("public, max-age=300");
+    expect((await serve(after)).headers["cache-control"]).toBe(
+      "public, max-age=31536000, immutable",
+    );
+  });
+
+  it("CONTROL: an unknown agent still 404s", async () => {
+    const recorded = await serve("/__avatars__/no-such-agent-here");
+
+    expect(recorded.status).toBe(404);
+    expect(recorded.headers["cache-control"]).toBeUndefined();
+  });
+});
+
+describe("/__avatar-pool__ cache policy (#659)", () => {
+  it("PIN: a pool image keeps its day-long max-age and gains validators", async () => {
+    const entries = await fs.readdir(resolveAvatarPoolDir());
+    const slug = entries.find((name) => name.endsWith(".webp"))?.replace(/\.webp$/, "");
+    // Control: the bundled pool is really there, so a green run below cannot be
+    // an empty fixture answering trivially.
+    expect(slug).toBeTruthy();
+
+    const poolHandler = createAvatarPoolHttpHandler({ logger: { warn: () => {} } });
+    const first = await serve(`/__avatar-pool__/${slug}`, {}, poolHandler);
+
+    expect(first.status).toBe(200);
+    expect(first.headers["cache-control"]).toBe("public, max-age=86400");
+    expect(first.headers["etag"]).toBeTruthy();
+    expect(bodyLength(first)).toBeGreaterThan(0);
+
+    const revalidated = await serve(
+      `/__avatar-pool__/${slug}`,
+      { "if-none-match": first.headers["etag"]! },
+      poolHandler,
+    );
+    expect(revalidated.status).toBe(304);
+    expect(bodyLength(revalidated)).toBe(0);
+  });
+});

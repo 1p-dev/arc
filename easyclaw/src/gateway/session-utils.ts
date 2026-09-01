@@ -6,6 +6,7 @@ import {
   resolveAgentWorkspaceDir,
   resolveDefaultAgentId,
 } from "../agents/agent-scope.js";
+import { AVATAR_VERSION_PARAM, buildAvatarVersion } from "../agents/avatar-cache.js";
 import { lookupContextTokens, resolveContextTokensForModel } from "../agents/context.js";
 import { DEFAULT_CONTEXT_TOKENS, DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
@@ -473,10 +474,13 @@ export function parseGroupKey(
 //
 // The `?v=<mtime>` param versions the URL by the avatar FILE's mtime, so
 // when avatar_set writes a new workspace avatar the URL changes and the
-// browser's cached copy (the route serves Cache-Control: max-age) can't
-// stick -- without it the UI kept the old face until cache expiry, even
-// across reloads. A stat per agent per agents.list call is cheap (the
-// expensive thing this route replaced was read+base64 per agent).
+// browser's cached copy can't stick -- without it the UI kept the old face
+// until cache expiry, even across reloads. A stat per agent per agents.list
+// call is cheap (the expensive thing this route replaced was read+base64 per
+// agent). The formula belongs to `agents/avatar-cache.ts`, which the route
+// imports too: a URL whose `v` still matches the file is served immutably,
+// so the two sides must derive it identically or the immutable answer is
+// silently never given (#659).
 /**
  * Returns undefined when the configured avatar is not contained by the
  * workspace, so an escape advertises no URL at all. A merely MISSING file still
@@ -507,7 +511,7 @@ function buildAgentAvatarUrl(
       }
     }
     const st = fs.statSync(resolved);
-    return `${base}?v=${Math.floor(st.mtimeMs).toString(36)}`;
+    return `${base}?${AVATAR_VERSION_PARAM}=${buildAvatarVersion(st.mtimeMs)}`;
   } catch {
     return base;
   }
