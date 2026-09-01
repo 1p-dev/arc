@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { BrowserProfileConfig, OpenClawConfig } from "../config/config.js";
-import { loadConfig, writeConfigFile } from "../config/config.js";
+import { loadConfig, readConfigFileSnapshotForWrite, writeConfigFile } from "../config/config.js";
 import { deriveDefaultBrowserCdpPortRange } from "../config/port-defaults.js";
 import { resolveUserPath } from "../utils.js";
 import { resolveOpenClawUserDataDir } from "./chrome.js";
@@ -74,6 +74,13 @@ const cdpPortRange = (resolved: {
   return deriveDefaultBrowserCdpPortRange(resolved.controlPort);
 };
 
+// What these writers call themselves in the `Config overwrite:` journal line.
+// Every write path outside `agents.*` read `writer=unlabelled` until #664, so
+// an unexpected config change could be attributed only by log adjacency --
+// which has now named the wrong code three times.
+const PROFILES_CREATE_WRITER_LABEL = "browser/profiles.create";
+const PROFILES_DELETE_WRITER_LABEL = "browser/profiles.delete";
+
 export function createBrowserProfilesService(ctx: BrowserRouteContext) {
   const listProfiles = async (): Promise<ProfileStatus[]> => {
     return await ctx.listProfiles();
@@ -98,6 +105,20 @@ export function createBrowserProfilesService(ctx: BrowserRouteContext) {
       throw new BrowserConflictError(`profile "${name}" already exists`);
     }
 
+    // On a gateway `loadConfig()` returns the runtime snapshot, which is rebuilt
+    // during boot and carries no read provenance -- so spreading it into a
+    // candidate preserves nothing, and `writeConfigFile` refuses the result
+    // (#664). The browser control server runs in the gateway process, so this
+    // is that gateway's `loadConfig()`. Take the baseline from the file itself.
+    //
+    // BEFORE the `loadConfig()` the candidate is built from, never after: a
+    // baseline read afterwards would name a file state newer than the config
+    // the candidate came from, so an edit landing in between would be
+    // overwritten by a write that believes it is current -- the
+    // compare-and-swap turned off rather than satisfied.
+    const { writeOptions } = await readConfigFileSnapshotForWrite({
+      writerLabel: PROFILES_CREATE_WRITER_LABEL,
+    });
     const cfg = loadConfig();
     const rawProfiles = cfg.browser?.profiles ?? {};
     if (name in rawProfiles) {
@@ -172,7 +193,7 @@ export function createBrowserProfilesService(ctx: BrowserRouteContext) {
       },
     };
 
-    await writeConfigFile(nextConfig);
+    await writeConfigFile(nextConfig, writeOptions);
 
     state.resolved.profiles[name] = profileConfig;
     const resolved = resolveProfile(state.resolved, name);
@@ -203,6 +224,12 @@ export function createBrowserProfilesService(ctx: BrowserRouteContext) {
     }
 
     const state = ctx.state();
+    // Same missing baseline the create had, and it refused the same way (#664).
+    // Read before the `loadConfig()` the candidate is built from, for the reason
+    // on the create above.
+    const { writeOptions } = await readConfigFileSnapshotForWrite({
+      writerLabel: PROFILES_DELETE_WRITER_LABEL,
+    });
     const cfg = loadConfig();
     const profiles = cfg.browser?.profiles ?? {};
     const defaultProfile = cfg.browser?.defaultProfile ?? state.resolved.defaultProfile;
@@ -242,7 +269,7 @@ export function createBrowserProfilesService(ctx: BrowserRouteContext) {
       },
     };
 
-    await writeConfigFile(nextConfig);
+    await writeConfigFile(nextConfig, writeOptions);
 
     delete state.resolved.profiles[name];
     state.profiles.delete(name);

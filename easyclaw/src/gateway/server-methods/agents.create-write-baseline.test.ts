@@ -30,11 +30,8 @@
 // 2026-08-31. So the bystanders are asserted byte-identical, key by key, and
 // not merely present.
 import fsSync from "node:fs";
-import fs from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { withEnvAsync } from "../../test-utils/env.js";
 
 /**
  * Fires immediately after the handler reads its write baseline, and is how the
@@ -87,99 +84,10 @@ vi.mock("../../browser/trash.js", () => ({
   movePathToTrash: vi.fn(async () => "/trashed"),
 }));
 
-import { AGENT_FILE_SCHEMA_VERSION, agentFilePath } from "../../config/agent-files.js";
-import {
-  clearConfigCache,
-  clearRuntimeConfigSnapshot,
-  setRuntimeConfigSnapshot,
-} from "../../config/config.js";
-import {
-  clearConfigSnapshotCache,
-  setRuntimeConfigSnapshotRefreshHandler,
-} from "../../config/io.js";
-import type { OpenClawConfig } from "../../config/types.js";
+import { agentFilePath } from "../../config/agent-files.js";
+import { setRuntimeConfigSnapshotRefreshHandler } from "../../config/io.js";
+import { respondRefusals, withBootedGateway } from "../../test-utils/booted-gateway-config.js";
 import { agentsHandlers } from "./agents.js";
-
-/** The nine-key registration mai's `main` carried, in its exact shape. */
-function richEntry(id: string, name: string, stateDir: string): Record<string, unknown> {
-  return {
-    id,
-    ...(id === "main" ? { default: true } : {}),
-    name,
-    workspace: path.join(stateDir, "workspaces", id),
-    agentDir: path.join(stateDir, "agents", id),
-    skills: ["sandbox-admin"],
-    identity: { name, emoji: "F", avatar: "avatar.webp" },
-    subagents: { allowAgents: ["*"] },
-    tools: { profile: "full", alsoAllow: ["oc_message", "web_search"], deny: ["workspace_delete"] },
-  };
-}
-
-function writeAgentFile(root: string, agent: Record<string, unknown>): void {
-  const dir = path.join(root, "agents", String(agent.id));
-  fsSync.mkdirSync(dir, { recursive: true });
-  fsSync.writeFileSync(
-    path.join(dir, "agent.json"),
-    `${JSON.stringify({ schemaVersion: AGENT_FILE_SCHEMA_VERSION, agent }, null, 2)}\n`,
-    "utf-8",
-  );
-}
-
-/**
- * A files-only install as a converged tenant has it: `openclaw.json` carries an
- * `agents` block with defaults and NO list, plus the `meta` stamp every written
- * config ends up with. Each run gets its own `lastTouchedAt` as well as its own
- * directory, so the process-wide lineage registry cannot bridge one run's
- * revision into another's.
- */
-async function withBootedGateway(
-  run: (params: { root: string; configPath: string }) => Promise<void>,
-): Promise<void> {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "agents-create-baseline-"));
-  const configPath = path.join(root, "openclaw.json");
-  const rootDocument = {
-    agents: { defaults: {} },
-    logging: { level: "info" },
-    meta: { lastTouchedVersion: "0.0.0", lastTouchedAt: new Date().toISOString() },
-  };
-  await fs.writeFile(configPath, `${JSON.stringify(rootDocument, null, 2)}\n`, "utf-8");
-  writeAgentFile(root, richEntry("main", "Mai", root));
-  writeAgentFile(root, richEntry("helper", "Helper", root));
-  try {
-    await withEnvAsync(
-      {
-        OPENCLAW_AGENT_FILES: "only",
-        OPENCLAW_CONFIG_PATH: configPath,
-        OPENCLAW_DISABLE_CONFIG_CACHE: "1",
-        OPENCLAW_STATE_DIR: root,
-        OPENCLAW_TEST_FAST: "1",
-      },
-      async () => {
-        clearRuntimeConfigSnapshot();
-        clearConfigCache();
-        clearConfigSnapshotCache();
-        // What a booted gateway holds, and the whole cause: the runtime
-        // snapshot is REBUILT from the parsed document rather than handed over
-        // by a tracked read, so neither the attached-identity route nor the
-        // revision bridge can trace it back to the file. This is the same call
-        // the boot path makes (`server.impl.ts`, `gateway-cli/run.ts`), with
-        // the same two arguments.
-        const bootConfig = JSON.parse(await fs.readFile(configPath, "utf-8")) as OpenClawConfig;
-        setRuntimeConfigSnapshot(bootConfig, bootConfig);
-        try {
-          await run({ root, configPath });
-        } finally {
-          setRuntimeConfigSnapshotRefreshHandler(null);
-          clearRuntimeConfigSnapshot();
-          clearConfigCache();
-          clearConfigSnapshotCache();
-        }
-      },
-    );
-  } finally {
-    await fs.rm(root, { recursive: true, force: true });
-  }
-}
 
 function callHandler(
   method: "agents.create" | "agents.delete" | "agents.update",
@@ -206,11 +114,7 @@ function readAgentFileBytes(agentId: string): string {
 }
 
 /** Every refusal this handler can produce, whatever its cause. */
-function refusals(respond: ReturnType<typeof vi.fn>): string[] {
-  return respond.mock.calls
-    .filter((call) => call[0] === false)
-    .map((call) => String((call[2] as { message?: unknown } | undefined)?.message ?? ""));
-}
+const refusals = respondRefusals;
 
 beforeEach(() => {
   baselineReadHook.afterRead = undefined;

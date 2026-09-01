@@ -49,6 +49,7 @@ import {
   validateAgentsUpdateParams,
 } from "../protocol/index.js";
 import { listAgentsForGateway } from "../session-utils.js";
+import { CONFIG_WRITE_CONFLICT_MESSAGE } from "./config-write-conflict.js";
 import type { GatewayRequestHandlers, RespondFn } from "./types.js";
 
 const BOOTSTRAP_FILE_NAMES = [
@@ -60,13 +61,10 @@ const BOOTSTRAP_FILE_NAMES = [
 const BOOTSTRAP_FILE_NAMES_POST_ONBOARDING = BOOTSTRAP_FILE_NAMES.filter(
   (name) => name !== DEFAULT_BOOTSTRAP_FILENAME,
 );
-// Said only when the retry below has ALSO lost. "Reload the agent list and
-// retry" was the old wording and it prescribed a remedy that cannot work for a
-// caller whose baseline is already fresh (#572): such a caller is not stale, it
-// is overtaken, so re-reading changes nothing. What is true is that something
-// else is writing config right now.
-const CONFIG_WRITE_CONFLICT_MESSAGE =
-  "another process was writing the config at the same time; nothing was changed -- try again shortly";
+// `CONFIG_WRITE_CONFLICT_MESSAGE` is said only when the retry below has ALSO
+// lost. It moved to its own module when `skills.update` joined the handlers
+// that say it (#664); the reasoning for the wording is there.
+//
 // What these writers call themselves in the `Config overwrite:` and
 // `agent-files:` journal lines. Typed RPC paths read `writer=unlabelled` until
 // #664 because the baseline read carried no label, so an unexpected agent-file
@@ -767,6 +765,18 @@ export const agentsHandlers: GatewayRequestHandlers = {
       return;
     }
 
+    // BEFORE the `loadConfig()` the candidate is derived from, never after
+    // (#664). #439 gave this handler a baseline but took it afterwards, which
+    // defeats the compare-and-swap rather than satisfying it: an edit landing
+    // between the load and the read is already in the baseline the write then
+    // claims to be current against, while the candidate came from the runtime
+    // snapshot -- a boot-time projection that cannot contain it. The write
+    // committed and the edit was gone, with `ok: true` on the wire. Taken first
+    // the failure direction is a spurious refusal instead, which is the
+    // direction that loses no data.
+    const { writeOptions } = await readConfigFileSnapshotForWrite({
+      writerLabel: AGENTS_UPDATE_WRITER_LABEL,
+    });
     const cfg = loadConfig();
     const agentId = normalizeAgentId(String(params.agentId ?? ""));
     if (!isConfiguredAgent(cfg, agentId)) {
@@ -810,14 +820,18 @@ export const agentsHandlers: GatewayRequestHandlers = {
       ...(avatar ? { avatar } : {}),
     });
 
-    // On a gateway `loadConfig()` returns the runtime snapshot, which is rebuilt
-    // during boot and carries no read provenance -- so spreading it into
-    // `applyAgentConfig` preserves nothing and the writer refuses the result.
-    // Take the baseline from the file itself (#439).
-    const { writeOptions } = await readConfigFileSnapshotForWrite({
-      writerLabel: AGENTS_UPDATE_WRITER_LABEL,
-    });
-    await writeConfigFile(nextConfig, writeOptions);
+    // The baseline read is above, before the `loadConfig()` this candidate came
+    // from. It exists at all because on a gateway `loadConfig()` returns the
+    // runtime snapshot, which carries no read provenance, so spreading it into
+    // `applyAgentConfig` preserves nothing and the writer refuses the result
+    // (#439).
+    //
+    // No re-derive-and-retry, unlike the create (#572): a create that loses can
+    // be recomputed against the winner with no side effects, and an update that
+    // loses is a different question. Refusing by name is the change.
+    if (!(await writeAgentConfigOrRespond(nextConfig, writeOptions, respond))) {
+      return;
+    }
 
     if (workspaceDir) {
       const skipBootstrap = Boolean(nextConfig.agents?.defaults?.skipBootstrap);

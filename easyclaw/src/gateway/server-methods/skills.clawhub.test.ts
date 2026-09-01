@@ -6,8 +6,17 @@ const resolveAgentWorkspaceDirMock = vi.fn(() => "/tmp/workspace");
 const installSkillFromClawHubMock = vi.fn();
 const updateSkillsFromClawHubMock = vi.fn();
 
-vi.mock("../../config/config.js", () => ({
+// `importOriginal` spread, not a hand-listed factory: a hand-listed one makes
+// `skills.ts` fail at IMPORT the moment it binds another name from this module,
+// so this whole file goes dark rather than red. It did exactly that when #664
+// added the baseline read to `skills.update`.
+vi.mock("../../config/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../config/config.js")>()),
   loadConfig: () => loadConfigMock(),
+  readConfigFileSnapshotForWrite: async () => ({
+    snapshot: null,
+    writeOptions: { expectedConfigSource: "test-baseline" },
+  }),
   writeConfigFile: vi.fn(),
 }));
 
