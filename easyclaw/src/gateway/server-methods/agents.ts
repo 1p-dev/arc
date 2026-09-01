@@ -73,6 +73,7 @@ const CONFIG_WRITE_CONFLICT_MESSAGE =
 // change could be attributed only by log adjacency -- which has now named the
 // wrong code three times.
 const AGENTS_CREATE_WRITER_LABEL = "gateway/agents.create";
+const AGENTS_DELETE_WRITER_LABEL = "gateway/agents.delete";
 const AGENTS_UPDATE_WRITER_LABEL = "gateway/agents.update";
 
 async function writeAgentConfigOrRespond(
@@ -831,7 +832,6 @@ export const agentsHandlers: GatewayRequestHandlers = {
       return;
     }
 
-    const cfg = loadConfig();
     const agentId = normalizeAgentId(String(params.agentId ?? ""));
     if (agentId === DEFAULT_AGENT_ID || agentId === ENGRAM_AGENT_ID) {
       respond(
@@ -841,6 +841,18 @@ export const agentsHandlers: GatewayRequestHandlers = {
       );
       return;
     }
+
+    // The same missing baseline `agents.create` had (#664), and it refuses the
+    // same way: `pruneAgentConfig` spreads the provenance-free runtime snapshot,
+    // the writer finds nothing to trace, and the operator is told about a
+    // concurrent writer that does not exist. Read before the `loadConfig()` the
+    // candidate is built from, for the reason spelled out on the create above:
+    // afterwards would turn the compare-and-swap off rather than satisfy it,
+    // and unlike the create this path has no re-derive to absorb a refusal.
+    const { writeOptions } = await readConfigFileSnapshotForWrite({
+      writerLabel: AGENTS_DELETE_WRITER_LABEL,
+    });
+    const cfg = loadConfig();
     if (!isConfiguredAgent(cfg, agentId)) {
       respondAgentNotFound(respond, agentId);
       return;
@@ -853,7 +865,11 @@ export const agentsHandlers: GatewayRequestHandlers = {
 
     const result = pruneAgentConfig(cfg, agentId);
     if (
-      !(await writeAgentConfigOrRespond(result.config, { agentFileDeleteIds: [agentId] }, respond))
+      !(await writeAgentConfigOrRespond(
+        result.config,
+        { ...writeOptions, agentFileDeleteIds: [agentId] },
+        respond,
+      ))
     ) {
       return;
     }

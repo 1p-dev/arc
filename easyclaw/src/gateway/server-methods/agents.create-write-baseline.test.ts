@@ -80,6 +80,13 @@ vi.mock("../../agents/workspace.js", async (importOriginal) => ({
   ensureAgentWorkspace: vi.fn(async () => {}),
 }));
 
+// Same reason, for the delete case: what happens to the user's data AFTER the
+// config transaction commits is `agents.transaction.test.ts`'s subject, and
+// this file is about whether the transaction can commit at all.
+vi.mock("../../browser/trash.js", () => ({
+  movePathToTrash: vi.fn(async () => "/trashed"),
+}));
+
 import { AGENT_FILE_SCHEMA_VERSION, agentFilePath } from "../../config/agent-files.js";
 import {
   clearConfigCache,
@@ -174,7 +181,10 @@ async function withBootedGateway(
   }
 }
 
-function callHandler(method: "agents.create" | "agents.update", params: Record<string, unknown>) {
+function callHandler(
+  method: "agents.create" | "agents.delete" | "agents.update",
+  params: Record<string, unknown>,
+) {
   const respond = vi.fn();
   const handler = agentsHandlers[method];
   if (!handler) {
@@ -336,7 +346,39 @@ describe("agents.update on a booted gateway (the #439 control)", () => {
       // every other key.
       expect(persisted.agent?.skills).toEqual(["sandbox-admin"]);
       expect(persisted.agent?.workspace).toBe(path.join(root, "workspaces", "helper"));
-      void root;
+    });
+  });
+});
+
+describe("agents.delete on a booted gateway", () => {
+  // Found by the #664 census and measured on this fixture before it was fixed:
+  // `agents.delete` built its candidate from the same provenance-free snapshot
+  // and refused every call with the same false concurrency message, so on a
+  // booted gateway the RPC could not delete an agent at all.
+  it("removes the agent instead of refusing with a conflict nothing caused", async () => {
+    await withBootedGateway(async () => {
+      const mainBefore = readAgentFileBytes("main");
+
+      const { promise, respond } = callHandler("agents.delete", { agentId: "helper" });
+      await promise;
+
+      expect(refusals(respond)).toEqual([]);
+      expect(respond).toHaveBeenCalledWith(
+        true,
+        expect.objectContaining({ ok: true, agentId: "helper" }),
+        undefined,
+      );
+      expect(fsSync.existsSync(agentFilePath("helper"))).toBe(false);
+      // The delete names one id, and only that id: the bystander is the control
+      // that a full-roster candidate did not take the whole directory with it.
+      expect(readAgentFileBytes("main")).toBe(mainBefore);
+
+      const options = baselineReadHook.writeOptions.at(-1);
+      expect(options).toMatchObject({
+        writerLabel: "gateway/agents.delete",
+        agentFileDeleteIds: ["helper"],
+      });
+      expect(options?.expectedConfigSource).toBeTruthy();
     });
   });
 });
