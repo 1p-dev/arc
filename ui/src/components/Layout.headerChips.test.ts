@@ -833,4 +833,83 @@ describe("header chips follow the operator's provider order", () => {
 
     expect(sorted.map((c) => c.family)).toEqual(["Grok", "Ollama", "Claude"]);
   });
+
+  it("orders the accounts inside a provider by the operator's failover order", () => {
+    const chips = [
+      chip("Claude", "anthropic", "anthropic:work"),
+      chip("Claude", "anthropic", "anthropic:default"),
+      chip("ChatGPT", "openai-codex"),
+    ];
+
+    // The operator dragged `default` above `work` on the Providers page, which
+    // is also the order the fallback engine tries them. Providers were already
+    // right; the accounts under one provider kept their build order and so
+    // disagreed with the page directly below.
+    const sorted = sortHeaderChipsByProviderOrder(chips, ["anthropic", "openai-codex"], {
+      anthropic: ["anthropic:default", "anthropic:work"],
+    });
+
+    expect(sorted.map((c) => c.profileId ?? c.family)).toEqual([
+      "anthropic:default",
+      "anthropic:work",
+      "ChatGPT",
+    ]);
+  });
+
+  it("sorts an account missing from the order last, without disturbing the ranked ones", () => {
+    const chips = [
+      chip("Claude", "anthropic", "anthropic:fresh"),
+      chip("Claude", "anthropic", "anthropic:work"),
+      chip("Claude", "anthropic", "anthropic:default"),
+    ];
+
+    // An account connected since the order was last saved has no rank yet. It
+    // trails the ranked pair rather than displacing them.
+    const sorted = sortHeaderChipsByProviderOrder(chips, ["anthropic"], {
+      anthropic: ["anthropic:default", "anthropic:work"],
+    });
+
+    expect(sorted.map((c) => c.profileId)).toEqual([
+      "anthropic:default",
+      "anthropic:work",
+      "anthropic:fresh",
+    ]);
+  });
+
+  it("applies the account order even when no provider order came back", () => {
+    const chips = [
+      chip("Claude", "anthropic", "anthropic:work"),
+      chip("Claude", "anthropic", "anthropic:default"),
+    ];
+
+    // The routing store answers with providerOrder; onboard.status carries
+    // accountOrder. Either can arrive alone, and the half we have is still
+    // worth honouring.
+    const sorted = sortHeaderChipsByProviderOrder(chips, [], {
+      anthropic: ["anthropic:default", "anthropic:work"],
+    });
+
+    expect(sorted.map((c) => c.profileId)).toEqual(["anthropic:default", "anthropic:work"]);
+  });
+
+  it("never reorders across providers to satisfy an account order", () => {
+    const chips = [
+      chip("ChatGPT", "openai-codex", "openai-codex:default"),
+      chip("Claude", "anthropic", "anthropic:work"),
+      chip("Claude", "anthropic", "anthropic:default"),
+    ];
+
+    // Provider rank is the first key: openai-codex leads whatever the account
+    // ranks say, and Claude's accounts sort only among themselves.
+    const sorted = sortHeaderChipsByProviderOrder(chips, ["openai-codex", "anthropic"], {
+      anthropic: ["anthropic:default", "anthropic:work"],
+      "openai-codex": ["openai-codex:default"],
+    });
+
+    expect(sorted.map((c) => c.profileId)).toEqual([
+      "openai-codex:default",
+      "anthropic:default",
+      "anthropic:work",
+    ]);
+  });
 });

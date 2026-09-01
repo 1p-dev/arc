@@ -106,6 +106,12 @@ export type ProviderAccountsMap = {
    *  (Ollama/Grok) to show -- they should only appear where the provider is set
    *  up on that instance. */
   providerIds: string[];
+  /** Per-provider account failover order from onboard.status, provider id ->
+   *  ordered profile ids. The order the operator set by dragging account cards
+   *  on the Providers page, and the one the fallback engine tries. Kept so the
+   *  header can list several accounts of a provider the same way that page
+   *  does; absent on an older gateway. */
+  accountOrder?: Record<string, string[]>;
 };
 
 type OnboardProvider = {
@@ -152,7 +158,7 @@ export function getCachedProviderAccounts(): ProviderAccountsMap | null {
   return cache?.data ?? null;
 }
 
-const EMPTY_ACCOUNTS: ProviderAccountsMap = { byProvider: {}, byProfile: {}, providerIds: [] };
+const EMPTY_ACCOUNTS: ProviderAccountsMap = { byProvider: {}, byProfile: {}, providerIds: [], accountOrder: {} };
 
 /** Fetch onboard.status and reduce it to per-provider AND per-profile account
  *  maps. Returns the last good cache on failure so the header never flickers an
@@ -174,7 +180,12 @@ export async function loadProviderAccounts(
         if (requestEpoch !== cacheEpoch) return null;
         inflight = null;
         if (!res || !("ok" in res) || !res.ok || !res.payload) return cache?.data ?? EMPTY_ACCOUNTS;
-        const providers = (res.payload as { providers?: OnboardProvider[] }).providers ?? [];
+        const payload = res.payload as {
+          providers?: OnboardProvider[];
+          accountOrder?: Record<string, string[]>;
+        };
+        const providers = payload.providers ?? [];
+        const accountOrder = payload.accountOrder ?? {};
         const byProvider: Record<string, ProviderAccount> = {};
         const byProfile: Record<string, ProviderAccount> = {};
         const providerIds: string[] = [];
@@ -202,7 +213,7 @@ export async function loadProviderAccounts(
             byProvider[p.provider] = account;
           }
         }
-        const data: ProviderAccountsMap = { byProvider, byProfile, providerIds };
+        const data: ProviderAccountsMap = { byProvider, byProfile, providerIds, accountOrder };
         cache = { data, fetchedAt: Date.now() };
         return data;
       },

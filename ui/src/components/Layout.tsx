@@ -736,10 +736,10 @@ export function headerChipProviderId(chip: HeaderChip): string | undefined {
  * fallback engine actually tries. So the two lists disagreed, and the header
  * gave no clue which provider is first in line.
  *
- * Stable within a provider: several Claude accounts keep the order
- * buildHeaderChips produced. Matching the Providers page's per-ACCOUNT
- * ordering would need `accountOrder`, which onboard.status carries but
- * ProviderAccountsMap does not currently keep.
+ * Then by account within a provider, from `accountOrder` -- the per-provider
+ * failover order the operator set by dragging account cards, and the order the
+ * engine tries them in. Two Claude accounts should read top to bottom here the
+ * way they do there.
  *
  * An empty or absent order (older gateway, routing store unavailable) leaves
  * the built-in sequence alone rather than shuffling toward some default.
@@ -747,8 +747,10 @@ export function headerChipProviderId(chip: HeaderChip): string | undefined {
 export function sortHeaderChipsByProviderOrder(
   chips: HeaderChip[],
   providerOrder: readonly string[],
+  accountOrder: Record<string, string[]> = {},
 ): HeaderChip[] {
-  if (providerOrder.length === 0) return chips;
+  const hasAccountOrder = Object.keys(accountOrder).length > 0;
+  if (providerOrder.length === 0 && !hasAccountOrder) return chips;
   const rank = new Map(providerOrder.map((id, index) => [id.toLowerCase(), index]));
   const rankOf = (chip: HeaderChip): number => {
     const id = headerChipProviderId(chip);
@@ -757,9 +759,19 @@ export function sortHeaderChipsByProviderOrder(
     // which is what the Providers page does with the same list.
     return found ?? providerOrder.length;
   };
+  const accountRankOf = (chip: HeaderChip): number => {
+    const providerId = headerChipProviderId(chip);
+    const order = providerId === undefined ? undefined : accountOrder[providerId];
+    if (!order || !chip.profileId) return Number.MAX_SAFE_INTEGER;
+    const index = order.indexOf(chip.profileId);
+    return index === -1 ? Number.MAX_SAFE_INTEGER : index;
+  };
   return chips
     .map((chip, index) => ({ chip, index }))
-    .sort((a, b) => rankOf(a.chip) - rankOf(b.chip) || a.index - b.index)
+    .sort((a, b) =>
+      rankOf(a.chip) - rankOf(b.chip)
+      || accountRankOf(a.chip) - accountRankOf(b.chip)
+      || a.index - b.index)
     .map((entry) => entry.chip);
 }
 
@@ -1276,8 +1288,8 @@ function HeaderStatusIndicator() {
     ],
   );
   const chips = useMemo(
-    () => sortHeaderChipsByProviderOrder(unorderedChips, providerOrder),
-    [unorderedChips, providerOrder],
+    () => sortHeaderChipsByProviderOrder(unorderedChips, providerOrder, accounts?.accountOrder),
+    [unorderedChips, providerOrder, accounts?.accountOrder],
   );
   const tabs = useMemo(() => buildHeaderStatusTabs(chips), [chips]);
   // Polled here rather than inside the panel: the tab strip shows the live
