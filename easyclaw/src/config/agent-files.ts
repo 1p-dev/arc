@@ -470,13 +470,13 @@ export function readAgentEntryFile(
  */
 export function composeAgentsListFromFiles(
   cfg: OpenClawConfig,
-  opts: { env?: NodeJS.ProcessEnv; logger?: AgentFileLogger } = {},
+  opts: { env?: NodeJS.ProcessEnv; logger?: AgentFileLogger; fsModule?: typeof fs } = {},
 ): OpenClawConfig {
   const env = opts.env ?? process.env;
   if (!agentFilesEnabled(env)) {
     return cfg;
   }
-  const { entries, issues } = listAgentEntryFiles(env);
+  const { entries, issues } = listAgentEntryFiles(env, opts.fsModule ?? fs);
   for (const issue of issues) {
     opts.logger?.warn(`agent-files: skipping invalid agent file -- ${issue}`);
   }
@@ -548,8 +548,26 @@ type StagedAgentFileMutation = {
   after: CapturedAgentFile;
 };
 
+/**
+ * One agent file this transaction actually changed, for the write's audit line.
+ * The invisibility was half the damage in #663: the root document stays
+ * byte-identical in files-only mode, so nothing rotated a `.bak` and no
+ * `Config overwrite:` line was emitted while an agent's registration was
+ * replaced by a stub.
+ */
+export type AgentFileMutationRecord = {
+  id: string;
+  action: "create" | "write" | "delete";
+  /** Keys kept from the file because this roster was not authoritative for it. */
+  preservedKeys: string[];
+  /** Keys the file had and this (authoritative) writer dropped. */
+  removedKeys: string[];
+};
+
 export type AgentFileTransactionStage = {
   changed: boolean;
+  /** Empty unless a file's bytes actually moved. */
+  records: AgentFileMutationRecord[];
   commit: () => void;
   rollback: () => void;
 };
@@ -567,6 +585,105 @@ function canonicalAgentEntries(config: OpenClawConfig): Map<string, AgentEntry> 
     entries.set(id, entry);
   }
   return entries;
+}
+
+/**
+ * The agent ids a candidate config's `agents.list` names, normalised and
+ * filtered by exactly the rules the stage applies to it. Exported so a caller
+ * declaring `authoritativeAgentIds` for its whole roster spells the ids the
+ * same way the stage will, rather than re-deriving the normalisation and
+ * drifting from it.
+ */
+export function canonicalAgentEntryIds(config: OpenClawConfig): string[] {
+  return [...(canonicalAgentEntries(config)?.keys() ?? [])];
+}
+
+/**
+ * The ids the per-agent files would contribute to a composed roster, derived by
+ * running the composer itself over an EMPTY config. Going through
+ * `composeAgentsListFromFiles` rather than re-deriving the rules is the whole
+ * point: whatever it skips (an unparseable file, an id that disagrees with its
+ * directory, an agentDir that collides with another agent's) is skipped here
+ * too, so a candidate built on a composed read covers this set by construction
+ * and can never be mistaken for a partial roster.
+ */
+function fileBackedAgentIds(env: NodeJS.ProcessEnv, fsModule: typeof fs): Set<string> {
+  const composed = composeAgentsListFromFiles({} as OpenClawConfig, { env, fsModule });
+  const ids = new Set<string>();
+  for (const entry of composed.agents?.list ?? []) {
+    const id = entry?.id ? normalizeAgentId(entry.id) : "";
+    if (id) {
+      ids.add(id);
+    }
+  }
+  return ids;
+}
+
+/**
+ * The entry currently in an agent's file, exactly as stored. Deliberately not
+ * schema-parsed: this is the thing being PRESERVED, and running it through
+ * `AgentEntrySchema` would materialise defaults the file never carried and add
+ * keys nobody chose. A file that is missing, unreadable or not an object has
+ * nothing to preserve and yields null.
+ */
+function readCapturedAgentEntry(captured: CapturedAgentFile): Record<string, unknown> | null {
+  if (!captured.existed || !captured.data) {
+    return null;
+  }
+  try {
+    const agent = (JSON.parse(captured.data.toString("utf-8")) as { agent?: unknown })?.agent;
+    if (typeof agent !== "object" || agent === null || Array.isArray(agent)) {
+      return null;
+    }
+    return agent as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+/** Keys the file carries that the candidate entry does not mention at all. */
+function unmentionedKeys(
+  existing: Record<string, unknown> | null,
+  candidate: AgentEntry,
+): string[] {
+  if (!existing) {
+    return [];
+  }
+  const mentioned = new Set(
+    Object.entries(candidate as Record<string, unknown>)
+      .filter(([, value]) => value !== undefined)
+      .map(([key]) => key),
+  );
+  return Object.keys(existing)
+    .filter((key) => !mentioned.has(key))
+    .sort();
+}
+
+/**
+ * Apply a candidate entry over the one already in the file, TOP-LEVEL keys
+ * only. A key the caller named is the caller's wholesale -- so "replace the
+ * tools block" and "drop one deny rule" both do what they say, which a deep
+ * merge would break -- and a key the caller never mentioned keeps the value it
+ * has. Starting from the stored object also preserves its key ORDER, so a
+ * patch that changes nothing re-serialises byte-identically and skips the write.
+ */
+function mergeAgentEntryOverFile(
+  candidate: AgentEntry,
+  existing: Record<string, unknown> | null,
+): AgentEntry {
+  if (!existing) {
+    return candidate;
+  }
+  const merged: Record<string, unknown> = { ...existing };
+  for (const [key, value] of Object.entries(candidate as Record<string, unknown>)) {
+    // `undefined` is not representable in JSON, so a caller cannot have meant
+    // it as a value. Treating it as "not mentioned" keeps it from erasing a key
+    // through the back door.
+    if (value !== undefined) {
+      merged[key] = value;
+    }
+  }
+  return merged as AgentEntry;
 }
 
 function captureAgentFile(filePath: string, fsModule: typeof fs): CapturedAgentFile {
@@ -691,6 +808,33 @@ function applyExpectedAgentDirectoryCreation(
  * Apply the candidate's explicit agents.list as a reversible pre-commit stage.
  * The caller must hold the config write lease. A missing list means "no agent
  * intent" and never mass-deletes file-backed agents.
+ *
+ * ## Whole-entry replacement, and when it is not safe (#663)
+ *
+ * Each entry is serialised WHOLE over its file, so every key the candidate
+ * omits is erased. That is right for a writer that read the composed roster and
+ * deliberately shrank an entry -- the boot sweep's `stripUnknownAgentKeys`, the
+ * engram canonicaliser, the legacy `heartbeat` -> `sentry` rename, a
+ * `config.patch` null-deletion all rely on it -- and catastrophic for one that
+ * never saw the entry at all. In files-only mode the snapshot readers return an
+ * UNCOMPOSED config, so a writer that builds a list against `snapshot.config`
+ * produces a roster of only the ids it invented, and each of those lands as a
+ * stub over a full registration. On mai `agents/main/agent.json` went from nine
+ * keys to `{id, tools}` that way, taking the default-agent flag, the workspace
+ * pointer and a hundred tools with it, with the root document byte-stable.
+ *
+ * The two are told apart by the ROSTER, not by the entry. A writer that saw the
+ * composed config necessarily carries every file-backed agent; one that did not
+ * cannot. So a roster covering every file-backed agent is AUTHORITATIVE and
+ * replaces, and a roster that omits one is partial: its entries are applied as
+ * shallow patches, keys the caller named taken wholesale, keys it never
+ * mentioned preserved. Every legitimate shrink above carries a full roster and
+ * is unaffected.
+ *
+ * `authoritativeAgentIds` is the explicit override for a writer that holds a
+ * whole entry without holding the whole roster. Its one user is the boot
+ * migrator, which materialises the legacy array and then verifies each file
+ * deep-equals what it wrote -- a check a patch would fail.
  */
 export function stageAgentEntryFileChanges(params: {
   configPath: string;
@@ -698,6 +842,8 @@ export function stageAgentEntryFileChanges(params: {
   candidateConfig: OpenClawConfig;
   deleteAgentIds?: readonly string[];
   reviveAgentIds?: readonly string[];
+  /** Ids whose candidate entry is the whole entry, roster coverage aside. */
+  authoritativeAgentIds?: readonly string[];
   expectedSource: {
     mode: string;
     hash: string;
@@ -716,7 +862,19 @@ export function stageAgentEntryFileChanges(params: {
     (!candidateEntries && deleteAgentIds.length === 0 && reviveAgentIds.length === 0) ||
     !agentFilesEnabled(env)
   ) {
-    return { changed: false, commit: () => {}, rollback: () => {} };
+    return { changed: false, records: [], commit: () => {}, rollback: () => {} };
+  }
+  // Roster coverage decides replace-vs-patch for every entry below. Computed
+  // once, before anything is written, from the files as they stand.
+  const authoritativeAgentIds = new Set(params.authoritativeAgentIds ?? []);
+  let rosterCoversEveryAgentFile = true;
+  if (candidateEntries && candidateEntries.size > 0) {
+    for (const id of fileBackedAgentIds(env, fsModule)) {
+      if (!candidateEntries.has(id)) {
+        rosterCoversEveryAgentFile = false;
+        break;
+      }
+    }
   }
   let expectedSnapshot = readAgentFilesSourceSnapshot(env, fsModule);
   if (!agentFilesSourceStatesEqual(expectedSnapshot.state, params.expectedSource)) {
@@ -755,6 +913,7 @@ export function stageAgentEntryFileChanges(params: {
   }
   const captured = new Map<string, CapturedAgentFile>();
   const mutations = new Map<string, StagedAgentFileMutation>();
+  const records: AgentFileMutationRecord[] = [];
   const mutationOrder: string[] = [];
   const createdAgentDirs = new Set<string>();
   const agentsDir = resolveAgentsDir(env);
@@ -840,6 +999,8 @@ export function stageAgentEntryFileChanges(params: {
       return;
     }
     active = false;
+    // Nothing landed, so nothing may be reported as landed.
+    records.length = 0;
     const failures: unknown[] = [];
     for (const filePath of [...mutationOrder].reverse()) {
       const mutation = mutations.get(filePath);
@@ -924,6 +1085,7 @@ export function stageAgentEntryFileChanges(params: {
         assertExpectedSource();
         fsModule.unlinkSync(entryPath);
         recordMutation(entryPath, entryBefore, null);
+        records.push({ id: agentId, action: "delete", preservedKeys: [], removedKeys: [] });
         changed = true;
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
@@ -959,10 +1121,20 @@ export function stageAgentEntryFileChanges(params: {
       if (tombstoneBefore.existed && !reviveAgentIdSet.has(agentId)) {
         continue;
       }
-      const next = Buffer.from(serializeAgentFile(entry), "utf-8");
+      const existingEntry = readCapturedAgentEntry(entryBefore);
+      const authoritative = rosterCoversEveryAgentFile || authoritativeAgentIds.has(agentId);
+      const resolvedEntry = authoritative ? entry : mergeAgentEntryOverFile(entry, existingEntry);
+      const next = Buffer.from(serializeAgentFile(resolvedEntry), "utf-8");
       if (!entryBefore.data?.equals(next)) {
         writeAgentFileAtomic(entryPath, next, fsModule, 0o600, assertExpectedSource);
         recordMutation(entryPath, entryBefore, next);
+        const droppedKeys = unmentionedKeys(existingEntry, entry);
+        records.push({
+          id: agentId,
+          action: entryBefore.existed ? "write" : "create",
+          preservedKeys: authoritative ? [] : droppedKeys,
+          removedKeys: authoritative ? droppedKeys : [],
+        });
         touchedAgentIds.add(agentId);
         changed = true;
       }
@@ -988,6 +1160,7 @@ export function stageAgentEntryFileChanges(params: {
 
   return {
     changed,
+    records,
     commit: () => {
       active = false;
       captured.clear();

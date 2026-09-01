@@ -208,6 +208,49 @@ describe("mutateConfigFile", () => {
     expect(agentFile.agent).toMatchObject({ id: "scout", name: "Scout" });
   });
 
+  // The wiring pin for #663's guard. `stageAgentEntryFileChanges` only replaces
+  // an entry whole -- and so only lets a writer DELETE a key -- when the
+  // candidate roster covers every file-backed agent. Every in-tree writer that
+  // legitimately shrinks an entry runs through this helper: the boot sweep's
+  // `stripUnknownAgentKeys` and `canonicaliseEngramAgentEntry`
+  // (agents/registry/provision.ts), and the Model Router's
+  // `cleanup-legacy-model-keys`. `mutateConfigFile` composes before calling the
+  // mutator, so its roster covers by construction -- but that is the whole
+  // defence of the guard, and it is worth proving rather than asserting. A
+  // resurrected unknown key fails AgentEntrySchema.strict() and drops the entire
+  // boot sweep, so this failing silently would be expensive.
+  it("lets a mutator DELETE a key from an agent entry, with a bystander agent on disk", async () => {
+    writeAgentFile("scout", { id: "scout", name: "Scout", model: "legacy/model" });
+    // Written in the exact form the stage serialises, so a byte comparison
+    // means "not written" rather than "written back identically reformatted"
+    // (this fixture's helper emits compact JSON, which every config write
+    // canonicalises through the upsert mirror).
+    const bystanderPath = path.join(dir, "agents", "bystander", "agent.json");
+    fs.mkdirSync(path.dirname(bystanderPath), { recursive: true });
+    fs.writeFileSync(
+      bystanderPath,
+      `${JSON.stringify({ schemaVersion: 1, agent: { id: "bystander", name: "Bystander" } }, null, 2)}\n`,
+      "utf-8",
+    );
+    const bystanderBefore = fs.readFileSync(bystanderPath, "utf-8");
+
+    await mutateConfigFile((config) => {
+      for (const entry of config.agents.list as Record<string, unknown>[]) {
+        if (entry.id === "scout") delete entry.model;
+      }
+      return "stripped";
+    });
+
+    const scout = JSON.parse(
+      fs.readFileSync(path.join(dir, "agents", "scout", "agent.json"), "utf-8"),
+    ).agent;
+    expect(scout.model).toBeUndefined();
+    expect(Object.keys(scout).sort()).toEqual(["id", "name"]);
+    // The agent the mutator never touched is untouched -- the control that the
+    // authoritative path is not simply rewriting everything.
+    expect(fs.readFileSync(bystanderPath, "utf-8")).toBe(bystanderBefore);
+  });
+
   it("SKIP_WRITE leaves the file byte-identical and returns SKIP_WRITE", async () => {
     const before = fs.readFileSync(configPath(), "utf-8");
     const beforeStat = fs.statSync(configPath(), { bigint: true });

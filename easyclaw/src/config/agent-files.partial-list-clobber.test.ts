@@ -10,17 +10,26 @@
 // then treats every entry in it as full authority for that id and serialises it
 // WHOLE over `<state>/agents/<id>/agent.json`.
 //
-// The only guard is a presence check (`canonicalAgentEntries` returns null for a
-// missing array, and the stage is skipped). A list that is present but partial
-// has no guard at all, and the write is silent: `stripAgentsListForDisk` removes
-// the list from the bytes destined for openclaw.json, so the root document does
-// not change, no `.bak` rotates, and no audit line is emitted.
+// The only guard WAS a presence check (`canonicalAgentEntries` returns null for
+// a missing array, and the stage is skipped). A list that was present but
+// partial had no guard at all, and the write was silent: `stripAgentsListForDisk`
+// removes the list from the bytes destined for openclaw.json, so the root
+// document does not change and no `.bak` rotates.
 //
 // This is the mai incident of 2026-08-31/09-01: `agents/main/agent.json` went
 // from a nine-key registration (default, name, workspace, agentDir, skills,
 // identity, subagents, tools) to a two-key `{id, tools}` stub, taking the
 // operator's default-agent flag, the workspace pointer and a hundred tools with
 // it, with nothing in the journal and openclaw.json byte-stable.
+//
+// The guard (#663) keys on the ROSTER rather than the entry: a candidate that
+// covers every file-backed agent is authoritative for the entries it names and
+// replaces them whole, so every writer that legitimately shrinks an entry (the
+// boot sweep's `stripUnknownAgentKeys`, the engram canonicaliser, the legacy
+// `heartbeat` -> `sentry` rename, a `config.patch` null-deletion) is unchanged.
+// A candidate that omits a file-backed agent demonstrably never read the roster,
+// so its entries are applied as shallow patches instead. The tests below pin
+// both sides, and the write is no longer silent.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -71,16 +80,23 @@ function readAgentEntry(agentId: string): Record<string, unknown> {
   return JSON.parse(fs.readFileSync(agentFilePath(agentId, env), "utf-8")).agent;
 }
 
+let warnings: string[];
+
 function makeIO() {
   return createConfigIO({
     configPath,
     env,
     homedir: () => tmpDir,
-    logger: { info: () => {}, warn: () => {}, error: () => {} } as unknown as typeof console,
+    logger: {
+      info: () => {},
+      warn: (message: string) => warnings.push(message),
+      error: () => {},
+    } as unknown as typeof console,
   });
 }
 
 beforeEach(() => {
+  warnings = [];
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-files-partial-"));
   env = { OPENCLAW_AGENT_FILES: "only", OPENCLAW_STATE_DIR: tmpDir };
   configPath = path.join(tmpDir, "openclaw.json");
@@ -185,8 +201,211 @@ describe("a partial agents.list written against the uncomposed snapshot", () => 
 
     // The agent file DID change -- the control that proves the write landed.
     expect(readAgentEntry("main").tools).toEqual({ deny: [] });
-    // And nothing else moved: this is why the incident left no trace to find.
+    // The root document still does not move, and no .bak rotates: that half of
+    // the incident is by design (`.bak` backs up the ROOT, and rotating it for
+    // an agent-file-only commit would cost a generation of real history).
     expect(fs.readFileSync(configPath, "utf-8")).toBe(rootBefore);
     expect(fs.existsSync(`${configPath}.bak`)).toBe(false);
+  });
+
+  // The other half of the damage was that the write left NO trace: the root was
+  // byte-stable, so `Config overwrite:` never fired and the journal recorded
+  // nothing at all while a registration was rewritten. It now says so.
+  it("logs the agent file it rewrote, naming the writer and the keys it kept", async () => {
+    const io = makeIO();
+    const read = await io.readConfigFileSnapshotForWrite();
+
+    await io.writeConfigFile(
+      {
+        ...read.snapshot.config,
+        agents: { ...read.snapshot.config.agents, list: [{ id: "main", tools: { deny: [] } }] },
+      } as OpenClawConfig,
+      { ...read.writeOptions, writerLabel: "unit-probe" },
+    );
+
+    const line = warnings.find((entry) => entry.includes("agents/main/agent.json"));
+    expect(line).toBeDefined();
+    expect(line).toContain("agent-files: write");
+    expect(line).toContain("writer=unit-probe");
+    // The preserved keys are the ones the caller never mentioned -- exactly the
+    // list whose disappearance nobody could see on mai.
+    expect(line).toContain("preserved=agentDir,default,identity,name,skills,subagents,workspace");
+    // Control: the bystander was not written, so it is not reported as written.
+    expect(warnings.some((entry) => entry.includes("agents/helper/agent.json"))).toBe(false);
+  });
+
+  it("records the agent file in the write audit trail, which the root hash cannot show", async () => {
+    const io = makeIO();
+    const read = await io.readConfigFileSnapshotForWrite();
+
+    await io.writeConfigFile(
+      {
+        ...read.snapshot.config,
+        agents: { ...read.snapshot.config.agents, list: [{ id: "main", tools: { deny: [] } }] },
+      } as OpenClawConfig,
+      read.writeOptions,
+    );
+
+    const auditPath = path.join(tmpDir, "logs", "config-audit.jsonl");
+    const records = fs
+      .readFileSync(auditPath, "utf-8")
+      .trim()
+      .split("\n")
+      .map(
+        (line) =>
+          JSON.parse(line) as { previousHash: string; nextHash: string; agentFiles: unknown[] },
+      );
+    const record = records.at(-1)!;
+    expect(record.agentFiles).toEqual([
+      {
+        id: "main",
+        action: "write",
+        preservedKeys: [
+          "agentDir",
+          "default",
+          "identity",
+          "name",
+          "skills",
+          "subagents",
+          "workspace",
+        ],
+        removedKeys: [],
+      },
+    ]);
+    // The root did not move, so without `agentFiles` this record describes a
+    // write that changed nothing.
+    expect(record.nextHash).toBe(record.previousHash);
+  });
+});
+
+describe("a roster that covers every file-backed agent", () => {
+  // The control for the guard above: a writer that demonstrably read the whole
+  // roster is authoritative, and the keys it drops really are dropped. Without
+  // this the guard would be a merge that can never delete, which would silently
+  // break `stripUnknownAgentKeys` (a resurrected unknown key fails
+  // AgentEntrySchema.strict() and takes the whole boot sweep down with it).
+  it("replaces the entry whole, so the keys it drops are gone", async () => {
+    const io = makeIO();
+    const read = await io.readConfigFileSnapshotForWrite();
+
+    await io.writeConfigFile(
+      {
+        ...read.snapshot.config,
+        agents: {
+          ...read.snapshot.config.agents,
+          list: [
+            { id: "main", default: true, name: "Mai", tools: { profile: "full" } },
+            bystanderEntry(),
+          ],
+        },
+      } as OpenClawConfig,
+      read.writeOptions,
+    );
+
+    const after = readAgentEntry("main");
+    expect(Object.keys(after).sort()).toEqual(["default", "id", "name", "tools"]);
+    expect(after.workspace).toBeUndefined();
+    expect(after.identity).toBeUndefined();
+    const line = warnings.find((entry) => entry.includes("agents/main/agent.json"));
+    expect(line).toContain("removed=agentDir,identity,skills,subagents,workspace");
+  });
+
+  it("leaves an untouched agent's file byte-identical", async () => {
+    const io = makeIO();
+    const read = await io.readConfigFileSnapshotForWrite();
+    const before = fs.readFileSync(agentFilePath("helper", env), "utf-8");
+
+    await io.writeConfigFile(
+      {
+        ...read.snapshot.config,
+        agents: {
+          ...read.snapshot.config.agents,
+          list: [richMainEntry(tmpDir), bystanderEntry()],
+        },
+      } as OpenClawConfig,
+      read.writeOptions,
+    );
+
+    expect(fs.readFileSync(agentFilePath("helper", env), "utf-8")).toBe(before);
+    expect(warnings.some((entry) => entry.includes("agent-files:"))).toBe(false);
+  });
+});
+
+describe("a writer that declares itself authoritative", () => {
+  // The escape hatch, and the reason a merge that can NEVER delete would be its
+  // own bug. Its production user is the boot migrator: it materialises the
+  // legacy agents.list array (which may name fewer agents than are already
+  // file-backed, so its roster is partial) and then verifies each file
+  // deep-equals what it wrote. A patch would leave a stale key behind and fail
+  // that check, refusing a migration that is correct.
+  it("replaces the entry whole even though its roster is partial", async () => {
+    const io = makeIO();
+    const read = await io.readConfigFileSnapshotForWrite();
+
+    await io.writeConfigFile(
+      {
+        ...read.snapshot.config,
+        agents: {
+          ...read.snapshot.config.agents,
+          list: [{ id: "main", name: "Mai", tools: { profile: "full" } }],
+        },
+      } as OpenClawConfig,
+      { ...read.writeOptions, agentFileAuthoritativeIds: ["main"] },
+    );
+
+    expect(Object.keys(readAgentEntry("main")).sort()).toEqual(["id", "name", "tools"]);
+  });
+
+  it("does not make an id it never declared authoritative", async () => {
+    const io = makeIO();
+    const read = await io.readConfigFileSnapshotForWrite();
+
+    await io.writeConfigFile(
+      {
+        ...read.snapshot.config,
+        agents: {
+          ...read.snapshot.config.agents,
+          list: [{ id: "helper", tools: { profile: "full" } }],
+        },
+      } as OpenClawConfig,
+      { ...read.writeOptions, agentFileAuthoritativeIds: ["main"] },
+    );
+
+    // helper was not declared, and the roster does not cover main, so helper is
+    // patched: its name survives while its tools change.
+    const after = readAgentEntry("helper");
+    expect(after.name).toBe("Helper");
+    expect(after.tools).toEqual({ profile: "full" });
+  });
+});
+
+describe("an agent the files do not carry yet", () => {
+  it("is created from the candidate entry alone", async () => {
+    const io = makeIO();
+    const read = await io.readConfigFileSnapshotForWrite();
+
+    await io.writeConfigFile(
+      {
+        ...read.snapshot.config,
+        agents: {
+          ...read.snapshot.config.agents,
+          list: [{ id: "fresh", name: "Fresh", tools: { profile: "coding" } }],
+        },
+      } as OpenClawConfig,
+      read.writeOptions,
+    );
+
+    // The roster is partial (it names neither main nor helper), but there is no
+    // file to patch over, so the entry lands exactly as written.
+    expect(readAgentEntry("fresh")).toEqual({
+      id: "fresh",
+      name: "Fresh",
+      tools: { profile: "coding" },
+    });
+    expect(warnings.find((entry) => entry.includes("agents/fresh/agent.json"))).toContain(
+      "agent-files: create",
+    );
+    // And the agents it never named are untouched -- the mirror stays upsert-only.
+    expect(readAgentEntry("main").name).toBe("Mai");
   });
 });
