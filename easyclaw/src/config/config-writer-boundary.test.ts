@@ -9,6 +9,13 @@ const REPO_ROOT = path.resolve(EASYCLAW_ROOT, "..");
 const NON_PRODUCTION_CODE_FILES = new Set([
   path.join(EASYCLAW_ROOT, "scripts", "zai-fallback-repro.ts"),
   path.join(EASYCLAW_ROOT, "src", "config", "test-helpers.ts"),
+  // Seeds a temp-directory `openclaw.json` for suites that need a booted
+  // gateway's runtime snapshot (#664). It writes the file the way a tenant's
+  // installer does, on purpose: the point of the fixture is that the writer
+  // under test finds a real, unstamped file there. Only reachable from tests --
+  // and only listed here because it is a helper rather than a `.test.ts`, which
+  // the walker skips by name.
+  path.join(EASYCLAW_ROOT, "src", "test-utils", "booted-gateway-config.ts"),
   path.join(EASYCLAW_ROOT, "src", "gateway", "test-helpers.e2e.ts"),
   path.join(EASYCLAW_ROOT, "src", "gateway", "test-helpers.mocks.ts"),
   path.join(EASYCLAW_ROOT, "src", "gateway", "test-helpers.server.ts"),
