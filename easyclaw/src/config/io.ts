@@ -21,7 +21,9 @@ import { DuplicateAgentDirError, findDuplicateAgentDirs } from "./agent-dirs.js"
 import { createAgentsListStandingBackupArtifact } from "./agent-files-backup.js";
 import {
   type AgentEntry,
+  type AgentFileMutationRecord,
   agentsDirFingerprint,
+  canonicalAgentEntryIds,
   composeAgentsListFromFiles,
   listAgentEntryFiles,
   readAgentFilesSourceState,
@@ -163,6 +165,12 @@ type ConfigWriteAuditRecord = {
   gatewayModeBefore: string | null;
   gatewayModeAfter: string | null;
   suspicious: string[];
+  /**
+   * The per-agent files this write changed. In files-only mode an agent create,
+   * delete or edit leaves the root document byte-identical, so without this the
+   * audit trail records a write that appears to have changed nothing (#663).
+   */
+  agentFiles: AgentFileMutationRecord[];
   errorCode?: string;
   errorMessage?: string;
 };
@@ -188,6 +196,13 @@ export type ConfigWriteOptions = {
   agentFileDeleteIds?: readonly string[];
   /** Tombstoned agent ids to revive as part of this exact config transaction. */
   agentFileReviveIds?: readonly string[];
+  /**
+   * Ids whose entry in this candidate is the WHOLE entry, so it replaces the
+   * agent's file rather than patching it (#663). Only for a writer that holds
+   * the complete registration without holding the complete roster; a writer
+   * whose roster already covers every file-backed agent needs nothing here.
+   */
+  agentFileAuthoritativeIds?: readonly string[];
   /** Full read-time source graph. The writer always verifies it under lock. */
   expectedConfigSource?: ConfigSourceIdentity;
   /** Exact active path-bound lease for deliberate nested plugin/core writes. */
@@ -1780,8 +1795,15 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
       bypassCache: true,
       allowRecovery: false,
     });
+    // A write baseline composes (#663). In files-only mode openclaw.json holds
+    // no agents.list, so an uncomposed baseline shows a writer NO agents: its
+    // existence checks answer wrong and any list it builds names only the ids
+    // it invented, which is how a nine-key registration on mai became a
+    // two-key stub. `mutateConfigFile` already read raw and composed by hand
+    // for exactly this reason; doing it here means every writer gets the same
+    // truth rather than the one helper that remembered to ask for it.
     return {
-      snapshot: result.snapshot,
+      snapshot: composeSnapshotAgentsList(result.snapshot),
       writeOptions: {
         envSnapshotForRestore: result.envSnapshotForRestore,
         expectedConfigPath: configPath,
@@ -1790,14 +1812,20 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
     };
   }
 
-  // Boot-only read: if the on-disk config is schema-invalid, try to sanitize it
-  // (strip the offending paths) so the gateway can start degraded instead of
-  // crash-looping. Returns a normal valid snapshot with `sanitized: true` +
-  // `droppedPaths` set, or the unchanged invalid snapshot when it cannot be
-  // salvaged (the caller then fails fatally, as before). The strict read paths
-  // -- including write validation -- never call this, so bad writes are still
-  // rejected.
-  function composeGatewayBootSnapshot(snapshot: ConfigFileSnapshot): ConfigFileSnapshot {
+  /**
+   * Merge the per-agent files into a snapshot's `config`, leaving `raw`,
+   * `parsed` and `resolved` alone: those are the SOURCE views that `config
+   * set`/`unset`, env-ref restoration and the root byte comparison all read,
+   * and they must keep mirroring the file on disk.
+   *
+   * Used by the boot read and by the write baseline. Not by the plain
+   * `readConfigFileSnapshot`, which is served from the stat-validated snapshot
+   * cache: that cache keys on the agents DIRECTORY's mtime, which moves when an
+   * agent is added or removed but not when an existing `agent.json` is edited
+   * in place, so a composed entry could be cached stale. The write baseline
+   * bypasses the cache (R19), so it has no such window.
+   */
+  function composeSnapshotAgentsList(snapshot: ConfigFileSnapshot): ConfigFileSnapshot {
     if (!snapshot.valid) return snapshot;
     const composed = composeAgentsListFromFiles(snapshot.config, {
       env: deps.env,
@@ -1815,6 +1843,13 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
     return { ...snapshot, config: finalized };
   }
 
+  // Boot-only read: if the on-disk config is schema-invalid, try to sanitize it
+  // (strip the offending paths) so the gateway can start degraded instead of
+  // crash-looping. Returns a normal valid snapshot with `sanitized: true` +
+  // `droppedPaths` set, or the unchanged invalid snapshot when it cannot be
+  // salvaged (the caller then fails fatally, as before). The strict read paths
+  // -- including write validation -- never call this, so bad writes are still
+  // rejected.
   async function readGatewayBootConfigSnapshot(): Promise<ConfigFileSnapshot> {
     let snapshot = await readConfigFileSnapshot();
     if (!snapshot.valid && snapshot.exists && isConfigRecoveryEnabled(deps.env)) {
@@ -1850,7 +1885,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
       }
     }
     if (snapshot.valid || !snapshot.exists) {
-      return composeGatewayBootSnapshot(snapshot);
+      return composeSnapshotAgentsList(snapshot);
     }
     if (isBootConfigSanitizeDisabled(deps.env)) {
       return snapshot;
@@ -1859,7 +1894,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
     if (!sanitized) {
       return snapshot;
     }
-    return composeGatewayBootSnapshot({
+    return composeSnapshotAgentsList({
       ...snapshot,
       valid: true,
       config: finalizeSnapshotConfig(sanitized.config),
@@ -2051,6 +2086,14 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
               configPath,
               lease,
               candidateConfig: agentCandidate,
+              // The structural migration is the one writer that holds whole
+              // entries without holding the whole roster: it materialises the
+              // legacy `agents.list` array, which may name fewer agents than
+              // are already file-backed, and then verifies each file
+              // deep-equals what it wrote (`requiredAgentFileEntries` below).
+              // Patching instead of replacing would leave a stale key behind
+              // and fail that check, refusing a migration that is correct.
+              authoritativeAgentIds: canonicalAgentEntryIds(agentCandidate),
               expectedSource: {
                 mode: immediatelyBeforeStage.agentFilesMode,
                 hash: immediatelyBeforeStage.agentFilesHash,
@@ -2533,6 +2576,35 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
               `Config write anomaly: ${configPath} (${suspiciousReasons.join(", ")})`,
             );
           };
+          // Filled in by the agent-file stage below, before any audit record or
+          // log line is emitted. Declared out here so both see the same list.
+          let agentFileMutations: AgentFileMutationRecord[] = [];
+          const logAgentFileMutations = () => {
+            if (agentFileMutations.length === 0) {
+              return;
+            }
+            // Same suppression as `Config overwrite:` -- config tests create and
+            // delete agents constantly and the line is for a live journal.
+            const isVitest = deps.env.VITEST === "true";
+            if (isVitest && deps.env.OPENCLAW_TEST_CONFIG_OVERWRITE_LOG !== "1") {
+              return;
+            }
+            const writer = options.writerLabel
+              ? `writer=${options.writerLabel}`
+              : "writer=unlabelled";
+            for (const record of agentFileMutations) {
+              const detail = [
+                record.removedKeys.length > 0 ? `removed=${record.removedKeys.join(",")}` : null,
+                record.preservedKeys.length > 0
+                  ? `preserved=${record.preservedKeys.join(",")}`
+                  : null,
+              ].filter(Boolean);
+              deps.logger.warn(
+                `agent-files: ${record.action} agents/${record.id}/agent.json ` +
+                  `(${[writer, ...detail].join(", ")})`,
+              );
+            }
+          };
           const auditRecordBase = {
             ts: new Date().toISOString(),
             source: "config-io" as const,
@@ -2577,6 +2649,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
                 : undefined;
             await appendConfigWriteAuditRecord(deps, {
               ...auditRecordBase,
+              agentFiles: agentFileMutations,
               result,
               nextHash: result === "failed" ? null : auditRecordBase.nextHash,
               nextBytes: result === "failed" ? null : auditRecordBase.nextBytes,
@@ -2630,6 +2703,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
               candidateConfig: outputConfig,
               deleteAgentIds: options.agentFileDeleteIds,
               reviveAgentIds: options.agentFileReviveIds,
+              authoritativeAgentIds: options.agentFileAuthoritativeIds,
               expectedSource: {
                 mode: immediatelyBeforeStage.agentFilesMode,
                 hash: immediatelyBeforeStage.agentFilesHash,
@@ -2638,6 +2712,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
               env: deps.env,
               fsModule: deps.fs,
             });
+            agentFileMutations = stagedAgentFiles.records;
             const afterStageIdentity = readConfigSourceIdentityNow();
             assertNonAgentConfigSourcesUnchanged({
               expected: immediatelyBeforeStage,
@@ -2798,6 +2873,10 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
               logConfigOverwrite();
               logConfigWriteAnomalies();
             }
+            // NOT gated on `rootPersisted`: in files-only mode the whole point
+            // is that the root document does not move, so this is the only line
+            // that says an agent's registration changed (#663).
+            logAgentFileMutations();
             await appendWriteAudit(writeResult);
             return {
               sourceIdentity: committedIdentity,
