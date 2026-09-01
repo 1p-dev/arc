@@ -675,10 +675,25 @@ function applySkillsPromptLimits(params: { skills: Skill[]; config?: OpenClawCon
   skillsForPrompt: Skill[];
   truncated: boolean;
   compact: boolean;
+  suppressed: boolean;
 } {
   const limits = resolveSkillsLimits(params.config);
+
+  // A configured zero is a decision, not an overflow (#660). `maxSkillsInPrompt:
+  // 0` is the normal fleet tenant state -- skills-sync writes it on every boot so
+  // the tiered injection owns the catalogue -- and reading it as a budget failure
+  // put "⚠️ Skills truncated: included 0 of N. Run `openclaw skills check` to
+  // audit." in every agent's prompt on every such tenant: a deliberate
+  // suppression presented to the model as a fault, with a remedial CLI
+  // instruction attached. Only a zero can mean this. An unset limit resolves to
+  // its positive default above, and any positive limit a catalogue exceeds is a
+  // genuine overflow that still warns below, with truthful counts.
+  if (limits.maxSkillsInPrompt <= 0 || limits.maxSkillsPromptChars <= 0) {
+    return { skillsForPrompt: [], truncated: false, compact: false, suppressed: true };
+  }
+
   const total = params.skills.length;
-  const byCount = params.skills.slice(0, Math.max(0, limits.maxSkillsInPrompt));
+  const byCount = params.skills.slice(0, limits.maxSkillsInPrompt);
 
   let skillsForPrompt = byCount;
   let truncated = total > byCount.length;
@@ -716,7 +731,7 @@ function applySkillsPromptLimits(params: { skills: Skill[]; config?: OpenClawCon
     }
   }
 
-  return { skillsForPrompt, truncated, compact };
+  return { skillsForPrompt, truncated, compact, suppressed: false };
 }
 
 export function buildWorkspaceSkillSnapshot(
@@ -793,10 +808,17 @@ function resolveWorkspaceSkillPromptState(
   // tier decision is based on the exact strings that end up in the prompt.
   // resolvedSkills keeps canonical paths for snapshot / runtime consumers.
   const promptSkills = compactSkillPaths(resolvedSkills);
-  const { skillsForPrompt, truncated, compact } = applySkillsPromptLimits({
+  const { skillsForPrompt, truncated, compact, suppressed } = applySkillsPromptLimits({
     skills: promptSkills,
     config: opts?.config,
   });
+  // Silent by construction: no catalogue, no warning, and no remote-node remedy
+  // pointing at a catalogue the model was not given. `resolvedSkills` is
+  // unchanged, so skills_load, the env-override pass and every other snapshot
+  // consumer still see the whole catalogue.
+  if (suppressed) {
+    return { eligible, prompt: "", resolvedSkills };
+  }
   const truncationNote = truncated
     ? `⚠️ Skills truncated: included ${skillsForPrompt.length} of ${resolvedSkills.length}${compact ? " (compact format, descriptions omitted)" : ""}. Run \`openclaw skills check\` to audit.`
     : compact

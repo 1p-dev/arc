@@ -67,7 +67,15 @@ describe("agent avatar HTTP images", () => {
     const first = await loadAgentAvatarHttpImage(avatarPath);
     const second = await loadAgentAvatarHttpImage(avatarPath);
 
-    expect(first).toEqual({ data: transcodeControl.output, contentType: "image/png" });
+    // The source stat rides out with the derivative so the HTTP route can build
+    // its cache validators from the identity this entry was keyed on (#659).
+    const stat = await fs.stat(avatarPath);
+    expect(first).toEqual({
+      data: transcodeControl.output,
+      contentType: "image/png",
+      modifiedMs: stat.mtimeMs,
+      sourceSize: stat.size,
+    });
     expect(second).toEqual(first);
     // Transcoded ONCE, at the 250px bound, from the source bytes: the second
     // call is served from the cache.
@@ -94,9 +102,12 @@ describe("agent avatar HTTP images", () => {
     await fs.writeFile(avatarPath, "legacy-avatar");
     transcodeControl.fail = true;
 
+    const stat = await fs.stat(avatarPath);
     await expect(loadAgentAvatarHttpImage(avatarPath)).resolves.toEqual({
       data: Buffer.from("legacy-avatar"),
       contentType: "image/gif",
+      modifiedMs: stat.mtimeMs,
+      sourceSize: stat.size,
     });
   });
 });

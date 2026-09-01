@@ -1,4 +1,10 @@
 import { easyWorkspaceDir, resolveEasyConfigHome } from "../../canon/paths.js";
+import {
+  AVATAR_POOL_CACHE_CONTROL,
+  AVATAR_VERSION_PARAM,
+  isAvatarNotModified,
+  resolveAvatarCacheHeaders,
+} from "../../agents/avatar-cache.js";
 import { loadAgentAvatarHttpImage } from "../../agents/avatar-http-image.js";
 import type { AgentAvatarHttpImage } from "../../agents/avatar-http-image.js";
 import { initHostSite, reconcileHostApps } from "../../agents/tools/host-site.js";
@@ -127,9 +133,65 @@ export function installEasyHttpRoutes(): void {
   // in openclaw/src/gateway/session-utils.ts). agents.list now returns a
   // URL pointing at this route instead, and the UI lazy-loads each
   // avatar on demand via a normal <img> fetch.
-  const agentAvatarHttpHandler = async (req: any, res: any) => {
+  const agentAvatarHttpHandler = createAgentAvatarHttpHandler({ stateDir, logger: api.logger });
+  api.registerHttpRoute({
+    path: "/__avatars__",
+    handler: agentAvatarHttpHandler,
+    auth: "plugin",
+    match: "prefix",
+  });
+
+  // Spare avatar-pool HTTP route. Serves a bundled pool image by slug from
+  // plugin/assets/avatar-pool/<slug>.webp, so the Forge UI (and avatar_browse's
+  // `imageUrl`) can show pool previews without inlining base64 into RPC
+  // responses. Slug is whitelisted to kebab-case and the resolved path is
+  // prefix-checked against the pool dir to block traversal.
+  const avatarPoolHttpHandler = createAvatarPoolHttpHandler({ logger: api.logger });
+  api.registerHttpRoute({
+    path: "/__avatar-pool__",
+    handler: avatarPoolHttpHandler,
+    auth: "plugin",
+    match: "prefix",
+  });
+
+  const oauthCallbackHandler = async (req: any, res: any) => {
+    const parsedUrl = new URL(req.url ?? "/", "http://localhost");
+    const result = await handleWorkspaceOAuthCallback({
+      code: parsedUrl.searchParams.get("code") ?? undefined,
+      error: parsedUrl.searchParams.get("error") ?? undefined,
+      state: parsedUrl.searchParams.get("state") ?? undefined,
+    });
+    res.writeHead(result.statusCode, { "Content-Type": "text/html; charset=utf-8" });
+    res.end(result.html);
+  };
+  api.registerHttpRoute({
+    path: "/oauth/callback",
+    handler: oauthCallbackHandler,
+    auth: "plugin",
+  });
+  // Backward-compatible alias for older generated callback URLs.
+  api.registerHttpRoute({
+    path: "/plugin/team-orchestration/oauth/callback",
+    handler: oauthCallbackHandler,
+    auth: "plugin",
+  });
+}
+
+/**
+ * The `/__avatars__/<agentId>` handler, and its `/__avatar-pool__/<slug>` sibling
+ * below. Both are factories over their two closure captures rather than
+ * closures inside the registrar, so a test can drive the real handler over a
+ * real file and read the served status and headers back. The cache contract
+ * these routes implement (#659) is a wire contract with the URL builder in
+ * `session-utils`, and only an end-to-end pin proves the two agree.
+ */
+export function createAgentAvatarHttpHandler(deps: {
+  stateDir: string;
+  logger: { warn: (message: string) => void };
+}) {
+  return async (req: any, res: any) => {
     try {
-      if (await handleProjectAvatarHttpRequest(api, req, res)) return;
+      if (await handleProjectAvatarHttpRequest(deps, req, res)) return;
       const parsedUrl = new URL(req.url ?? "/", "http://localhost");
       // Path shape: /__avatars__/<agentId>
       const match = parsedUrl.pathname.match(/^\/__avatars__\/([^/]+)\/?$/);
@@ -152,7 +214,7 @@ export function installEasyHttpRoutes(): void {
       // one-time reconciliation cannot make existing avatars disappear.
       const openclawHome = getConfigHome();
       const configCandidates = [
-        process.env.OPENCLAW_CONFIG_PATH?.trim() || nodePath.join(stateDir, "openclaw.json"),
+        process.env.OPENCLAW_CONFIG_PATH?.trim() || nodePath.join(deps.stateDir, "openclaw.json"),
       ];
       const homeConfig = nodePath.join(openclawHome, "openclaw.json");
       if (homeConfig !== configCandidates[0]) configCandidates.push(homeConfig);
@@ -170,7 +232,7 @@ export function installEasyHttpRoutes(): void {
       // custom identity.avatar filename that a compose miss would drop.
       try {
         const raw = await fs.readFile(
-          nodePath.join(stateDir, "agents", agentId, "agent.json"),
+          nodePath.join(deps.stateDir, "agents", agentId, "agent.json"),
           "utf-8",
         );
         const entry = (JSON.parse(raw) as { agent?: Record<string, any> })?.agent;
@@ -207,7 +269,7 @@ export function installEasyHttpRoutes(): void {
       // (registered in agent-provision.ts). Serve that file directly.
       if (!workspaceDir) {
         try {
-          const profilePath = nodePath.join(stateDir, "agents", agentId, "profile.json");
+          const profilePath = nodePath.join(deps.stateDir, "agents", agentId, "profile.json");
           const profile = JSON.parse(await fs.readFile(profilePath, "utf-8"));
           const asset = typeof profile?.avatarAsset === "string" ? profile.avatarAsset.trim() : "";
           if (asset) {
@@ -215,13 +277,29 @@ export function installEasyHttpRoutes(): void {
             const assetsRoot = nodePath.resolve(resolveAvatarAssetsDir());
             if (assetPath.startsWith(assetsRoot + nodePath.sep)) {
               try {
-                const { data, contentType } = await loadAgentAvatarHttpImage(assetPath);
-                res.writeHead(200, {
-                  "Content-Type": contentType,
-                  "Content-Length": data.length,
-                  "Cache-Control": "public, max-age=300",
+                const asset = await loadAgentAvatarHttpImage(assetPath);
+                const cacheHeaders = resolveAvatarCacheHeaders({
+                  requestedVersion: parsedUrl.searchParams.get(AVATAR_VERSION_PARAM),
+                  modifiedMs: asset.modifiedMs,
+                  size: asset.sourceSize,
                 });
-                res.end(data);
+                if (
+                  isAvatarNotModified({
+                    headers: req.headers,
+                    etag: cacheHeaders.ETag,
+                    modifiedMs: asset.modifiedMs,
+                  })
+                ) {
+                  res.writeHead(304, cacheHeaders);
+                  res.end();
+                  return;
+                }
+                res.writeHead(200, {
+                  "Content-Type": asset.contentType,
+                  "Content-Length": asset.data.length,
+                  ...cacheHeaders,
+                });
+                res.end(asset.data);
                 return;
               } catch { /* asset not on disk, continue to default workspace fallback */ }
             }
@@ -284,14 +362,36 @@ export function installEasyHttpRoutes(): void {
           return;
         }
       }
+      // The URL that reaches here is fingerprinted by the avatar's mtime
+      // (session-utils' buildAgentAvatarUrl), so a request whose `v` still
+      // matches the file on disk can never be served different bytes and is
+      // answered immutably. Anything else -- no `v`, a stale one, or the
+      // fallback avatar -- keeps the short life it had and gains the validators
+      // that turn its next refetch into a 304 (#659).
+      const cacheHeaders = resolveAvatarCacheHeaders({
+        requestedVersion: parsedUrl.searchParams.get(AVATAR_VERSION_PARAM),
+        modifiedMs: image.modifiedMs,
+        size: image.sourceSize,
+      });
+      if (
+        isAvatarNotModified({
+          headers: req.headers,
+          etag: cacheHeaders.ETag,
+          modifiedMs: image.modifiedMs,
+        })
+      ) {
+        res.writeHead(304, cacheHeaders);
+        res.end();
+        return;
+      }
       res.writeHead(200, {
         "Content-Type": image.contentType,
         "Content-Length": image.data.length,
-        "Cache-Control": "public, max-age=300",
+        ...cacheHeaders,
       });
       res.end(image.data);
     } catch (err) {
-      api.logger.warn(
+      deps.logger.warn(
         `[__avatars__] handler error: ${err instanceof Error ? err.message : String(err)}`,
       );
       try {
@@ -300,19 +400,12 @@ export function installEasyHttpRoutes(): void {
       } catch { /* ignore */ }
     }
   };
-  api.registerHttpRoute({
-    path: "/__avatars__",
-    handler: agentAvatarHttpHandler,
-    auth: "plugin",
-    match: "prefix",
-  });
+}
 
-  // Spare avatar-pool HTTP route. Serves a bundled pool image by slug from
-  // plugin/assets/avatar-pool/<slug>.webp, so the Forge UI (and avatar_browse's
-  // `imageUrl`) can show pool previews without inlining base64 into RPC
-  // responses. Slug is whitelisted to kebab-case and the resolved path is
-  // prefix-checked against the pool dir to block traversal.
-  const avatarPoolHttpHandler = async (req: any, res: any) => {
+export function createAvatarPoolHttpHandler(deps: {
+  logger: { warn: (message: string) => void };
+}) {
+  return async (req: any, res: any) => {
     try {
       const parsedUrl = new URL(req.url ?? "/", "http://localhost");
       // Path shape: /__avatar-pool__/<slug>[.webp]
@@ -331,21 +424,43 @@ export function installEasyHttpRoutes(): void {
         return;
       }
       let data: Buffer;
+      let stat: Awaited<ReturnType<typeof fs.stat>>;
       try {
+        stat = await fs.stat(filePath);
         data = await fs.readFile(filePath);
       } catch {
         res.writeHead(404, { "Content-Type": "text/plain" });
         res.end("avatar not found");
         return;
       }
+      // Pool images are bundled and unfingerprinted: they change only with a
+      // deploy, so the day-long life stays and the validators are what stop the
+      // next expiry costing a whole body (#659).
+      const cacheHeaders = resolveAvatarCacheHeaders({
+        requestedVersion: parsedUrl.searchParams.get(AVATAR_VERSION_PARAM),
+        modifiedMs: stat.mtimeMs,
+        size: stat.size,
+        revalidateCacheControl: AVATAR_POOL_CACHE_CONTROL,
+      });
+      if (
+        isAvatarNotModified({
+          headers: req.headers,
+          etag: cacheHeaders.ETag,
+          modifiedMs: stat.mtimeMs,
+        })
+      ) {
+        res.writeHead(304, cacheHeaders);
+        res.end();
+        return;
+      }
       res.writeHead(200, {
         "Content-Type": "image/webp",
         "Content-Length": data.length,
-        "Cache-Control": "public, max-age=86400",
+        ...cacheHeaders,
       });
       res.end(data);
     } catch (err) {
-      api.logger.warn(
+      deps.logger.warn(
         `[__avatar-pool__] handler error: ${err instanceof Error ? err.message : String(err)}`,
       );
       try {
@@ -354,32 +469,4 @@ export function installEasyHttpRoutes(): void {
       } catch { /* ignore */ }
     }
   };
-  api.registerHttpRoute({
-    path: "/__avatar-pool__",
-    handler: avatarPoolHttpHandler,
-    auth: "plugin",
-    match: "prefix",
-  });
-
-  const oauthCallbackHandler = async (req: any, res: any) => {
-    const parsedUrl = new URL(req.url ?? "/", "http://localhost");
-    const result = await handleWorkspaceOAuthCallback({
-      code: parsedUrl.searchParams.get("code") ?? undefined,
-      error: parsedUrl.searchParams.get("error") ?? undefined,
-      state: parsedUrl.searchParams.get("state") ?? undefined,
-    });
-    res.writeHead(result.statusCode, { "Content-Type": "text/html; charset=utf-8" });
-    res.end(result.html);
-  };
-  api.registerHttpRoute({
-    path: "/oauth/callback",
-    handler: oauthCallbackHandler,
-    auth: "plugin",
-  });
-  // Backward-compatible alias for older generated callback URLs.
-  api.registerHttpRoute({
-    path: "/plugin/team-orchestration/oauth/callback",
-    handler: oauthCallbackHandler,
-    auth: "plugin",
-  });
 }

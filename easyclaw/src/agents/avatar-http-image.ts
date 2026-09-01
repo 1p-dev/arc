@@ -9,6 +9,13 @@ const AGENT_AVATAR_CACHE_LIMIT = 256;
 export type AgentAvatarHttpImage = {
   data: Buffer;
   contentType: string;
+  /**
+   * The source file's stat, carried out with the derivative so the HTTP route
+   * can build the cache validators (#659) from the identity this entry was
+   * keyed on, rather than re-statting a file that may have moved underneath it.
+   */
+  modifiedMs: number;
+  sourceSize: number;
 };
 
 const resizedAvatarCache = new Map<string, Promise<AgentAvatarHttpImage>>();
@@ -50,17 +57,19 @@ export async function loadAgentAvatarHttpImage(filePath: string): Promise<AgentA
     return await cached;
   }
 
+  const stamp = { modifiedMs: stat.mtimeMs, sourceSize: stat.size };
   const imagePromise = (async () => {
     const source = await fs.readFile(filePath);
     try {
       return {
         data: await compressMaster(source, AGENT_AVATAR_MAX_EDGE),
         contentType: "image/png",
+        ...stamp,
       };
     } catch {
       // A malformed or unsupported legacy image should keep rendering exactly
       // as it did before this optimisation rather than turning into a 500.
-      return { data: source, contentType: contentTypeForAvatarPath(filePath) };
+      return { data: source, contentType: contentTypeForAvatarPath(filePath), ...stamp };
     }
   })();
 
