@@ -765,6 +765,18 @@ export const agentsHandlers: GatewayRequestHandlers = {
       return;
     }
 
+    // BEFORE the `loadConfig()` the candidate is derived from, never after
+    // (#664). #439 gave this handler a baseline but took it afterwards, which
+    // defeats the compare-and-swap rather than satisfying it: an edit landing
+    // between the load and the read is already in the baseline the write then
+    // claims to be current against, while the candidate came from the runtime
+    // snapshot -- a boot-time projection that cannot contain it. The write
+    // committed and the edit was gone, with `ok: true` on the wire. Taken first
+    // the failure direction is a spurious refusal instead, which is the
+    // direction that loses no data.
+    const { writeOptions } = await readConfigFileSnapshotForWrite({
+      writerLabel: AGENTS_UPDATE_WRITER_LABEL,
+    });
     const cfg = loadConfig();
     const agentId = normalizeAgentId(String(params.agentId ?? ""));
     if (!isConfiguredAgent(cfg, agentId)) {
@@ -808,14 +820,18 @@ export const agentsHandlers: GatewayRequestHandlers = {
       ...(avatar ? { avatar } : {}),
     });
 
-    // On a gateway `loadConfig()` returns the runtime snapshot, which is rebuilt
-    // during boot and carries no read provenance -- so spreading it into
-    // `applyAgentConfig` preserves nothing and the writer refuses the result.
-    // Take the baseline from the file itself (#439).
-    const { writeOptions } = await readConfigFileSnapshotForWrite({
-      writerLabel: AGENTS_UPDATE_WRITER_LABEL,
-    });
-    await writeConfigFile(nextConfig, writeOptions);
+    // The baseline read is above, before the `loadConfig()` this candidate came
+    // from. It exists at all because on a gateway `loadConfig()` returns the
+    // runtime snapshot, which carries no read provenance, so spreading it into
+    // `applyAgentConfig` preserves nothing and the writer refuses the result
+    // (#439).
+    //
+    // No re-derive-and-retry, unlike the create (#572): a create that loses can
+    // be recomputed against the winner with no side effects, and an update that
+    // loses is a different question. Refusing by name is the change.
+    if (!(await writeAgentConfigOrRespond(nextConfig, writeOptions, respond))) {
+      return;
+    }
 
     if (workspaceDir) {
       const skipBootstrap = Boolean(nextConfig.agents?.defaults?.skipBootstrap);
