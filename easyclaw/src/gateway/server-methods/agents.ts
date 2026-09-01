@@ -67,6 +67,14 @@ const BOOTSTRAP_FILE_NAMES_POST_ONBOARDING = BOOTSTRAP_FILE_NAMES.filter(
 // else is writing config right now.
 const CONFIG_WRITE_CONFLICT_MESSAGE =
   "another process was writing the config at the same time; nothing was changed -- try again shortly";
+// What these writers call themselves in the `Config overwrite:` and
+// `agent-files:` journal lines. Typed RPC paths read `writer=unlabelled` until
+// #664 because the baseline read carried no label, so an unexpected agent-file
+// change could be attributed only by log adjacency -- which has now named the
+// wrong code three times.
+const AGENTS_CREATE_WRITER_LABEL = "gateway/agents.create";
+const AGENTS_DELETE_WRITER_LABEL = "gateway/agents.delete";
+const AGENTS_UPDATE_WRITER_LABEL = "gateway/agents.update";
 
 async function writeAgentConfigOrRespond(
   config: Parameters<typeof writeConfigFile>[0],
@@ -78,18 +86,29 @@ async function writeAgentConfigOrRespond(
    * longer applicable. A delete or an update that loses a race is a different
    * question and is deliberately left alone: absorbing their conflicts here
    * would change what they do to the trash and to agent files.
+   *
+   * It returns the write OPTIONS as well as the config, and must: the options
+   * carry the `expectedConfigSource` this attempt lost against (#664), so
+   * replaying them would refuse a second time on a baseline the retry has
+   * already re-read past. Re-deriving the config and reusing the stale baseline
+   * is a retry that can only ever fail.
    */
-  retry?: { rebuild: () => Parameters<typeof writeConfigFile>[0] | null },
+  retry?: {
+    rebuild: () => Promise<{
+      config: Parameters<typeof writeConfigFile>[0];
+      options: NonNullable<Parameters<typeof writeConfigFile>[1]>;
+    } | null>;
+  },
 ): Promise<boolean> {
   try {
     await writeConfigFile(config, options);
     return true;
   } catch (error) {
     if (retry && isConfigWriteConflictError(error)) {
-      const rebuilt = retry.rebuild();
+      const rebuilt = await retry.rebuild();
       if (rebuilt) {
         try {
-          await writeConfigFile(rebuilt, options);
+          await writeConfigFile(rebuilt.config, rebuilt.options);
           return true;
         } catch (retryError) {
           return handleAgentConfigWriteFailure(retryError, respond);
@@ -604,11 +623,28 @@ export const agentsHandlers: GatewayRequestHandlers = {
 
     const rawName = String(params.name ?? "").trim();
     const agentId = normalizeAgentId(rawName);
-    let cfg = loadConfig();
     if (agentId === DEFAULT_AGENT_ID || agentId === ENGRAM_AGENT_ID) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `"${agentId}" is reserved`));
       return;
     }
+
+    // On a gateway `loadConfig()` returns the runtime snapshot, which is rebuilt
+    // during boot and carries no read provenance -- so spreading it into
+    // `applyAgentConfig` preserves nothing and the writer refuses the result
+    // with a concurrency message no concurrent writer earned. Take the baseline
+    // from the file itself, exactly as `agents.update` has since #439; this
+    // call was missed by that change (#664).
+    //
+    // BEFORE the `loadConfig()` the candidate is built from, never after. A
+    // baseline read afterwards would name a file state newer than the config
+    // the candidate was derived from, so an edit that landed in between would
+    // be overwritten by a write that believes it is current -- the CAS turned
+    // off rather than satisfied. Taken first it can only ever refuse too
+    // eagerly, and #572's re-derive absorbs exactly that.
+    const readBaseline = async () =>
+      await readConfigFileSnapshotForWrite({ writerLabel: AGENTS_CREATE_WRITER_LABEL });
+    let baseline = await readBaseline();
+    let cfg = loadConfig();
 
     if (findAgentEntryIndex(listAgentEntries(cfg), agentId) >= 0) {
       respond(
@@ -679,20 +715,36 @@ export const agentsHandlers: GatewayRequestHandlers = {
     // rather than have hidden.
     let written = false;
     try {
-      written = await writeAgentConfigOrRespond(nextConfig, { agentFileReviveIds: [agentId] }, respond, {
-        rebuild: () => {
-          cfg = loadConfig();
-          if (findAgentEntryIndex(listAgentEntries(cfg), agentId) >= 0) return null;
-          let rebuilt = applyAgentConfig(cfg, {
-            agentId,
-            name: rawName,
-            workspace: workspaceDir,
-            ...(emoji ? { emoji } : {}),
-            ...(avatar ? { avatar } : {}),
-          });
-          return applyAgentConfig(rebuilt, { agentId, agentDir: resolveAgentDir(rebuilt, agentId) });
+      written = await writeAgentConfigOrRespond(
+        nextConfig,
+        { ...baseline.writeOptions, agentFileReviveIds: [agentId] },
+        respond,
+        {
+          rebuild: async () => {
+            // Same order as the first attempt: baseline, then the config the
+            // candidate is derived from. Both are re-read -- the point of the
+            // re-derive is to write against whatever won, and a replayed
+            // baseline names the state that lost.
+            baseline = await readBaseline();
+            cfg = loadConfig();
+            if (findAgentEntryIndex(listAgentEntries(cfg), agentId) >= 0) return null;
+            const rebuilt = applyAgentConfig(cfg, {
+              agentId,
+              name: rawName,
+              workspace: workspaceDir,
+              ...(emoji ? { emoji } : {}),
+              ...(avatar ? { avatar } : {}),
+            });
+            return {
+              config: applyAgentConfig(rebuilt, {
+                agentId,
+                agentDir: resolveAgentDir(rebuilt, agentId),
+              }),
+              options: { ...baseline.writeOptions, agentFileReviveIds: [agentId] },
+            };
+          },
         },
-      });
+      );
     } catch (error) {
       // Any failed write, not only a refusal: a thrown one (a bad disk, an
       // unwritable config path) left the same litter and took the same fix.
@@ -762,7 +814,9 @@ export const agentsHandlers: GatewayRequestHandlers = {
     // during boot and carries no read provenance -- so spreading it into
     // `applyAgentConfig` preserves nothing and the writer refuses the result.
     // Take the baseline from the file itself (#439).
-    const { writeOptions } = await readConfigFileSnapshotForWrite();
+    const { writeOptions } = await readConfigFileSnapshotForWrite({
+      writerLabel: AGENTS_UPDATE_WRITER_LABEL,
+    });
     await writeConfigFile(nextConfig, writeOptions);
 
     if (workspaceDir) {
@@ -778,7 +832,6 @@ export const agentsHandlers: GatewayRequestHandlers = {
       return;
     }
 
-    const cfg = loadConfig();
     const agentId = normalizeAgentId(String(params.agentId ?? ""));
     if (agentId === DEFAULT_AGENT_ID || agentId === ENGRAM_AGENT_ID) {
       respond(
@@ -788,6 +841,18 @@ export const agentsHandlers: GatewayRequestHandlers = {
       );
       return;
     }
+
+    // The same missing baseline `agents.create` had (#664), and it refuses the
+    // same way: `pruneAgentConfig` spreads the provenance-free runtime snapshot,
+    // the writer finds nothing to trace, and the operator is told about a
+    // concurrent writer that does not exist. Read before the `loadConfig()` the
+    // candidate is built from, for the reason spelled out on the create above:
+    // afterwards would turn the compare-and-swap off rather than satisfy it,
+    // and unlike the create this path has no re-derive to absorb a refusal.
+    const { writeOptions } = await readConfigFileSnapshotForWrite({
+      writerLabel: AGENTS_DELETE_WRITER_LABEL,
+    });
+    const cfg = loadConfig();
     if (!isConfiguredAgent(cfg, agentId)) {
       respondAgentNotFound(respond, agentId);
       return;
@@ -800,7 +865,11 @@ export const agentsHandlers: GatewayRequestHandlers = {
 
     const result = pruneAgentConfig(cfg, agentId);
     if (
-      !(await writeAgentConfigOrRespond(result.config, { agentFileDeleteIds: [agentId] }, respond))
+      !(await writeAgentConfigOrRespond(
+        result.config,
+        { ...writeOptions, agentFileDeleteIds: [agentId] },
+        respond,
+      ))
     ) {
       return;
     }
