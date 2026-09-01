@@ -1,0 +1,476 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it } from "vitest";
+import { migrateAgentsListToFiles } from "../config/agent-files-migrate.js";
+import {
+  clearConfigCache,
+  clearRuntimeConfigSnapshot,
+  readConfigFileSnapshotForWrite,
+  readGatewayBootConfigSnapshot,
+  writeConfigFile,
+} from "../config/config.js";
+import { reconcileContainerConfigBeforePluginDiscovery } from "../config/container-bootstrap.js";
+import { clearConfigSnapshotCache } from "../config/io.js";
+import { resolveConfigPath } from "../config/paths.js";
+import { applyPluginAutoEnable } from "../config/plugin-auto-enable.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
+import { runEasyMigrations } from "../migrations/index.js";
+import type { EasyMigrationRunSummary } from "../migrations/types.js";
+import { withEnvAsync } from "../test-utils/env.js";
+
+/**
+ * THE 171 JUMP (operator constraint, 2026-09-01): most of the fleet moves from
+ * 0.3.171-or-older, pre-plugin-migration state, DIRECTLY to the rename version
+ * in one boot. That boot must correctly sequence every accumulated migration
+ * -- the team-orchestration retirement scrub, the retired bundled-extension
+ * load-path drops (/app/easy-models, /app/email; the 0.3.178 fix guarantees
+ * the reconcile runs before fail-closed validation), the agent-files state as
+ * it stood at 171 -- and then the Easy-name step, LAST, beside the converged
+ * artefact. The amended 1.1 ruling makes that step a structural NO-OP on
+ * tenants (mountpoints and chart-owned envs) and an alias-link creation on
+ * bare metal; existing installs never move.
+ *
+ * These cases drive the REAL boot functions in the REAL order, over fixtures
+ * shaped like the surveyed fleet, and the companion source pin below holds
+ * that order to the shipped `startGatewayServer` -- the test runtime is not
+ * the shipped runtime, so the order itself is pinned at the source level
+ * (registry.boot.test.ts precedent) while the behaviour runs here against
+ * real fs, real config io, real reconcile and the real migration runner.
+ * The config-guard half of the jump (an invalid config must not kill the
+ * gateway before the repair) is pinned with the verbatim container argv in
+ * cli/program/config-guard.test.ts.
+ *
+ * `OPENCLAW_DISABLE_CONFIG_CACHE=1` is set because two boots share this test
+ * process; each shipped boot is its own process with a cold cache, and the
+ * flag is what makes the second in-process boot read cold the way a real one
+ * does.
+ */
+
+const tempDirs: string[] = [];
+
+function makeTempRoot(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-rename-171-"));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  closeEasyDb();
+  setEasyDbPathForTests(null);
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir) fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const quietLogger = { info: () => {}, warn: () => {} };
+
+/** Content-addressed tree snapshot: byte-level no-op means equal snapshots. */
+function snapshotTree(root: string): Record<string, string> {
+  const rows: Record<string, string> = {};
+  const walk = (dir: string) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      const rel = path.relative(root, full);
+      const stat = fs.lstatSync(full);
+      if (stat.isSymbolicLink()) {
+        rows[rel] = `link:${fs.readlinkSync(full)}`;
+      } else if (stat.isDirectory()) {
+        rows[rel] = "dir";
+        walk(full);
+      } else {
+        rows[rel] = `sha256:${crypto.createHash("sha256").update(fs.readFileSync(full)).digest("hex")}`;
+      }
+    }
+  };
+  walk(root);
+  return rows;
+}
+
+function writePluginManifest(root: string, id: string): void {
+  fs.mkdirSync(root, { recursive: true });
+  fs.writeFileSync(
+    path.join(root, "openclaw.plugin.json"),
+    `${JSON.stringify({ id, name: id })}\n`,
+    "utf-8",
+  );
+}
+
+function writeAgentFile(stateDir: string, id: string): string {
+  const dir = path.join(stateDir, "agents", id);
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, "agent.json");
+  fs.writeFileSync(
+    file,
+    `${JSON.stringify({ schemaVersion: 1, agent: { id, name: id, workspace: `~/workspace-${id}` } }, null, 2)}\n`,
+    "utf-8",
+  );
+  return file;
+}
+
+/**
+ * One boot, the shipped sequence: boot snapshot read (sanitizing), agent-files
+ * migration, legacy check, container reconcile (the retirement scrubs),
+ * re-read + validity, plugin auto-enable, then the one migration runner.
+ * Faithful to server.impl.ts; the source pin below holds the pairing.
+ */
+async function bootOnce(): Promise<{
+  reconcile: Awaited<ReturnType<typeof reconcileContainerConfigBeforePluginDiscovery>>;
+  autoEnableChanges: string[];
+  migrations: EasyMigrationRunSummary;
+  valid: boolean | null;
+}> {
+  clearRuntimeConfigSnapshot();
+  clearConfigCache();
+  clearConfigSnapshotCache();
+
+  const bootSnapshot = await readGatewayBootConfigSnapshot();
+  if (bootSnapshot.exists) {
+    await migrateAgentsListToFiles({
+      config: bootSnapshot.config,
+      configPath: resolveConfigPath(),
+      logger: quietLogger,
+    });
+  }
+  const initialRead = await readConfigFileSnapshotForWrite();
+  expect(initialRead.snapshot.legacyIssues).toEqual([]);
+
+  const reconcile = await reconcileContainerConfigBeforePluginDiscovery({
+    env: process.env,
+    logger: quietLogger,
+  });
+
+  const validated = await readGatewayBootConfigSnapshot();
+  const valid = validated.exists ? validated.valid && !validated.sanitized : null;
+
+  const autoEnable = applyPluginAutoEnable({ config: validated.config, env: process.env });
+  if (autoEnable.changes.length > 0) {
+    try {
+      await writeConfigFile(autoEnable.config);
+    } catch {
+      // server.impl.ts:663 warns and continues; the shipped boot does not die
+      // on a failed auto-enable persist.
+    }
+  }
+
+  const ownership = claimGatewayProcessOwnership();
+  let migrations: EasyMigrationRunSummary;
+  try {
+    migrations = runEasyMigrations({ log: quietLogger });
+  } finally {
+    ownership.release();
+  }
+  return { reconcile, autoEnableChanges: autoEnable.changes, migrations, valid };
+}
+
+describe("the 171 jump, tenant-shaped (env-pinned split layout)", () => {
+  it("one boot converges the config, the Easy step is a structural no-op, and the second boot writes nothing", async () => {
+    const root = makeTempRoot();
+    const home = path.join(root, "home", "node");
+    const oldHome = path.join(home, ".openclaw");
+    const stateDir = path.join(root, "data", "state");
+    const app = path.join(root, "app");
+    fs.mkdirSync(oldHome, { recursive: true });
+    fs.mkdirSync(stateDir, { recursive: true });
+
+    // The image side of a rename-version container: whatsapp, email and
+    // easy-models are bundled dist-tree extensions; the old roots are gone.
+    const whatsappRoot = path.join(app, "dist", "extensions", "whatsapp");
+    writePluginManifest(whatsappRoot, "whatsapp");
+    writePluginManifest(path.join(app, "dist", "extensions", "email"), "email");
+    writePluginManifest(path.join(app, "dist", "extensions", "easy-models"), "easy-models");
+
+    // The persisted config as the 2026-09-01 fleet survey found it on real
+    // tenants: the four load paths, the team-orchestration records, agents in
+    // files-only form. Written by 0.3.171, so no meta stamp games.
+    const configPath = path.join(stateDir, "openclaw.json");
+    fs.writeFileSync(
+      configPath,
+      `${JSON.stringify(
+        {
+          agents: { defaults: {} },
+          logging: { level: "info" },
+          plugins: {
+            load: {
+              paths: [
+                path.join(app, "team-orchestration"),
+                whatsappRoot,
+                path.join(app, "easy-models"),
+                path.join(app, "email"),
+              ],
+            },
+            entries: { "team-orchestration": { enabled: true } },
+            installs: { "team-orchestration": { version: "0.3.171" } },
+            allow: ["team-orchestration", "whatsapp", "email", "easy-models"],
+          },
+        },
+        null,
+        2,
+      )}\n`,
+      "utf-8",
+    );
+    const agentFile = writeAgentFile(stateDir, "main");
+    const agentBytes = fs.readFileSync(agentFile);
+
+    // The survey's side-finding: a second config tree under the home, used by
+    // the search-indexer. Pre-existing split; the jump must not touch it.
+    fs.writeFileSync(path.join(oldHome, "openclaw.json"), '{"probe":"indexer"}\n', "utf-8");
+
+    await withEnvAsync(
+      {
+        HOME: home,
+        USERPROFILE: undefined,
+        OPENCLAW_TEST_FAST: undefined,
+        OPENCLAW_STATE_DIR: stateDir,
+        OPENCLAW_CONFIG_DIR: oldHome,
+        OPENCLAW_CONFIG_PATH: undefined,
+        OPENCLAW_BUNDLED_PLUGIN_ROOT: app,
+        OPENCLAW_DISABLE_CONFIG_CACHE: "1",
+      },
+      async () => {
+        setEasyDbPathForTests(path.join(stateDir, "easy.db"));
+
+        const first = await bootOnce();
+
+        // The accumulated scrubs converged the config in the one boot.
+        expect(first.reconcile.changed).toBe(true);
+        const converged = JSON.parse(fs.readFileSync(configPath, "utf-8")) as {
+          plugins: {
+            load: { paths: string[] };
+            entries: Record<string, unknown>;
+            installs?: Record<string, unknown>;
+            allow: string[];
+          };
+        };
+        expect(converged.plugins.load.paths).toEqual([whatsappRoot]);
+        expect(converged.plugins.entries["team-orchestration"]).toBeUndefined();
+        expect(converged.plugins.installs?.["team-orchestration"]).toBeUndefined();
+        expect(converged.plugins.entries.email).toEqual({ enabled: true });
+        expect(converged.plugins.entries["easy-models"]).toEqual({ enabled: true });
+        expect(converged.plugins.allow).toEqual(["easy-models", "email", "whatsapp"]);
+        // 0.3.178's guarantee held: after the reconcile the config validates.
+        expect(first.valid).toBe(true);
+
+        // Agents arrived byte-for-byte.
+        expect(fs.readFileSync(agentFile)).toEqual(agentBytes);
+
+        // Every registered migration ran in id order, the Easy step last, and
+        // the Easy step was ADOPTED: a structural no-op behind the hard guard.
+        const ids = first.migrations.results.map((result) => result.id);
+        expect(ids).toEqual([...ids].sort());
+        expect(ids.at(-1)).toBe("2026-09-01-easy-name-aliases");
+        const aliasResult = first.migrations.results.at(-1);
+        expect(aliasResult?.outcome).toBe("adopted");
+
+        // Structural no-op: no Easy-named entry anywhere, the mountpoint-
+        // and-chart-owned trees untouched, the indexer's config intact.
+        expect(fs.existsSync(path.join(home, ".easy"))).toBe(false);
+        expect(fs.existsSync(path.join(stateDir, "easy.json"))).toBe(false);
+        expect(fs.readFileSync(path.join(oldHome, "openclaw.json"), "utf-8")).toBe(
+          '{"probe":"indexer"}\n',
+        );
+
+        // THE SECOND BOOT WRITES NOTHING: same resolved config, same bytes
+        // everywhere that matters (easy.db is the runner's own storage and the
+        // one legitimately written surface, first boot only for the markers).
+        const before = {
+          state: snapshotTree(stateDir),
+          home: snapshotTree(home),
+        };
+        const second = await bootOnce();
+        expect(second.reconcile.changed).toBe(false);
+        expect(second.autoEnableChanges).toEqual([]);
+        expect(
+          second.migrations.results.map((result) => `${result.id}:${result.outcome}`),
+        ).toEqual(ids.map((id) => `${id}:already-marked`));
+        const after = {
+          state: snapshotTree(stateDir),
+          home: snapshotTree(home),
+        };
+        // easy.db (and its WAL siblings) belong to the runner; everything else
+        // must be byte-identical.
+        const stripDb = (rows: Record<string, string>) =>
+          Object.fromEntries(
+            Object.entries(rows).filter(([rel]) => !path.basename(rel).startsWith("easy.db")),
+          );
+        expect(stripDb(after.state)).toEqual(stripDb(before.state));
+        expect(after.home).toEqual(before.home);
+      },
+    );
+  });
+});
+
+describe("the 171 jump, bare-metal-shaped (mai: no path env at all)", () => {
+  it("one boot scrubs the retirement references and adds the alias links; the second boot is a byte-level no-op", async () => {
+    const root = makeTempRoot();
+    const home = path.join(root, "home");
+    const oldHome = path.join(home, ".openclaw");
+    const emptyApp = path.join(root, "app-empty");
+    fs.mkdirSync(oldHome, { recursive: true });
+    fs.mkdirSync(emptyApp, { recursive: true });
+
+    const configPath = path.join(oldHome, "openclaw.json");
+    fs.writeFileSync(
+      configPath,
+      `${JSON.stringify(
+        {
+          agents: { defaults: {} },
+          logging: { level: "info" },
+          plugins: {
+            load: { paths: [path.join(oldHome, "extensions", "team-orchestration")] },
+            entries: { "team-orchestration": { enabled: true } },
+            allow: ["team-orchestration"],
+          },
+        },
+        null,
+        2,
+      )}\n`,
+      "utf-8",
+    );
+    const agentFile = writeAgentFile(oldHome, "main");
+    const agentBytes = fs.readFileSync(agentFile);
+    // A tenant-skill-style hardcoded artefact inside the tree.
+    const skillFile = path.join(oldHome, "workspaces", "main", "SOUL.md");
+    fs.mkdirSync(path.dirname(skillFile), { recursive: true });
+    fs.writeFileSync(skillFile, "# soul\n", "utf-8");
+
+    await withEnvAsync(
+      {
+        HOME: home,
+        USERPROFILE: undefined,
+        OPENCLAW_TEST_FAST: undefined,
+        OPENCLAW_STATE_DIR: undefined,
+        OPENCLAW_CONFIG_DIR: undefined,
+        OPENCLAW_CONFIG_PATH: undefined,
+        OPENCLAW_BUNDLED_PLUGIN_ROOT: emptyApp,
+        OPENCLAW_DISABLE_CONFIG_CACHE: "1",
+      },
+      async () => {
+        setEasyDbPathForTests(path.join(oldHome, "easy.db"));
+
+        const first = await bootOnce();
+
+        // The retirement scrub ran on the bare-metal branch too.
+        const converged = JSON.parse(fs.readFileSync(configPath, "utf-8")) as {
+          plugins: { load: { paths: string[] }; entries: Record<string, unknown> };
+        };
+        expect(converged.plugins.load.paths).toEqual([]);
+        expect(converged.plugins.entries["team-orchestration"]).toBeUndefined();
+
+        // The Easy step RAN here: this is the write surface.
+        const aliasResult = first.migrations.results.at(-1);
+        expect(aliasResult?.id).toBe("2026-09-01-easy-name-aliases");
+        expect(aliasResult?.outcome).toBe("ran");
+        expect(aliasResult?.verified).toBe(true);
+
+        // The links exist, relative, functional; the real tree never moved.
+        expect(fs.readlinkSync(path.join(home, ".easy"))).toBe(".openclaw");
+        expect(fs.readlinkSync(path.join(oldHome, "easy.json"))).toBe("openclaw.json");
+        expect(fs.lstatSync(oldHome).isSymbolicLink()).toBe(false);
+        expect(fs.lstatSync(configPath).isSymbolicLink()).toBe(false);
+        // A hardcoded old absolute path is still a REAL path (the Fold-bind /
+        // rclone / tenant-skill shape) ...
+        expect(fs.lstatSync(skillFile).isFile()).toBe(true);
+        // ... and the same artefact is reachable through the Easy spelling.
+        expect(fs.readFileSync(path.join(home, ".easy", "workspaces", "main", "SOUL.md"), "utf-8")).toBe(
+          "# soul\n",
+        );
+        // Agents intact byte-for-byte.
+        expect(fs.readFileSync(agentFile)).toEqual(agentBytes);
+
+        // Second boot: byte-level no-op outside the runner's own database.
+        const before = snapshotTree(home);
+        const second = await bootOnce();
+        expect(second.reconcile.changed).toBe(false);
+        expect(
+          second.migrations.results.every((result) => result.outcome === "already-marked"),
+        ).toBe(true);
+        const stripDb = (rows: Record<string, string>) =>
+          Object.fromEntries(
+            Object.entries(rows).filter(([rel]) => !path.basename(rel).startsWith("easy.db")),
+          );
+        expect(stripDb(snapshotTree(home))).toEqual(stripDb(before));
+      },
+    );
+  });
+});
+
+describe("the fresh install (never learns the old name)", () => {
+  it("a barren home resolves to real Easy names, adopts the migration, and creates no symlink", async () => {
+    const root = makeTempRoot();
+    const home = path.join(root, "home");
+    const emptyApp = path.join(root, "app-empty");
+    fs.mkdirSync(home, { recursive: true });
+    fs.mkdirSync(emptyApp, { recursive: true });
+
+    await withEnvAsync(
+      {
+        HOME: home,
+        USERPROFILE: undefined,
+        OPENCLAW_TEST_FAST: undefined,
+        OPENCLAW_STATE_DIR: undefined,
+        OPENCLAW_CONFIG_DIR: undefined,
+        OPENCLAW_CONFIG_PATH: undefined,
+        OPENCLAW_BUNDLED_PLUGIN_ROOT: emptyApp,
+        OPENCLAW_DISABLE_CONFIG_CACHE: "1",
+      },
+      async () => {
+        setEasyDbPathForTests(path.join(root, "easy.db"));
+
+        // The resolver's fresh-install default: Easy names.
+        expect(resolveConfigPath()).toBe(path.join(home, ".easy", "easy.json"));
+
+        const first = await bootOnce();
+        expect(first.reconcile.reason).toBe("missing-config");
+        const aliasResult = first.migrations.results.at(-1);
+        expect(aliasResult?.id).toBe("2026-09-01-easy-name-aliases");
+        expect(aliasResult?.outcome).toBe("adopted");
+
+        // Nothing old-named exists, and no symlink was created: a fresh
+        // install has a real ~/.easy when something writes it, and never a
+        // link. The boot itself creates neither tree.
+        expect(fs.existsSync(path.join(home, ".openclaw"))).toBe(false);
+        const easyHome = path.join(home, ".easy");
+        if (fs.existsSync(easyHome)) {
+          expect(fs.lstatSync(easyHome).isSymbolicLink()).toBe(false);
+        }
+      },
+    );
+  });
+});
+
+describe("the shipped boot order (source pin)", () => {
+  it("server.impl.ts sequences the accumulated steps exactly as these cases drive them", () => {
+    const source = fs.readFileSync(
+      path.join(path.dirname(fileURLToPath(import.meta.url)), "server.impl.ts"),
+      "utf-8",
+    );
+    const anchors = [
+      "await readGatewayBootConfigSnapshot()",
+      "await migrateAgentsListToFiles({",
+      "await readConfigFileSnapshotForWrite()",
+      "await reconcileContainerConfigBeforePluginDiscovery({",
+      "assertValidGatewayStartupConfigSnapshot(configSnapshot, { includeDoctorHint: true })",
+      "applyPluginAutoEnable({",
+      "migrateProvidersStore(",
+      "runEasyMigrations()",
+      'coreBootMark("before-plugins")',
+    ];
+    let cursor = -1;
+    for (const anchor of anchors) {
+      const index = source.indexOf(anchor);
+      expect(index, `boot anchor missing or out of order: ${anchor}`).toBeGreaterThan(cursor);
+      cursor = index;
+    }
+    // The 0.3.178 guarantee, held by position: the on-disk repair runs before
+    // the fail-closed startup validation, and the migration runner runs after
+    // both and before plugins.
+    expect(source.indexOf("await reconcileContainerConfigBeforePluginDiscovery({")).toBeLessThan(
+      source.indexOf("assertValidGatewayStartupConfigSnapshot(configSnapshot, { includeDoctorHint: true })"),
+    );
+  });
+});
