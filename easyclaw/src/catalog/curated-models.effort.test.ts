@@ -190,7 +190,7 @@ describe("clampEffortLevel", () => {
   });
 
   it("maps unsupported off/adaptive on constrained models", () => {
-    const fable = curatedEffortSpec("anthropic", "claude-fable-5")!;
+    const fable = curatedEffortSpec("anthropic", "claude-fable-5-1")!;
     expect(clampEffortLevel("off", fable)).toBe("low"); // always-on: off is impossible
     // Inline no-adaptive spec (de-pinned from gpt-5.4-mini, now removed) --
     // what this checks is the clamp, not a specific model.
@@ -331,7 +331,7 @@ describe("thinking surface reads the catalogue", () => {
       reconcileThinkLevel({ level: "xhigh", provider: "xai", model: "grok-4.3" }),
     ).toMatchObject({ level: "high", changed: true });
     expect(
-      reconcileThinkLevel({ level: "off", provider: "anthropic", model: "claude-fable-5" }),
+      reconcileThinkLevel({ level: "off", provider: "anthropic", model: "claude-fable-5-1" }),
     ).toMatchObject({ level: "low", changed: true });
     // Uncurated models clamp against the base list (xhigh -> high).
     expect(

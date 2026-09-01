@@ -31,7 +31,7 @@ describe("tokenizer family catalogue invariants", () => {
   it("splits the Anthropic catalogue at Opus 4.7", () => {
     const familyOf = (id: string) => curatedTokenizerFamily("anthropic", id);
     expect(familyOf("claude-opus-5")).toBe(ANTHROPIC_TOKENIZER_4_7_PLUS);
-    expect(familyOf("claude-fable-5")).toBe(ANTHROPIC_TOKENIZER_4_7_PLUS);
+    expect(familyOf("claude-fable-5-1")).toBe(ANTHROPIC_TOKENIZER_4_7_PLUS);
     expect(familyOf("claude-opus-4-8")).toBe(ANTHROPIC_TOKENIZER_4_7_PLUS);
     expect(familyOf("claude-sonnet-5")).toBe(ANTHROPIC_TOKENIZER_4_7_PLUS);
     expect(familyOf("claude-haiku-4-5-20251001")).toBe(ANTHROPIC_TOKENIZER_PRE_4_7);

@@ -243,10 +243,10 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
   });
 
   it("keeps audited first-party API prices on the curated rows", () => {
-    expect(CURATED.anthropic.find((model) => model.id === "claude-fable-5")?.cost).toEqual({
+    expect(CURATED.anthropic.find((model) => model.id === "claude-fable-5-1")?.cost).toEqual({
       input: 10,
       output: 50,
-      cacheRead: 1,
+      cacheRead: 0.25,
       cacheWrite: 20,
     });
     expect(CURATED.anthropic.find((model) => model.id === "claude-opus-5")?.cost).toEqual({

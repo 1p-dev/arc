@@ -32,7 +32,7 @@ const entityOpts = (cmd: Command) =>
   cmd
     .option("--provider <id>", "Target a whole provider (e.g. anthropic)")
     .option("--account <profileId>", "Target one account row (e.g. anthropic:work)")
-    .option("--model <modelId>", "Target one model (e.g. anthropic/claude-fable-5)");
+    .option("--model <modelId>", "Target one model (e.g. anthropic/claude-fable-5-1)");
 
 function parseEntityOpts(opts: FaultsRpcOpts): Record<string, unknown> | null {
   const chosen = [opts.provider, opts.account, opts.model].filter(Boolean);

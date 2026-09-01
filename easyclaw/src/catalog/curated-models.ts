@@ -517,10 +517,11 @@ export function toModelDefinition(m: CuratedModel): CuratedModelDefinition {
 
 // ── Anthropic ───────────────────────────────────────────────────────────────
 // Opus 5 and 4.8 share $5/$25 input/output pricing and a 1M-token context.
-// Sonnet 4.6 and Haiku 4.5 use their published values. Fable 5 (Mythos-class,
+// Sonnet 4.6 and Haiku 4.5 use their published values. Fable 5.1 (Mythos-class,
 // the tier above Opus) is published at $10/$50 in/out. Cache reads are 0.1x
-// input. Every curated Anthropic model uses the one-hour cache policy below,
-// whose writes are 2x input.
+// input EXCEPT Fable 5.1, whose reads Anthropic cut to $0.25 (0.025x) at its
+// 1 Sep 2026 release. Every curated Anthropic model uses the one-hour cache
+// policy below, whose writes are 2x input.
 // ORDER: the recommended Opus 5 leads, followed by Fable, Opus 4.8, Sonnets
 // and Haiku. This is PRESENTATION only; `recommended` owns routing and
 // provider defaults.
@@ -556,27 +557,28 @@ const ANTHROPIC: CuratedModel[] = [
     },
     systemRoleMessages: true,
   },
-  // Re-enabled 2026-07-01 (operator decision; was parked in DISABLED). It is
-  // deliberately NOT `recommended`: 2x Opus pricing must not become the silent
-  // default. Fable remains selectable and routable for work that earns it.
+  // Fable 5.1 replaced Fable 5.0 on 2026-09-01 (same $10/$50 in/out; cache
+  // reads cut to $0.25). It is deliberately NOT `recommended`: 2x Opus
+  // input/output pricing must not become the silent default. Fable remains
+  // selectable and routable for work that earns it.
   {
-    id: "claude-fable-5",
-    name: "Claude Fable 5",
+    id: "claude-fable-5-1",
+    name: "Claude Fable 5.1",
     provider: "anthropic",
     tokenizerFamily: ANTHROPIC_TOKENIZER_4_7_PLUS,
     api: "anthropic-messages",
     params: { cache_control: { type: "ephemeral", ttl: "1h" } },
     reasoning: true,
     input: ["text", "image", "document"],
-    cost: { input: 10, output: 50, cacheRead: 1, cacheWrite: 20 },
+    cost: { input: 10, output: 50, cacheRead: 0.25, cacheWrite: 20 },
     contextWindow: 1_000_000,
     maxTokens: 128_000,
-    releasedAt: "2026-06-09",
+    releasedAt: "2026-09-01",
     // "high" like Opus: 2x Opus 5 pricing must never win the budget picker.
     tokenUsage: "high",
-    tagline: "The best model available right now — at 2x the price of Opus 5",
+    tagline: "The best model available right now, at 2x Opus 5's price",
     description:
-      "Claude Fable 5 (9 Jun 2026): the most capable model available right now. Anthropic's Mythos-class tier above Opus, state-of-the-art on nearly all tested benchmarks; works autonomously for longer than any previous Claude and stays focused across millions of tokens in long-running tasks. Strong on software engineering, codebase migrations, complex analysis and vision. 1M-token context — but TWICE the price of Opus 5 ($10/$50 vs $5/$25 per 1M tokens), so route it at work that earns it.",
+      "Claude Fable 5.1 (1 Sep 2026): Anthropic's most capable model, the Mythos-class tier above Opus. It extends Fable 5 at the same $10/$50 per 1M token pricing but cuts cache reads by 75% to $0.25, roughly 25% cheaper for typical workloads and up to about 45% cheaper for highly agentic, long-context loops. Stronger long-horizon agentic coding, multistep research and document, spreadsheet and slide work. 1M-token context, 128K output, adaptive thinking always on. Still twice Opus 5's input/output price, so route it at work that earns it.",
     // Graded for the coding + reasoning capability routes (coder + researcher
     // worker domains). Without this the row is invisible to curatedModelsForRole
     // -- capability roles do NOT default (only `agentic` does).

@@ -94,7 +94,7 @@ describe("curatedSystemRoleMessages (catalogue gate)", () => {
     for (const id of [
       "claude-opus-4-8",
       "claude-opus-5",
-      "claude-fable-5",
+      "claude-fable-5-1",
       "claude-opus-5-20260601",
     ]) {
       expect(curatedSystemRoleMessages("anthropic", id), id).toBe(true);

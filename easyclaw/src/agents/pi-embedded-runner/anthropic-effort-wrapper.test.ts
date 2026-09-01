@@ -59,7 +59,7 @@ describe("anthropic effort wrapper", () => {
   // absent: it has no adaptive mode, so the wrapper passes it through and its
   // effort travels by pi-ai's legacy budget path instead. claude-sonnet-4-6 is
   // absent because it is parked in DISABLED and is not in CURATED at all.
-  it.each(["claude-opus-5", "claude-fable-5", "claude-opus-4-8", "claude-sonnet-5"])(
+  it.each(["claude-opus-5", "claude-fable-5-1", "claude-opus-4-8", "claude-sonnet-5"])(
     "sends the catalogue default when the chat has chosen nothing: %s",
     (modelId) => {
       const payload = patchPayload({ modelId, payload: legacyBudgetPayload() });
@@ -123,9 +123,9 @@ describe("anthropic effort wrapper", () => {
     expect(payload.temperature).toBeUndefined();
   });
 
-  it("clamps off to the lowest thinking tier on always-on Fable 5", () => {
+  it("clamps off to the lowest thinking tier on always-on Fable 5.1", () => {
     const payload = patchPayload({
-      modelId: "claude-fable-5",
+      modelId: "claude-fable-5-1",
       thinkingLevel: "off",
       payload: legacyBudgetPayload(),
     });
