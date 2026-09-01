@@ -18,6 +18,7 @@ import {
   formatRemaining,
   headerChipAlertStateKey,
   headerChipHasAlert,
+  headerStatusFreshness,
   resolveHeaderProviderAlert,
   sortHeaderChipsByProviderOrder,
 } from "./Layout";
@@ -911,5 +912,78 @@ describe("header chips follow the operator's provider order", () => {
       "anthropic:default",
       "anthropic:work",
     ]);
+  });
+});
+
+/**
+ * The freshness line used to sit under each tab's meters, above a footer whose
+ * whole width was a "Manage providers" link. It now reads once in that footer,
+ * next to a refresh control, so the panel says when it last heard from the
+ * provider and offers to ask again in the same place.
+ */
+describe("status panel freshness line", () => {
+  const now = 1_700_000_000_000;
+  const chipWith = (over: Record<string, unknown>) =>
+    ({
+      key: "anthropic:default",
+      family: "Claude",
+      profileId: "anthropic:default",
+      provider: null,
+      percents: [],
+      max: 0,
+      tokenUsage: null,
+      account: null,
+      ...over,
+    }) as unknown as NonNullable<Parameters<typeof headerStatusFreshness>[0]>;
+
+  it("prefers the active provider's own reading", () => {
+    const chip = chipWith({
+      provider: {
+        provider: "anthropic",
+        displayName: "Claude",
+        windows: [],
+        lastSuccessAt: now - 5 * 60_000,
+      },
+    });
+
+    expect(headerStatusFreshness(chip, now - 60_000, false, now)).toBe("Updated 5m ago");
+  });
+
+  it("keeps the retry schedule, which is the part worth reading on a stale meter", () => {
+    const chip = chipWith({
+      provider: {
+        provider: "anthropic",
+        displayName: "Claude",
+        windows: [],
+        lastSuccessAt: now - 5 * 60_000,
+        stale: true,
+        nextRefreshAt: now + 2 * 60_000,
+      },
+    });
+
+    expect(headerStatusFreshness(chip, undefined, false, now)).toBe(
+      "Updated 5m ago · retrying in 2m",
+    );
+  });
+
+  it("falls back to the sweep time for an indicator with no snapshot of its own", () => {
+    // Ollama and Grok are counted from session tokens, not a usage reading, so
+    // when the sweep ran is the only freshness they have.
+    const chip = chipWith({ key: "Ollama", family: "Ollama", profileId: undefined });
+
+    expect(headerStatusFreshness(chip, now - 3 * 60_000, false, now)).toBe("Updated 3m ago");
+  });
+
+  it("says so while a refresh is in flight", () => {
+    const chip = chipWith({ key: "Ollama", family: "Ollama", profileId: undefined });
+
+    expect(headerStatusFreshness(chip, now - 3 * 60_000, true, now)).toBe("Refreshing");
+  });
+
+  it("stays silent rather than inventing a time before the first reading", () => {
+    // The background services tab has no chip at all, and a panel opened before
+    // the first sweep has no time to show. Neither should read as an age.
+    expect(headerStatusFreshness(null, undefined, false, now)).toBeNull();
+    expect(headerStatusFreshness(chipWith({}), undefined, false, now)).toBeNull();
   });
 });

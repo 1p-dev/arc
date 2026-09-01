@@ -1,4 +1,4 @@
-import { Search, ArrowLeft, SlidersHorizontal, Check, X, ChevronLeft, ChevronRight, ChevronDown, Activity, ExternalLink, Snowflake, Volume2, VolumeX, MoreVertical } from "lucide-react";
+import { Search, ArrowLeft, SlidersHorizontal, Check, X, ChevronLeft, ChevronRight, ChevronDown, Activity, ExternalLink, RefreshCw, Snowflake, Volume2, VolumeX, MoreVertical } from "lucide-react";
 import { useMemo, useState, useEffect, useLayoutEffect, useRef, useCallback, Suspense } from "react";
 import { Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAgentList } from "@/monitors/hooks";
@@ -24,6 +24,7 @@ import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { useOfflineReadingMode } from "@/contexts/OfflineReadingModeContext";
 import { useAnyVoiceSessionActive } from "@/contexts/VoiceSessionContext";
 import { colorToHslTriplet } from "@/lib/brand-color";
+import { formatDurationSpan } from "@/lib/duration";
 import OperatorInbox from "./OperatorInbox";
 import { NotesButton } from "./notes/NotesButton";
 import { NewStickerCorner, STICKER_CORNER_ENABLED } from "./notes/NewStickerCorner";
@@ -1198,12 +1199,7 @@ function ProviderStatusTab({
       </div>
 
       {chip.provider ? (
-        <ProviderUsagePanel
-          provider={chip.provider}
-          fallbackUpdatedAt={chip.usageUpdatedAt}
-          refreshInFlight={chip.usageRefreshing}
-          now={nowTick}
-        />
+        <ProviderUsagePanel provider={chip.provider} />
       ) : chip.account ? (
         <div className="px-3 py-3">
           <p className="text-xs text-muted-foreground">Usage information is not available yet.</p>
@@ -1235,7 +1231,7 @@ function ProviderStatusTab({
 function HeaderStatusIndicator() {
   const navigate = useNavigate();
   const { status: gatewayStatus } = useGatewayStatus();
-  const { data: providerData, refreshing: usageRefreshing } = useProviderUsage();
+  const { data: providerData, refreshing: usageRefreshing, refetch: refetchProviderUsage } = useProviderUsage();
   const { data: accounts } = useProviderAccounts();
   const { data: cooldowns, refetch: refetchCooldowns } = useProviderCooldownState();
   const { data: providerHealth, refetch: refetchProviderHealth } = useProviderHealth();
@@ -1442,6 +1438,20 @@ function HeaderStatusIndicator() {
     refetchCooldowns();
     refetchProviderHealth();
   }, [refetchCooldowns, refetchProviderHealth]);
+  // The footer's refresh is the panel's, not one tab's: usage is the slow read
+  // an operator is usually waiting on, and cooldowns/health are cheap local
+  // reads that would otherwise stay as stale as whenever the panel opened.
+  const refreshProviderPanel = useCallback(() => {
+    refetchProviderUsage();
+    refreshLocalProviderStatus();
+  }, [refetchProviderUsage, refreshLocalProviderStatus]);
+  const activeChip = tabs.find((tab) => tab.value === activeTab)?.chip ?? null;
+  const panelFreshness = headerStatusFreshness(
+    activeChip,
+    providerData?.updatedAt,
+    usageRefreshing,
+    nowTick,
+  );
   const handleOpenChange = useCallback((nextOpen: boolean) => {
     setOpen(nextOpen);
     if (!nextOpen) return;
@@ -1710,14 +1720,31 @@ function HeaderStatusIndicator() {
                 />
               </TabsContent>
             </div>
-            <div className="shrink-0 border-t border-border">
+            <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border px-3 py-1.5">
+              <div className="flex min-w-0 items-center gap-1">
+                {panelFreshness ? (
+                  <span className="truncate text-[10px] text-muted-foreground/70">
+                    {panelFreshness}
+                  </span>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={refreshProviderPanel}
+                  disabled={usageRefreshing}
+                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+                  aria-label="Refresh provider status"
+                  title="Refresh now"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${usageRefreshing ? "animate-spin" : ""}`} />
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={() => {
                   setOpen(false);
                   navigate("/admin/providers");
                 }}
-                className="w-full px-3 py-2 text-left text-xs font-medium text-primary transition-colors hover:bg-accent"
+                className="shrink-0 rounded-md px-2 py-1 text-xs font-medium text-primary transition-colors hover:bg-accent"
               >
                 Manage providers →
               </button>
@@ -1744,22 +1771,39 @@ function HeaderStatusIndicator() {
   );
 }
 
-function ProviderUsagePanel({
-  provider,
-  fallbackUpdatedAt,
-  refreshInFlight,
-  now,
-}: {
-  provider: ProviderUsageSnapshot;
-  fallbackUpdatedAt?: number;
-  refreshInFlight?: boolean;
-  now: number;
-}) {
-  const freshness = formatProviderUsageFreshness(
-    refreshInFlight && !provider.refreshing ? { ...provider, refreshing: true } : provider,
-    fallbackUpdatedAt,
-    now,
-  );
+/**
+ * The one freshness line for the whole status panel, shown in its footer beside
+ * the refresh control instead of repeated under every tab's meters.
+ *
+ * The active provider's own reading wins, because it carries the retry schedule
+ * ("Updated 5m ago · retrying in 2m") -- the part an operator staring at a stale
+ * meter actually needs. Indicators with no usage snapshot of their own (Ollama,
+ * Grok, background services) fall back to when the usage sweep last ran, which
+ * is the only reading that exists for them.
+ */
+export function headerStatusFreshness(
+  chip: HeaderChip | null,
+  fallbackUpdatedAt: number | undefined,
+  refreshing: boolean,
+  now: number,
+): string | null {
+  const updatedAt = chip?.usageUpdatedAt ?? fallbackUpdatedAt;
+  const inFlight = chip?.usageRefreshing ?? refreshing;
+  const provider = chip?.provider;
+  if (provider) {
+    return formatProviderUsageFreshness(
+      inFlight && !provider.refreshing ? { ...provider, refreshing: true } : provider,
+      updatedAt,
+      now,
+    );
+  }
+  if (inFlight) return "Refreshing";
+  return updatedAt !== undefined && Number.isFinite(updatedAt)
+    ? `Updated ${formatDurationSpan(now - updatedAt, "elapsed")} ago`
+    : null;
+}
+
+function ProviderUsagePanel({ provider }: { provider: ProviderUsageSnapshot }) {
   const actionableIssue = providerUsageAccountIssue(provider);
   const legacyError = provider.refreshIssue ? null : provider.error;
 
@@ -1777,7 +1821,6 @@ function ProviderUsagePanel({
             legacyError ??
             "Usage information is temporarily unavailable."}
         </p>
-        {freshness ? <p className="text-[10px] text-muted-foreground/70">{freshness}</p> : null}
       </div>
     );
   }
@@ -1796,11 +1839,6 @@ function ProviderUsagePanel({
             {formatProviderUsageBalance(provider.balance)}
           </span>
         </div>
-      ) : null}
-      {freshness ? (
-        <p className="border-t border-border pt-1 text-[10px] text-muted-foreground/70">
-          {freshness}
-        </p>
       ) : null}
     </div>
   );
