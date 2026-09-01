@@ -14,6 +14,7 @@ import type {
   ToolResultMessage,
   Usage,
 } from "@earendil-works/pi-ai";
+import { curatedSupportsForcedToolChoice } from "../catalog/curated-models.js";
 import type { OpenClawConfig } from "../config/config.js";
 import { readJsonBodyWithLimit } from "../infra/http-body.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -209,15 +210,31 @@ function parseToolChoice(value: unknown): RawToolChoice | undefined {
   return { type: "function", name };
 }
 
-function resolveToolChoiceForApi(api: Api, choice: RawToolChoice | undefined): unknown | undefined {
+function resolveToolChoiceForApi(
+  model: Pick<Model<Api>, "api" | "provider" | "id">,
+  choice: RawToolChoice | undefined,
+): unknown | undefined {
   if (!choice) {
     return undefined;
   }
+  const api = model.api;
   if (api === "azure-openai-responses") {
     throw new ProtocolRequestError(400, "`tool_choice` is not supported by this model.");
   }
   if (choice === "auto" || choice === "none") {
     return choice;
+  }
+  // From here the choice is forced ("required") or pinned to one tool. The
+  // catalogue declares the models that refuse those shapes outright (Claude
+  // Fable 5.1 answers 400 to both {"type":"any"} and {"type":"tool"} -- #665),
+  // so degrade to "auto" rather than fail the request, the same remedy as
+  // moonshot-stream-wrappers. The tools the caller sent stay forwarded in
+  // full; only the forcing gives.
+  if (!curatedSupportsForcedToolChoice(model.provider, model.id)) {
+    log.debug?.(
+      `degrading forced tool_choice to auto: ${model.provider}/${model.id} refuses forced tool use (#665)`,
+    );
+    return "auto";
   }
   if (choice === "required") {
     if (
@@ -736,7 +753,7 @@ function streamOptionsForRequest(params: {
     ...(parsed.maxTokens !== undefined ? { maxTokens: parsed.maxTokens } : {}),
     ...(parsed.temperature !== undefined ? { temperature: parsed.temperature } : {}),
   };
-  const toolChoice = resolveToolChoiceForApi(resolved.model.api, parsed.toolChoice);
+  const toolChoice = resolveToolChoiceForApi(resolved.model, parsed.toolChoice);
   if (toolChoice !== undefined) {
     options.toolChoice = toolChoice;
   }
