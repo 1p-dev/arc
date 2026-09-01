@@ -2,18 +2,27 @@ import { readConfigFileSnapshot } from "../../config/config.js";
 import type { RuntimeEnv } from "../../runtime.js";
 import { shouldMigrateStateFromPath } from "../argv.js";
 
-const ALLOWED_INVALID_COMMANDS = new Set(["doctor", "logs", "health", "help", "status"]);
-const ALLOWED_INVALID_GATEWAY_SUBCOMMANDS = new Set([
-  "status",
-  "probe",
+// `gateway` is allowed in full, subcommand and all. The gateway runtime repairs
+// a salvageable config itself -- `readGatewayBootConfigSnapshot()` sanitizes it
+// in memory and `reconcileContainerConfigBeforePluginDiscovery()` drops retired
+// plugin roots on disk before discovery -- and every other gateway subcommand
+// either talks to an already-running gateway over RPC or controls the service.
+// Exiting here takes that repair with it, and the container has no other way to
+// self-heal: ai.host.example.com crash-looped on 0.3.177 because it did.
+//
+// It must NOT key on the subcommand. Issue #221 let the bare `gateway` through
+// and the container still died, because the shipped argv is
+// `gateway --bind lan --port 18789` (ops/deploy/start.sh) and
+// `getCommandPathWithRootOptions` knows only the ROOT options -- it reads `lan`
+// as the subcommand. Every other command stays fail-closed, and strict config
+// reads and writes are unchanged.
+const ALLOWED_INVALID_COMMANDS = new Set([
+  "doctor",
+  "logs",
   "health",
-  "discover",
-  "call",
-  "install",
-  "uninstall",
-  "start",
-  "stop",
-  "restart",
+  "help",
+  "status",
+  "gateway",
 ]);
 let didRunDoctorConfigFlow = false;
 let configSnapshotPromise: Promise<Awaited<ReturnType<typeof readConfigFileSnapshot>>> | null =
@@ -71,12 +80,7 @@ export async function ensureConfigReady(params: {
 
   const snapshot = preflightSnapshot ?? (await getConfigSnapshot());
   const commandName = commandPath[0];
-  const subcommandName = commandPath[1];
-  const allowInvalid = commandName
-    ? ALLOWED_INVALID_COMMANDS.has(commandName) ||
-      (commandName === "gateway" &&
-        (!subcommandName || ALLOWED_INVALID_GATEWAY_SUBCOMMANDS.has(subcommandName)))
-    : false;
+  const allowInvalid = commandName ? ALLOWED_INVALID_COMMANDS.has(commandName) : false;
   const { formatConfigIssueLines } = await import("../../config/issue-format.js");
   const issues =
     snapshot.exists && !snapshot.valid
