@@ -126,12 +126,35 @@ afterEach(() => {
 });
 
 describe("a partial agents.list written against the uncomposed snapshot", () => {
-  it("does not compose the per-agent files into the write snapshot", async () => {
+  // This WAS the precondition for the whole defect: the base a writer merged
+  // into carried no roster, so any list it built was one element long. The
+  // write baseline now composes, so a writer that reads through it sees the
+  // real roster and cannot build a partial one by accident.
+  it("composes the per-agent files into the write snapshot's config", async () => {
     const read = await makeIO().readConfigFileSnapshotForWrite();
-    // This is the precondition for the whole defect: the base a writer merges
-    // into has no roster, so any list it builds is one element long.
-    expect(read.snapshot.config.agents?.list).toBeUndefined();
+    expect(read.snapshot.config.agents?.list?.map((entry) => entry.id)).toEqual(["helper", "main"]);
+    expect(read.snapshot.config.agents?.list?.find((entry) => entry.id === "main")?.name).toBe(
+      "Mai",
+    );
+  });
+
+  it("leaves the write snapshot's SOURCE views mirroring the file on disk", async () => {
+    const read = await makeIO().readConfigFileSnapshotForWrite();
+    // `config set`/`unset`, env-ref restoration and the root byte comparison
+    // all read these. Composing into them would write agents.list back into
+    // openclaw.json, which files-only mode exists to prevent.
     expect((read.snapshot.parsed as OpenClawConfig | null)?.agents?.list).toBeUndefined();
+    expect((read.snapshot.resolved as OpenClawConfig | null)?.agents?.list).toBeUndefined();
+    expect(read.snapshot.raw).not.toContain("list");
+  });
+
+  it("does NOT compose the plain read, which is served from a cache blind to in-place edits", async () => {
+    // The snapshot cache keys on the agents DIRECTORY mtime, which moves on an
+    // add or a remove but not on an in-place agent.json edit. Composing here
+    // would let it serve a stale roster; the write baseline bypasses the cache
+    // (R19), so it composes safely and this one does not.
+    const snapshot = await makeIO().readConfigFileSnapshot();
+    expect(snapshot.config.agents?.list).toBeUndefined();
   });
 
   it("must not erase the keys the partial entry does not mention", async () => {
@@ -165,6 +188,34 @@ describe("a partial agents.list written against the uncomposed snapshot", () => 
     expect(after.identity).toEqual(expected.identity);
     expect(after.subagents).toEqual(expected.subagents);
     expect(Object.keys(after).sort()).toEqual(Object.keys(expected).sort());
+  });
+
+  // The same edit written the way a real writer writes it: merged by id into
+  // the roster it just read. Against the old uncomposed baseline this produced
+  // the one-element roster that started the incident; against the composed one
+  // it produces a full roster, so the entry is authoritative and lands whole.
+  it("a writer that merges into the roster it read keeps every agent", async () => {
+    const io = makeIO();
+    const read = await io.readConfigFileSnapshotForWrite();
+    const nextTools = { profile: "coding", alsoAllow: ["web_search"], deny: [] };
+
+    await io.writeConfigFile(
+      {
+        ...read.snapshot.config,
+        agents: {
+          ...read.snapshot.config.agents,
+          list: (read.snapshot.config.agents?.list ?? []).map((entry) =>
+            entry.id === "main" ? { ...entry, tools: nextTools } : entry,
+          ),
+        },
+      } as OpenClawConfig,
+      read.writeOptions,
+    );
+
+    const after = readAgentEntry("main");
+    expect(after.tools).toEqual(nextTools);
+    expect(Object.keys(after).sort()).toEqual(Object.keys(richMainEntry(tmpDir)).sort());
+    expect(readAgentEntry("helper").name).toBe("Helper");
   });
 
   it("leaves an agent the partial list never named alone", async () => {

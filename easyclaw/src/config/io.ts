@@ -1795,8 +1795,15 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
       bypassCache: true,
       allowRecovery: false,
     });
+    // A write baseline composes (#663). In files-only mode openclaw.json holds
+    // no agents.list, so an uncomposed baseline shows a writer NO agents: its
+    // existence checks answer wrong and any list it builds names only the ids
+    // it invented, which is how a nine-key registration on mai became a
+    // two-key stub. `mutateConfigFile` already read raw and composed by hand
+    // for exactly this reason; doing it here means every writer gets the same
+    // truth rather than the one helper that remembered to ask for it.
     return {
-      snapshot: result.snapshot,
+      snapshot: composeSnapshotAgentsList(result.snapshot),
       writeOptions: {
         envSnapshotForRestore: result.envSnapshotForRestore,
         expectedConfigPath: configPath,
@@ -1805,14 +1812,20 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
     };
   }
 
-  // Boot-only read: if the on-disk config is schema-invalid, try to sanitize it
-  // (strip the offending paths) so the gateway can start degraded instead of
-  // crash-looping. Returns a normal valid snapshot with `sanitized: true` +
-  // `droppedPaths` set, or the unchanged invalid snapshot when it cannot be
-  // salvaged (the caller then fails fatally, as before). The strict read paths
-  // -- including write validation -- never call this, so bad writes are still
-  // rejected.
-  function composeGatewayBootSnapshot(snapshot: ConfigFileSnapshot): ConfigFileSnapshot {
+  /**
+   * Merge the per-agent files into a snapshot's `config`, leaving `raw`,
+   * `parsed` and `resolved` alone: those are the SOURCE views that `config
+   * set`/`unset`, env-ref restoration and the root byte comparison all read,
+   * and they must keep mirroring the file on disk.
+   *
+   * Used by the boot read and by the write baseline. Not by the plain
+   * `readConfigFileSnapshot`, which is served from the stat-validated snapshot
+   * cache: that cache keys on the agents DIRECTORY's mtime, which moves when an
+   * agent is added or removed but not when an existing `agent.json` is edited
+   * in place, so a composed entry could be cached stale. The write baseline
+   * bypasses the cache (R19), so it has no such window.
+   */
+  function composeSnapshotAgentsList(snapshot: ConfigFileSnapshot): ConfigFileSnapshot {
     if (!snapshot.valid) return snapshot;
     const composed = composeAgentsListFromFiles(snapshot.config, {
       env: deps.env,
@@ -1830,6 +1843,13 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
     return { ...snapshot, config: finalized };
   }
 
+  // Boot-only read: if the on-disk config is schema-invalid, try to sanitize it
+  // (strip the offending paths) so the gateway can start degraded instead of
+  // crash-looping. Returns a normal valid snapshot with `sanitized: true` +
+  // `droppedPaths` set, or the unchanged invalid snapshot when it cannot be
+  // salvaged (the caller then fails fatally, as before). The strict read paths
+  // -- including write validation -- never call this, so bad writes are still
+  // rejected.
   async function readGatewayBootConfigSnapshot(): Promise<ConfigFileSnapshot> {
     let snapshot = await readConfigFileSnapshot();
     if (!snapshot.valid && snapshot.exists && isConfigRecoveryEnabled(deps.env)) {
@@ -1865,7 +1885,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
       }
     }
     if (snapshot.valid || !snapshot.exists) {
-      return composeGatewayBootSnapshot(snapshot);
+      return composeSnapshotAgentsList(snapshot);
     }
     if (isBootConfigSanitizeDisabled(deps.env)) {
       return snapshot;
@@ -1874,7 +1894,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
     if (!sanitized) {
       return snapshot;
     }
-    return composeGatewayBootSnapshot({
+    return composeSnapshotAgentsList({
       ...snapshot,
       valid: true,
       config: finalizeSnapshotConfig(sanitized.config),
