@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { CURATED } from "../catalog/curated-models.js";
+import { CURATED, recommendedModelForProvider } from "../catalog/curated-models.js";
 import type { OpenClawConfig } from "../config/config.js";
 import { resetLogger, setLoggerOverride } from "../logging/logger.js";
 import type { ModelCatalogEntry } from "./model-catalog.js";
@@ -249,24 +249,30 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
     // here -- the job the easy-models augment hook used to do. augment is mocked
     // to [] (top-of-file vi.mock) and there is NO config row, so a pass proves
     // the curated-catalogue overlay alone carries the picker metadata.
-    mockPiDiscoveryModels([{ id: "glm-5.2", provider: "zai", name: "glm-5.2" }]);
+    // The subject is DERIVED, never pinned. This asserted `recommended: true`
+    // against a hardcoded glm-5.2 and broke the moment GLM-5.3 took the zai
+    // flagship (00e694ae0) -- a routine promotion should not land here.
+    const flagshipId = recommendedModelForProvider("zai")!;
+    const curated = CURATED.zai.find((model) => model.id === flagshipId)!;
+    mockPiDiscoveryModels([{ id: flagshipId, provider: "zai", name: flagshipId }]);
 
     const result = await loadModelCatalog({ config: {} as OpenClawConfig });
 
-    const glm52 = result.find((m) => m.provider === "zai" && m.id === "glm-5.2");
-    expect(glm52).toBeTruthy();
+    const flagship = result.find((m) => m.provider === "zai" && m.id === flagshipId);
+    expect(flagship).toBeTruthy();
     // Bare registry name replaced by the curated display name.
-    expect(glm52?.name).toBe("GLM-5.2");
-    expect(glm52?.api).toBe("openai-completions");
-    expect(glm52?.tagline).toBe("Z.ai flagship with a usable 1M-token context");
-    expect(glm52?.recommended).toBe(true);
-    expect(glm52?.tokenUsage).toBe("average");
-    expect(glm52?.cost).toEqual(CURATED.zai.find((model) => model.id === "glm-5.2")?.cost);
-    expect(glm52?.capabilities).toEqual({
-      agentic: "native",
-      vision: "unsupported",
-      coding: "native",
-    });
+    expect(flagship?.name).toBe(curated.name);
+    expect(flagship?.api).toBe("openai-completions");
+    expect(flagship?.tagline).toBe(curated.tagline);
+    // True by definition for the flagship, and the mark that proves the overlay
+    // ran at all: the bare registry row carries no `recommended`.
+    expect(flagship?.recommended).toBe(true);
+    expect(flagship?.tokenUsage).toBe(curated.tokenUsage);
+    expect(flagship?.cost).toEqual(curated.cost);
+    // The declared grades must survive the overlay. The projected set also
+    // carries derived defaults (agentic), so match rather than pin the whole
+    // object.
+    expect(flagship?.capabilities).toMatchObject(curated.capabilities ?? {});
   });
 
   it("surfaces capabilities and display metadata from configured provider models", async () => {

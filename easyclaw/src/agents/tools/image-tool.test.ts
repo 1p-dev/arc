@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { curatedMediaFallbackChain } from "../../catalog/curated-models.js";
+import { CURATED, curatedMediaFallbackChain } from "../../catalog/curated-models.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import type { ModelDefinitionConfig } from "../../config/types.models.js";
 import { getMediaScratchRoot } from "../../media/local-roots.js";
@@ -586,7 +586,7 @@ describe("image tool implicit imageModel config", () => {
     });
   });
 
-  it("zai primary falls back to catalogue image flagships (no curated zai vision model)", async () => {
+  it("zai primary pairs with the curated zai vision row when one exists", async () => {
     await withTempAgentDir(async (agentDir) => {
       vi.stubEnv("ZAI_API_KEY", "zai-test");
       vi.stubEnv("OPENAI_API_KEY", "openai-test");
@@ -602,11 +602,18 @@ describe("image tool implicit imageModel config", () => {
           },
         },
       };
-      const [expectedPrimary, ...expectedFallbacks] = curatedImageChainFor(["anthropic", "openai"]);
-      expect(resolveImageModelConfigForTool({ cfg, agentDir })).toEqual({
-        primary: expectedPrimary,
-        fallbacks: expectedFallbacks,
-      });
+      // This once asserted a fall-through to the anthropic/openai flagships,
+      // on the premise that zai had no curated vision row. GLM-5.3 Flash
+      // (00e694ae0) is exactly that row, so the configured zai provider now
+      // pairs with its OWN vision model and only then falls back. Derived from
+      // the catalogue, never pinned, so the next zai vision row cannot break it.
+      const zaiVision = CURATED.zai.find(
+        (model) => model.api && model.input.includes("image"),
+      );
+      expect(zaiVision, "zai must still carry a curated vision row").toBeTruthy();
+      expect(resolveImageModelConfigForTool({ cfg, agentDir })).toEqual(
+        createDefaultImageFallbackExpectation(`zai/${zaiVision!.id}`, ["anthropic", "openai"]),
+      );
       expect(createImageTool({ config: cfg, agentDir })).not.toBeNull();
     });
   });
