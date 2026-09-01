@@ -344,8 +344,12 @@ describe("incrementCompactionCount", () => {
     } as SessionEntry;
     const { storePath, sessionKey, sessionStore } = await createCompactionSessionFixture(entry);
     loadSessionStore(storePath);
-    await SessionStore.mutate(storePath, sessionKey, (existing) => ({
-      ...(existing ?? entry),
+    // Simulate the concurrent tools_load through the partial-update path,
+    // which is the path the real writer (loadTools) uses. Since #650 the
+    // full-value mutate() path deliberately cannot introduce load-state
+    // fields onto an existing live row: the chokepoint auto-preserves the
+    // live row's (absent) value, so seeding via mutate() is silently a no-op.
+    await SessionStore.update(storePath, sessionKey, async () => ({
       loadedTools: ["context_search"],
     }));
 

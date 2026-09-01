@@ -182,8 +182,24 @@ async function addWebhookCronJob(params: {
 async function writeCronConfig(config: unknown) {
   const configPath = process.env.OPENCLAW_CONFIG_PATH;
   expect(typeof configPath).toBe("string");
+  // Register the default agent ("main") explicitly. Since the boot
+  // provisioning sweep became the gateway's (6b8977a1c, the chunk-23 flip),
+  // every test boot asynchronously seeds the core-agents roster -- which does
+  // not contain "main" -- into this suite-shared config file. The cron
+  // service captures its default agent id from the config it booted with,
+  // while the cron.add registration guard re-reads the live config, so a
+  // cron.add landing after the seed was refused with
+  // `cron: unavailable agent id "main"` -- a race the adds earlier in the
+  // same test simply won. Naming "main" keeps the default agent registered
+  // on both sides of the seed: the provisioner only appends missing roster
+  // entries and never removes existing ones.
+  const base = (config ?? {}) as Record<string, unknown>;
+  const merged = {
+    ...base,
+    agents: { list: [{ id: "main" }], ...(base.agents as object | undefined) },
+  };
   await fs.mkdir(path.dirname(configPath as string), { recursive: true });
-  await fs.writeFile(configPath as string, JSON.stringify(config, null, 2), "utf-8");
+  await fs.writeFile(configPath as string, JSON.stringify(merged, null, 2), "utf-8");
 }
 
 async function runCronJobForce(ws: WebSocket, id: string) {

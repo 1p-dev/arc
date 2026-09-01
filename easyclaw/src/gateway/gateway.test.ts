@@ -21,7 +21,13 @@ import { buildMockOpenAiResponsesProvider } from "./test-openai-responses-model.
 
 let writeConfigFile: typeof import("../config/config.js").writeConfigFile;
 let resolveConfigPath: typeof import("../config/config.js").resolveConfigPath;
-const GATEWAY_E2E_TIMEOUT_MS = 90_000;
+// The repo-wide default (vitest.config.ts testTimeout), not the tighter 90s
+// this file carried from June: these are FULL gateway boots, and since the
+// chunk-23 flip (cdcf1ddd7) every boot also runs the easy boot sequence
+// (skills sync into the temp HOME, skill-catalog scan, agent provisioning).
+// Measured in a contended 16-file batch on 2026-09-01: boot completed at
+// +111s, blowing the 90s ceiling while the run itself was healthy.
+const GATEWAY_E2E_TIMEOUT_MS = 120_000;
 let gatewayTestSeq = 0;
 
 function nextGatewayId(prefix: string): string {
@@ -45,6 +51,26 @@ describe("gateway e2e", () => {
     resetAgentRunContextForTest();
     clearAllBootstrapSnapshots();
     clearGatewaySubagentRuntime();
+  });
+
+  // Teardown is owned by afterEach, never by a `finally` inside the test
+  // body. When a test times out, vitest starts the next test while the
+  // timed-out body keeps running in the background; a leaked `finally` that
+  // called envSnapshot.restore() mid-flight repointed the NEXT test's
+  // process.env, so its resolveConfigPath() read the worker-level test home
+  // and died with ENOENT (measured 2026-09-01: the wizard case failed on
+  // /tmp/openclaw-test-home-*/.openclaw/openclaw.json after the e2e case
+  // timed out in a contended batch). afterEach hooks are awaited before the
+  // next test starts, and this cleanup awaits the pending boot itself, so
+  // everything the test started is fully torn down first.
+  let pendingCleanup: (() => Promise<void>) | null = null;
+
+  afterEach(async () => {
+    const cleanup = pendingCleanup;
+    pendingCleanup = null;
+    if (cleanup) {
+      await cleanup();
+    }
   });
 
   beforeAll(async () => {
@@ -117,45 +143,55 @@ describe("gateway e2e", () => {
         gateway: { auth: { token } },
       };
 
-      const { server, client } = await startGatewayWithClient({
+      // The cleanup is registered BEFORE the first await on the boot and it
+      // awaits the boot itself, so a test that times out mid-boot is still
+      // fully torn down (server closed, env restored) before the next test
+      // starts.
+      const startPromise = startGatewayWithClient({
         cfg,
         configPath,
         token,
         clientDisplayName: "vitest-mock-openai",
       });
+      pendingCleanup = async () => {
+        try {
+          const started = await startPromise.catch(() => null);
+          if (started) {
+            await disconnectGatewayClient(started.client);
+            await started.server.close({ reason: "mock openai test complete" });
+          }
+        } finally {
+          // Retried: the boot-time skills sync (easy-boot.ts, fire-and-forget
+          // by design) may still be copying the bundled skill trees into this
+          // mock HOME when teardown runs -- the copy is bounded, so retrying
+          // the sweep wins once it finishes. Surfaced when the install
+          // idempotency fix let these boots complete (deploy-63 class).
+          await fs.rm(tempHome, { recursive: true, force: true, maxRetries: 120, retryDelay: 500 });
+          restore();
+          envSnapshot.restore();
+        }
+      };
 
-      try {
-        const sessionKey = "agent:dev:mock-openai";
+      const { client } = await startPromise;
+      const sessionKey = "agent:dev:mock-openai";
 
-        const runId = nextGatewayId("run");
-        const payload = await client.request<{
-          status?: unknown;
-          runId?: unknown;
-        }>(
-          "agent",
-          {
-            sessionKey,
-            idempotencyKey: `idem-${runId}`,
-            message: "Reply with ok.",
-            deliver: false,
-          },
-          { expectFinal: false },
-        );
+      const runId = nextGatewayId("run");
+      const payload = await client.request<{
+        status?: unknown;
+        runId?: unknown;
+      }>(
+        "agent",
+        {
+          sessionKey,
+          idempotencyKey: `idem-${runId}`,
+          message: "Reply with ok.",
+          deliver: false,
+        },
+        { expectFinal: false },
+      );
 
-        expect(payload?.status).toBe("accepted");
-        expect(typeof payload?.runId).toBe("string");
-      } finally {
-        await disconnectGatewayClient(client);
-        await server.close({ reason: "mock openai test complete" });
-        // Retried: the boot-time skills sync (easy-boot.ts, fire-and-forget
-        // by design) may still be copying the bundled skill trees into this
-        // mock HOME when teardown runs -- the copy is bounded, so retrying
-        // the sweep wins once it finishes. Surfaced when the install
-        // idempotency fix let these boots complete (deploy-63 class).
-        await fs.rm(tempHome, { recursive: true, force: true, maxRetries: 120, retryDelay: 500 });
-        restore();
-        envSnapshot.restore();
-      }
+      expect(payload?.status).toBe("accepted");
+      expect(typeof payload?.runId).toBe("string");
     },
   );
 
@@ -187,8 +223,36 @@ describe("gateway e2e", () => {
       delete process.env.OPENCLAW_STATE_DIR;
       delete process.env.OPENCLAW_CONFIG_PATH;
 
+      // Reverse-order teardown, run by the suite's afterEach so it completes
+      // before the next test starts even when this test times out mid-flight.
+      const cleanups: Array<() => Promise<void> | void> = [];
+      pendingCleanup = async () => {
+        for (const fn of cleanups.splice(0).reverse()) {
+          await fn();
+        }
+      };
+      cleanups.push(() => envSnapshot.restore());
+      cleanups.push(async () => {
+        // Retried: the boot-time skills sync (easy-boot.ts, fire-and-forget
+        // by design) may still be copying the bundled skill trees into this
+        // mock HOME when teardown runs -- the copy is bounded, so retrying
+        // the sweep wins once it finishes. Surfaced when the install
+        // idempotency fix let these boots complete (deploy-63 class).
+        await fs.rm(tempHome, { recursive: true, force: true, maxRetries: 120, retryDelay: 500 });
+      });
+
       const wizardToken = nextGatewayId("wiz-token");
       const port = await getFreeGatewayPort();
+      let wizardServer: Awaited<ReturnType<typeof startGatewayServer>> | null = null;
+      let wizardClient: Awaited<ReturnType<typeof connectGatewayClient>> | null = null;
+      cleanups.push(async () => {
+        if (wizardClient) {
+          await disconnectGatewayClient(wizardClient);
+        }
+        if (wizardServer) {
+          await wizardServer.close({ reason: "wizard e2e cleanup" });
+        }
+      });
       const server = await startGatewayServer(port, {
         bind: "loopback",
         auth: { mode: "token", token: wizardToken },
@@ -203,14 +267,16 @@ describe("gateway e2e", () => {
           await prompter.outro("ok");
         },
       });
+      wizardServer = server;
 
       const client = await connectGatewayClient({
         url: `ws://127.0.0.1:${port}`,
         token: wizardToken,
         clientDisplayName: "vitest-wizard",
       });
+      wizardClient = client;
 
-      try {
+      {
         const start = await client.request<{
           sessionId?: string;
           done: boolean;
@@ -249,38 +315,34 @@ describe("gateway e2e", () => {
           | Record<string, unknown>
           | undefined;
         expect((token?.auth as { token?: string } | undefined)?.token).toBe(wizardToken);
-      } finally {
-        await disconnectGatewayClient(client);
-        await server.close({ reason: "wizard e2e complete" });
       }
+
+      // Happy-path close of the wizard server, then null the slots so the
+      // afterEach cleanup does not close them a second time.
+      wizardClient = null;
+      wizardServer = null;
+      await disconnectGatewayClient(client);
+      await server.close({ reason: "wizard e2e complete" });
 
       const port2 = await getFreeGatewayPort();
       const server2 = await startGatewayServer(port2, {
         bind: "loopback",
         controlUiEnabled: false,
       });
-      try {
-        const resNoToken = await connectDeviceAuthReq({
-          url: `ws://127.0.0.1:${port2}`,
-        });
-        expect(resNoToken.ok).toBe(false);
-        expect(resNoToken.error?.message ?? "").toContain("unauthorized");
-
-        const resToken = await connectDeviceAuthReq({
-          url: `ws://127.0.0.1:${port2}`,
-          token: wizardToken,
-        });
-        expect(resToken.ok).toBe(true);
-      } finally {
+      cleanups.push(async () => {
         await server2.close({ reason: "wizard auth verify" });
-        // Retried: the boot-time skills sync (easy-boot.ts, fire-and-forget
-        // by design) may still be copying the bundled skill trees into this
-        // mock HOME when teardown runs -- the copy is bounded, so retrying
-        // the sweep wins once it finishes. Surfaced when the install
-        // idempotency fix let these boots complete (deploy-63 class).
-        await fs.rm(tempHome, { recursive: true, force: true, maxRetries: 120, retryDelay: 500 });
-        envSnapshot.restore();
-      }
+      });
+      const resNoToken = await connectDeviceAuthReq({
+        url: `ws://127.0.0.1:${port2}`,
+      });
+      expect(resNoToken.ok).toBe(false);
+      expect(resNoToken.error?.message ?? "").toContain("unauthorized");
+
+      const resToken = await connectDeviceAuthReq({
+        url: `ws://127.0.0.1:${port2}`,
+        token: wizardToken,
+      });
+      expect(resToken.ok).toBe(true);
     },
   );
 });
