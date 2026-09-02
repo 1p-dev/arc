@@ -218,7 +218,7 @@ describe("tool display details", () => {
     );
 
     // "run cargo build" is generic, but "run tests" is known — keep joined summary
-    expect(detail).toMatch(/^run cargo build → run platform-tests/);
+    expect(detail).toMatch(/^run cargo build → run tests/);
   });
 
   it("handles standalone cd as raw command", () => {
