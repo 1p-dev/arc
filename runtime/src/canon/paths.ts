@@ -428,6 +428,12 @@ export function isSamePath(a: string, b: string, options: PathCompareOptions = {
  * The LONGEST containing root wins, which is what makes a nested Workspace own
  * its own subtree instead of the parent claiming it. The root comes back as it
  * was given, never rewritten: a persisted row keeps its own spelling.
+ *
+ * For callers whose roots are plain strings. The two longest-match callers in
+ * this tree -- `events/workspace-watcher.ts` and
+ * `knowledge/memory-space-provider.ts` -- need the ROW the root came from, not
+ * the root, so they loop over `relativeWithin` instead; the rule they must
+ * obey is the same one, that the answer and the remainder come from one call.
  */
 export function findContaining(
   roots: readonly string[],
