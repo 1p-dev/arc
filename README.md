@@ -9,11 +9,11 @@ Easy is provider-agnostic. An installation connects the AI accounts it is given,
 | Component | Directory | Role |
 |---|---|---|
 | Runtime | `runtime/` | One Node process: agents and sessions, prompt assembly, skills, the tool registry and policy, model routing, messaging channels, jobs and orchestration, Flowdown flows, scheduling, projects and workspaces, the vault client, and the WebSocket and HTTP surfaces every client uses |
+| Fold and Qdrant | deployed beside the runtime | The memory store: proto-holographic recall over workspaces, Memory Spaces and code, with a knowledge graph, recall-strength decay and structured reconstruction on top of vector search, and Qdrant as its vector store. Fold uses the installation's own model accounts through the runtime's endpoint |
 | Web UI | `ui/` | A React and TypeScript single-page application served as a static bundle, talking to the runtime over one WebSocket |
 | Flowdown | `flowdown/` | The flow language: a Markdown source format, a linter, an entry-point schema, and the runtime library that compiled flows call back through |
 | Vault broker | `services/vault/` | A Go binary that injects secrets into child processes over a Unix socket, so a credential can be used without entering a model's context |
 | Search indexer | `services/search-indexer/` | A full-text index (SQLite FTS5) over chats, jobs, agents, skills and workspace files, fed by the runtime |
-| Fold and Qdrant | deployed beside the runtime | The semantic index over workspaces and Memory Spaces, and the vector store behind it. Fold uses the installation's own model accounts through the runtime's endpoint |
 | Voice bot | `services/voice-bot/` | A Python service that runs real-time voice calls against the same agents and memory as text |
 | Document toolchain | `services/easy-docs/` | The PDF and PowerPoint command line behind the document skills, installed in the runtime image |
 | OAuth relay | `services/relay/` | A Cloudflare Worker giving every installation one fixed OAuth callback for workspace cloud sync |
@@ -32,6 +32,7 @@ Reference pages are generated from the source tree: [RPC methods](docs/technical
 
 ## Getting started
 
+- Install a complete installation with Docker Compose: [Self-hosting](docs/technical/operate/self-hosting.md). The runtime, the web UI, the search indexer, and Fold with Qdrant come up from one compose file; the voice bot and the OAuth relay follow.
 - Build and run from a checkout: [Setting up a development environment](docs/technical/develop/setup.md). Node 22.19 or later and pnpm 10.23 for the runtime, npm for the UI, Docker for the container route and the sandbox images.
 - Build the images and understand a release: [Building and releasing](docs/technical/develop/build.md).
 - Run an installation: [Operating Easy](docs/technical/operate/README.md), including [the search stack](docs/technical/operate/search.md), [providers](docs/technical/operate/providers.md) and [health](docs/technical/operate/health.md).

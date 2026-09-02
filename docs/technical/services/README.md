@@ -121,7 +121,7 @@ State: shipped. It is used by workspace cloud sync, whose OAuth start path fails
 
 ## Other containers in the deployment
 
-`ops/deploy/docker-compose.yml` wires four more containers that are not part of `services/`: Traefik, routing by path prefix to the UI or the runtime; the built static web UI; and the Fold semantic index with its Qdrant vector store, third-party images the runtime reaches over HTTP using `FOLD_URL` and `FOLD_TOKEN`. Fold is pointed back at the runtime's `/v1` endpoint as its model provider, so its indexing runs on the installation's own accounts. Without `FOLD_URL` the features that use it report themselves not configured.
+`ops/deploy/docker-compose.yml` wires four more containers that are not part of `services/`: Traefik, routing by path prefix to the UI or the runtime; the built static web UI; and Fold, the memory store ([Fold](../memory/fold.md)), with its Qdrant vector store, separate images the runtime reaches over HTTP using `FOLD_URL` and `FOLD_TOKEN`. Fold is pointed back at the runtime's `/v1` endpoint as its model provider, so its indexing runs on the installation's own accounts. Without `FOLD_URL` the features that use it report themselves not configured.
 
 ## What a complete installation runs
 

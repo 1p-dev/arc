@@ -21,7 +21,7 @@ The runtime is a fork of an open-source agent runtime and no longer tracks it; t
 | OAuth relay | `services/relay/` | A Cloudflare Worker that completes the OAuth handshake for workspace sync. Deployed separately from the images. |
 | Sandbox images | `runtime/Dockerfile.sandbox`, `runtime/Dockerfile.sandbox-common`, `runtime/Dockerfile.sandbox-browser` | The Debian images agents run commands in: a minimal base, a toolchain layer on top of it, and a browser image carrying Chromium, openbox and noVNC. |
 
-Two more pieces come from outside the repository and make up the rest of the search stack: Fold, which does semantic search over workspaces and memory, and Qdrant, the vector store behind it. Both are ordinary services the runtime reaches over HTTP.
+Two more pieces come from outside the repository: Fold, the memory store that gives agents proto-holographic recall over workspaces and memory, and Qdrant, the vector store behind it. Both are ordinary services the runtime reaches over HTTP.
 
 ## How the pieces ship
 

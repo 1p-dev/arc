@@ -1,0 +1,48 @@
+# Fold
+
+This page explains the memory store behind [Fold](../../parts/fold.md) and the semantic half of [Memory](../../parts/memory.md).
+
+Fold is the semantic memory system Easy runs beside the runtime: it stores what workspaces, Memory Spaces and code repositories contain, and recalls it by meaning. Its retrieval model is proto-holographic recall, described below. It is a separate project with its own repository, its own release line (the version shows among the component versions on Admin > Runtime, `/admin/gateway`) and its own documentation. This page covers what it is and how it recalls; [Fold, full-text search and context search](search.md) covers how Easy binds content to it and queries it, and [Search deployment](../operate/search.md) covers running it.
+
+The division of labour with Engram is fixed: Engram classifies and curates a Memory Space; Fold stores and recalls. Neither does the other's job.
+
+## What it is made of
+
+Fold is written in Rust and keeps its vectors in Qdrant. It is deployed as two containers beside the runtime, exposes an HTTP API and an SSE event stream, and speaks the MCP protocol so agent tooling outside Easy can query it directly. The runtime holds only the client (`runtime/src/knowledge/fold-client.ts`) and the credential handling.
+
+Content is organised into projects, each with a slug, an immutable id, a root path and include and exclude patterns. Files are split by tree-sitter semantic chunking, which understands the structure of source code in more than twenty-five languages and of prose, so a chunk is a function, a section or a paragraph rather than a fixed window of characters. Each chunk is summarised and embedded, and each file gets a whole-file summary as well, which is why a hit carries a summary as its content and a path and line range for what to read next.
+
+Fold needs a language model for summaries and an embedding model for vectors. In an Easy deployment it takes both from the runtime's own OpenAI-compatible endpoint, so indexing runs on the installation's connected accounts rather than a second set of keys; on its own it supports several providers with priority fallback. Indexing runs as background jobs, and a git repository can be auto-indexed from a webhook on push.
+
+## Proto-holographic recall
+
+Fold's own description of its retrieval is proto-holographic recall, and the metaphor is stated as a metaphor: any fragment reaches the whole, in the sense that the fragment you find pulls in the decisions, siblings, sessions and consequences connected to it. It does not contain the whole, which is the proto. Three mechanisms earn the description, on top of ordinary vector search.
+
+### The knowledge graph
+
+Every memory is linked to others automatically, by four signals: file-path relationships, semantic similarity, links a language model suggests with a confidence score, and commit and file associations. The graph supports traversal, finding paths between two memories, assembling the context around one memory, and impact analysis: which memories a change touches directly and indirectly, with a total impact score. A search result is therefore a neighbourhood rather than a point.
+
+### Decay modelled on human recall
+
+Each memory carries a retrieval strength that follows the ACT-R model of memory from cognitive science. Strength decays exponentially, with a half-life of thirty days by default, and is boosted by how often the memory has been retrieved and how recently. It decays towards a floor, half strength by default, rather than towards zero, so an old memory plateaus and is never lost. The final rank blends the semantic score with that strength, weighted at 0.3 by default. The algorithm is configurable per project, and a pure-semantic mode switches the decay off. The defaults above are Fold's own and are set on the Fold side, not in Easy's configuration.
+
+### Structured reconstruction
+
+Results are grouped under a parent document, with up to five related sections nested beneath the best hit, so a question lands on the passage and brings the surrounding structure with it. A separate context endpoint assembles curated task context for an agent, rather than returning a list of hits to sift.
+
+## How Easy uses it
+
+- **Bindings.** A Memory Space, a workspace with its knowledge switch on, or a standalone source is bound to a Fold project; the binding lives on the Easy side and is verified and healed on attach. Agent workspaces index their `fold` subdirectory automatically once Fold is configured.
+- **Change notification.** Fold's own file watcher is off in Easy deployments. The runtime batches filesystem events per binding and posts them to Fold, so indexing follows what the runtime knows changed.
+- **Search.** `context_search` runs one Fold query per eligible source in parallel with the full-text and catalogue searches, trims Fold rows by score band rather than a hard cap, and interleaves the results. Sandboxed agents reach only their own material through a guarded proxy.
+- **Health and cost.** Admin > Fold (`/admin/fold`) lists every binding with its health, counts and token usage; a Memory Space's Fold tab shows the same for one Space, with Index changes and a confirmed full re-index.
+- **Access.** Fold has its own users, API keys, OAuth and role-based access; in an Easy deployment the runtime holds one admin key in the vault and every request goes through it, so Fold sits on a private network and is never published through the ingress.
+
+## Related
+
+- [Fold, full-text search and context search](search.md)
+- [Memory overview](README.md)
+- [Search deployment](../operate/search.md)
+- [Workspaces and cloud sync](../subsystems/workspaces.md)
+- [Services](../services/README.md)
+- [Fold](../../parts/fold.md), the customer page this explains

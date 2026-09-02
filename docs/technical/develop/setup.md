@@ -112,21 +112,9 @@ Expected result: the chat opens, and a first message gets a reply.
 
 ## The container route
 
-If you want the whole stack rather than a checkout to edit, `ops/deploy` runs it under Compose: the runtime, the UI, a Traefik front door putting both on one origin, the vault broker, the search indexer, and Fold with its Qdrant vector store.
+If you want the whole stack rather than a checkout to edit, use Docker Compose: [Self-hosting](../operate/self-hosting.md) brings up the runtime with the vault broker, the web UI, Traefik, the search indexer, and Fold with Qdrant from one file in `ops/deploy/`, and adds the voice bot and the relay. That is the route for anything you intend to keep.
 
-```bash
-cd ops/deploy
-cp .env.example .env
-# set EASY_INTERNAL_SECRET, EASY_SEED_USERNAME, EASY_SEED_PASSWORD, EASY_GATEWAY_TOKEN
-# and EASY_GATEWAY_URL=http://localhost:8080
-docker compose -f docker-compose.yml up -d --build
-```
-
-Expected result: the app answers on `http://localhost:8080` (`HTTP_PORT` in `.env`), `/health` answers as above, and the same provider gate applies. Leave the provider key lines in `.env` unset and connect a provider in the app instead, so the credential lands in the vault rather than in a file.
-
-To reset, run `docker compose down` and delete `ops/.docker-volumes`. To rebuild one service, `docker compose build ui` or `docker compose build gateway`, then bring that service up again.
-
-`runtime/docker-compose.yml` and `runtime/docker-setup.sh` are a different thing: a runtime-and-CLI container pair inherited from the fork, on the default ports and with no web UI. Use `ops/deploy` for a full local stack.
+`runtime/docker-compose.yml` and `runtime/docker-setup.sh` are a different thing: a runtime-and-CLI container pair inherited from the fork, on the default ports and with no web UI.
 
 ## The other components
 

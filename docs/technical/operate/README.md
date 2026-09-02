@@ -6,7 +6,7 @@ Most day-to-day operation happens by asking the main assistant: it repairs a sta
 
 ## Pages
 
-- [Self-hosting](self-hosting.md): the images, the compose file, the volumes and the first start. This page waits for the deployment layout to settle and is not written yet.
+- [Self-hosting](self-hosting.md): a complete installation with Docker Compose, the environment file, the first start, the voice bot and the relay.
 - [Providers](providers.md): what an installation needs from each AI provider, and how a key or a sign-in reaches the runtime.
 - [Search deployment](search.md): Fold, its vector store and the indexer, and how they attach to a runtime.
 - [Health and troubleshooting](health.md): the readiness and health endpoints, what each state means, and the repair paths.

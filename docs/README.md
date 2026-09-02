@@ -39,6 +39,7 @@ Easy is your own AI staff, working for you around the clock. These pages explain
 - [The preview pane](parts/preview-pane.md)
 - [Jobs](parts/jobs.md)
 - [Flows](parts/flows.md)
+- [Fold](parts/fold.md)
 - [Scheduled tasks and watchers](parts/scheduled-tasks-and-watchers.md)
 - [Memory](parts/memory.md)
 - [Voice](parts/voice.md)

@@ -6,7 +6,7 @@ Easy keeps two indexes over the same content and one tool that reads them togeth
 
 ## What Fold is
 
-Fold is a separate server with its own HTTP API, deployed beside the runtime rather than built here. It stores vectors in Qdrant; this repository holds the client, `runtime/src/knowledge/fold-client.ts`.
+Fold is a separate server with its own HTTP API, deployed beside the runtime rather than built here; [Fold](fold.md) describes what it is and how its proto-holographic recall works. It stores vectors in Qdrant; this repository holds the client, `runtime/src/knowledge/fold-client.ts`.
 
 Content is organised into projects, each with a slug, an immutable UUID, a `root_path` and include and exclude patterns. Indexing summarises and embeds each chunk, so a result's `content` is a summary and `metadata.file_path` is what to read next. Hits carry `line_start` and `line_end`, and same-file matches group: the best span is the hit, up to five more hang off it in `related_sections`.
 

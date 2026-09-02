@@ -59,6 +59,7 @@ This documentation is being written. Pages marked as not yet written are listed 
 
 ## UI, services and companions
 
+- [Fold](memory/fold.md)
 - [Web UI architecture](ui/README.md)
 - [Services](services/README.md)
 
@@ -81,7 +82,7 @@ This documentation is being written. Pages marked as not yet written are listed 
 - [Conventions and contributing](develop/contributing.md)
 - [Plugin migration status](develop/plugin-migration.md)
 - [Operating Easy](operate/README.md)
-- [Self-hosting](operate/self-hosting.md) (not yet written)
+- [Self-hosting](operate/self-hosting.md)
 - [Providers](operate/providers.md)
 - [Search deployment](operate/search.md)
 - [Health and troubleshooting](operate/health.md)
