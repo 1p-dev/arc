@@ -9,14 +9,14 @@ disable-model-invocation: true
 
 # Easy at a glance
 
-Easy is a multi-agent platform. It gives the user a chat window, a team of named agents, a set of workspaces to work inside, a live preview canvas, a persistent memory, and a programmable flow language that can run scheduled or event-driven processes. All of this is wrapped in a single web UI.
+Easy is a multi-agent platform. It gives the user a chat window, a team of named agents, a set of workspaces to work inside, a live preview pane, a persistent memory, and a programmable flow language that can run scheduled or event-driven processes. All of this is wrapped in a single web UI.
 
 ## The pieces a user sees
 
 - **Chat** — conversation with an agent (or multiple agents in sequence). Default entry point.
-- **Agents** — named personas (Agency, Jake the coder, Iris the researcher, Zoe the designer, Mia the writer, Rex the sysadmin, and more). Each has its own strengths, tool profile, and workspace. New agents can be forged on demand.
+- **Agents** — named personas (a main assistant and a general worker to start, plus specialists such as a coder, researcher, designer or writer forged from the gallery). Each has its own strengths, tool profile, and workspace. New agents can be forged on demand.
 - **Workspaces** — named folders agents can read, write, and live-preview from. Can be attached to local paths, cloud storage, or built-in sandbox areas.
-- **Preview / canvas** — a pane beside the chat that renders documents, sites, and URLs live. Use it for collaborative editing, previewing sites while you build them, or showing a dashboard you are generating.
+- **Preview pane** — a pane beside the chat that renders documents, sites, and URLs live. Use it for collaborative editing, previewing sites while you build them, or showing a dashboard you are generating.
 - **Voice** — real-time voice conversations with agents. Same brains, different transport.
 - **Memory:** durable knowledge lives in Memory Spaces. Engram organises it during sleep, while Fold and the full-text index make it searchable across sessions.
 - **Flows** — Flowdown processes. Repeatable, auditable work starts as readable markdown, compiles into executable artifacts, and runs on demand, on a schedule, or in response to provider events.
@@ -30,13 +30,13 @@ Easy is a multi-agent platform. It gives the user a chat window, a team of named
 The platform is most powerful when you stack features. A few patterns:
 
 ### Author + preview + edit together
-Open a document, site, or report in the canvas (`workspace_preview` in wide mode), edit it in chat, have the preview auto-refresh on every write. Good for letters, articles, pitch decks rendered as HTML, live dashboards, collaborative outline work.
+Open a document, site, or report in the preview pane (`workspace_preview` in wide mode), edit it in chat, have the preview auto-refresh on every write. Good for letters, articles, pitch decks rendered as HTML, live dashboards, collaborative outline work.
 
 ### Flow + trigger + operator channel
 Write a Flowdown flow with a plain-English `## Trigger`, compile and accept the build, then connect an approved provider that starts it when the schedule or external event happens. The flow does its work and pings the operator through a configured channel (Telegram, Slack, email) at the end. Good for morning briefings, nightly summaries, and monitoring external state.
 
 ### Job + coordinator + workers + plan.md
-Ask the agent you are chatting with for something big ("build me a landing page for X, with hero, features, and pricing"). It creates a job; the coordinator plans runs and tasks, delegates to Jake (coder), Zoe (designer), Mia (writer), and keeps `plan.md` updated. The operator watches progress, approves gates, intervenes if needed.
+Ask the agent you are chatting with for something big ("build me a landing page for X, with hero, features, and pricing"). It creates a job; the coordinator plans runs and tasks, delegates to the coder, the designer and the writer, and keeps `plan.md` updated. The operator watches progress, approves gates, intervenes if needed.
 
 ### Sandbox + Agent Forge + custom skill
 Forge a new agent with a focused role and a tight tool profile. Attach a handful of skills. Drop them in their own workspace / security group so they can't see credentials they don't need. Great for customer-facing assistants where scope must be strict.
@@ -64,7 +64,7 @@ If you are answering a user question and need depth on a specific subsystem, rea
 
 - Agents and Forge → `easy-agents`
 - Jobs / coordinator / tasks → `easy-orchestration`
-- Workspaces + preview / canvas → `easy-workspaces`
+- Workspaces + preview pane → `easy-workspaces`
 - Skills and prompt assembly → `easy-skills-prompts`
 - Memory + search → `easy-memory-search`
 - Unified search tool → `easy-context-search`

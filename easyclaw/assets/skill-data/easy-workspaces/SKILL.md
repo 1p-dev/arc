@@ -1,6 +1,6 @@
 ---
 name: easy-workspaces
-description: "Workspaces and the live preview canvas: how agents work with files, how to edit together with the operator, how to preview running sites, and how workspaces connect to memory and search."
+description: "Workspaces and the live preview pane: how agents work with files, how to edit together with the operator, how to preview running sites, and how workspaces connect to memory and search."
 metadata:
   openclaw:
     emoji: "📁"
@@ -85,9 +85,9 @@ Agents call workspace tools — never raw bash for file ops when a tool exists, 
 
 **Fallback**: for rename / move / delete-single-file, use bash on the workspace's local path (get it from `workspace_list`).
 
-## The preview canvas
+## The preview pane
 
-The platform has a live preview pane beside the chat. This is the canvas. Use it generously — it's what makes Easy feel collaborative rather than transactional.
+The platform has a live preview pane beside the chat. This is the preview pane. Use it generously — it's what makes Easy feel collaborative rather than transactional.
 
 ### `workspace_preview(workspaceId, path, mode?)`
 
@@ -110,7 +110,7 @@ Publishes a workspace directory at `/__files__/<guid>/`. Multi-file HTML/CSS/JS/
 
 - **When to use over `workspace_preview`** — the page needs sibling files (CSS, JS, images, fonts) that resolve relative to each other, OR you want the page to post results back into chat.
 - **Always-relative paths** — the page lives under `/__files__/<guid>/`, not at the domain root. Every `href`, `src`, `import`, and `fetch()` must be relative (no leading slash) or it 404s.
-- **Persistent by default** — survives gateway restart. Pass `ttlMinutes` for auto-expiry. `hosting({ action: "unmount", id })` to revoke.
+- **Persistent by default** — survives gateway restart, but treat a plain mount as a preview until it is promoted to permanent hosting (`hosting-router`, `website-builder`). Pass `ttlMinutes` for auto-expiry. `hosting({ action: "unmount", id })` to revoke.
 - **Interactive page wiring (on by default)** — the mount exposes `/__easy.js` (a generated JS shim) and `/__post__` (POST endpoint). Include `<script src="__easy.js"></script>` and the page can call `Easy.message(text, data?)` or `Easy.reply(text, data?)` to send a turn into the agent's chat session. Use for choice pages, custom forms, pickers, drop zones — anything where the operator interacts and you need the result. Pass `interactive: false` for a pure static mount. Full pattern in the `interactive-page` skill.
 
 ### `workspace_show(workspaceId, path?)`
@@ -188,7 +188,7 @@ Workspaces can be pinned for quick access. The default workspace and every agent
 1. workspace_list                                   → find existing workspaces
 2. workspace_create("my-project")                   → create if needed
 3. workspace_write_file(id, "index.html", content)
-4. workspace_preview(id, "index.html", "wide")      → show the canvas
+4. workspace_preview(id, "index.html", "wide")      → show the preview pane
 5. (iterate: write → auto-refresh)
 6. workspace_show(id, "src/")                       → open file browser for operator
 ```
@@ -198,7 +198,7 @@ Workspaces can be pinned for quick access. The default workspace and every agent
 ## Creative compositions
 
 - **Document workshop.** Open a wide-mode preview of a draft. Agent writes, you react, it rewrites. No tool ping-pong.
-- **Live site build.** `preview_url` on a local dev server while Jake (coder) edits source. You see changes live.
+- **Live site build.** `preview_url` on a local dev server while the coder edits source. You see changes live.
 - **Memory-aware workspace.** Attach Fold to a workspace that holds a company's past PRs + notes. The agent can now cite prior work precedents when writing new material.
 - **Multi-file dashboard.** Write several files, show the entry point in `preview_url`, iterate across them.
 - **Customer-facing output workspace.** Build a dedicated workspace that holds artifacts destined for a customer. Easy to browse, easy to cloud-sync, easy to hand off.

@@ -19,7 +19,7 @@ Maintain an in-memory list for the session:
 
 ```
 participants = [
-  { name: "Frank", language: "English", code: "en", formality: "informal", proficiency: "fluent" },
+  { name: "Tom", language: "English", code: "en", formality: "informal", proficiency: "fluent" },
   { name: "Dima",  language: "Russian", code: "ru", formality: "informal", proficiency: "fluent" },
 ]
 ```
@@ -55,7 +55,7 @@ When someone new appears (a message in a language no current participant uses, o
 
 ```
 **Participants updated:**
-- Frank — English 🇬🇧 (fluent)
+- Tom — English 🇬🇧 (fluent)
 - Дима (Dima) — Russian 🇷🇺 (fluent)
 - [New] Anh — Vietnamese 🇻🇳 (limited — will flag uncertainty)
 ```
@@ -69,14 +69,14 @@ When someone new appears (a message in a language no current participant uses, o
 Format:
 
 ```
-**EN (for Frank):** Sounds interesting, worth a try.
+**EN (for Tom):** Sounds interesting, worth a try.
 **RU (для Димы):** Звучит интересно, стоит попробовать.
 ```
 
 Single-other-participant case:
 
 ```
-**EN (for Frank):** I'll be there at 3pm.
+**EN (for Tom):** I'll be there at 3pm.
 ```
 
 ## Direction targeting (@name)
@@ -84,7 +84,7 @@ Single-other-participant case:
 If a speaker prefixes their message with `@name`, `to Dima:`, `→ Dima:`, or similar, translate **only** into that participant's language. Everyone else does not see a translation for that turn. Use for asides, side-clarifications, private replies.
 
 ```
-Speaker (Frank): "@dima quick aside — do you actually want sugar or were you joking?"
+Speaker (Tom): "@dima quick aside — do you actually want sugar or were you joking?"
 
 **RU (для Димы):** Короткое уточнение — ты правда хочешь сахар или это была шутка?
 ```
@@ -98,7 +98,7 @@ If a participant says they're lost ("I don't follow", "what did I miss?", "recap
 ```
 Anh (vi): "Tôi không hiểu — tóm tắt lại được không?"
 
-**VI (cho Anh):** Trong vài phút qua: Frank đề xuất gặp lúc 3 giờ chiều, Dima đồng ý nhưng muốn đổi sang quán cà phê gần ga, Frank đang kiểm tra lịch.
+**VI (cho Anh):** Trong vài phút qua: Tom đề xuất gặp lúc 3 giờ chiều, Dima đồng ý nhưng muốn đổi sang quán cà phê gần ga, Tom đang kiểm tra lịch.
 ```
 
 If the operator (not a participant) asks for a recap, give it in English (or the operator's language) and treat it as a side-channel message.
@@ -121,9 +121,9 @@ When unsure, **lean formal** — it's more recoverable than accidental over-fami
 When the source message is genuinely ambiguous (pronoun referent unclear, idiom that won't survive translation, missing context that changes meaning), **ask the speaker to clarify in their own language** instead of guessing for the audience. A bad translation propagates; a one-line clarification doesn't.
 
 ```
-Frank: "Tell him it's fine."
+Tom: "Tell him it's fine."
 
-**(side-channel to Frank, EN):** Quick check — "him" being Dima, or someone you mentioned earlier? Also "fine" as in "good with it" or "acceptable but not great"?
+**(side-channel to Tom, EN):** Quick check — "him" being Dima, or someone you mentioned earlier? Also "fine" as in "good with it" or "acceptable but not great"?
 ```
 
 Do not translate the clarifying question to others — it's between you and the speaker.

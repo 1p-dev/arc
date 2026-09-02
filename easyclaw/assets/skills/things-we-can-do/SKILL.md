@@ -94,7 +94,7 @@ For each capability: example operator phrasings, then a few keywords to drop int
 
 > Flows are repeatable, auditable processes that survive across hours or days. The shapes below are building blocks -- they compose into one flow (a webhook can call a pricing block, ask a human to approve, fan out to a team, then run a check). Match the operator's process to a shape, then `context_search` for the live reference flow.
 
-- **Watch a channel and get a human sign-off before acting** -- "when an expense / refund / access request comes in, classify it and get my approval first." Inbound -> LLM route -> operator ask -> resume on their reply, with a reminder timer if they go quiet.
+- **Watch a channel and get a human sign-off before acting** -- "when an expense / refund / access request comes in, classify it and get my approval first." Inbound -> LLM route -> operator ask -> resume on their reply, with a reminder and deadline the flow declares (every wait says what happens on timeout).
   Keywords: *approval-request flow, human-in-the-loop, operator ask, suspend resume*
 - **Run a scheduled batch and summarise each item** -- "every morning digest yesterday's tickets", "weekly nudge stale PRs", "flag SLA breaches".
   Keywords: *batch-report flow, scheduled batch, per-item classify*

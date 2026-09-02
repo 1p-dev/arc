@@ -62,7 +62,7 @@ On first run the platform blocks the UI until at least one provider has valid cr
 
 ## Creative compositions
 
-- **Mix models per agent.** Put Jake (coder) on a strong reasoning model, put Mia (writer) on a model you prefer for prose. Strengths-based routing picks the right agent; each runs on the model that suits them.
+- **Mix models per agent.** Put the coder on a strong reasoning model, put the writer on a model you prefer for prose. Strengths-based routing picks the right agent; each runs on the model that suits them.
 - **Session-override for experiments.** Try a new model for a specific conversation with `/model`, without changing the agent's default.
 - **Provider failover.** Connect multiple providers. If one is down, switch the agent's default model and keep working.
 - **Account off switch.** An individual account can be turned off on the Providers page -- for a duration or until turned back on -- without signing it out; the other accounts carry the work meanwhile. It reads as a red "Off" and only the operator can lift it.

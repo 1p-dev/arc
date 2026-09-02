@@ -25,7 +25,7 @@ Status flows: `planned → active → done` (or `failed` / `cancelled`). Tasks a
 
 - **Trusted callers** (main, coordinator and ordinary workers) can create jobs from their operator-facing chats.
 - **Coordinator** plans, delegates, and monitors — but does NOT execute work itself. Pure orchestration.
-- **Workers** (Jake, Iris, Zoe, Mia, Rex, Sam, etc.) claim tasks and actually do them.
+- **Workers** (the general worker and any forged specialists) claim tasks and actually do them.
 - **Operator** (the human) approves gated plans, steps in when asked, and sees the plan evolve in real time.
 
 ## How a job runs
@@ -105,7 +105,7 @@ Here, **trusted caller** means main, coordinator or an ordinary worker. Support,
 
 ## Creative compositions
 
-- **Plan with Iris, build with Jake, write with Mia.** A job where the researcher scopes the problem, the coder implements, the writer documents. Each agent does what they're best at, the coordinator keeps them in sync.
+- **Plan with the researcher, build with the coder, write with the writer.** A job where the researcher scopes the problem, the coder implements, the writer documents. Each agent does what they're best at, the coordinator keeps them in sync.
 - **Gated refactor.** Kick off a coder job with an approval gate on the destructive phases. The operator reviews the plan before anything is deleted.
 - **Flow-triggered job.** A Flowdown flow runs nightly, detects a condition, and calls `**RUN JOB:**` to spin up a coordinated fix. Flows for detection; jobs for heavy lifting.
 - **Debug follow-up.** When a job fails, the coordinator can hand the failure to the Debugger agent as a sub-task; the debugger produces a retry plan.

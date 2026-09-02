@@ -51,7 +51,7 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 
 | Route | Page | What the operator does here |
 |-------|------|------------------------------|
-| `/admin/channels` | Communications | Messaging and email connections: connect, disconnect, test and inspect status. |
+| `/admin/channels` | Communications | Messaging and email connections: connect, disconnect, repair, refresh and inspect status. A channel is tested as an alert destination on `/admin/alerts`. |
 | `/admin/webhooks` | Webhooks | Inbound webhook endpoints that trigger flows and agents. |
 | `/admin/alerts` | Alerts | What the platform contacts the operator about, and where it arrives. |
 | `/admin/alerts/<tab>` | Alerts: one tab | `routing` (what to send where), `channels` (where to reach you), `history` (recent messages). |
@@ -76,7 +76,7 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 | `/admin/engram` | Engram: Overview | The memory sleep coordinator: what is queued, what is running, and whether it is healthy. |
 | `/admin/engram/history` | Engram: History | Past sleep runs and how each ended. |
 | `/admin/engram/settings` | Engram: Settings | When sleep runs, its health checks, and the operator-only recovery controls: clear a safety cooldown early, and re-enable a safety-locked coordinator. Overview shows that state; only here can it be changed. |
-| `/admin/skills` | Skills | The catalogue of skills agents can use: browse, search, enable, install. |
+| `/admin/skills` | Skills | The catalogue of skills agents can use: browse, search and preview, and install a missing dependency. Creating, importing and editing skills happens through the assistant and on a project's Skills tab. |
 | `/admin/fold` | Fold | Search indexing across accessible Fold items: health, indexed contents, memory and skipped-file counts, token usage, and pause, resume or reindex controls. |
 | `/admin/fold?project=<canonical-id>` | Fold: one item | The same page focused on one item. Use an ID returned by the `fold_status` tool. |
 | `/admin/search` | Chat Index: Chats | The cache behind the sidebar's chat list, and the rebuild that refreshes it. Behind the Advanced toggle. |

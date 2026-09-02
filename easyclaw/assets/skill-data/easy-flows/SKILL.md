@@ -118,6 +118,8 @@ Flow trigger source stays plain English. Machine trigger metadata belongs to the
 
 Automatic trigger execution uses the compiled-artifact runtime: a trigger should start the latest accepted build for a flow, not dispatch `FLOW.md` step text directly.
 
+Webhook triggers ship as persistent trigger subscriptions: each POST to a minted URL starts a run of the accepted build. They need `EASY_PUBLIC_URL` set and inbound webhooks enabled, and `flow.runtime.capabilities` reports both. Detail in `flow-webhooks`.
+
 Providers are the runtime "watchers" for external sources. They live under `trigger-providers/<name>/` and emit normalised events such as `email.received`. A readable flow says "When a new support email arrives"; the provider handles inbox polling, cursors, credentials, and event emission.
 
 Default to separate provider instances for separate concrete configs, such as
@@ -189,7 +191,6 @@ Use this map whenever a user mentions flows, Flowdown, `FLOW.md`, compiling, acc
 ## Current gaps
 
 - Recovery after a platform restart for in-flight engine runs — current behaviour is to reap orphaned runs rather than resume them.
-- Webhook trigger primitive — blocked on inbound unauthenticated route support.
 - Flow listing / creation UI — today flows are created as files; a UI surface is planned.
 - Some provider security backstops are still maturing, especially host enforcement and spam circuit-breaker behaviour across restarts.
 - Provider approval pane context is not yet injected into chat automatically. Agents should call `flow.providers.approval` when they need the latest checks.

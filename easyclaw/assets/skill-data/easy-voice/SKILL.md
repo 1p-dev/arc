@@ -36,9 +36,9 @@ Real user speech wins. If the agent is mid-sentence and the user starts speaking
 ## How it composes with the rest of the platform
 
 - **Voice + flow.** Ask an agent on voice to kick off a long-running Flowdown flow. The flow runs in the background; the agent reports back when it's done.
-- **Voice + preview.** Talk to the agent while watching the preview canvas update. Good for design review, document editing, and live dashboards.
+- **Voice + preview.** Talk to the agent while watching the preview pane update. Good for design review, document editing, and live dashboards.
 - **Voice + job.** Tell the agent you are speaking with to create a job; the coordinator takes over and runs the team. You can come back later on voice or chat and ask for a status.
-- **Voice + cron.** Scheduled nudges can include an "announce via voice" delivery so the daily briefing actually talks to you.
+- **Voice + cron.** A scheduled task delivers text to a messaging channel; there is no spoken delivery mode. To hear a briefing, the operator starts a call or turns on Speak back and asks for it.
 - **Voice + operator channel.** If an agent hits `ASK OPERATOR:` while you're on voice, the orb asks the question live.
 
 ## When to suggest voice

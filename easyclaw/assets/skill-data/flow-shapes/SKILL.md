@@ -20,7 +20,7 @@ For routing between Flowdown sub-workflows read `flow-router`; for the whole-sys
 
 ## The shapes
 
-- **Watch a channel and get a human sign-off before acting.** Inbound message -> LLM route -> operator ask -> resume on their reply, with a reminder timer if they go quiet. Expense / refund / access-request approvals, content publishing sign-off.
+- **Watch a channel and get a human sign-off before acting.** Inbound message -> LLM route -> operator ask -> resume on their reply, with a reminder and deadline the flow declares (every wait says what happens on timeout). Expense / refund / access-request approvals, content publishing sign-off.
   Reference: `approval-request`. Pick when: a person must decide before the flow acts.
 - **Classify one channel message and conditionally notify.** An admitted message is normalised, classified, summarised or ignored, then the run finishes without asking or resuming. Service notifications, inbox triage, CI alerts and automated-email summaries.
   Reference: `message-triage`. Pick when: the flow needs one judgement and one optional delivery, not a human decision loop.

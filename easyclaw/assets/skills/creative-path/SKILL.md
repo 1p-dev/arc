@@ -30,7 +30,7 @@ Full system map lives in `easy-system`. This skill is only the lateral-thinking 
 - **Flows** for strict, auditable, repeatable processes.
 - **Triggers** that fire flows with no agent turn -- `cron` (scheduled), `poller` (external state change), `event` (inbound channel message matches a filter), `webhook` (HTTP inbound, deferred).
 - **Channels** -- every configured way to reach or be reached by operator and customers.
-- **Workspaces** -- shared filesystem, live canvas, attachable knowledge bases.
+- **Workspaces** -- shared filesystem, live preview pane, attachable knowledge bases.
 - **Memory and search** -- engram, cross-project indexes, unified fan-out search.
 - **Tools** -- the built-in toolkit plus dynamic tools on sandboxed agents.
 
@@ -45,7 +45,7 @@ None of these are novel. They're the wirings worth pausing for before committing
 - **Extend an existing flow** before authoring a new one. A two-step addition to a mature flow is stronger than a new file from scratch.
 - **Flow outer, job inner.** When part of a process is strict and part is flexible, keep the flow for ordering and `RUN JOB:` the flexible middle.
 - **Specialist instead of inline.** If a worker exists with the right skills and tools, hand off -- inline-as-main usually loses to a specialist in a dedicated session.
-- **Trigger + workspace canvas.** An inbound event can drop artefacts into a workspace that's already previewed live -- the operator sees the result before asking.
+- **Trigger + workspace preview.** An inbound event can drop artefacts into a workspace that's already previewed live -- the operator sees the result before asking.
 
 ## How to use it
 

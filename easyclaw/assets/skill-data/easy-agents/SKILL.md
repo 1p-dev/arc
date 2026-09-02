@@ -17,16 +17,15 @@ This table is the shipped default for trusted internal agents. Operators can def
 
 | Agent | Role | Good at |
 |-------|------|---------|
-| **Agency** (`main`) | Main agent | The everything agent. First point of contact, with full access and platform administration. |
-| **Jake** (`coder`) | Worker | Writing, reading, refactoring code. Running shells. |
-| **Iris** (`researcher`) | Worker | Fact-checking, web research, reading long material. |
-| **Zoe** (`designer`) | Worker | Visual / UX design, frontend design, layout. |
-| **Mia** (`writer`) | Worker | Long-form writing, British style, editing. |
-| **Rex** (`sysadmin`) | Worker | System administration, toolbox work, infra. |
-| **Sam** (`general`) | Worker | Generalist fallback with web tools. |
-| **Debugger** | Worker | Diagnosing stuck work or broken agents. |
+| **Main assistant** (`main`, default name Easy) | Main agent | The everything agent. First point of contact, with full access and platform administration. |
+| **General worker** (`general`) | Worker | Generalist for routine side work and delegated tasks, with web tools. |
 | **Coordinator** | Planner | Plans jobs, delegates, does NOT execute. |
+| **Debugger** | Worker, on demand | Provisioned when first needed. Diagnoses stuck work or broken agents. |
+| **Engram** | System | Memory maintenance during sleep. Not addressable for ordinary work. |
+| **Flowdown compiler** | System | Compiles accepted flows. Not addressable for ordinary work. |
 | **Passthrough** | Utility | No identity, no prompts, used as a raw LLM relay for credential testing. |
+
+Specialists (a coder, researcher, designer, writer, sysadmin and the rest) are NOT provisioned by default. They are forged from the template gallery (77 packs), each arriving with its own name, strengths, workspace and Memory Space. Refer to agents by role unless the operator has named them.
 
 ## Agent roles
 
@@ -143,7 +142,7 @@ Full cron rules, schedule syntax, and guardrails live in the `cron-scheduling` s
 
 ## Things you can do creatively
 
-- **Persona-driven workflows.** Route writing through Mia, review through Iris, visual polish through Zoe. Each agent builds memory about what the user tends to prefer.
+- **Persona-driven workflows.** Route writing through the writer, review through the researcher, visual polish through the designer, once they are forged. Each agent builds memory about what the user tends to prefer.
 - **Focused sub-agents.** Forge a *GitHub triage* agent whose profile only includes `github` tools + a triage skill. Point the coordinator at it for the relevant work.
 - **Isolated customer assistants.** Forge a standalone sandboxed agent with owner-written knowledge, a customer channel and only the narrow `sandbox_*` actions it needs. Never route coordinator work to it.
 - **Scheduled nudges.** Use a cron job with main-session injection to have the main agent remind itself to check long-running jobs.

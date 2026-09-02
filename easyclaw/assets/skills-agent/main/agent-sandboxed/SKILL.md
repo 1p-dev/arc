@@ -16,8 +16,8 @@ runs under Linux-level isolation, has no vault access, no shell, no
 internal search, and cannot spawn sub-agents or modify itself.
 
 **Entry point**: sandboxed agents are created through the Forge like any
-other agent -- either the operator arrives with the "Customer-facing"
-toggle on from the Forge UI (form → chat+card handoff), or they ask in
+other agent -- either the operator picks a Public-facing template (the shield badge)
+in the Forge gallery, which arrives as a chat with the card beside it, or they ask in
 chat and you route them through the `agent-router` skill which reads
 *this* skill for the sandboxed-specific lifecycle. In both paths you
 end up with a pre-filled `AgentDraft` where `sandbox: true` and extra

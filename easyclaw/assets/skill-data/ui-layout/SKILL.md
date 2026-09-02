@@ -31,9 +31,10 @@ The **agent scope switcher** by the chat list is a finer filter nested inside th
 
 The left navigation, grouped:
 
-- **Everyday** -- Dashboard, New chat, Agents, and **Automations** (which expands to Active, Flows, Jobs, and Scheduled).
-- **Manage** -- Project, Memories, Files (the workspace list, `/workspaces`) and Contacts. Its nested **System** section contains Active Agents, Alerts, Webhooks, Communications, Vault, Skills, Usage, Resources, Engram, Messages, Devices and Backups. Active Agents is the live cross-project monitor; it is separate from the recent-chat history below the navigation.
-- **Advanced** -- Fold and LLM Endpoints are always available here. Fold opens the global health, indexed-content and token-usage overview at `/admin/fold`. System Logs and Voice join it when developer mode is enabled; Observe appears when the development build and the operator's Development toggle both allow it.
+- **Top rows** -- New chat and Dashboard.
+- **Automations** -- a group that is also a link: Active (`/automations`), Flows (`/manage/flows`), Jobs (`/jobs`) and Scheduled (`/cron`).
+- **Manage** -- Agents, Active Agents, Project, Memories, Files (the workspace list, `/workspaces`) and Contacts.
+- **Admin** is a separate menu (`/admin`), reached from the account card at the foot of the navigation, with its own groups: Instance (Resources, Gateway, Branding, User, Usage, Backups), Models (Providers, Agent Models, Image Models, Voice, LLM Endpoints), Connections (Communications, Webhooks, Alerts), Security (Vault, API keys, Devices), Memory (Engram, Skills, Fold, and Chat Index behind the Advanced toggle) and Developer (System Logs and Voice Harness behind Advanced, Observe behind Development). There is no Everyday, System or Advanced sidebar group.
 
 Only one section opens at a time -- opening one collapses the rest.
 

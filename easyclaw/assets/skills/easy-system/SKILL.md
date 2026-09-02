@@ -28,7 +28,7 @@ Nothing below describes internal code or deploy ops. Detail of that nature is pr
 | Agents | `easy-agents` | The default team, forging new agents, tool profiles, sandboxing, cron jobs |
 | Teams | `team-management` | Operator-defined teams: the `team-skill` org chart, sub-team pages, rosters, who works for whom, adding/removing agents from teams |
 | Jobs & orchestration | `easy-orchestration` | Jobs, tasks, runs, coordinator, planning, approval gates, job vs. flow |
-| Workspaces & canvas | `easy-workspaces` | Workspaces, live preview canvas, write-then-preview pattern, Fold attachment, cloud sync |
+| Workspaces & preview | `easy-workspaces` | Workspaces, live preview pane, write-then-preview pattern, Fold attachment, cloud sync |
 | PDF documents | `pdf` | Creating, reading, editing, OCR, forms, rendering and final quality checks for PDFs |
 | PowerPoint & decks | `presentations` | Editable PPTX creation, customer templates, presentation design, rendering and final quality checks |
 | Skills & prompt control | `easy-skills-prompts` | Skills, learning loop, per-agent prompt config, bootstrap files, update delivery |
@@ -52,19 +52,19 @@ Nothing below describes internal code or deploy ops. Detail of that nature is pr
 ## Quick facts
 
 - **What it is.** Easy is a multi-agent platform: chat with named agents, give them workspaces, let them run flows, delegate jobs, remember across sessions, and reach the user through any configured messaging channel.
-- **The team.** Ten built-in agents (Agency the main, Jake the coder, Iris the researcher, Zoe the designer, Mia the writer, Rex the sysadmin, Sam the generalist, Debugger, Coordinator, Passthrough). Forge more with `agent_create`.
+- **The team.** A fresh installation ships the main assistant, a general worker, the coordinator and the system agents (Engram, the Flowdown compiler, passthrough). Specialists such as a coder, researcher, designer or writer are forged from the template gallery with `agent_create`.
 - **Two ways to run work.** One-off multi-agent work -> **job** (coordinator plans, workers execute, operator approves gates). Repeatable, auditable, or event-driven process -> **flow** (Flowdown).
 - **Flow lifecycle.** A flow starts as readable `FLOW.md`, passes lint, is compiled by an LLM into an executable artifact, is accepted as a build, then runs through the Flowdown runtime. Automatic starts come from approved providers that emit events into accepted builds.
 - **Memory.** Agents run a Search / Work / Save loop. Durable knowledge lives in Memory Spaces, Engram organises it during sleep, and Fold plus the full-text index make it searchable. `context_search` is the single read entry point.
-- **Canvas.** A live preview pane sits beside chat. Writes auto-refresh. Wide mode is mandatory for documents, sites, and collaborative editing.
+- **Preview pane.** A live preview pane sits beside chat. Writes auto-refresh. Wide mode is mandatory for documents, sites, and collaborative editing.
 - **Voice.** Every agent can be spoken to with full interrupt; the LLM session and memory are the same as text chat.
 - **Communication.** Reach the operator via Telegram / Slack / WhatsApp / email / Discord / Signal / iMessage / LINE / in-app. `ASK OPERATOR:` and `operator_notify` route by urgency.
 - **Sandboxing.** Tool profiles, allow / deny lists, and security groups let you forge scoped customer-facing agents safely.
 - **Learning.** Skills can be edited; new skills can be authored. What the agent learns lands in the right store so future sessions already know.
-- **Interactive UI.** `user_prompt` for structured forms in chat, `preview_url` for iframe previews of any URL, `panel_command` for steering the visualiser and provider approval panes, `workspace_preview` for the canvas (single file), `hosting` for publishing a multi-file workspace dir at a GUID URL (with optional interactive-page wiring so the page can post back into chat via `Easy.message()` / `Easy.reply()`).
+- **Interactive UI.** `user_prompt` for structured forms in chat, `preview_url` for iframe previews of any URL, `panel_command` for steering the visualiser and provider approval panes, `workspace_preview` for the preview pane (single file), `hosting` for publishing a multi-file workspace dir at a GUID URL (with optional interactive-page wiring so the page can post back into chat via `Easy.message()` / `Easy.reply()`).
 - **Hosted pages with chat callback.** When chat text isn't enough — colour pickers, choice grids, custom forms, drag-rearrange, drop zones — write HTML/CSS/JS into a workspace, call `hosting`, and the page becomes a live UI that posts results back into the agent's session. See the `interactive-page` skill.
 
-## Canvas / Live preview
+## Live preview pane
 
 The platform has a live preview pane beside the chat. Use `workspace_preview(workspaceId, path, mode)` to open it.
 

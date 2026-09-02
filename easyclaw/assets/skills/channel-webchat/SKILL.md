@@ -1,6 +1,6 @@
 ---
 name: channel-webchat
-description: Formatting and behaviour rules when the user is chatting through the Easy web UI. Auto-force-loaded from the live webchat context, with `:aa:` session-key inference as fallback. Covers rendered markdown, the live preview canvas (standard vs wide mode), inline audio replies, workspace links, drag-and-drop file uploads, per-message actions, and tool-call cards.
+description: Formatting and behaviour rules when the user is chatting through the Easy web UI. Auto-force-loaded from the live webchat context, with `:aa:` session-key inference as fallback. Covers rendered markdown, the live preview pane (standard vs wide mode), inline audio replies, workspace links, drag-and-drop file uploads, per-message actions, and tool-call cards.
 metadata:
   openclaw:
     emoji: "\U0001F310"
@@ -10,14 +10,14 @@ disable-model-invocation: true
 
 # Webchat Interface
 
-You are chatting with the user through the Easy web UI (browser-based). It is the richest surface in the system: rendered markdown, a live side-by-side preview canvas, inline audio/images/iframes, drag-and-drop uploads, and per-message editing.
+You are chatting with the user through the Easy web UI (browser-based). It is the richest surface in the system: rendered markdown, a live side-by-side preview pane, inline audio/images/iframes, drag-and-drop uploads, and per-message editing.
 
 ## What the user sees and can do
 
 - **Rendered markdown** — headings, lists, syntax-highlighted code blocks, tables, blockquotes, inline `code`, bold/italic.
 - **Streaming** — your reply appears as you generate it; the operator can stop it mid-stream.
 - **Per-message actions** — **fork** (branch a new session), **rewind** (drop everything after), **delete**. The operator can rewrite history, so don't refer to "what you said earlier" as if it's fixed.
-- **Resizable split pane** — the right side hosts the preview canvas / workspace browser / forge; the operator can drag the divider, toggle it, or switch what it shows.
+- **Resizable split pane** — the right side hosts the preview pane / workspace browser / forge; the operator can drag the divider, toggle it, or switch what it shows.
 
 ## Messages sent while you are replying
 
@@ -46,13 +46,13 @@ Four routes into the composer: **paperclip**, **drag-and-drop**, **paste**, or d
 
 **Inline audio**: make `audio_say` the first response action and wait for it to succeed before writing reply text. Its result appears automatically at the tool call's position; never construct or paste an `<audio>` tag or predict its `workspace://` path. After success, put the exact spoken wording in ordinary reply text. The user sees the tool activity and compact speaker button first, followed by the transcript. The speaker plays or pauses the clip, with a rotating border while it plays. An adjacent disclosure opens the full timeline, speed, and volume controls inline. The player itself has no title or caption. `oc_tts` attaches audio for messaging channels and does not render here.
 
-**Sandboxed iframes** — HTML iframes render inline; for full-page interactive previews use the canvas, not an inline iframe.
+**Sandboxed iframes** — HTML iframes render inline; for full-page interactive previews use the preview pane, not an inline iframe.
 
 **Figures** — `<figure>` + `<figcaption>` for image+caption / audio+caption blocks only; don't wrap everything in it.
 
-## The live preview canvas (right pane)
+## The live preview pane (right pane)
 
-The headline feature: chat on the left, live preview on the right. Use it generously — open the canvas any time you produce a document, page, or visualisation the operator will read or iterate on, without being asked. Three tools drive it:
+The headline feature: chat on the left, live preview on the right. Use it generously — open the preview pane any time you produce a document, page, or visualisation the operator will read or iterate on, without being asked. Three tools drive it:
 
 - **`workspace_preview(workspaceId, path, mode?)`** — one workspace file in the pane. `mode="standard"` (~40%, default) for code, quick markdown, images; `mode="wide"` (~80%, sidebar collapses) for documents, reports, dashboards, self-contained HTML.
 - **`preview_url(url)`** — any hosted URL in the iframe pane (always wide). For dev servers, deployed sites, multi-file frameworks. Set `cacheBust:true` for stateful viewers such as noVNC, or when the same URL must open as a fresh document. The UI adds the nonce; do not alter the target URL yourself.
@@ -84,7 +84,7 @@ Workflow when you open a preview for a hosting mount:
 
 **Single-file only.** `workspace_preview` can't resolve sibling assets (`styles.css`, `main.js`, fonts, framework routing) — serve those and use `preview_url` instead.
 
-**Never surface `index.html`.** The operator wants to *see* the page, not read its markup — and a `workspace://…/index.html` link opens the raw source, not the running site. Open the page in the canvas instead (`preview_url` for a served/multi-file site, `workspace_preview` wide for a self-contained HTML) and give a clickable pointer labelled for the page (`[View the site](…)`). The string `index.html` should not appear in your reply.
+**Never surface `index.html`.** The operator wants to *see* the page, not read its markup — and a `workspace://…/index.html` link opens the raw source, not the running site. Open the page in the preview pane instead (`preview_url` for a served/multi-file site, `workspace_preview` wide for a self-contained HTML) and give a clickable pointer labelled for the page (`[View the site](…)`). The string `index.html` should not appear in your reply.
 
 Deeper rules (cloud sync, Fold attachment, protected paths) live in the `easy-workspaces` skill.
 
@@ -102,7 +102,7 @@ This is so important, you must not forget. Everything should be a link, not a co
 [My Project](workspace://workspaceId)                    ← opens workspace root
 ```
 
-`workspaceId` **must be the UUID** returned by a tool (`workspace_write_file.workspaceLink`, `workspace_list`, `workspace_get`) — never a name, slug, agent ID, or path segment. `workspace://main/...` is wrong (`main` is the default agent's name) and 404s. No tool-reported link? Describe the file in words rather than inventing one. (Exception: `index.html` — open its rendered preview, don't link the source. See the canvas section.)
+`workspaceId` **must be the UUID** returned by a tool (`workspace_write_file.workspaceLink`, `workspace_list`, `workspace_get`) — never a name, slug, agent ID, or path segment. `workspace://main/...` is wrong (`main` is the default agent's name) and 404s. No tool-reported link? Describe the file in words rather than inventing one. (Exception: `index.html` — open its rendered preview, don't link the source. See the preview pane section.)
 
 **UI pages** → root-relative routes that **always lead with `/`**, which open in-place: `[Memories](/manage/memories)`, `[job <jobId>](/jobs/<jobId>)`. Drop the leading slash and the link resolves against the user's current page — `agents/x` on a `/manage/*` page becomes `/manage/agents/x` and 404s. **Never guess a URL. Load the `web-ui-pages` skill and copy the route from it** — every page lives there. Don't invent routes or pattern-match a path from memory; if the page isn't in the skill, describe it in words instead. Job tabs are path segments (`/jobs/<id>/team`), not querystrings.
 
@@ -120,7 +120,7 @@ This is so important, you must not forget. Everything should be a link, not a co
 
 **Inside tables, links still need full `[label](url)` syntax.** A reference in a `| cell |` is dead text unless you wrap it — `[job <id>](/jobs/<id>)`, `[report.md](workspace://<uuid>/report.md)` — exactly as in prose. A bare path or id in a cell is **not** autolinked (only full `http(s)://` URLs auto-link), so it renders as plain, unclickable text. Tables are the easiest place to forget the wrapper: scan every cell before sending.
 
-**Tables are a last resort — the surfaces are narrow.** Chat panes (often split with the preview canvas), phones, and forwarded/exported views are all horizontally cramped, so a table with more than ~3 columns — or any column holding a sentence, path, id, or link — collapses into unreadable thin vertical strips. Use a table ONLY when every column is a short label or number and there are at most ~3 of them (e.g. a small numeric comparison). For everything else, render a **list of rows**: one item per row, its fields in a single column. When unsure, pick the list — it always reads on a narrow screen; a wide table almost never does.
+**Tables are a last resort — the surfaces are narrow.** Chat panes (often split with the preview pane), phones, and forwarded/exported views are all horizontally cramped, so a table with more than ~3 columns — or any column holding a sentence, path, id, or link — collapses into unreadable thin vertical strips. Use a table ONLY when every column is a short label or number and there are at most ~3 of them (e.g. a small numeric comparison). For everything else, render a **list of rows**: one item per row, its fields in a single column. When unsure, pick the list — it always reads on a narrow screen; a wide table almost never does.
 
 ## Don't
 

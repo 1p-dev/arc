@@ -1,6 +1,6 @@
 ---
 name: ui-skills
-description: "The Skills page (Admin → Memory → Skills, /admin/skills): the catalogue of skills the operator's agents can use -- browse, search, enable, and install. The skill-router skill is the entry point for any skill task (writing, importing, configuring, loading); the skill-marketplace skill installs new ones."
+description: "The Skills page (Admin → Memory → Skills, /admin/skills): the catalogue of skills the operator's agents can use -- browse, search, preview, and install. The skill-router skill is the entry point for any skill task (writing, importing, configuring, loading); the skill-marketplace skill installs new ones."
 parent: ui-admin
 metadata:
   openclaw:

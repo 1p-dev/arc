@@ -39,7 +39,7 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/agents/tag/<tag>` | Agents: one tag | A tag filter is a route, so each tab is linkable and Back returns to the previous tag. Nested under `/tag/` because `/agents/<name>` is an agent's detail page. A tag that empties under the current scope redirects to `/agents`. |
 | `/agents?scope=all` | Agents: legacy global seed | Seeds **All projects** in the global dropdown, then browses every default and forged agent with global tag counts. The dropdown remains the authority after arrival. |
 | `/agents/all` | All agents (site-wide instructions) | View and edit `ALL-AGENTS.md`, the instructions loaded for every agent on this site, ahead of the project file and each agent's own `AGENTS.md`. Reached from **All agents** in the gallery's page header. The static `all` segment is matched before `/agents/<name>`, so it is never an agent id. |
-| `/agents/new` | Agent Forge | Create a new agent (name, avatar, role, tool profile, initial skills). |
+| `/agents` (the **New agent** button) | Agent Forge | The New agent button on the gallery starts a forge chat with the template gallery beside it. There is no `/agents/new` route; never link one. |
 | `/agents/<name>` | Agent detail (default tab: Info) | Profile, settings, history for one agent. |
 | `/agents/<name>/<tab>` | Agent detail tab | Tabs are: `info`, `skills`, `workspace`, `task`, `projects`, `advanced`. Projects adds or removes an ordinary agent from projects. There is no Chat tab -- an old `/agents/<name>/chat` link redirects to the chat surface; to open a chat with the agent use `/chat/<agentId>`. |
 | `/automations` | Automations hub | One overview of active + recent automations — jobs, flows, and scheduled tasks together — following the global project dropdown. Each card links into the specific run, flow or job. |
@@ -63,7 +63,7 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/jobs/<jobId>/team/<taskId>` | Team tab deep link (by task) | Land on the Team tab with a worker session for `<taskId>` selected. The panel switches to the run that owns the task and picks the most recent session for it. Use this when you have a taskId and want "the session for this task". |
 | `/jobs/<jobId>/team/<taskId>/<sessionId>` | Team tab deep link (exact session) | Same as above but selects one specific session. `<sessionId>` is the trailing UUID of the worker's sessionKey (the part after the last `:`). Needed because one task can have several sessions — a coordinator that re-spawns a worker it thinks stalled links multiple sessions to the same task. The UI mints this form when the operator clicks a sibling session so reload / share lands on exactly that conversation. |
 | `/activity` | Messages | Cross-job activity feed — operator inbox and agent-to-agent traffic. |
-| `/admin/skills` | Skills | Skill catalogue. Browse, search, enable / configure. To reference one skill, name it in `code` and link this catalogue. |
+| `/admin/skills` | Skills | Skill catalogue. Browse, search and preview; there is no per-skill enable control. To reference one skill, name it in `code` and link this catalogue. |
 | `/search` | Search | Cross-index search (jobs, agents, sessions, files) in the global project scope. Chats hidden from the sidebar remain searchable; open one and use **Unhide** in its chat actions to return it to the sidebar. The legacy `projects=all` parameter seeds **All projects**. |
 | `/search?scope=<scope>` | Search result type | Here `scope` means result type, not project scope: `all`, `jobs`, `agents`, `sessions`, or `files`. Use `sessions` to narrow recovery of a chat hidden from the sidebar. Add `&pinned=1` on `sessions` to see only pinned chats, `&unread=1` for unread ones, and `&agent=<agentId>` to narrow the Chats mode to one agent. `q=<text>` runs the search on arrival, so `/search?q=invoice&scope=sessions` opens with results. |
 | `/admin/usage` | Usage: Overview | Token and cost totals, over-time chart, breakdowns by model and by agent. Rolling windows: Today, last 7 / 30 / 90 days, all time. |
@@ -104,7 +104,7 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/manage/contacts` | Contacts | Contacts directory. |
 | `/admin/webhooks` | Webhooks | Inbound webhook endpoints. |
 | `/admin/endpoints` | LLM Endpoints | One OpenAI-compatible endpoint for calling every Easy model from external apps, with a copy button and quickstart snippet. The keys apps authenticate with are on `/admin/api-keys`. |
-| `/admin/channels` | Messaging (labelled **Communications** in the sidebar) | Every registered messaging and email connection, including installed extension channels. Connect, disconnect, test and inspect live status. |
+| `/admin/channels` | Messaging (labelled **Communications** in the sidebar) | Every registered messaging and email connection, including installed extension channels. Connect, disconnect, repair, refresh and inspect live status; a channel is tested as an alert destination on `/admin/alerts`. |
 | `/admin/vault` | Vault | Redirects to the canonical Items tab at `/admin/vault/items`, or to Requests when a `?request=<id>` notification deep-link is present. |
 | `/admin/vault/items` | Vault: Items | Search and manage encrypted API keys, private keys, passwords, bundles and secure notes. Stored values are never displayed. Add `?query=<text>` to run the inventory search. |
 | `/admin/vault/requests` | Vault: Requests | Pending operator sharing decisions. Add `?request=<id>` to highlight one request. |
@@ -144,7 +144,7 @@ Everything the operator configures or supervises about their instance lives unde
 | `/admin/branding` | Branding | The instance name, logo, app icon and colours: what everyone sees. |
 | `/admin/user` | User | The operator's own name, role and picture, plus the browser-local theme. |
 | `/admin/vault` | Vault | Encrypted keys, passwords and secure notes. Stored values are never displayed. |
-| `/admin/skills` | Skills | The catalogue of skills agents can use: browse, search, enable, install. |
+| `/admin/skills` | Skills | The catalogue of skills agents can use: browse, search and preview, and install a missing dependency. Creating, importing and editing skills happens through the assistant and on a project's Skills tab. |
 | `/admin/fold` | Fold | Search indexing across Fold items: health, contents, usage and controls. `?project=<canonical-id>` focuses one item. |
 | `/admin/backups` | Backups | Export and import projects or selected resources. Each tab is its own route. |
 
