@@ -32,7 +32,6 @@ import {
   appendRuntimeEvent,
   applyTransition,
   createRun,
-  getActiveRuns,
   getRun,
   newId,
 } from "../store/runs.js";
@@ -2155,83 +2154,28 @@ export async function runIsolatedFlowCheck(params: {
 }
 
 // ---------------------------------------------------------------------------
-// Boot reconciler — orphaned-run recovery (§15 lifecycle).
-//
-// Artifact processes do NOT survive a gateway restart. After a restart the
-// activeArtifacts map is empty, so any run still in `running` was interrupted
-// mid-execution (it never exited cleanly to suspended/completed/failed) — its
-// process is gone and nothing will ever finish it. This reconciler, run once at
-// boot, recovers each such run the same way the close-handler would have:
-//   - has open waits  → mark `suspended` (the dispatcher resumes it on a match);
-//   - no open waits   → mark `failed` (terminalReason `orphaned_on_boot`).
-// `suspended` / `awaiting_child` runs are already correct — they resume via the
-// dispatcher / sweep (both DB-derived, so they survive restarts) and are left
-// untouched. Timer re-arm needs nothing here: the v4 sweep re-derives every
-// deadline from pending_asks + flow_run_waits each tick.
+// Boot rehydration lives in `run-rehydration.ts` now (operator ruling,
+// 2026-09-02: flow runs must survive a platform restart). It replaced
+// `reconcileOrphanedRunsOnBoot`, whose resumability test read `flow_run_waits`
+// alone -- so a run holding an open quorum/approval ask was failed as
+// unrecoverable, and a run whose wake had been consumed was left `suspended`
+// for ever with nothing listening. That module owns the classification; this
+// one owns the processes, and exports the one fact the classifier needs from
+// here.
 // ---------------------------------------------------------------------------
 
-export async function reconcileOrphanedRunsOnBoot(): Promise<{
-  suspended: string[];
-  failed: string[];
-}> {
-  const result = { suspended: [] as string[], failed: [] as string[] };
-  let running: FlowRun[];
-  try {
-    running = getActiveRuns().filter((r) => r.status === "running");
-  } catch {
-    return result;
-  }
-  for (const run of running) {
-    // A live process for this run cannot exist immediately after boot, but
-    // guard anyway so a same-process re-invocation never kills a live run.
-    if (activeArtifacts.has(run.id)) continue;
-    const hasWaits = listOpenWaitsForRun(run.id).length > 0;
-    try {
-      if (hasWaits) {
-        await applyTransition(run.id, (current) => {
-          if (TERMINAL_STATUSES.has(current.status) || current.status !== "running") {
-            return { runAfter: current, events: [] };
-          }
-          return {
-            runAfter: { ...current, status: "suspended" },
-            events: [
-              {
-                kind: "artifact_yielded",
-                payload: { reason: "orphaned_on_boot_has_waits" },
-                triggeredBy: "runtime",
-              },
-            ],
-          };
-        });
-        result.suspended.push(run.id);
-      } else {
-        await applyTransition(run.id, (current) => {
-          if (TERMINAL_STATUSES.has(current.status) || current.status !== "running") {
-            return { runAfter: current, events: [] };
-          }
-          return {
-            runAfter: {
-              ...current,
-              status: "failed",
-              completedAt: new Date().toISOString(),
-              terminalReason: "orphaned_on_boot",
-            },
-            events: [
-              {
-                kind: "run_interrupted",
-                payload: { reason: "orphaned_on_boot" },
-                triggeredBy: "runtime",
-              },
-            ],
-          };
-        });
-        result.failed.push(run.id);
-      }
-    } catch {
-      // best-effort per run — one bad row must not abort recovery of the rest
-    }
-  }
-  return result;
+/**
+ * True when THIS process is running an artifact for the run.
+ *
+ * Rehydration runs after the boot window rather than inside it, so by the time
+ * it classifies anything the dispatcher has been live for seconds and may
+ * already have spawned a resume. Settling such a run would terminalise a live
+ * one. (Not sufficient on its own -- there is a window between the transition
+ * to `running` and the spawn -- which is why the classifier also refuses a run
+ * touched since this process started.)
+ */
+export function hasActiveArtifact(runId: string): boolean {
+  return activeArtifacts.has(runId);
 }
 
 /**
