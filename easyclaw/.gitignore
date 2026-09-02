@@ -153,3 +153,7 @@ docs/superpowers
 
 # Deprecated changelog fragment workflow
 changelog/fragments/
+
+# vitest fixture roots some suites write repo-relative (cron runs-one-shot)
+__openclaw_vitest__/
+__easy_vitest__/
