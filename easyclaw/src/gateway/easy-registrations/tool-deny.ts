@@ -4,10 +4,15 @@
  * hook as a safety net.
  *
  * On plugin activation, call `ensureToolsDenied(logger)` to patch the
- * openclaw config file if needed, then `registerToolDenyHook(api)` to
+ * live config file if needed, then `registerToolDenyHook(api)` to
  * install the runtime guard.
  */
 
+import {
+  CONFIG_FILENAME,
+  EASY_CONFIG_FILENAME,
+  LEGACY_CONFIG_FILENAMES,
+} from "../../canon/config-path.js";
 import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 
 /** Tools that should never be available to agents. */
@@ -16,35 +21,78 @@ export const DENIED_TOOLS: string[] = [
 ];
 
 /**
+ * The config filenames the file-level guard protects, read from the canon
+ * rather than written out here.
+ *
+ * This used to be the single literal `openclaw.json`, and that was a hole. The
+ * canon (`canon/config-path.ts`) answers `openclaw.json` only while an
+ * old-named config is already present; since the 1.1 fresh-default flip a
+ * FRESH install's live config is `easy.json`, so on every fresh install the
+ * guard was matching a filename the install does not have and a direct
+ * `write`/`edit` to the real config went straight through. The canon is the
+ * one place the filename set is stated, so the guard takes the set from it and
+ * follows the next rename for free.
+ */
+const PROTECTED_CONFIG_FILENAMES: readonly string[] = [
+  EASY_CONFIG_FILENAME,
+  CONFIG_FILENAME,
+  ...LEGACY_CONFIG_FILENAMES,
+];
+
+/** Every file-write surface an agent can reach: the generic fs tools AND the
+ * workspace file tools. site_admin is the only sanctioned writer (it
+ * validates, locks, backs up, and writes atomically). */
+const CONFIG_WRITE_TOOLS = ["edit", "write", "workspace_write_file", "workspace_edit_file"];
+
+function configWriteRefusal(filename: string): string {
+  return (
+    `Do not write ${filename} directly -- use the site_admin tool instead. ` +
+    'For agent changes: site_admin(action="update_agent", agentId=..., updates={...}). ' +
+    'For other config sections: site_admin(action="update_config", section=..., updates={...}). ' +
+    "site_admin validates against the schema, takes a date-stamped backup, writes atomically under a lock, and reports the diff back. " +
+    "Direct edits risk corrupting the config (escaped newlines, missing commas, partial/trailing-garbage writes) and can crash-loop the gateway."
+  );
+}
+
+/**
  * File-level guards -- block specific tools from touching protected files.
  * The tool call is intercepted at runtime; the agent receives an error
  * message explaining which tool to use instead.
  */
 const PROTECTED_FILES: Array<{
-  /** Substring match against the resolved path (case-insensitive). */
+  /** Filename matched at a path-segment boundary (case-insensitive). */
   pattern: string;
   /** Tools to block (normalised names -- pi-coding-agent conventions). */
   tools: string[];
   /** Message returned to the agent when blocked. */
   reason: string;
-}> = [
-  {
-    pattern: "openclaw.json",
-    // Every file-write surface the agent can reach: the generic fs tools AND
-    // the workspace file tools. site_admin is the only sanctioned writer (it
-    // validates, locks, backs up, and writes atomically).
-    tools: ["edit", "write", "workspace_write_file", "workspace_edit_file"],
-    reason:
-      'Do not write openclaw.json directly -- use the site_admin tool instead. ' +
-      'For agent changes: site_admin(action="update_agent", agentId=..., updates={...}). ' +
-      'For other config sections: site_admin(action="update_config", section=..., updates={...}). ' +
-      'site_admin validates against the schema, takes a date-stamped backup, writes atomically under a lock, and reports the diff back. ' +
-      'Direct edits risk corrupting the config (escaped newlines, missing commas, partial/trailing-garbage writes) and can crash-loop the gateway.',
-  },
-];
+}> = PROTECTED_CONFIG_FILENAMES.map((filename) => ({
+  pattern: filename,
+  tools: CONFIG_WRITE_TOOLS,
+  reason: configWriteRefusal(filename),
+}));
 
 /**
- * Read openclaw.json, ensure tools.deny contains every entry
+ * Does this path name a guarded file?
+ *
+ * The guarded name must start a path segment, so `/data/state/easy.json`, a
+ * bare `easy.json` and the rotated `easy.json.bak` beside it are all guarded
+ * while an ordinary workspace file that merely ENDS in the name is not.
+ * `easy.json` is a far commoner suffix than `openclaw.json` ever was, so the
+ * plain substring test the guard used before would have started refusing
+ * innocent writes the moment the Easy name joined the list.
+ */
+function pathNamesGuardedFile(lowerPath: string, lowerPattern: string): boolean {
+  for (let from = 0; ; ) {
+    const at = lowerPath.indexOf(lowerPattern, from);
+    if (at === -1) return false;
+    if (at === 0 || lowerPath[at - 1] === "/") return true;
+    from = at + 1;
+  }
+}
+
+/**
+ * Read the live config file, ensure tools.deny contains every entry
  * from DENIED_TOOLS, and write back if anything was added.
  */
 export async function ensureToolsDenied(
@@ -127,7 +175,7 @@ export function registerToolDenyHook(api: {
       if (filePath) {
         const lowerPath = filePath.toLowerCase().replace(/\\/g, "/");
         for (const guard of guards) {
-          if (lowerPath.includes(guard.pattern.toLowerCase())) {
+          if (pathNamesGuardedFile(lowerPath, guard.pattern.toLowerCase())) {
             return {
               block: true,
               blockReason: guard.reason,
