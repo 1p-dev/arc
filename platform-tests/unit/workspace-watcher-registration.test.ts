@@ -17,6 +17,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const watcherInstances: Array<{ root: string; closed: boolean }> = [];
 let capturedSubscriber: ((event: Record<string, unknown>) => void) | null = null;
 
+// Mutable so one case can move the base onto the Easy spelling while the
+// persisted rows keep the old one (see the last describe).
+const base = vi.hoisted(() => ({ path: "/base/workspaces" }));
+
 vi.mock("chokidar", () => ({
   default: {
     watch: (root: string) => {
@@ -60,7 +64,7 @@ vi.mock("../../runtime/src/jobs/store/jobs.js", async (importOriginal) => ({
 }));
 
 vi.mock("../../runtime/src/workspaces/files.js", () => ({
-  resolveWorkspaceBase: () => "/base/workspaces",
+  resolveWorkspaceBase: () => base.path,
 }));
 
 vi.mock("../../runtime/src/events/fold-change-notifier.js", () => ({
@@ -104,6 +108,7 @@ describe("workspace watcher registration", () => {
   beforeEach(() => {
     watcherInstances.length = 0;
     capturedSubscriber = null;
+    base.path = "/base/workspaces";
     workspaces.clear();
     workspaces.set("ws-a", { id: "ws-a", localPath: "/base/workspaces/alpha" });
   });
@@ -163,6 +168,61 @@ describe("workspace watcher registration", () => {
     await emitWorkspaceUpdated("ws-a");
 
     expect(watcher.stats().workspaceCount).toBe(0);
+    watcher.stop();
+  });
+});
+
+/**
+ * CHARACTERISATION, not a wish (operator ruling of 2026-09-02, the spelling
+ * flip). The resolver now answers `~/.easy/workspaces` as the base, while the
+ * `workspaces.localPath` column keeps whatever spelling was current when the
+ * row was written -- `~/.openclaw/workspaces/...` on every migrated host, and
+ * never rewritten by design.
+ *
+ * So an existing workspace no longer tests as "under the base" and is watched
+ * on a root of its own instead of sharing the base watcher. That is a cost (one
+ * chokidar instance per workspace rather than one for all of them), not a
+ * fault: the root, chokidar's event paths and the row all carry the SAME old
+ * spelling, so events are still attributed and Fold is still notified.
+ *
+ * It is pinned because the tempting one-line "fix" -- matching the base over
+ * both spellings so these fall back under it -- would make chokidar emit
+ * Easy-spelled paths against old-spelled rows and silently stop matching
+ * anything. Converging this needs the event-to-workspace match canonicalised
+ * in the same change, and that is not this lane's.
+ */
+describe("workspace watcher after the config-home spelling flip", () => {
+  beforeEach(() => {
+    watcherInstances.length = 0;
+    capturedSubscriber = null;
+    base.path = "/home/x/.easy/workspaces";
+    workspaces.clear();
+    workspaces.set("ws-a", { id: "ws-a", localPath: "/home/x/.openclaw/workspaces/alpha" });
+  });
+
+  it("watches an old-spelled persisted workspace on its own root, not the Easy base", async () => {
+    const watcher = startWorkspaceWatcher();
+    await settle();
+
+    const stats = watcher.stats();
+    expect(stats.workspaceCount).toBe(1);
+    // The root is the OLD spelling, which is what keeps the watcher's event
+    // paths comparable with the row it has to attribute them to. The Easy
+    // base gets no watcher at all, because nothing tests as under it.
+    expect(stats.roots).toEqual([{ root: "/home/x/.openclaw/workspaces/alpha", workspaces: 1 }]);
+    watcher.stop();
+  });
+
+  it("control: a row written under the NEW base still shares the base watcher", async () => {
+    // Without this the pin above would pass for a watcher that had stopped
+    // grouping under the base at all.
+    workspaces.set("ws-b", { id: "ws-b", localPath: "/home/x/.easy/workspaces/beta" });
+    const watcher = startWorkspaceWatcher();
+    await settle();
+
+    const stats = watcher.stats();
+    expect(stats.workspaceCount).toBe(2);
+    expect(stats.roots).toContainEqual({ root: "/home/x/.easy/workspaces", workspaces: 1 });
     watcher.stop();
   });
 });

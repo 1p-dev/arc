@@ -8,12 +8,12 @@
  *                      file, per-agent registration and session stores, the
  *                      databases. `/data/state` on a k8s tenant, the config
  *                      home on mai.
- *   the CONFIG HOME -- an existing `~/.openclaw` first; else `~/.easy` (the
- *                      fresh-install default since the amended 1.1 ruling;
- *                      both present -> `.openclaw`, and a migrated install's
- *                      `~/.easy` is a symlink AT the real `~/.openclaw`, so
- *                      either answer reaches one tree). Under the effective
- *                      home (`EASY_HOME`, or its legacy OpenClaw spelling, else HOME). The
+ *   the CONFIG HOME -- an existing `~/.easy` first, real or the migration's
+ *                      symlink onto `~/.openclaw`; else an existing
+ *                      `~/.openclaw`; else `~/.easy`. Two DISTINCT real trees
+ *                      keep the old one and say so loudly (the split valve in
+ *                      `./config-path.ts`). Under the effective home
+ *                      (`EASY_HOME`, or its legacy OpenClaw spelling, else HOME). The
  *                      intentionally HOME-managed trees: workspaces, synced
  *                      and custom skills, skill-data, agent templates,
  *                      extensions, the canonical auth store.
@@ -47,6 +47,7 @@ import {
   resolvePreferredConfigHome,
   resolveStateDir,
 } from "./config-path.js";
+import { stripHomeSpellingPrefix } from "./path-spellings.js";
 
 type Env = NodeJS.ProcessEnv;
 
@@ -62,7 +63,8 @@ export const WORKSPACE_STATE_FILENAME = "workspace-state.json";
 
 /**
  * The state dir: `EASY_STATE_DIR` (trimmed, `~`-expanded, resolved), else
- * an existing `~/.openclaw`, else an existing legacy dir, else `~/.openclaw`.
+ * an existing `~/.easy`, else an existing `~/.openclaw`, else an existing
+ * legacy dir, else `~/.easy`.
  * Delegates to the config-location fact; kept here as the one Easy-named entry.
  */
 export function resolveEasyStateDir(env: Env = process.env): string {
@@ -76,7 +78,8 @@ export function easyStatePath(...segments: string[]): string {
 
 /**
  * The live config file: `EASY_CONFIG_PATH` (trimmed, `~`-expanded,
- * resolved), else `<stateDir>/openclaw.json`. This is the canonical answer;
+ * resolved), else `<stateDir>/easy.json` where the Easy name is present and
+ * `<stateDir>/openclaw.json` where only an older one is. This is the canonical answer;
  * the gateway's existing-candidate preference (`resolveConfigPathCandidate`,
  * which also honours legacy filenames and dirs) gives the same answer on every
  * Easy layout, which `paths.test.ts` pins.
@@ -87,8 +90,8 @@ export function resolveEasyConfigPath(env: Env = process.env): string {
 
 /**
  * The config home under the effective home (`EASY_HOME`, else its legacy OpenClaw spelling,
- * else HOME, else the OS home): an existing `~/.openclaw` first, else
- * `~/.easy` (the fresh-install default; `config-path.ts`'s
+ * else HOME, else the OS home): an existing `~/.easy` first, else an
+ * existing `~/.openclaw`, else `~/.easy` (`config-path.ts`'s
  * resolvePreferredConfigHome). NOT the state dir: on a k8s tenant the two
  * diverge, and mixing them up stays invisible until it reaches one.
  */
@@ -181,14 +184,24 @@ export function resolveEasyWorkspaceBase(env: Env = process.env): string {
  * A path from another service is never yours to stat: anything Fold is told
  * about, or answers with, goes through here. Without a prefix, or for a path
  * outside the base, the local path is returned verbatim.
+ *
+ * The local path is usually PERSISTED: `knowledge/fold-manager.ts` derives it
+ * from a `memory_systems.system_root` row and compares the result against a
+ * Fold project's stored `root_path`. Rows written before the 2026-09-02
+ * spelling flip say `~/.openclaw/...` and rows written after say `~/.easy/...`
+ * -- for the same directory, since one is a symlink onto the other and no row
+ * is ever rewritten. Both must translate to the SAME Fold path, or a healthy
+ * binding reads as gone and the heal re-adopts the world; hence the prefix
+ * match runs over `canon/path-spellings.ts` rather than the base alone. The
+ * OUTPUT is unchanged for every path that matched before.
  */
 export function toFoldPath(localPath: string, env: Env = process.env): string {
   const foldPrefix = env.FOLD_WORKSPACE_PREFIX?.trim();
   if (!foldPrefix) return localPath;
 
   const base = resolveEasyWorkspaceBase(env);
-  if (!localPath.startsWith(base)) return localPath;
+  const relative = stripHomeSpellingPrefix(base, localPath, env); // e.g. "/bay"
+  if (relative === undefined) return localPath;
 
-  const relative = localPath.slice(base.length); // e.g. "/bay"
   return path.posix.join(foldPrefix, relative);
 }

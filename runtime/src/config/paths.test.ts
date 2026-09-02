@@ -48,13 +48,15 @@ describe("state + config path candidates", () => {
     // dir still wins; that case is pinned separately below.
     expect(resolveStateDir(env)).toBe(path.join(resolvedHome, ".easy"));
 
-    // Every candidate hangs off the configured home, the canonical name leads,
-    // and the Easy names sit at the END of the ladder: an older name present
-    // always wins, so a stray `~/.easy` cannot displace an existing install.
+    // Every candidate hangs off the configured home and the PREFERRED spelling
+    // leads (the 2026-09-02 ruling). Nothing exists under this home, so the
+    // preference is the fresh-install one; membership is what the guard
+    // depends on, and it is unchanged.
     const candidates = resolveDefaultConfigCandidates(env);
     expect(candidates.every((candidate) => candidate.startsWith(resolvedHome))).toBe(true);
-    expect(candidates[0]).toBe(path.join(resolvedHome, ".openclaw", "openclaw.json"));
-    expect(candidates.at(-1)).toBe(path.join(resolvedHome, ".easy", "easy.json"));
+    expect(candidates[0]).toBe(path.join(resolvedHome, ".easy", "easy.json"));
+    expect(candidates).toContain(path.join(resolvedHome, ".openclaw", "openclaw.json"));
+    expect(candidates).toHaveLength(16);
   }
 
   it("uses EASY_STATE_DIR when set", () => {
@@ -96,11 +98,12 @@ describe("state + config path candidates", () => {
     const home = "/home/test";
     const resolvedHome = path.resolve(home);
     const candidates = resolveDefaultConfigCandidates({} as NodeJS.ProcessEnv, () => home);
-    // Oldest-wins in both axes: the OpenClaw home before the legacy ones before
-    // `~/.easy`, and inside each, `openclaw.json` before the legacy filenames
-    // before `easy.json` (R1 stage 1).
-    const expected = [".openclaw", ".clawdbot", ".moldbot", ".easy"].flatMap((dir) =>
-      ["openclaw.json", "clawdbot.json", "moldbot.json", "easy.json"].map((name) =>
+    // The preferred spelling leads on both axes. This home is barren, so the
+    // preference is the fresh-install one -- `~/.easy` and `easy.json` -- and
+    // the older spellings follow, oldest last. Only an EXISTING candidate is
+    // ever returned, so the order decides nothing on an install that has one.
+    const expected = [".easy", ".openclaw", ".clawdbot", ".moldbot"].flatMap((dir) =>
+      ["easy.json", "openclaw.json", "clawdbot.json", "moldbot.json"].map((name) =>
         path.join(resolvedHome, dir, name),
       ),
     );
@@ -119,10 +122,10 @@ describe("state + config path candidates", () => {
       }).slice(0, 5),
     ).toEqual([
       path.resolve("/custom/gateway.json"),
+      path.join(path.resolve("/custom/state"), "easy.json"),
       path.join(path.resolve("/custom/state"), "openclaw.json"),
       path.join(path.resolve("/custom/state"), "clawdbot.json"),
       path.join(path.resolve("/custom/state"), "moldbot.json"),
-      path.join(path.resolve("/custom/state"), "easy.json"),
     ]);
   });
 

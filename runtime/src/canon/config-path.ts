@@ -26,6 +26,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { resolveHomeRelativePath, resolveRequiredHomeDir } from "../infra/home-dir.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { EASY_CONFIG_PATH_ENV, EASY_STATE_DIR_ENV, readEasyEnv } from "./env-names.js";
 
 // Support historical (and occasionally misspelled) legacy state dirs.
@@ -36,29 +37,122 @@ export const LEGACY_CONFIG_FILENAMES = ["clawdbot.json", "moldbot.json"] as cons
 
 /**
  * The Easy spellings (R1 stage 1; fresh-default flip per the amended 1.1
- * ruling, 2026-09-01).
- *
- * The order stays old-name-first on purpose, and it is a safety rule, not a
- * taste: on a tenant the config home is a PVC mount under a HOME whose other
- * entries are ephemeral, so an old name present ALWAYS wins -- a stray
- * `mkdir ~/.easy` by a shell user or the customer's own agent must not move
- * the workspaces, the skill trees and the canonical auth store onto the layer
- * that disappears at restart, and an empty `easy.json` dropped beside the
- * real config must not become the live config.
- *
- * What the amended ruling changed is the two ends of the ladder, not its
- * order: a FRESH install (nothing at any name) is born on the Easy names,
- * and an EXISTING install is NEVER moved -- external systems hold absolute
- * paths into its tree (Fold binds, rclone sync, inotify watchers, tenant
- * skills), so the first-boot migration (`migrations/easy-name-aliases.ts`)
- * only adds `~/.easy` and `easy.json` as symlinks BESIDE the real old-named
- * entries, which this resolver answers exactly as before. On k8s the fresh
- * branch is unreachable (the PVC mountpoint exists by definition) and the
- * migration refuses by hard guard: tenants converge through chart and env
- * updates, on infra's schedule.
+ * ruling, 2026-09-01; the preference flip per the operator ruling of
+ * 2026-09-02, below).
  */
 export const EASY_STATE_DIRNAME = ".easy";
 export const EASY_CONFIG_FILENAME = "easy.json";
+
+/**
+ * WHICH SPELLING WINS (operator ruling, 2026-09-02).
+ *
+ * **Prefer the Easy name whenever it EXISTS** -- real, or a symlink onto the
+ * old name. Fall back to the old name only when the Easy name is absent.
+ *
+ * The rule this replaces was "any older name present always wins", chosen in
+ * R1 stage 1 when the Easy names could only have arrived by accident. That is
+ * no longer true: the first-boot migration
+ * (`migrations/easy-name-aliases.ts`) creates them deliberately on every
+ * bare-metal install, and the operator's complaint was the consequence --
+ * every displayed path still said `.openclaw` on a platform called Easy.
+ *
+ * Nothing on disk moves and nothing is renamed. Old spellings keep working
+ * through the SYMLINK, not through this resolver: a tenant-authored skill, a
+ * compiled flow, a Fold container bind or an rclone sync that holds
+ * `~/.openclaw/...` opens the same bytes as before. What changes is only the
+ * string this resolver hands back -- which is why every prefix comparison
+ * over PERSISTED absolute paths goes through `./path-spellings.ts` instead of
+ * a raw `startsWith`.
+ *
+ * THE ONE SAFETY VALVE. When both spellings exist and neither is a link onto
+ * the other, they are two DISTINCT real things and choosing the Easy one
+ * could hand the gateway an empty tree or a config it never wrote. That is
+ * the marker-less split shape F3 of the 1.1 census, and it is also the
+ * hostile shape the old rule existed for: on a tenant the config home is a
+ * PVC mount under an otherwise ephemeral HOME, so a stray `mkdir ~/.easy` by
+ * a shell user or the customer's own agent must not move the workspaces, the
+ * skill trees and the canonical auth store onto the layer that dies at
+ * restart. In that shape the old name keeps winning and one loud line names
+ * both paths, so the split is found and fixed rather than guessed at.
+ *
+ * Tenants are untouched either way: `~/.openclaw` is the chart's mountpoint
+ * and the only spelling that exists, and the state dir is env-pinned before
+ * any of this is consulted.
+ */
+
+const SPLIT_SPELLING_NOTICE_SLOT = Symbol.for("easy.canon.split-spelling-notices");
+
+function splitSpellingNoticeState(): {
+  seen: Set<string>;
+  emitter: ((line: string) => void) | null;
+} {
+  return resolveGlobalSingleton(SPLIT_SPELLING_NOTICE_SLOT, () => ({
+    seen: new Set<string>(),
+    emitter: null as ((line: string) => void) | null,
+  }));
+}
+
+/** Test seam for the loud line; the notice is otherwise quiet under vitest. */
+export function setSplitSpellingNoticeEmitterForTests(
+  emitter: ((line: string) => void) | null,
+): void {
+  const state = splitSpellingNoticeState();
+  state.emitter = emitter;
+  state.seen.clear();
+}
+
+function noteSplitSpelling(oldPath: string, easyPath: string): void {
+  const state = splitSpellingNoticeState();
+  const key = `${oldPath} :: ${easyPath}`;
+  if (state.seen.has(key)) {
+    return;
+  }
+  state.seen.add(key);
+  const line = `[easy-name-split] ${oldPath} and ${easyPath} are two different real entries, not an alias pair; keeping ${oldPath} as the live one. Remove or merge the unexpected ${easyPath} to converge on the Easy name.`;
+  if (state.emitter) {
+    state.emitter(line);
+    return;
+  }
+  // Dependency-free on purpose, like the deprecated-env notice beside it: the
+  // canon is in every seam's import graph and must not pull the logging stack
+  // in. stderr reaches the journal on every supervised install. Quiet under
+  // vitest, where fixtures build this shape deliberately; the pin injects an
+  // emitter.
+  if (process.env.VITEST) {
+    return;
+  }
+  console.warn(line);
+}
+
+/** True when both paths exist and name the same real entry (either is a link onto the other). */
+function sameRealEntry(left: string, right: string): boolean {
+  try {
+    return fs.realpathSync(left) === fs.realpathSync(right);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The ruled choice between one old-named path and its Easy twin.
+ *
+ * Returns the Easy path when it should win, the old path when the split valve
+ * trips, and `undefined` when the Easy name is absent so the caller can carry
+ * on down its own ladder. Creates nothing and follows nothing but `realpath`.
+ */
+function preferEasySpelling(oldPath: string, easyPath: string): string | undefined {
+  if (!existsQuietly(easyPath)) {
+    return undefined;
+  }
+  if (!existsQuietly(oldPath)) {
+    return easyPath;
+  }
+  if (sameRealEntry(oldPath, easyPath)) {
+    return easyPath;
+  }
+  noteSplitSpelling(oldPath, easyPath);
+  return oldPath;
+}
 
 function resolveDefaultHomeDir(): string {
   return resolveRequiredHomeDir(process.env, os.homedir);
@@ -90,21 +184,20 @@ function existsQuietly(candidate: string): boolean {
 }
 
 /**
- * The home-relative config home: `~/.openclaw` whenever it exists, else
+ * The home-relative config home: `~/.easy` whenever it exists (real, or the
+ * migration's link onto `~/.openclaw`), else an existing `~/.openclaw`, else
  * `~/.easy`. Creates nothing.
  *
- * An EXISTING old-named install always wins (and, per the amended 1.1 ruling,
- * is never moved -- the first-boot migration only adds `~/.easy` as a symlink
- * beside it, which this resolver never needs to inspect: the real directory
- * it answers is the same tree the link reaches). The neither-exists fallback
- * is `~/.easy` since the same ruling: a FRESH install is born on the Easy
- * name and never learns the old one. On a k8s tenant the fresh branch is
- * unreachable -- the PVC mountpoint at `~/.openclaw` exists by definition of
- * being mounted, so a tenant keeps resolving the chart-owned old name.
+ * The old name wins only where the Easy name is absent, or where the two are
+ * distinct real trees and the split valve refuses to guess (see the ruling
+ * above). On a k8s tenant the fresh branch is unreachable -- the PVC
+ * mountpoint at `~/.openclaw` exists by definition of being mounted and
+ * nothing creates `~/.easy` beside it -- so a tenant keeps resolving the
+ * chart-owned old name until the chart says otherwise.
  *
  * `resolveNewStateDir` stays the CANONICAL `~/.openclaw` on purpose: it is the
  * destination `infra/state-migrations.ts` moves a legacy tree to, and such a
- * tree is an existing install, which keeps its old name.
+ * tree is an existing install, which keeps its own name.
  */
 export function resolvePreferredConfigHome(
   homedir: () => string = resolveDefaultHomeDir,
@@ -114,19 +207,21 @@ export function resolvePreferredConfigHome(
   if (env.OPENCLAW_TEST_FAST === "1") {
     return newDir;
   }
-  if (existsQuietly(newDir)) {
-    return newDir;
-  }
-  return easyStateDir(homedir);
+  const easyDir = easyStateDir(homedir);
+  return preferEasySpelling(newDir, easyDir) ?? (existsQuietly(newDir) ? newDir : easyDir);
 }
 
 /**
- * The config filename inside `dir`: `openclaw.json` whenever an older name is
- * present there, else `easy.json`. Creates nothing. An existing old-named
- * config always wins (and is never renamed -- the migration only links
- * `easy.json` at it); the none-present fallback is `easy.json` since the
- * amended 1.1 ruling, so a FIRST write creates the Easy name and a fresh
- * install never learns the old one.
+ * The config filename inside `dir`: `easy.json` whenever it is present there
+ * (real, or the migration's link onto `openclaw.json`), else `openclaw.json`
+ * whenever an older name is present, else `easy.json` as the fresh-install
+ * default. Creates nothing.
+ *
+ * The old FAMILY answers as `openclaw.json` even when the file that actually
+ * exists carries a pre-openclaw legacy name: this is the canonical answer, and
+ * `resolveConfigPath` below is the one that prefers an existing candidate.
+ * The valve is compared against whichever older name is really there, so a
+ * live `clawdbot.json` beside a stray `easy.json` still keeps the old family.
  */
 export function resolveConfigFilenameIn(
   dir: string,
@@ -135,18 +230,27 @@ export function resolveConfigFilenameIn(
   if (env.OPENCLAW_TEST_FAST === "1") {
     return CONFIG_FILENAME;
   }
-  const olderPresent = [CONFIG_FILENAME, ...LEGACY_CONFIG_FILENAMES].some((name) =>
-    existsQuietly(path.join(dir, name)),
-  );
-  if (olderPresent) {
-    return CONFIG_FILENAME;
+  const olderPath = [CONFIG_FILENAME, ...LEGACY_CONFIG_FILENAMES]
+    .map((name) => path.join(dir, name))
+    .find(existsQuietly);
+  const easyPath = path.join(dir, EASY_CONFIG_FILENAME);
+  if (!olderPath) {
+    return EASY_CONFIG_FILENAME;
   }
-  return EASY_CONFIG_FILENAME;
+  return preferEasySpelling(olderPath, easyPath) === easyPath
+    ? EASY_CONFIG_FILENAME
+    : CONFIG_FILENAME;
 }
 
-/** Config filenames in preference order for one directory: current, legacy, Easy. */
-function configFilenames(): string[] {
-  return [CONFIG_FILENAME, ...LEGACY_CONFIG_FILENAMES, EASY_CONFIG_FILENAME];
+/**
+ * Config filenames in preference order for ONE directory. The preferred
+ * spelling leads; membership never changes, so every caller that enumerates
+ * candidates (the protected-path specs among them) still covers both.
+ */
+function configFilenamesIn(dir: string, env: NodeJS.ProcessEnv = process.env): string[] {
+  return resolveConfigFilenameIn(dir, env) === EASY_CONFIG_FILENAME
+    ? [EASY_CONFIG_FILENAME, CONFIG_FILENAME, ...LEGACY_CONFIG_FILENAMES]
+    : [CONFIG_FILENAME, ...LEGACY_CONFIG_FILENAMES, EASY_CONFIG_FILENAME];
 }
 
 export function resolveLegacyStateDir(homedir: () => string = resolveDefaultHomeDir): string {
@@ -164,10 +268,13 @@ export function resolveNewStateDir(homedir: () => string = resolveDefaultHomeDir
 /**
  * State directory for mutable data (sessions, logs, caches).
  * Can be overridden via EASY_STATE_DIR (either spelling of the canon pair).
- * Default: an existing ~/.openclaw, else an existing legacy dir, else an
- * existing ~/.easy, else ~/.easy (the fresh-install default since the amended
- * 1.1 ruling: an existing old-named tree always wins and is never moved; a
- * fresh install is born on the Easy name).
+ * Default: an existing ~/.easy, else an existing ~/.openclaw, else an existing
+ * legacy dir, else ~/.easy (the fresh-install default).
+ *
+ * The valve is applied against whichever OLD name is really there, so a legacy
+ * `~/.clawdbot` beside a distinct real `~/.easy` still keeps the old tree --
+ * a legacy install is somebody's install, and it is not displaced by a stray
+ * directory.
  */
 export function resolveStateDir(
   env: NodeJS.ProcessEnv = process.env,
@@ -183,8 +290,11 @@ export function resolveStateDir(
     return newDir;
   }
   const easyDir = easyStateDir(effectiveHomedir);
-  const candidates = [newDir, ...legacyStateDirs(effectiveHomedir), easyDir];
-  return candidates.find(existsQuietly) ?? easyDir;
+  const olderDir = [newDir, ...legacyStateDirs(effectiveHomedir)].find(existsQuietly);
+  if (!olderDir) {
+    return easyDir;
+  }
+  return preferEasySpelling(olderDir, easyDir) ?? olderDir;
 }
 
 function resolveUserPath(
@@ -247,7 +357,7 @@ export function resolveConfigPath(
     return path.join(stateDir, CONFIG_FILENAME);
   }
   const stateOverride = readEasyEnv(env, EASY_STATE_DIR_ENV);
-  const candidates = configFilenames().map((name) => path.join(stateDir, name));
+  const candidates = configFilenamesIn(stateDir, env).map((name) => path.join(stateDir, name));
   const existing = candidates.find(existsQuietly);
   if (existing) {
     return existing;
@@ -287,16 +397,25 @@ export function resolveDefaultConfigCandidates(
   const stateDirOverride = readEasyEnv(env, EASY_STATE_DIR_ENV);
   if (stateDirOverride) {
     const resolved = resolveUserPath(stateDirOverride, env, effectiveHomedir);
-    candidates.push(...configFilenames().map((name) => path.join(resolved, name)));
+    candidates.push(...configFilenamesIn(resolved, env).map((name) => path.join(resolved, name)));
   }
 
-  const defaultDirs = [
+  // The PREFERRED config home leads, so the first existing candidate carries
+  // the spelling the resolver answers. Membership is unchanged -- every dir
+  // and every filename still appears -- which is what keeps the protected-path
+  // specs covering both spellings (infra/agent-protected-path.ts).
+  const defaultDirs = dedupe([
+    resolvePreferredConfigHome(effectiveHomedir, env),
     newStateDir(effectiveHomedir),
     ...legacyStateDirs(effectiveHomedir),
     easyStateDir(effectiveHomedir),
-  ];
+  ]);
   for (const dir of defaultDirs) {
-    candidates.push(...configFilenames().map((name) => path.join(dir, name)));
+    candidates.push(...configFilenamesIn(dir, env).map((name) => path.join(dir, name)));
   }
   return candidates;
+}
+
+function dedupe(values: string[]): string[] {
+  return [...new Set(values)];
 }
