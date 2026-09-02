@@ -142,8 +142,42 @@ else
 
   # A window manager keeps Chromium maximised when TigerVNC changes the
   # virtual screen size in response to the viewer.
-  openbox --sm-disable &
+  #
+  # Chromium is started with --no-startup-window, so it has no window until the
+  # gateway opens the first tab over CDP. Openbox is the only component that
+  # sees those later windows, so "maximised" is declared as a rule matching
+  # every window class rather than issued once at start-up (#672). Rewriting the
+  # file on every boot keeps a container restart idempotent and stops a config
+  # from an older image surviving. Kept byte-identical to
+  # VISUAL_BROWSER_OPENBOX_CONFIG_XML in src/browser/visual-browser-openbox.ts,
+  # which the parity test in visual-browser-openbox.test.ts enforces.
+  OPENBOX_CONFIG="${XDG_CONFIG_HOME}/openbox/rc.xml"
+  mkdir -p "$(dirname "${OPENBOX_CONFIG}")"
+  cat > "${OPENBOX_CONFIG}" <<'OPENBOX_RC'
+<?xml version="1.0" encoding="UTF-8"?>
+<openbox_config xmlns="http://openbox.org/3.4/rc">
+  <applications>
+    <application class="*">
+      <maximized>yes</maximized>
+    </application>
+  </applications>
+</openbox_config>
+OPENBOX_RC
+
+  openbox --sm-disable --config-file "${OPENBOX_CONFIG}" &
   remember_child "$!"
+
+  # A window that maps before openbox owns the display is never managed, and so
+  # is never maximised. Wait for the window manager before Chromium starts.
+  for _ in $(seq 1 50); do
+    if wmctrl -m >/dev/null 2>&1; then
+      break
+    fi
+    sleep 0.1
+  done
+  if ! wmctrl -m >/dev/null 2>&1; then
+    echo "openbox did not claim ${DISPLAY}; browser windows may not open maximised" >&2
+  fi
 fi
 
 if [[ "${CDP_PORT}" -ge 65535 ]]; then
@@ -210,13 +244,6 @@ for _ in $(seq 1 50); do
   fi
   sleep 0.1
 done
-
-if [[ "${HEADLESS}" != "1" ]]; then
-  CHROME_WINDOW_ID="$(wmctrl -l | awk 'NR == 1 { print $1 }')"
-  if [[ -n "${CHROME_WINDOW_ID}" ]]; then
-    wmctrl -i -r "${CHROME_WINDOW_ID}" -b add,maximized_vert,maximized_horz
-  fi
-fi
 
 SOCAT_LISTEN_ADDR="TCP-LISTEN:${CDP_PORT},fork,reuseaddr,bind=0.0.0.0"
 if [[ -n "${CDP_SOURCE_RANGE}" ]]; then

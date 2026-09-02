@@ -8,6 +8,7 @@ import type { Duplex } from "node:stream";
 import { generateNoVncPassword, NOVNC_PASSWORD_ENV_KEY } from "../agents/sandbox/novnc-auth.js";
 import { loadConfig } from "../config/config.js";
 import { createManagedTempDirSync } from "../infra/managed-temp.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { createPluginRuntime } from "../plugins/runtime/index.js";
 import { killProcessTree } from "../process/kill-tree.js";
 import { withCdpSocket, type CdpSendFn } from "./cdp.helpers.js";
@@ -41,6 +42,10 @@ import {
   renderNoVncClipboardBridge,
 } from "./novnc-clipboard-bridge.js";
 import {
+  visualBrowserOpenboxArgs,
+  writeVisualBrowserOpenboxConfig,
+} from "./visual-browser-openbox.js";
+import {
   startVisualBrowserPageWatcher,
   type VisualBrowserPageWatcher,
 } from "./visual-browser-page-watcher.js";
@@ -52,6 +57,8 @@ import {
   type VisualBrowserBackend,
   type VisualBrowserProcessOwner,
 } from "./visual-browser-registry.js";
+
+const log = createSubsystemLogger("browser").child("browser-login");
 
 const LOGIN_PATH_PREFIX = "/v1/browser-login";
 const DEFAULT_LOGIN_TTL_MS = 30 * 60_000;
@@ -1270,6 +1277,30 @@ async function waitForXDisplay(display: string, timeoutMs = 10_000): Promise<voi
   throw new Error(`timed out waiting for browser login display ${display}`);
 }
 
+/**
+ * Wait until a window manager owns the selection on `display`.
+ *
+ * The maximise rule only reaches a window if openbox is already managing the
+ * display when that window maps. Chromium is launched immediately after openbox
+ * is spawned, so without this wait an early window can map into an unmanaged
+ * display and keep whatever size Chromium asked for. Returns false rather than
+ * throwing: a visual browser without a window manager is degraded, not broken.
+ */
+async function waitForWindowManager(display: string, timeoutMs = 5_000): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const info = await runCommand(
+      process.env.EASY_WMCTRL_PATH?.trim() || "wmctrl",
+      ["-m"],
+      2_000,
+      { DISPLAY: display },
+    ).catch(() => "");
+    if (/^Name:/m.test(info)) return true;
+    if (Date.now() >= deadline) return false;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
 async function startTigerVnc(): Promise<{
   child: ChildProcess;
   display: string;
@@ -1414,13 +1445,25 @@ async function startLocalBrowserLoginBackend(params: {
   const downloads = createVisualBrowserDownloadDirectory(userDataDir);
   prepareVisualBrowserDownloadPreferences(userDataDir, downloads.hostPath);
   const tigerVnc = await startTigerVnc();
+  const openboxConfigDir = createManagedTempDirSync("browser-login-openbox");
   let chrome: Awaited<ReturnType<typeof launchEasyChrome>> | null = null;
   let openbox: ChildProcess | null = null;
   let websockify: ChildProcess | null = null;
   try {
-    openbox = spawnService(process.env.EASY_OPENBOX_PATH?.trim() || "openbox", ["--sm-disable"], {
-      env: { DISPLAY: tigerVnc.display },
-    });
+    // The maximise rule has to be in place before any window maps: Chromium is
+    // launched with --no-startup-window, so its windows are created later over
+    // CDP and openbox is the only thing that sees them (#672).
+    const openboxConfigPath = writeVisualBrowserOpenboxConfig(openboxConfigDir);
+    openbox = spawnService(
+      process.env.EASY_OPENBOX_PATH?.trim() || "openbox",
+      visualBrowserOpenboxArgs(openboxConfigPath),
+      { env: { DISPLAY: tigerVnc.display } },
+    );
+    if (!(await waitForWindowManager(tigerVnc.display))) {
+      log.warn(
+        `openbox did not claim display ${tigerVnc.display}; visual browser windows may not open maximised`,
+      );
+    }
     chrome = await launchEasyChrome(
       {
         ...params.resolved,
@@ -1432,25 +1475,6 @@ async function startLocalBrowserLoginBackend(params: {
         env: { DISPLAY: tigerVnc.display },
       },
     );
-    const windows = await runCommand(
-      process.env.EASY_WMCTRL_PATH?.trim() || "wmctrl",
-      ["-lx"],
-      5_000,
-      { DISPLAY: tigerVnc.display },
-    ).catch(() => "");
-    const chromeWindowId = windows
-      .split(/\r?\n/)
-      .find((line) => /\b(chromium|google-chrome)\b/i.test(line))
-      ?.trim()
-      .split(/\s+/, 1)[0];
-    if (chromeWindowId) {
-      await runCommand(
-        process.env.EASY_WMCTRL_PATH?.trim() || "wmctrl",
-        ["-ir", chromeWindowId, "-b", "add,maximized_vert,maximized_horz"],
-        5_000,
-        { DISPLAY: tigerVnc.display },
-      ).catch(() => {});
-    }
     const noVncPort = await allocateLoopbackPort();
     websockify = spawnService(process.env.EASY_WEBSOCKIFY_PATH?.trim() || "websockify", [
       `--web=${process.env.EASY_NOVNC_WEB_ROOT?.trim() || "/usr/share/novnc"}`,
@@ -1474,6 +1498,7 @@ async function startLocalBrowserLoginBackend(params: {
         stopChild(tigerVnc.child);
         RESERVED_DISPLAY_NUMBERS.delete(tigerVnc.displayNumber);
         fs.rmSync(tigerVnc.passwordDir, { recursive: true, force: true });
+        fs.rmSync(openboxConfigDir, { recursive: true, force: true });
       },
     };
   } catch (error) {
@@ -1483,6 +1508,7 @@ async function startLocalBrowserLoginBackend(params: {
     stopChild(tigerVnc.child);
     RESERVED_DISPLAY_NUMBERS.delete(tigerVnc.displayNumber);
     fs.rmSync(tigerVnc.passwordDir, { recursive: true, force: true });
+    fs.rmSync(openboxConfigDir, { recursive: true, force: true });
     throw error;
   }
 }
@@ -1831,6 +1857,7 @@ export const __testing = {
   requestVisualBrowserCloseByCdp,
   stopDockerBrowserLoginContainer,
   waitForNoVncHttp,
+  waitForWindowManager,
   setDepsForTest(
     overrides: Partial<{
       browserStart: typeof browserStart;

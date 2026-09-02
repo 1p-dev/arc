@@ -226,6 +226,37 @@ describe("human browser login", () => {
     expect(readStartTimeTicks).toHaveBeenCalledWith(4321);
   });
 
+  describe.skipIf(process.platform === "win32")("window manager readiness", () => {
+    let wmRoot = "";
+
+    const stubWmctrl = (body: string) => {
+      wmRoot = fs.mkdtempSync(path.join(os.tmpdir(), "wmctrl-stub-"));
+      const stub = path.join(wmRoot, "wmctrl");
+      fs.writeFileSync(stub, `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 });
+      process.env.EASY_WMCTRL_PATH = stub;
+    };
+
+    afterEach(() => {
+      delete process.env.EASY_WMCTRL_PATH;
+      if (wmRoot) fs.rmSync(wmRoot, { recursive: true, force: true });
+      wmRoot = "";
+    });
+
+    it("reports the window manager once openbox owns the display", async () => {
+      stubWmctrl('echo "Name: Openbox"');
+
+      await expect(__testing.waitForWindowManager(":9", 2_000)).resolves.toBe(true);
+    });
+
+    it("gives up rather than blocking the session when no window manager appears", async () => {
+      // Without a window manager the maximise rule never fires, and the visual
+      // browser has to come up degraded instead of hanging (#672).
+      stubWmctrl('echo "Cannot get window manager info properties." >&2\nexit 1');
+
+      await expect(__testing.waitForWindowManager(":9", 300)).resolves.toBe(false);
+    });
+  });
+
   it("keeps only the headed local handoff browser remotely controllable with zero windows", () => {
     const args = __testing.buildVisualBrowserExtraArgs([
       "--disable-background-networking",

@@ -2,8 +2,73 @@ import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { buildEasyChromeLaunchArgs } from "./chrome.js";
+import type { ResolvedBrowserConfig, ResolvedBrowserProfile } from "./config.js";
+
+const RESOLVED: ResolvedBrowserConfig = {
+  enabled: true,
+  idleFailsafe: { enabled: true, idleMs: 6 * 60 * 60 * 1000 },
+  controlPort: 18791,
+  cdpProtocol: "http",
+  cdpHost: "127.0.0.1",
+  cdpIsLoopback: true,
+  cdpPortRangeStart: 18800,
+  cdpPortRangeEnd: 18810,
+  evaluateEnabled: false,
+  remoteCdpTimeoutMs: 1500,
+  remoteCdpHandshakeTimeoutMs: 3000,
+  extraArgs: [],
+  color: "#FF4500",
+  headless: false,
+  noSandbox: false,
+  attachOnly: false,
+  ssrfPolicy: { allowPrivateNetwork: true },
+  defaultProfile: "openclaw",
+  profiles: {
+    openclaw: { cdpPort: 18800, color: "#FF4500" },
+  },
+} as ResolvedBrowserConfig;
+
+const PROFILE: ResolvedBrowserProfile = {
+  name: "openclaw",
+  cdpUrl: "http://127.0.0.1:18800",
+  cdpPort: 18800,
+  cdpHost: "127.0.0.1",
+  cdpIsLoopback: true,
+  color: "#FF4500",
+  driver: "openclaw",
+  attachOnly: false,
+} as ResolvedBrowserProfile;
 
 describe("browser chrome launch args", () => {
+  it("opens maximised with a full-HD window instead of Chromium's 800x600 default", () => {
+    // Chromium's default window gives a page a 780x493 viewport, so sites serve
+    // their tablet layout and every screenshot comes back cramped (#672).
+    const args = buildEasyChromeLaunchArgs({
+      resolved: RESOLVED,
+      profile: PROFILE,
+      userDataDir: "/tmp/openclaw-test-user-data",
+    });
+
+    expect(args).toContain("--start-maximized");
+    expect(args).toContain("--window-size=1920,1080");
+    expect(args).toContain("--window-position=0,0");
+  });
+
+  it("lets a configured window size win over the default", () => {
+    const args = buildEasyChromeLaunchArgs({
+      resolved: { ...RESOLVED, extraArgs: ["--window-size=1280,720"] },
+      profile: PROFILE,
+      userDataDir: "/tmp/openclaw-test-user-data",
+    });
+
+    // Chromium takes the last value of a repeated switch, so the caller's own
+    // size has to be appended after the default rather than dropped.
+    expect(args).toContain("--window-size=1920,1080");
+    expect(args.lastIndexOf("--window-size=1280,720")).toBeGreaterThan(
+      args.lastIndexOf("--window-size=1920,1080"),
+    );
+  });
+
   it("does not force an about:blank tab at startup", () => {
     const args = buildEasyChromeLaunchArgs({
       resolved: {

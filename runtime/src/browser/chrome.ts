@@ -46,6 +46,8 @@ import {
 } from "./chrome.profile-decoration.js";
 import type { ResolvedBrowserConfig, ResolvedBrowserProfile } from "./config.js";
 import {
+  DEFAULT_BROWSER_WINDOW_HEIGHT,
+  DEFAULT_BROWSER_WINDOW_WIDTH,
   DEFAULT_EASY_BROWSER_COLOR,
   DEFAULT_EASY_BROWSER_PROFILE_NAME,
 } from "./constants.js";
@@ -223,6 +225,14 @@ export function buildEasyChromeLaunchArgs(params: {
     "--disable-session-crashed-bubble",
     "--hide-crash-restore-bubble",
     "--password-store=basic",
+    // Open maximised, and give headless (which has no window manager to
+    // maximise against) a full-HD window so pages get a desktop viewport
+    // instead of Chromium's 800x600 default. `extraArgs` is appended after
+    // these, and Chromium takes the last value of a repeated switch, so a
+    // caller's own --window-size still wins.
+    "--start-maximized",
+    "--window-position=0,0",
+    `--window-size=${DEFAULT_BROWSER_WINDOW_WIDTH},${DEFAULT_BROWSER_WINDOW_HEIGHT}`,
   ];
 
   if (resolved.headless) {
