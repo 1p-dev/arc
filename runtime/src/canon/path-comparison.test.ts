@@ -2,10 +2,13 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { EASY_STATE_DIRNAME, LEGACY_STATE_DIRNAMES, NEW_STATE_DIRNAME } from "./config-path.js";
 import {
+  findContaining,
   homeSpellingVariants,
-  isWithinAnyHomeSpelling,
+  isSamePath,
+  isWithin,
+  relativeWithin,
   stripHomeSpellingPrefix,
-} from "./path-spellings.js";
+} from "./paths.js";
 
 /**
  * The canonical form persisted-path comparisons go through. Purely lexical and
@@ -100,68 +103,126 @@ describe("stripHomeSpellingPrefix", () => {
   });
 });
 
-describe("isWithinAnyHomeSpelling", () => {
+describe("isWithin", () => {
   const base = under(EASY_STATE_DIRNAME, "hooks", "transforms");
+  const opts = { env, homedir, realpath: false };
 
   it("answers yes for the base itself and for anything under it, as a raw check did", () => {
-    expect(isWithinAnyHomeSpelling(base, base, env, homedir)).toBe(true);
-    expect(isWithinAnyHomeSpelling(base, path.join(base, "t.mjs"), env, homedir)).toBe(true);
-    expect(isWithinAnyHomeSpelling(base, path.join(base, "sub", "t.mjs"), env, homedir)).toBe(true);
+    expect(isWithin(base, base, opts)).toBe(true);
+    expect(isWithin(base, path.join(base, "t.mjs"), opts)).toBe(true);
+    expect(isWithin(base, path.join(base, "sub", "t.mjs"), opts)).toBe(true);
   });
 
   it("answers yes across the two spellings, in both directions (deploy 93)", () => {
     // The incident: base derived under the Easy name, value persisted under
     // the old one.
-    expect(
-      isWithinAnyHomeSpelling(base, under(NEW_STATE_DIRNAME, "hooks", "transforms"), env, homedir),
-    ).toBe(true);
+    expect(isWithin(base, under(NEW_STATE_DIRNAME, "hooks", "transforms"), opts)).toBe(true);
     // And the mirror, which a host whose Easy name is the link takes.
     expect(
-      isWithinAnyHomeSpelling(
-        under(NEW_STATE_DIRNAME, "hooks", "transforms"),
-        path.join(base, "t.mjs"),
-        env,
-        homedir,
-      ),
+      isWithin(under(NEW_STATE_DIRNAME, "hooks", "transforms"), path.join(base, "t.mjs"), opts),
     ).toBe(true);
   });
 
   it("answers yes for every legacy spelling too", () => {
     for (const legacy of LEGACY_STATE_DIRNAMES) {
-      expect(
-        isWithinAnyHomeSpelling(base, under(legacy, "hooks", "transforms"), env, homedir),
-      ).toBe(true);
+      expect(isWithin(base, under(legacy, "hooks", "transforms"), opts)).toBe(true);
     }
   });
 
   it("still refuses a path outside every spelling", () => {
-    expect(isWithinAnyHomeSpelling(base, "/etc/passwd", env, homedir)).toBe(false);
-    expect(isWithinAnyHomeSpelling(base, path.join(HOME, "elsewhere"), env, homedir)).toBe(false);
+    expect(isWithin(base, "/etc/passwd", opts)).toBe(false);
+    expect(isWithin(base, path.join(HOME, "elsewhere"), opts)).toBe(false);
     // A sibling directory under the same config home is still outside.
-    expect(
-      isWithinAnyHomeSpelling(base, under(EASY_STATE_DIRNAME, "hooks", "handlers"), env, homedir),
-    ).toBe(false);
+    expect(isWithin(base, under(EASY_STATE_DIRNAME, "hooks", "handlers"), opts)).toBe(false);
     // A traversal that lands above the base.
-    expect(
-      isWithinAnyHomeSpelling(base, path.join(base, "..", "..", "secrets"), env, homedir),
-    ).toBe(false);
+    expect(isWithin(base, path.join(base, "..", "..", "secrets"), opts)).toBe(false);
     // A prefix that is not a path boundary: `transforms-evil` is not inside
     // `transforms`.
-    expect(isWithinAnyHomeSpelling(base, `${base}-evil`, env, homedir)).toBe(false);
+    expect(isWithin(base, `${base}-evil`, opts)).toBe(false);
   });
 
   it("keeps a base outside the home single-spelled (tenants unchanged)", () => {
     const tenantBase = "/data/state/hooks/transforms";
+    expect(isWithin(tenantBase, "/data/state/hooks/transforms/t.mjs", opts)).toBe(true);
+    expect(isWithin(tenantBase, under(NEW_STATE_DIRNAME, "hooks", "transforms"), opts)).toBe(false);
+  });
+});
+
+describe("isSamePath", () => {
+  const opts = { env, homedir, realpath: false };
+
+  it("reads one directory wearing both names as one directory", () => {
+    expect(isSamePath(under(EASY_STATE_DIRNAME), under(NEW_STATE_DIRNAME), opts)).toBe(true);
     expect(
-      isWithinAnyHomeSpelling(tenantBase, "/data/state/hooks/transforms/t.mjs", env, homedir),
-    ).toBe(true);
-    expect(
-      isWithinAnyHomeSpelling(
-        tenantBase,
-        under(NEW_STATE_DIRNAME, "hooks", "transforms"),
-        env,
-        homedir,
+      isSamePath(
+        under(NEW_STATE_DIRNAME, "extensions", "voice-call"),
+        under(EASY_STATE_DIRNAME, "extensions", "voice-call"),
+        opts,
       ),
+    ).toBe(true);
+  });
+
+  it("still separates two genuinely different paths", () => {
+    expect(
+      isSamePath(under(EASY_STATE_DIRNAME), under(EASY_STATE_DIRNAME, "extensions"), opts),
     ).toBe(false);
+    expect(isSamePath(under(EASY_STATE_DIRNAME), "/data/state", opts)).toBe(false);
+    expect(isSamePath("/data/state", "/data/state-old", opts)).toBe(false);
+  });
+});
+
+describe("relativeWithin", () => {
+  const base = under(EASY_STATE_DIRNAME, "workspaces", "bay");
+  const opts = { env, homedir, realpath: false };
+
+  it("returns the remainder against the spelling that MATCHED, not the one asked for", () => {
+    // The coupling this function exists to remove. Testing containment over
+    // both spellings and then computing `path.relative` against the given base
+    // yields a correct yes and a remainder that climbs out of the tree.
+    const persisted = under(NEW_STATE_DIRNAME, "workspaces", "bay", "flows", "FLOW.md");
+    expect(relativeWithin(base, persisted, opts)).toBe(path.join("flows", "FLOW.md"));
+    expect(path.relative(base, persisted)).not.toBe(path.join("flows", "FLOW.md"));
+  });
+
+  it("returns the empty string for the base itself, in either spelling", () => {
+    expect(relativeWithin(base, base, opts)).toBe("");
+    expect(relativeWithin(base, under(NEW_STATE_DIRNAME, "workspaces", "bay"), opts)).toBe("");
+  });
+
+  it("gives the identical remainder the raw call gave when the spellings already agree", () => {
+    const same = path.join(base, "flows", "FLOW.md");
+    expect(relativeWithin(base, same, opts)).toBe(path.relative(base, same));
+  });
+
+  it("returns null for a path outside every spelling", () => {
+    expect(relativeWithin(base, "/etc/passwd", opts)).toBeNull();
+    expect(relativeWithin(base, under(EASY_STATE_DIRNAME, "workspaces"), opts)).toBeNull();
+    expect(relativeWithin(base, `${base}-archive`, opts)).toBeNull();
+  });
+});
+
+describe("findContaining", () => {
+  const opts = { env, homedir, realpath: false };
+  const outer = under(NEW_STATE_DIRNAME, "workspaces", "bay");
+  const inner = under(NEW_STATE_DIRNAME, "workspaces", "bay", "projects", "alpha");
+
+  it("returns the LONGEST containing root, with the remainder measured against it", () => {
+    const target = under(EASY_STATE_DIRNAME, "workspaces", "bay", "projects", "alpha", "notes.txt");
+    expect(findContaining([outer, inner], target, opts)).toEqual({
+      root: inner,
+      relative: "notes.txt",
+    });
+  });
+
+  it("returns the root exactly as it was given, never rewritten to the other spelling", () => {
+    // A persisted row keeps its own spelling: the caller stores it back, and
+    // rewriting it here would be the migration this design refuses to do.
+    const target = under(EASY_STATE_DIRNAME, "workspaces", "bay", "notes.txt");
+    expect(findContaining([outer], target, opts)?.root).toBe(outer);
+  });
+
+  it("returns null when no root contains the candidate", () => {
+    expect(findContaining([outer, inner], "/etc/passwd", opts)).toBeNull();
+    expect(findContaining([], under(EASY_STATE_DIRNAME, "workspaces", "bay"), opts)).toBeNull();
   });
 });

@@ -1,5 +1,6 @@
 import type { Workspace } from "../orchestration/types.js";
 import path from "node:path";
+import { isWithin, relativeWithin } from "../canon/paths.js";
 import {
   getGlobalLink,
   getProject,
@@ -160,10 +161,23 @@ function normaliseBasePath(value: string | undefined): string | undefined {
   return normalised;
 }
 
+/**
+ * Spelling-aware containment, through the canon comparison API.
+ *
+ * The root is a PERSISTED `workspaces.localPath` and the target is routinely
+ * DERIVED (`resolveEasyWorkspacesDir`, an agent's resolved workspace, a path
+ * the caller built from the config home). Since the 2026-09-02 resolver ruling
+ * the derived side spells the config home `~/.easy` while every row written
+ * before it says `~/.openclaw`, for the same directory -- so a raw prefix test
+ * answered "outside every Workspace" for a path that is inside one, and the
+ * whole file-tool surface failed closed.
+ *
+ * Callers that also need the remainder must not compute it separately: take it
+ * from `relativeWithin` or `findContaining`, because the remainder is only
+ * meaningful against the spelling that actually matched.
+ */
 function pathIsWithin(rootValue: string, targetValue: string): boolean {
-  const root = path.resolve(rootValue);
-  const target = path.resolve(targetValue);
-  return target === root || target.startsWith(`${root}${path.sep}`);
+  return isWithin(rootValue, targetValue);
 }
 
 function workspaceConnectionMap(context: WorkspaceCallerContext): Map<string, ResolvedEntityLink> {
@@ -447,9 +461,16 @@ export async function requireWorkspacePathAccess(
   requirement: WorkspaceAccessRequirement,
 ): Promise<AccessibleWorkspace> {
   const target = path.resolve(targetPath);
-  const workspace = (await workspaceList())
-    .filter((candidate) => pathIsWithin(candidate.localPath, target))
-    .sort((left, right) => right.localPath.length - left.localPath.length)[0];
+  // The match and the remainder come from ONE call, because the remainder is
+  // only meaningful against the spelling that matched: testing containment
+  // over both spellings and then measuring `path.relative` against the row's
+  // own spelling gives a correct yes and a `../../.openclaw/...` remainder.
+  const matches = (await workspaceList())
+    .map((candidate) => ({ candidate, relative: relativeWithin(candidate.localPath, target) }))
+    .filter((entry): entry is { candidate: Workspace; relative: string } => entry.relative !== null)
+    .sort((left, right) => right.candidate.localPath.length - left.candidate.localPath.length);
+  const match = matches[0];
+  const workspace = match?.candidate;
   // Not an id that did not resolve: the path is inside no Workspace at all.
   // The code is kept for the callers that branch on it, and the sentence says
   // which of the two things actually happened -- reading the bare code, the
@@ -459,7 +480,7 @@ export async function requireWorkspacePathAccess(
       `workspace_not_found_or_inaccessible: '${target}' is not inside any Workspace`,
     );
   }
-  const relative = path.relative(workspace.localPath, target).replaceAll("\\", "/");
+  const relative = (match as { relative: string }).relative.replaceAll("\\", "/");
   return requireWorkspaceFileAccess(
     workspace.id,
     undefined,

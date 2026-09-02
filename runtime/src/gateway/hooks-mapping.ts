@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { isWithinAnyHomeSpelling } from "../canon/path-spellings.js";
+import { isWithin } from "../canon/paths.js";
 import { CONFIG_PATH, type HookMappingConfig, type HooksConfig } from "../config/config.js";
 import { importFileModule, resolveFunctionModuleExport } from "../hooks/module-loader.js";
 import type { HookMessageChannel } from "./hooks.js";
@@ -455,7 +455,7 @@ function resolveContainedPath(baseDir: string, target: string, label: string): s
   // that is not under the config home (a tenant's `/data/state`, an explicit
   // override) `isWithinAnyHomeSpelling` reduces to the raw check, and a path
   // outside every spelling is still outside.
-  if (!isWithinAnyHomeSpelling(base, resolved)) {
+  if (!isWithin(base, resolved)) {
     throw new Error(`${label} module path must be within ${base}: ${target}`);
   }
 

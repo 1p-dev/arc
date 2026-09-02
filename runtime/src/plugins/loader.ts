@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { createJiti } from "jiti";
-import { isSameHomeSpellingPath, isWithinAnyHomeSpelling } from "../canon/path-spellings.js";
+import { isSamePath, isWithin } from "../canon/paths.js";
 import type { ChannelPlugin } from "../channels/plugins/types.js";
 import { isChannelConfigured } from "../config/channel-configured.js";
 import type { EasyConfig } from "../config/config.js";
@@ -598,11 +598,11 @@ function matchesPathMatcher(matcher: PathMatcher, sourcePath: string): boolean {
   // recorded before the 2026-09-02 spelling flip stops matching its own
   // registration and loses explicit-install precedence to a bundled copy.
   for (const exactPath of matcher.exact) {
-    if (isSameHomeSpellingPath(exactPath, sourcePath)) {
+    if (isSamePath(exactPath, sourcePath)) {
       return true;
     }
   }
-  return matcher.dirs.some((dirPath) => isWithinAnyHomeSpelling(dirPath, sourcePath));
+  return matcher.dirs.some((dirPath) => isWithin(dirPath, sourcePath));
 }
 
 function buildProvenanceIndex(params: {

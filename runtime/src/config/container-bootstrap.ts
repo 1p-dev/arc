@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { isWithinAnyHomeSpelling } from "../canon/path-spellings.js";
+import { isWithin } from "../canon/paths.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { readConfigFileSnapshotForWrite, writeConfigFile } from "./io.js";
 import { resolveStateDir } from "./paths.js";
@@ -94,7 +94,7 @@ function copyHookTransformsMissingOnly(params: {
   // boot re-walks the source (which IS the target through the alias link),
   // copies each file onto itself and re-logs "moved hooks.transformsDir into
   // the state tree" for ever.
-  if (isWithinAnyHomeSpelling(targetDir, sourceDir, params.env, () => params.home)) {
+  if (isWithin(targetDir, sourceDir, { env: params.env, homedir: () => params.home })) {
     return undefined;
   }
 
