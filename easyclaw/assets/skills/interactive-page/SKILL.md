@@ -98,6 +98,13 @@ Always emit BOTH:
 
 Plain `https://...` links open in a new tab. They are NOT a substitute.
 
+### Say the link is private
+
+However the operator gets the address, tell them in one sentence that anyone who
+has the link can open the page. The GUID in it is the only thing guarding the
+mount, so they need to know that before they forward it to anyone. The `hosting`
+result carries the sentence in its `notice` field.
+
 ## What lands in your chat
 
 `Easy.message("text", { foo: 1 })` →

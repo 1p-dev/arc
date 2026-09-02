@@ -1004,6 +1004,17 @@ function fail(code: string, message: string) {
   return { content: [{ type: "text" as const, text: JSON.stringify({ error: code, message }) }] };
 }
 
+/**
+ * A hosted address has no gate but the unguessable id inside it: whoever holds
+ * the link can fetch the page. Every result that hands an address back carries
+ * this once, so the agent tells the operator what the link is before they pass
+ * it on (operator ruling, 2026-09-02). Results with no address omit it.
+ */
+export const HOSTED_LINK_PRIVACY_NOTICE =
+  "When you give a hosted link to the operator, tell them that anyone who has it can open the page: " +
+  "the identifier in the address is its only protection, so it should be shared only with people who " +
+  "are meant to see it.";
+
 export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
   const ownerSessionKey = ctx?.sessionKey;
   const ownerAgentId = ctx?.agentId;
@@ -1102,6 +1113,7 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
             return ok({
               id,
               url: `/__files__/${id}/`,
+              notice: HOSTED_LINK_PRIVACY_NOTICE,
               workspaceId: ws.id,
               dirPath,
               name: mount.name ?? null,
@@ -1197,6 +1209,8 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
             const migration = await hostSiteMigrationStatus();
             return ok({
               mounts: items,
+              // Only when the list actually hands an address back.
+              ...(items.length > 0 ? { notice: HOSTED_LINK_PRIVACY_NOTICE } : {}),
               ...(migration.needed
                 ? {
                     migration: {
@@ -1314,6 +1328,9 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
               launched: !("error" in launch),
               ...("error" in launch ? { error: launch.error } : { pid: launch.pid }),
               publicUrl,
+              // A portless service, or a bind that did not happen, hands back no
+              // address, so it gets no notice.
+              ...(publicUrl ? { notice: HOSTED_LINK_PRIVACY_NOTICE } : {}),
               ...(bindingNote ? { bindingNote } : {}),
               hint: port
                 ? "Permanent managed app registered: it autostarts on gateway boot and respawns on crash (capped). " +
@@ -1350,6 +1367,7 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
               id,
               permanent: true,
               kind: m.kind,
+              notice: HOSTED_LINK_PRIVACY_NOTICE,
               note:
                 m.kind === "app"
                   ? "app is already supervised"

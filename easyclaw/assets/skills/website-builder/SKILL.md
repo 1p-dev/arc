@@ -133,6 +133,14 @@ offer to make it permanent.
 `hosting list` is the single maintained list of everything hosted. When a
 permanent site misbehaves, that's the `heal-hosting` skill.
 
+### The link is the key: say so when you hand it over
+
+Every hosted address carries an unguessable identifier and nothing else guards
+it. Whenever you give the operator a hosted link, static mount or public app
+URL, say in one sentence that anyone who has the link can open the page, so they
+know to pass it on only to people who should see it. Every `hosting` result that
+returns an address carries that sentence in its `notice` field.
+
 ### Handling the migration alert
 
 `hosting list` may return a `migration` block. It means the operator has sites

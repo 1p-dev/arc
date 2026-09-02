@@ -49,6 +49,7 @@ vi.mock("../../easyclaw/src/gateway/loopback/subagent-backend.js", () => ({
 import {
   __resetHostSiteStateForTests,
   createHostSiteTool,
+  HOSTED_LINK_PRIVACY_NOTICE,
   initHostSite,
   reconcileHostApps,
 } from "../../easyclaw/src/agents/tools/host-site.js";
@@ -66,6 +67,14 @@ async function freshState(): Promise<void> {
 
 function makeTool() {
   return createHostSiteTool({ sessionKey: "sess1", agentId: "main" });
+}
+
+// Asserted on the WORDS, not only on the exported constant: an absent notice
+// and an absent constant are both undefined, and `toBe` alone would pass on a
+// build that carries neither.
+function expectPrivacyNotice(result: Record<string, unknown>): void {
+  expect(String(result.notice)).toContain("anyone who has it can open the page");
+  expect(result.notice).toBe(HOSTED_LINK_PRIVACY_NOTICE);
 }
 
 async function run(tool: ReturnType<typeof makeTool>, params: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -243,6 +252,8 @@ describe("hosting tool actions", () => {
       public: true,
     });
     expect(hosted.publicUrl).toBe("https://stable.example/");
+    // The public URL is an address, so the result says the link is private.
+    expectPrivacyNotice(hosted);
 
     phase = "reconcile";
     await expect(reconcileHostApps()).resolves.toEqual({ launched: 1, total: 1 });
@@ -292,5 +303,53 @@ describe("hosting tool actions", () => {
     expect(removed.removed).toBe(true);
     expect(removed.publicAllocationWarnings).toBeUndefined();
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  // A hosted address is guarded by nothing but the unguessable id inside it, so
+  // every result that hands one over says so, once (operator ruling 2026-09-02).
+  it("hands back a link privacy notice with every address it returns", async () => {
+    await freshState();
+    const tool = makeTool();
+
+    const mounted = await run(tool, { action: "mount", workspaceId: "ws1" });
+    expect(String(mounted.url)).toMatch(/^\/__files__\/[0-9a-f]{32}\/$/);
+    expectPrivacyNotice(mounted);
+
+    const listed = await run(tool, { action: "list" });
+    expect(listed.mounts as unknown[]).toHaveLength(1);
+    expectPrivacyNotice(listed);
+
+    const promoted = await run(tool, { action: "promote", id: mounted.id });
+    expect(promoted.permanent).toBe(true);
+    expectPrivacyNotice(promoted);
+
+    // The wording carries the whole point: holding the link is the entire
+    // access check, so the operator has to be told before they pass it on.
+    expect(HOSTED_LINK_PRIVACY_NOTICE).toContain("anyone who has it can open the page");
+    expect(HOSTED_LINK_PRIVACY_NOTICE).toContain("shared only with people");
+  });
+
+  it("leaves the notice off results that carry no address", async () => {
+    await freshState();
+    const tool = makeTool();
+
+    // Nothing hosted yet, so the list hands back no address at all.
+    expect((await run(tool, { action: "list" })).notice).toBeUndefined();
+
+    const service = await run(tool, {
+      action: "host-app",
+      workspaceId: "ws1",
+      argv: ["tailscaled", "--tun=userspace-networking"],
+    });
+    expect(service.publicUrl).toBeNull();
+    expect(service.notice).toBeUndefined();
+
+    // Control: the same list now holds an entry with an address, and does
+    // carry the notice, so the assertions above are not passing on a typo.
+    expectPrivacyNotice(await run(tool, { action: "list" }));
+
+    expect((await run(tool, { action: "logs", id: service.id })).notice).toBeUndefined();
+    expect((await run(tool, { action: "stop", id: service.id })).notice).toBeUndefined();
+    expect((await run(tool, { action: "unmount", id: service.id })).notice).toBeUndefined();
   });
 });
