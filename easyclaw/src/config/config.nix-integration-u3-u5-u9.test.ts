@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -14,6 +15,21 @@ import { withTempHome, withTempHomeConfig } from "./test-helpers.js";
 function envWith(overrides: Record<string, string | undefined>): NodeJS.ProcessEnv {
   // Hermetic env: don't inherit process.env because other tests may mutate it.
   return { ...overrides };
+}
+
+/**
+ * A home with NOTHING in it, which `withTempHome` is not: that helper creates
+ * `<home>/.openclaw/agents/main/sessions`, so the ladder keeps answering the
+ * old name under it. That is the right fixture for an existing install and the
+ * wrong one for the two fresh-install defaults below.
+ */
+async function withFreshHome<T>(run: (home: string) => Promise<T>): Promise<T> {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), "easy-fresh-home-"));
+  try {
+    return await run(home);
+  } finally {
+    await fs.rm(home, { recursive: true, force: true });
+  }
 }
 
 function loadConfigForHome(home: string) {
@@ -63,8 +79,23 @@ describe("Nix integration (U3, U5, U9)", () => {
   // `easy.json`. An existing `.openclaw` still wins -- pinned at the end of
   // this block.
   describe("U5: CONFIG_PATH and STATE_DIR env var overrides", () => {
-    it("STATE_DIR defaults to ~/.easy on a fresh home when env not set", () => {
-      expect(resolveStateDir(envWith({ EASY_STATE_DIR: undefined }))).toMatch(/\.easy$/);
+    // The two "when env not set" cases hand in their own home rather than
+    // letting the resolver fall through to `os.homedir()`. Since 03652c89d the
+    // ladder consults the FILESYSTEM, and `os.homedir()` under the batched unit
+    // lane is the DEVELOPER'S OWN HOME, not the isolated one: that lane runs on
+    // the threads pool (scripts/test-parallel.mjs, OPENCLAW_TEST_UNIT_DEFAULT_POOL
+    // defaults to "threads"), a worker thread's `process.env` is a JS-side copy
+    // the native `uv_os_homedir` never sees, and `test/test-env.ts` isolates
+    // HOME by assigning to `process.env`. So these two read `~/.openclaw` on
+    // this box and `.easy` in a forked run -- green alone, red in the gate,
+    // measuring the machine rather than the code. Handing in the home removes
+    // the ambient dependency in both pools.
+    it("STATE_DIR defaults to ~/.easy on a fresh home when env not set", async () => {
+      await withFreshHome(async (home) => {
+        expect(resolveStateDir(envWith({ EASY_STATE_DIR: undefined }), () => home)).toBe(
+          path.join(home, ".easy"),
+        );
+      });
     });
 
     it("STATE_DIR respects EASY_STATE_DIR override", () => {
@@ -93,12 +124,15 @@ describe("Nix integration (U3, U5, U9)", () => {
       ).toBe(path.join(path.resolve(customHome), ".easy", "easy.json"));
     });
 
-    it("CONFIG_PATH defaults to ~/.easy/easy.json on a fresh home when env not set", () => {
-      expect(
-        resolveConfigPathCandidate(
-          envWith({ EASY_CONFIG_PATH: undefined, EASY_STATE_DIR: undefined }),
-        ),
-      ).toMatch(/\.easy[\\/]easy\.json$/);
+    it("CONFIG_PATH defaults to ~/.easy/easy.json on a fresh home when env not set", async () => {
+      await withFreshHome(async (home) => {
+        expect(
+          resolveConfigPathCandidate(
+            envWith({ EASY_CONFIG_PATH: undefined, EASY_STATE_DIR: undefined }),
+            () => home,
+          ),
+        ).toBe(path.join(home, ".easy", "easy.json"));
+      });
     });
 
     // The other end of the ladder, seeded rather than assumed: an install that
