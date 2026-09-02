@@ -439,6 +439,47 @@ describe("site_admin persisted write results", () => {
     expect(readAgent("main").name).toBe("Main");
   });
 
+  it("pins the validation temp path under both spellings and restores both (R1/D1)", async () => {
+    // The validator's env window pinned only the LEGACY spelling, so the
+    // canon's own read fired a false [deprecated-env] notice and, on a host
+    // with EASY_CONFIG_PATH set, the temp pin silently LOST to it and the
+    // validator judged the live file instead of the candidate. Both spellings
+    // now carry the temp path for the window, and both are restored after.
+    const savedEasy = process.env.EASY_CONFIG_PATH;
+    delete process.env.EASY_CONFIG_PATH;
+    try {
+      let windowEasy: string | undefined;
+      let windowLegacy: string | undefined;
+      runtime.onValidate = () => {
+        windowEasy = process.env.EASY_CONFIG_PATH;
+        windowLegacy = process.env.OPENCLAW_CONFIG_PATH;
+      };
+
+      const result = parse(
+        await createSiteAdminTool().execute("test", {
+          action: "update_config",
+          section: "gateway",
+          updates: { port: 18790 },
+        }),
+      );
+
+      expect(result.error).toBeUndefined();
+      const tmpPath = `${runtime.configPath}.validate-tmp`;
+      expect(windowEasy).toBe(tmpPath);
+      expect(windowLegacy).toBe(tmpPath);
+      // Restored: the legacy spelling back to the fixture's pin, the Easy
+      // spelling back to absent -- leaving it set would mask the host env.
+      expect(process.env.OPENCLAW_CONFIG_PATH).toBe(runtime.configPath);
+      expect(process.env.EASY_CONFIG_PATH).toBeUndefined();
+    } finally {
+      if (savedEasy === undefined) {
+        delete process.env.EASY_CONFIG_PATH;
+      } else {
+        process.env.EASY_CONFIG_PATH = savedEasy;
+      }
+    }
+  });
+
   it("returns both landed root changes and missing agent changes after a partial batch", async () => {
     runtime.mirrorAgents = false;
 

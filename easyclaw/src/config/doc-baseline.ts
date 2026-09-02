@@ -2,6 +2,7 @@ import fsSync from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { EASY_STATE_DIR_ENV } from "../canon/env-names.js";
 import { resolveOpenClawPackageRootSync } from "../infra/openclaw-root.js";
 import { FIELD_HELP } from "./schema.help.js";
 import type { ConfigSchemaResponse } from "./schema.js";
@@ -353,10 +354,18 @@ async function loadBundledConfigSchemaResponse(): Promise<ConfigSchemaResponse> 
     import("./schema.js"),
   ]);
   const repoRoot = resolveRepoRoot();
+  // The internally derived baseline state dir is pinned under BOTH spellings:
+  // the Easy name so the canon's read stays silent AND cannot lose to a
+  // host-set EASY_STATE_DIR (which would make the baseline read the dev box's
+  // real state), the legacy name for any direct reader in the plugin discovery
+  // graph (R1/D1 class, 2026-09-02). The bundled-plugins dir keeps the legacy
+  // spelling alone: its read sites are direct and unconverted (plan 1.2).
+  const baselineStateDir = path.join(os.tmpdir(), "openclaw-config-doc-baseline-state");
   const env = {
     ...process.env,
     HOME: os.tmpdir(),
-    OPENCLAW_STATE_DIR: path.join(os.tmpdir(), "openclaw-config-doc-baseline-state"),
+    [EASY_STATE_DIR_ENV.easy]: baselineStateDir,
+    [EASY_STATE_DIR_ENV.legacy]: baselineStateDir,
     OPENCLAW_BUNDLED_PLUGINS_DIR: path.join(repoRoot, "extensions"),
   };
 

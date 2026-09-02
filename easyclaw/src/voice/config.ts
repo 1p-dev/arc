@@ -10,6 +10,7 @@ import * as path from "node:path";
 
 import { resolveAgentWorkspaceDir } from "../agents/agent-scope.js";
 import { ENGRAM_AGENT_ID } from "../agents/policy/system-agents.js";
+import { EASY_STATE_DIR_ENV } from "../canon/env-names.js";
 import { resolveEasyConfigPath } from "../canon/paths.js";
 import { composeAgentsIntoConfig } from "../config/mutate.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
@@ -109,15 +110,19 @@ export type AgentVoiceConfig = {
 /**
  * The live config file for a caller's layout.
  *
- * Through the canon, never a hand-built join. `OPENCLAW_CONFIG_PATH` wins in
- * both branches, because the live config is at that path whatever state
- * directory a caller names; without it the canon answers
- * `<stateDir>/openclaw.json`, which is what a caller passing `stateDir` means.
+ * Through the canon, never a hand-built join. An explicit config-path env
+ * (either spelling) wins in both branches, because the live config is at that
+ * path whatever state directory a caller names; without it the canon answers
+ * the config file inside `stateDir`, which is what a caller passing `stateDir`
+ * means. The explicit stateDir is pinned under the EASY spelling: internal
+ * construction under the legacy name fired a false [deprecated-env] notice on
+ * a clean host, and lost to a host-set EASY_STATE_DIR so the caller's stateDir
+ * was silently ignored (R1/D1, 2026-09-02).
  */
 function resolveConfigPathFor(stateDir?: string): string {
   const explicit = stateDir?.trim();
   return explicit
-    ? resolveEasyConfigPath({ ...process.env, OPENCLAW_STATE_DIR: explicit })
+    ? resolveEasyConfigPath({ ...process.env, [EASY_STATE_DIR_ENV.easy]: explicit })
     : resolveEasyConfigPath();
 }
 
