@@ -1,4 +1,7 @@
-# Easy
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/easy-logo-white.svg">
+  <img src="docs/images/easy-logo-black.svg" alt="Easy" width="340">
+</picture>
 
 [![Checks](https://github.com/agency-agent/agency-agent/actions/workflows/checks.yml/badge.svg)](https://github.com/agency-agent/agency-agent/actions/workflows/checks.yml)
 [![Runtime image](https://github.com/agency-agent/agency-agent/actions/workflows/gateway-build.yml/badge.svg)](https://github.com/agency-agent/agency-agent/actions/workflows/gateway-build.yml)
@@ -12,15 +15,11 @@
 
 ## Why?
 
-We needed it ourselves, for our friends and family. 90% of people can't (or don't want to) use a terminal; Easy puts the power of an agent harness in everyone's hands, as a web app. We've been battle-testing it with hundreds of customers since March 2026. This is the best way to make sure our collective future makes it into the hands of real people.
+We needed it ourselves, for our friends and family. 90% of people can't (or don't want to) use a terminal; Easy puts the power of an agent harness in everyone's hands, as a web app. We've been battle-testing it with hundreds of customers since March 2026.
 
 Another reason was trust. Handing every conversation to a closed system, and tethering ourselves to a company like OpenAI or Anthropic, felt dangerous. We wanted the same features they offer on their sites, with the freedom of owning our data, chats, jobs and projects, and without the mess of switching between them and finding half our history in one place and half in the other.
 
 And then there was memory. An assistant that forgets everything between conversations is useless, and the memory that builds up on one of the big sites is theirs, not yours: if AGI arrives one day, everything you have taught it will need exporting, and that will probably not be possible. So from the start Easy has run on Fold, our memory store, which remembers by meaning, and on Engram, the curator that organises what agents learn and keeps that memory healthy. Both were built because the systems that did this well were becoming closed, and we wanted the opposite.
-
-Each installation is a customer's own, with its own state, its own connected AI accounts and its own data.
-
-Easy is provider-agnostic. An installation connects the AI accounts it is given, whether subscription sign-ins or API keys, and routes every turn through a catalogue-driven router with failover across accounts and models. Nothing in the platform is tied to one model vendor.
 
 ## What it does
 
@@ -38,6 +37,10 @@ Easy is provider-agnostic. An installation connects the AI accounts it is given,
 - **Machines and networks**: over SSH an agent repairs a computer, installs and connects a server, keeps a router configured or talks to a board or sensor. [Let it see and act](docs/can-do/let-it-see-and-act.md)
 - **A vault** that holds every secret out of the agents' sight, and sandboxes for agents that face the public. [Vault and sandboxing](docs/parts/vault.md)
 - **Any AI provider**: subscription sign-ins or API keys, routed with failover across accounts and models. [Models](docs/parts/models.md)
+
+Each installation is a customer's own, with its own state, its own connected AI accounts and its own data.
+
+Easy is provider-agnostic. An installation connects the AI accounts it is given, whether subscription sign-ins or API keys, and routes every turn through a catalogue-driven router with failover across accounts and models. Nothing in the platform is tied to one model vendor.
 
 ## What it consists of
 
