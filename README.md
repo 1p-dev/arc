@@ -24,7 +24,7 @@ And then there was memory. An assistant that forgets everything between conversa
 
 ## What it does
 
-- **Memory that lasts**: every agent searches and saves to Memory Spaces, recalled by meaning through Fold and curated by Engram. [Memory](docs/parts/memory.md)
+- **Memory**: advanced context retrieval through Fold and Engram, a novel memory system that adapts to how your memory is used and recalls from a proto-holographic space. Every agent searches it before starting and saves to it when done. [Memory](docs/parts/memory.md), [Fold](docs/parts/fold.md), [Engram](docs/parts/engram.md)
 - **Any AI provider, several at once**: connect as many accounts and providers as you like, subscription sign-ins or API keys, and every turn is routed across them with failover between accounts and models. Nothing is tied to one vendor. [Models](docs/parts/models.md)
 - **Advanced routing**: send particular kinds of work to particular models and providers, from named scenarios such as coordination, job workers, coding, research and voice calls, with effort levels per model and a simulator that answers "which model would take this?" before anything is sent. [Models](docs/parts/models.md)
 - **Flows**: processes you write in plain English that compile into a new class of hybrid programme, where deterministic code runs as one with a language model and has access to your agents and LLMs. A flow runs the same way every time and pauses for your approval where you ask. [Flows](docs/parts/flows.md)
