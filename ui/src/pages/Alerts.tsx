@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import PageShell from "@/components/PageShell";
 import { useTabRoute } from "@/lib/tab-routes";
+import { canTestOperatorChannel } from "@/lib/operator-test-channels";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
@@ -538,7 +539,9 @@ export default function Alerts() {
                         </p>
                       </div>
                       <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-                        {enabled && spec.id !== "in-app" && (
+                        {/* Communications offers the same button on the same
+                            channels, so both pages read one list. */}
+                        {enabled && canTestOperatorChannel(spec.id) && (
                           <button
                             onClick={() => void testChannel(spec.id)}
                             disabled={state === "testing"}

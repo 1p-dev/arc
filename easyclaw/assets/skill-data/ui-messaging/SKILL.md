@@ -1,6 +1,6 @@
 ---
 name: ui-messaging
-description: "The Messaging page (/admin/channels): every registered messaging and email connection, live status, secure assistant-led setup, refresh and disconnect controls. The config-channels skill covers shared setup; slack-connect, email-connect and channel-specific skills carry each connection's details."
+description: "The Messaging page (/admin/channels): every registered messaging and email connection, live status, secure assistant-led setup, refresh, test and disconnect controls. The config-channels skill covers shared setup; slack-connect, email-connect and channel-specific skills carry each connection's details."
 parent: ui-admin
 metadata:
   openclaw:
@@ -10,12 +10,13 @@ disable-model-invocation: true
 
 # Messaging (/admin/channels)
 
-A card for every registered messaging or email connection the assistant can use, with live status, secure assistant-led setup, refresh and disconnect controls. The list comes from the installed channel catalogue, so extension channels appear without this skill needing a fixed list. Talk to the operator about "which apps your assistant is reachable on", not channels and accounts, unless they go technical.
+A card for every registered messaging or email connection the assistant can use, with live status, secure assistant-led setup, refresh, test and disconnect controls. The list comes from the installed channel catalogue, so extension channels appear without this skill needing a fixed list. Talk to the operator about "which apps your assistant is reachable on", not channels and accounts, unless they go technical.
 
 ## Acting on this page
 
 - **Read status.** The page shows each channel's live connection state; report which channels are live and which need attention. The operator already sees the cards, so lead with what is wrong or missing.
 - **Set one up.** Load `config-channels` for shared channel setup and policy rules. Load `slack-connect` for Slack, `whatsapp-connect` for WhatsApp and `email-connect` for email. For other registered channels, use the catalogue-provided setup details alongside `config-channels`. Walk the operator through it.
+- **Test one.** A connected card offers **Test**, which sends a message through the operator alert path -- the same check the Alerts page runs. It appears only on the channels that path can reach (Telegram, Slack, WhatsApp, Signal, Discord, LINE), so email has no Test button. A failure names the reason; read it back to the operator rather than repeating the test.
 - **Disconnect** is the page's logout control.
 
 ## The boundary (partial coverage)

@@ -51,7 +51,7 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 
 | Route | Page | What the operator does here |
 |-------|------|------------------------------|
-| `/admin/channels` | Communications | Messaging and email connections: connect, disconnect, repair, refresh and inspect status. A channel is tested as an alert destination on `/admin/alerts`. |
+| `/admin/channels` | Communications | Messaging and email connections: connect, disconnect, repair, refresh, test and inspect status. Test sends through the operator alert path, the same check `/admin/alerts` runs, so it appears only on the channels that path can reach (not email). |
 | `/admin/webhooks` | Webhooks | Inbound webhook endpoints that trigger flows and agents. |
 | `/admin/alerts` | Alerts | What the platform contacts the operator about, and where it arrives. |
 | `/admin/alerts/<tab>` | Alerts: one tab | `routing` (what to send where), `channels` (where to reach you), `history` (recent messages). |

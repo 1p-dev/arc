@@ -104,7 +104,7 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/manage/contacts` | Contacts | Contacts directory. |
 | `/admin/webhooks` | Webhooks | Inbound webhook endpoints. |
 | `/admin/endpoints` | LLM Endpoints | One OpenAI-compatible endpoint for calling every Easy model from external apps, with a copy button and quickstart snippet. The keys apps authenticate with are on `/admin/api-keys`. |
-| `/admin/channels` | Messaging (labelled **Communications** in the sidebar) | Every registered messaging and email connection, including installed extension channels. Connect, disconnect, repair, refresh and inspect live status; a channel is tested as an alert destination on `/admin/alerts`. |
+| `/admin/channels` | Messaging (labelled **Communications** in the sidebar) | Every registered messaging and email connection, including installed extension channels. Connect, disconnect, repair, refresh, test and inspect live status. Test sends through the operator alert path, the same check `/admin/alerts` runs, so it appears only on the channels that path can reach (not email). |
 | `/admin/vault` | Vault | Redirects to the canonical Items tab at `/admin/vault/items`, or to Requests when a `?request=<id>` notification deep-link is present. |
 | `/admin/vault/items` | Vault: Items | Search and manage encrypted API keys, private keys, passwords, bundles and secure notes. Stored values are never displayed. Add `?query=<text>` to run the inventory search. |
 | `/admin/vault/requests` | Vault: Requests | Pending operator sharing decisions. Add `?request=<id>` to highlight one request. |
