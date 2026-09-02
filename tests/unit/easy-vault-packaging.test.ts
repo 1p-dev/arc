@@ -133,8 +133,13 @@ describe("easy-vault packaging contract", () => {
     const start = read("ops/deploy/start.sh");
 
     expect(start).toContain('EASY_VAULT_UID="$(id -u easy-vault');
+    // Easy-first, legacy accepted, then the image default. The dual read is
+    // deliberate (00620e242, "feat(env): the mapping direction flips -- legacy
+    // is mapped onto Easy": a deploy interim can pair this script with a
+    // pre-flip build, so the old spelling still has to be readable here), and
+    // pinning the single-spelling form would forbid exactly that.
     expect(start).toContain(
-      'RUNTIME_PRINCIPAL_STATE="${EASY_STATE_DIR:-/data/state}/runtime-principals"',
+      'RUNTIME_PRINCIPAL_STATE="${EASY_STATE_DIR:-${OPENCLAW_STATE_DIR:-/data/state}}/runtime-principals"',
     );
     expect(start).toContain('-path "$RUNTIME_PRINCIPAL_STATE/*"');
     expect(start).toContain('WRONG_OWNED_UIDS="! -uid 1000 ! -uid +19999"');
