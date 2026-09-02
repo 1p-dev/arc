@@ -172,6 +172,49 @@ export function isActiveJobStateKey(key: JobStateKey): boolean {
     || key === "recovering" || key === "paused";
 }
 
+/**
+ * Which lifecycle actions the operator may take on a job right now. Derived
+ * here, next to the state itself, so the job page and anything else offering
+ * these controls agree on when each one applies, and so an action is only ever
+ * offered where the gateway will actually accept it. A control the server is
+ * certain to refuse is worse than no control: the operator clicks and gets an
+ * error for a decision the UI could have made for them.
+ */
+export interface JobActionAvailability {
+  /**
+   * Stop the work. Cancellation is cooperative and reversible: it flips
+   * statuses and asks the workers to stop, but deletes no run, task, session or
+   * workspace, so a stopped job can be resumed. Only a live job has anything to
+   * stop.
+   */
+  canStop: boolean;
+  /**
+   * Pick the work back up. The two states an operator resumes from are a job
+   * they stopped, and one the orchestrator parked for manual attention (bailed
+   * out or needs-operator). A job waiting on an answer is NOT one of them: the
+   * question has to be answered, and resume refuses it outright rather than
+   * resuming into the same blocked decision.
+   */
+  canResume: boolean;
+  /**
+   * Mark the job done: an achieved objective, or one deliberately ended. The
+   * gateway closes only an active job and refuses anything already completed,
+   * cancelled or archived, so the control follows that rule.
+   */
+  canClose: boolean;
+}
+
+export function jobActionAvailability(job: JobSummary): JobActionAvailability {
+  const isActive = job.status === "active";
+  const awaitingInput = Boolean(job.orchestrator?.pendingReview);
+  const parkedForOperator = deriveJobState(job).key === "attention";
+  return {
+    canStop: isActive,
+    canResume: !awaitingInput && (job.status === "cancelled" || parkedForOperator),
+    canClose: isActive,
+  };
+}
+
 /** Tailwind classes for the small round status dot, by tone. */
 export function jobStateDotClass(tone: JobStateTone): string {
   switch (tone) {

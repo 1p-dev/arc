@@ -1018,6 +1018,39 @@ export function useJobsApi() {
           return { ok: false, error: p.error ?? "close_failed", message: p.message } as const;
         }),
 
+      // START stopping a live job. Cancellation is cooperative and returns
+      // BEFORE the workers have stopped: a coordinator mid-turn keeps its tools
+      // and may take another turn after this resolves, so callers must report
+      // "stopping", never "stopped". Nothing is destroyed -- runs, tasks,
+      // sessions and the workspace survive, which is what makes resumeJob a
+      // real undo. Same result shape as closeJob, and for the same reason: the
+      // operator has to see why a refused action was refused.
+      cancelJob: (
+        jobId: string,
+        reason: string,
+      ): Promise<{ ok: true } | { ok: false; error: string; message?: string }> =>
+        gw.request("job.cancel", { jobId, reason }).then((r) => {
+          if (r.ok && (r.payload as { ok?: boolean })?.ok) return { ok: true } as const;
+          const p = (r.payload ?? {}) as { error?: string; message?: string };
+          return { ok: false, error: p.error ?? "cancel_failed", message: p.message } as const;
+        }),
+
+      // Re-arm a job for its coordinator: clears the needs-operator attention
+      // flag and reactivates the job, bringing a cancelled one's runs, tasks and
+      // workers back with their sessions and workspace intact. Refused for a job
+      // awaiting an operator answer (`pending_review`) -- that one needs the
+      // answer, not a resume -- which is why jobActionAvailability hides the
+      // control there rather than letting the operator find out by clicking.
+      resumeJob: (
+        jobId: string,
+        reason: string,
+      ): Promise<{ ok: true } | { ok: false; error: string; message?: string }> =>
+        gw.request("job.resume", { jobId, reason }).then((r) => {
+          if (r.ok && (r.payload as { ok?: boolean })?.ok) return { ok: true } as const;
+          const p = (r.payload ?? {}) as { error?: string; message?: string };
+          return { ok: false, error: p.error ?? "resume_failed", message: p.message } as const;
+        }),
+
       // Raw server-paged list (filter by raw status). summary:true so each row is
       // a lean JobSummary. Used by callers that just want N recent/active jobs.
       listJobsPaged: (params: ListJobsParams): Promise<ListJobsResult> =>

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ListChecks, X } from "lucide-react";
+import { toast } from "sonner";
 import { Skeleton } from "@/components/ui/skeleton";
 import PageShell from "@/components/PageShell";
 import ReactMarkdown from "react-markdown";
@@ -592,6 +593,66 @@ export default function Jobs() {
     );
   }
 
+  // The three lifecycle actions the operator previously had to ask for in chat.
+  // Which of them is offered is decided by jobActionAvailability (lib/jobState),
+  // so these handlers only have to do the call, say what happened, and refresh.
+  // Every one reports the server's own message on refusal rather than failing
+  // silently, and a dropped connection surfaces the same way instead of leaving
+  // an unhandled rejection.
+  const runJobAction = async (
+    call: () => Promise<{ ok: true } | { ok: false; error: string; message?: string }>,
+    success: { title: string; description: string },
+    failedTitle: string,
+  ) => {
+    try {
+      const res = await call();
+      if (res.ok) {
+        toast.success(success.title, { description: success.description });
+        refresh();
+        return;
+      }
+      const failed = res as { ok: false; error: string; message?: string };
+      toast.error(failedTitle, { description: failed.message ?? failed.error });
+    } catch (err) {
+      toast.error(failedTitle, { description: err instanceof Error ? err.message : String(err) });
+    }
+  };
+
+  const stopJob = async () => {
+    // Stopping is the one action worth a confirm: it interrupts running agents.
+    // It is also reversible, and saying so is what stops the operator hesitating
+    // over a button that only pauses the work.
+    const confirmed = window.confirm(`Stop job "${job.title}"?\n\nThe coordinator and its workers are asked to stop, so anything mid-turn may take a moment to wind down.\n\nNothing is deleted: the runs, tasks and workspace stay exactly as they are, and you can resume the job afterwards.`);
+    if (!confirmed) return;
+    await runJobAction(
+      () => api.cancelJob(job.id, "Stopped from the job page by the operator"),
+      {
+        title: "Stopping the job",
+        description: "The workers stop as they reach a safe point. You can resume it whenever you like.",
+      },
+      "Couldn't stop the job",
+    );
+  };
+
+  const resumeJob = async () => {
+    await runJobAction(
+      () => api.resumeJob(job.id, "Resumed from the job page by the operator"),
+      {
+        title: "Resuming the job",
+        description: "The coordinator picks the work back up with its runs, tasks and workspace intact.",
+      },
+      "Couldn't resume the job",
+    );
+  };
+
+  const closeJob = async () => {
+    await runJobAction(
+      () => api.closeJob(job.id),
+      { title: "Job closed", description: "Marked done. Any run still in flight has been ended." },
+      "Couldn't close the job",
+    );
+  };
+
   const deleteJob = async () => {
     const confirmed = window.confirm(`Delete job "${job.title}"?\n\nThis removes the job and all its tasks, runs, messages, and activity.\n\nThe job's folder is removed only if it is empty; if the workers wrote anything it is kept and its path is reported.`);
     if (!confirmed) return;
@@ -648,6 +709,9 @@ export default function Jobs() {
           job={job}
           agentMap={agentMap}
           workerLastActiveAt={workerLastActiveAt}
+          onStop={stopJob}
+          onResume={resumeJob}
+          onCloseJob={closeJob}
           onDelete={() => void deleteJob()}
         />
       )}

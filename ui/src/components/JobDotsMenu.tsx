@@ -1,18 +1,31 @@
 import { useState } from "react";
-import { Loader2, MoreVertical, Trash2, Archive } from "lucide-react";
+import { CheckCircle2, Loader2, MoreVertical, Play, Square, Trash2, Archive } from "lucide-react";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { JobStateBadge } from "@/components/JobStateBadge";
 import { useProject } from "@/contexts/ProjectContext";
 import { useProjectLinks } from "@/hooks/useProjectLinks";
 import { handleAvatarError } from "@/lib/agentAvatar";
+import { jobActionAvailability } from "@/lib/jobState";
 import type { JobSummary } from "@/gateway/jobsApi";
 import type { AgentEntry } from "@/monitors/agents";
 import { DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME } from "@/monitors/projects";
+
+/** A lifecycle action's callback; awaited so the button's spinner is honest. */
+type JobAction = () => void | Promise<void>;
 
 interface Props {
   job: JobSummary;
   agentMap?: Map<string, AgentEntry>;
   workerLastActiveAt?: string | null;
+  /** Stop the work (cancel). Shown only while the job is live. */
+  onStop?: JobAction;
+  /** Pick a stopped or parked job back up. */
+  onResume?: JobAction;
+  /**
+   * Mark the job done. Named for the job, not the popover: `onClose` below is
+   * the panel's own dismiss callback.
+   */
+  onCloseJob?: JobAction;
   onArchive?: () => void;
   onDelete?: () => void;
 }
@@ -48,14 +61,35 @@ export function JobDetailsPanel({
   job,
   agentMap,
   workerLastActiveAt,
+  onStop,
+  onResume,
+  onCloseJob,
   onArchive,
   onDelete,
   onClose,
 }: JobDetailsPanelProps) {
   const [archiving, setArchiving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  // One busy slot for the three lifecycle actions: they are mutually exclusive
+  // (a job is never both stoppable and resumable), so a single value keeps the
+  // spinner on the button that was clicked and disables the rest.
+  const [running, setRunning] = useState<null | "stop" | "resume" | "close">(null);
   const { enabled: projectsEnabled, projects } = useProject();
   const projectLinks = useProjectLinks("job");
+  // Offer an action only where the job's state allows it -- same rule the whole
+  // app uses, derived in lib/jobState.ts rather than re-guessed here.
+  const { canStop, canResume, canClose } = jobActionAvailability(job);
+
+  const runAction = async (kind: "stop" | "resume" | "close", action?: JobAction) => {
+    if (!action) return;
+    setRunning(kind);
+    try {
+      await action();
+    } finally {
+      setRunning(null);
+      onClose?.();
+    }
+  };
 
   const summary = job.shortDescription?.trim();
   const slug = jobSlugDisplay(job);
@@ -164,8 +198,47 @@ export function JobDetailsPanel({
         <span className="font-mono text-[12px] text-muted-foreground">{job.id}</span>
       </Row>
 
-      {(onArchive || onDelete) && (
-        <div className="flex gap-2 pt-2 mt-1 border-t border-border">
+      {(onStop || onResume || onCloseJob || onArchive || onDelete) && (
+        <div className="flex flex-wrap gap-2 pt-2 mt-1 border-t border-border">
+          {onStop && canStop && (
+            <button
+              type="button"
+              onClick={() => void runAction("stop", onStop)}
+              disabled={running !== null}
+              aria-label="Stop job"
+              title="Ask the workers and coordinator to stop. Nothing is deleted and the job can be resumed."
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-border text-xs font-medium text-foreground hover:bg-accent transition-colors disabled:opacity-50"
+            >
+              {running === "stop" ? <Loader2 className="w-3 h-3 animate-spin" /> : <Square className="w-3 h-3" />}
+              Stop job
+            </button>
+          )}
+          {onResume && canResume && (
+            <button
+              type="button"
+              onClick={() => void runAction("resume", onResume)}
+              disabled={running !== null}
+              aria-label="Resume job"
+              title="Pick the work back up. The runs, tasks and workspace come back as they were."
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-border text-xs font-medium text-foreground hover:bg-accent transition-colors disabled:opacity-50"
+            >
+              {running === "resume" ? <Loader2 className="w-3 h-3 animate-spin" /> : <Play className="w-3 h-3" />}
+              Resume job
+            </button>
+          )}
+          {onCloseJob && canClose && (
+            <button
+              type="button"
+              onClick={() => void runAction("close", onCloseJob)}
+              disabled={running !== null}
+              aria-label="Close job"
+              title="Mark the job done. In-flight runs are ended and the job moves to Completed."
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-border text-xs font-medium text-foreground hover:bg-accent transition-colors disabled:opacity-50"
+            >
+              {running === "close" ? <Loader2 className="w-3 h-3 animate-spin" /> : <CheckCircle2 className="w-3 h-3" />}
+              Close job
+            </button>
+          )}
           {onArchive && job.status !== "archived" && (
             <button
               type="button"
