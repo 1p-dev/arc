@@ -14,6 +14,9 @@ export const LEGACY_ROUTE_MAP: ReadonlyArray<readonly [from: string, to: string]
   // what they hold: Maintenance became Gateway, Site became Branding.
   ["/admin/maintenance", "/admin/gateway"],
   ["/admin/site", "/admin/branding"],
+  // The Backups Import tab is one tab, so its slug went singular. The plural
+  // is in shipped skills and in links agents have already written.
+  ["/admin/backups/imports", "/admin/backups/import"],
   // Settings tabs.
   ["/settings/development-testing", "/admin/development-testing"],
   ["/settings/appearance", "/admin/branding"],

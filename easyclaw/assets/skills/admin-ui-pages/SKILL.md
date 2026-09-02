@@ -32,7 +32,7 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 | `/admin/user` | User | The operator's own name, role and picture, plus the browser-local light/dark theme. Was `/admin/branding/user`, which still redirects here. |
 | `/admin/usage` | Usage | Token and cost usage across providers, agents and sessions, with time-range filtering. Where the spend is going. |
 | `/admin/backups` | Backups | Export and import projects or selected resources, with dependency planning, connection mapping, merge-by-default apply and an audit log. `/admin/backups` is the Project Bundle tab. |
-| `/admin/backups/<tab>` | Backups: one tab | `agents`, `skills`, `flows-jobs`, `workspaces`, `memory-spaces`, `scheduled-tasks`, `contacts`, `imports`, `audit`. |
+| `/admin/backups/<tab>` | Backups: one tab | `agents`, `skills`, `flows-jobs`, `workspaces`, `memory-spaces`, `scheduled-tasks`, `contacts`, `import`, `audit`. |
 
 ## Models
 

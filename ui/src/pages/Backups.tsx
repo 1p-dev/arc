@@ -26,11 +26,13 @@ const BACKUP_TAB_DESCRIPTIONS: Partial<Record<BackupTab, string>> = {
   audit: "What has been exported or imported here, and when.",
 };
 
-/** camelCase keys would make ugly URLs; the panels keep their keys. */
-const BACKUP_TAB_SLUGS: Partial<Record<BackupTab, string>> = {
+/** camelCase keys would make ugly URLs; the panels keep their keys. The Import
+ *  tab is one tab, so its slug is singular: the plural key is internal. */
+export const BACKUP_TAB_SLUGS: Partial<Record<BackupTab, string>> = {
   flowsJobs: "flows-jobs",
   memorySpaces: "memory-spaces",
   scheduledTasks: "scheduled-tasks",
+  imports: "import",
 };
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";

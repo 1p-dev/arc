@@ -333,7 +333,7 @@ export default function ImportsPanel() {
         )}
         {status?.status === "staged" && !diff && (
           <div className="mt-3">
-            <Button onClick={runPreview}>Preview Diff</Button>
+            <Button onClick={runPreview}>Preview changes</Button>
           </div>
         )}
         {(importId || slots.length > 0) && (
