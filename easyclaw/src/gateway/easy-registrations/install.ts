@@ -631,16 +631,26 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
     // DB grants served by sandbox_search_get_file -- the bind-mount transport
     // is retired, see src/sandbox-workspaces.ts.)
     // IIFE because register() is sync; we fire and forget.
+    //
+    // It is scheduled, not raced (#669). The sweep shells out once per
+    // sandboxed agent and awaits each call on this event loop, so run inside
+    // the boot window it both competed with boot and had its own wall time
+    // inflated by it -- which is why the span grew build over build at a
+    // constant agent count. `scheduleSandboxUsersReconcileAfterBoot` waits for
+    // ready and then for a quiet loop, both capped, before it starts.
+    //
+    // No `bootTime` wrapper any more: it prints `[boot] start` at CALL time and
+    // is a pass-through once boot winds down, so wrapping deferred work would
+    // announce a span that had not begun and then never record it. The sweep
+    // logs its own elapsed time and how long it waited.
     (async () => {
       try {
-        const { reconcileSandboxUsersOnStartup } =
+        const { scheduleSandboxUsersReconcileAfterBoot } =
           await import("../../agents/sandbox/users-reconcile.js");
-        await bootTime("sandbox:reconcile-users", () =>
-          reconcileSandboxUsersOnStartup({
-            info: (m) => api.logger.info(m),
-            warn: (m) => api.logger.warn(m),
-          }),
-        );
+        await scheduleSandboxUsersReconcileAfterBoot({
+          info: (m) => api.logger.info(m),
+          warn: (m) => api.logger.warn(m),
+        });
       } catch (err) {
         api.logger.warn(`[sandbox-users] reconcile failed: ${String(err)}`);
       }

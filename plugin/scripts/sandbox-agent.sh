@@ -244,6 +244,102 @@ resolve_key_dir() {
   echo "$(resolve_gateway_home "${1:-}")/.openclaw/sandbox-keys"
 }
 
+# The sshd drop-in this script installs for one agent, on stdout. A function
+# rather than an inline heredoc so the WRITE and the fast-path COMPARISON below
+# cannot drift apart: a policy changed in one place and not the other would
+# either skip an agent that needs the new policy or rewrite every agent forever.
+# runtime-principal.sh's ensure_sshd_policy already works this way.
+sandbox_sshd_policy() {
+  local user="$1"
+  cat <<EOF
+Match User $user
+    AuthorizedKeysFile $AUTH_KEYS_DIR/%u
+    X11Forwarding no
+    AllowTcpForwarding no
+    AllowAgentForwarding no
+    PermitTunnel no
+    PermitUserRC no
+    PasswordAuthentication no
+    KbdInteractiveAuthentication no
+EOF
+}
+
+# A directory that exists with exactly this owner:group:mode. Anything else --
+# absent, wrong owner, wrong mode, or a stat this process may not make -- is a
+# "no", so an unprivileged caller falls through to the full path rather than
+# skipping on an answer it could not obtain.
+_dir_is() {
+  local format="$1" dir="$2" want="$3" observed
+  observed=$(stat -c "$format" -- "$dir" 2>/dev/null) || return 1
+  [ "$observed" = "$want" ] || return 1
+}
+
+# Is this agent ALREADY provisioned, exactly as `agent create` would leave it?
+#
+# The boot sweep re-runs `agent create` for every sandboxed agent on every boot,
+# because the k8s container overlay is wiped on every pod roll: the oc-<id> user,
+# its home, its /etc/ssh/authorized_keys entry and its sshd drop-in all vanish
+# while the PVC keeps the agent's config and its identity key. Without the sweep
+# the agent's SSH jail is dead until someone notices (#669, hardening audit HIGH
+# #1). The re-run stays; what goes is paying for it when nothing has changed.
+#
+# Every artefact checked here EXCEPT the key pair is overlay-side, and that is
+# the whole safety argument. The key pair survives a roll, so a check that read
+# only PVC state would call a freshly-rolled pod "provisioned" and leave a dead
+# jail behind every roll. It is included only as a necessary condition -- one
+# more way to answer "no" -- never as evidence of anything.
+#
+# Content, not just presence: authorized_keys must BE the current public key and
+# the drop-in must BE the policy this build writes, so a rotated key or a policy
+# changed in a new image re-provisions instead of being skipped over.
+#
+# Every artefact create writes is checked, including the two directories whose
+# MODE it repairs on every run (the gateway key dir and /etc/ssh/authorized_keys)
+# -- otherwise a jail that is intact but a key dir that is world-readable would
+# be skipped over for ever.
+#
+# Any doubt answers 1 and the full idempotent path runs. `repair` reaches
+# `agent create` only for the four findings cmd_check raises -- drop-in,
+# authorized_keys, home and workspace missing -- and each of those is a "no"
+# here, so repair keeps fixing exactly what it always fixed.
+sandbox_agent_provisioned() {
+  local agent_id="$1" user="$2" home_dir="$3" workspace="$4" key_dir="$5" sshd_cfg="$6" \
+    policy="$7" gw_user="$8"
+  local uid gid
+
+  getent passwd "$user" >/dev/null 2>&1 || return 1
+  uid=$(id -u "$user" 2>/dev/null) || return 1
+  gid=$(id -g "$user" 2>/dev/null) || return 1
+
+  _dir_is '%u:%g:%a' "$home_dir" "$uid:$gid:700" || return 1
+  _dir_is '%u:%g:%a' "$workspace" "$uid:$gid:700" || return 1
+
+  _dir_is '%U:%G:%a' "$key_dir" "$gw_user:$gw_user:700" || return 1
+  [ -f "$key_dir/$agent_id" ] || return 1
+  [ -f "$key_dir/$agent_id.pub" ] || return 1
+
+  _dir_is '%U:%G:%a' "$AUTH_KEYS_DIR" "root:root:755" || return 1
+  [ -f "$AUTH_KEYS_DIR/$user" ] || return 1
+  cmp -s "$key_dir/$agent_id.pub" "$AUTH_KEYS_DIR/$user" || return 1
+
+  [ -f "$sshd_cfg" ] || return 1
+  printf '%s\n' "$policy" | cmp -s - "$sshd_cfg" || return 1
+}
+
+# The answer `agent create` gives its caller, from both its paths. Shared so the
+# fast path cannot report a different shape from the full one.
+_emit_created_agent() {
+  local agent_id="$1" make_admin="$2"
+  local info; info=$(_emit_agent_info "$agent_id")
+  python3 -c '
+import json, sys
+info = json.loads(sys.argv[1])
+info["admin"] = sys.argv[2] == "1"
+info["configStatus"] = sys.argv[3]
+print(json.dumps(info, indent=2))
+' "$info" "$make_admin" "owned-by-easyclaw"
+}
+
 cmd_agent_create() {
   local agent_id="$1"; shift
   validate_id "$agent_id"
@@ -283,8 +379,24 @@ cmd_agent_create() {
   # to root, locking the gateway out of every identity key it has.
   local gw_home; gw_home=$(resolve_gateway_home "$config_path")
   local gw_user; gw_user=$(stat -c %U "$gw_home")
+  local policy; policy=$(sandbox_sshd_policy "$user")
 
-  # All steps below are idempotent; no early-return. This guarantees
+  # Fast path: nothing to do. The boot sweep calls this once per sandboxed agent
+  # on every boot and, without this, paid five `sudo install`s, a drop-in
+  # rewrite, a full `sshd -t` config parse and an sshd reload per agent even
+  # when every artefact was already correct (#669: ~4.5s per call on a live
+  # tenant, serial, inside the boot window). `--admin` is deliberately excluded:
+  # its sudoers rule is overlay-side too and is not checked above, and the boot
+  # sweep never passes it.
+  if [ "$make_admin" -eq 0 ] \
+    && sandbox_agent_provisioned "$agent_id" "$user" "$home_dir" "$workspace" \
+      "$key_dir" "$sshd_cfg" "$policy" "$gw_user"; then
+    _emit_created_agent "$agent_id" "$make_admin"
+    return 0
+  fi
+
+  # Past the fast path every step below is idempotent, and none of them
+  # early-returns. This guarantees
   # that `repair` can fix any single missing artifact regardless of
   # which other artifacts happen to exist.
 
@@ -320,17 +432,7 @@ cmd_agent_create() {
     "$key_dir/$agent_id.pub" "$AUTH_KEYS_DIR/$user"
 
   # 4. sshd drop-in (lock down forwarding, but keep a normal login shell)
-  sudo tee "$sshd_cfg" >/dev/null <<EOF
-Match User $user
-    AuthorizedKeysFile $AUTH_KEYS_DIR/%u
-    X11Forwarding no
-    AllowTcpForwarding no
-    AllowAgentForwarding no
-    PermitTunnel no
-    PermitUserRC no
-    PasswordAuthentication no
-    KbdInteractiveAuthentication no
-EOF
+  printf '%s\n' "$policy" | sudo tee "$sshd_cfg" >/dev/null
   if ! sudo sshd -t 2>/dev/null; then
     sudo rm -f "$sshd_cfg"
     die "sshd config validation failed; rolled back"
@@ -345,14 +447,7 @@ EOF
   # Emit the full picture. Registration is deliberately absent: the plugin or
   # gateway commits it under the shared config transaction before/after this OS
   # provisioning step as appropriate for the caller's rollback protocol.
-  local info; info=$(_emit_agent_info "$agent_id")
-  python3 -c '
-import json, sys
-info = json.loads(sys.argv[1])
-info["admin"] = sys.argv[2] == "1"
-info["configStatus"] = sys.argv[3]
-print(json.dumps(info, indent=2))
-' "$info" "$make_admin" "owned-by-easyclaw"
+  _emit_created_agent "$agent_id" "$make_admin"
 }
 
 cmd_agent_delete() {
