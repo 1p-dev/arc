@@ -1,5 +1,5 @@
 import type { WebhookRequestBody } from "@line/bot-sdk";
-import type { OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
 import { loadConfig } from "easy/plugin-sdk/config-runtime";
 import { DEFAULT_GROUP_HISTORY_LIMIT, type HistoryEntry } from "easy/plugin-sdk/reply-history";
 import { createNonExitingRuntime, logVerbose, type RuntimeEnv } from "easy/plugin-sdk/runtime-env";
@@ -15,7 +15,7 @@ export interface LineBotOptions {
   channelSecret: string;
   accountId?: string;
   runtime?: RuntimeEnv;
-  config?: OpenClawConfig;
+  config?: EasyConfig;
   mediaMaxMb?: number;
   onMessage?: (ctx: LineInboundContext) => Promise<void>;
 }

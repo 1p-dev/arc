@@ -7,7 +7,7 @@ import type {
 import type { Client } from "@buape/carbon";
 import { ChannelType } from "discord-api-types/v10";
 import type { GatewayPresenceUpdate } from "discord-api-types/v10";
-import type { OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
 import type { DiscordAccountConfig } from "easy/plugin-sdk/config-runtime";
 import { buildPluginBindingApprovalCustomId } from "easy/plugin-sdk/conversation-runtime";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -156,14 +156,14 @@ vi.mock("easy/plugin-sdk/plugin-runtime", async (importOriginal) => {
 
 describe("discord component interactions", () => {
   let editDiscordComponentMessageMock: ReturnType<typeof vi.spyOn>;
-  const createCfg = (): OpenClawConfig =>
+  const createCfg = (): EasyConfig =>
     ({
       channels: {
         discord: {
           replyToMode: "first",
         },
       },
-    }) as OpenClawConfig;
+    }) as EasyConfig;
 
   const createDiscordConfig = (overrides?: Partial<DiscordAccountConfig>): DiscordAccountConfig =>
     ({
@@ -491,7 +491,7 @@ describe("discord component interactions", () => {
         cfg: {
           commands: { useAccessGroups: true },
           channels: { discord: { replyToMode: "first" } },
-        } as OpenClawConfig,
+        } as EasyConfig,
         allowFrom: ["owner-1"],
       }),
     );
@@ -523,7 +523,7 @@ describe("discord component interactions", () => {
         cfg: {
           commands: { useAccessGroups: true },
           channels: { discord: { replyToMode: "first" } },
-        } as OpenClawConfig,
+        } as EasyConfig,
         allowFrom: ["123456789"],
       }),
     );
@@ -567,7 +567,7 @@ describe("discord component interactions", () => {
         cfg: {
           commands: { useAccessGroups: true },
           channels: { discord: { replyToMode: "first" } },
-        } as OpenClawConfig,
+        } as EasyConfig,
         allowFrom: ["owner-1"],
       }),
     );
@@ -609,7 +609,7 @@ describe("discord component interactions", () => {
         cfg: {
           commands: { useAccessGroups: true },
           channels: { discord: { replyToMode: "first" } },
-        } as OpenClawConfig,
+        } as EasyConfig,
         allowFrom: ["123456789"],
       }),
     );

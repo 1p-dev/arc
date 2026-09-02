@@ -1,4 +1,4 @@
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { getSessionProjectId, projectMembershipSet } from "../projects/store.js";
 import { normalizeAgentId } from "../routing/session-key.js";
 import { listAgentIds } from "./agent-scope.js";
@@ -17,7 +17,7 @@ export type AgentProjectScopeDependencies = {
  */
 export function resolveAgentProjectScope(
   params: {
-    cfg: OpenClawConfig;
+    cfg: EasyConfig;
     requesterSessionKey: string;
     requesterAgentId: string;
   },

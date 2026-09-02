@@ -8,7 +8,7 @@
  * message become -- moved to `easyclaw/src/flowdown/ingress/trigger-matching.ts`
  * on 2026-08-30 and is reached through the seam.
  */
-import type { OpenClawPluginApi } from "../../plugins/types.js";
+import type { EasyPluginApi } from "../../plugins/types.js";
 import { assertFlowTriggerActivationReady, buildChannelMessageTriggerInput, channelEventMatches, normaliseMessageReceivedEvent } from "../../flowdown/ingress/trigger-matching.js";
 import { checkFlowExecutionProjectBinding } from "../../flowdown/builds/execution-project.js";
 import { computeFlowSourceHash, getLatestSuccessfulFlowBuild } from "../../flowdown/builds/registry.js";
@@ -31,7 +31,7 @@ type GatewayHandler = (args: {
   respond: (ok: boolean, payload?: unknown) => void;
 }) => Promise<void> | void;
 
-export function registerFlowTriggerGateway(api: OpenClawPluginApi): void {
+export function registerFlowTriggerGateway(api: EasyPluginApi): void {
   registerFlowChannelMessageHook(api);
 
   api.registerGatewayMethod(
@@ -208,7 +208,7 @@ function publishChannelMessageToV4(message: Record<string, unknown>) {
   });
 }
 
-function registerFlowChannelMessageHook(api: OpenClawPluginApi): void {
+function registerFlowChannelMessageHook(api: EasyPluginApi): void {
   api.on(
     "message_received",
     async (event: unknown, context: unknown) => {
@@ -253,7 +253,7 @@ function registerFlowChannelMessageHook(api: OpenClawPluginApi): void {
 }
 
 async function dispatchChannelEvent(
-  api: OpenClawPluginApi,
+  api: EasyPluginApi,
   message: Record<string, unknown>,
   reason: string,
 ): Promise<{ report: Record<string, unknown> }> {

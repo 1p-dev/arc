@@ -14,7 +14,7 @@ import {
 } from "easy/plugin-sdk/channel-inbound";
 import { resolveControlCommandGate } from "easy/plugin-sdk/command-auth";
 import { hasControlCommand } from "easy/plugin-sdk/command-auth";
-import type { OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
 import type {
   TelegramDirectConfig,
   TelegramGroupConfig,
@@ -58,7 +58,7 @@ export type TelegramInboundBodyResult = {
 };
 
 async function resolveStickerVisionSupport(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   agentId?: string;
 }): Promise<boolean> {
   try {
@@ -78,7 +78,7 @@ async function resolveStickerVisionSupport(params: {
 }
 
 export async function resolveTelegramInboundBody(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   primaryCtx: TelegramContext;
   msg: TelegramContext["message"];
   allMedia: TelegramMediaRef[];

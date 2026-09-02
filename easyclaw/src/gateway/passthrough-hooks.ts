@@ -11,7 +11,7 @@
  * deletes the call.
  */
 import { notifySiteAssist } from "../channels/operator/registry.js";
-import type { OpenClawPluginApi } from "../plugins/types.js";
+import type { EasyPluginApi } from "../plugins/types.js";
 
 const PASSTHROUGH_AGENT_ID = "passthrough";
 const PASSTHROUGH_TEST_PREFIX = `agent:${PASSTHROUGH_AGENT_ID}:test:`;
@@ -34,7 +34,7 @@ const PASSTHROUGH_MODEL_ALERT_PROMPT =
  * (72h retention, hourly sweep). The old `agent_end` hook approach was
  * unreliable and left thousands of orphan transcripts.
  */
-export function installPassthroughHook(api: OpenClawPluginApi): void {
+export function installPassthroughHook(api: EasyPluginApi): void {
   // The UI identifies pending provider tests via the session key convention:
   //   agent:passthrough:test:<provider>/<model>
   api.on("before_model_resolve", (_event: any, ctx: any) => {

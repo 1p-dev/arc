@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { createEmptyPluginRegistry } from "../plugins/registry-empty.js";
 import { resetPluginRuntimeStateForTest, setActivePluginRegistry } from "../plugins/runtime.js";
 import type { SpeechProviderPlugin } from "../plugins/types.js";
@@ -74,7 +74,7 @@ describe("speech provider registry", () => {
       ],
     });
 
-    const cfg = {} as OpenClawConfig;
+    const cfg = {} as EasyConfig;
 
     expect(listSpeechProviders(cfg).map((provider) => provider.id)).toEqual([
       "openai",

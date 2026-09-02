@@ -22,7 +22,7 @@ import { buildAccountScopedDmSecurityPolicy } from "../channels/plugins/helpers.
 import { normalizeWhatsAppAllowFromEntries } from "../channels/plugins/normalize/whatsapp.js";
 import { getChannelPlugin } from "../channels/plugins/registry.js";
 import type { ChannelConfigAdapter } from "../channels/plugins/types.adapters.js";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "../routing/session-key.js";
 import { normalizeStringEntries } from "../shared/string-normalization.js";
 
@@ -58,7 +58,7 @@ export function resolveOptionalConfigString(
 }
 
 /** Adapt `{ cfg, accountId }` accessors to callback sites that pass positional args. */
-export function adaptScopedAccountAccessor<Result, Config extends OpenClawConfig = OpenClawConfig>(
+export function adaptScopedAccountAccessor<Result, Config extends EasyConfig = EasyConfig>(
   accessor: (params: { cfg: Config; accountId?: string | null }) => Result,
 ): (cfg: Config, accountId?: string | null) => Result {
   return (cfg, accountId) => accessor({ cfg, accountId });
@@ -67,7 +67,7 @@ export function adaptScopedAccountAccessor<Result, Config extends OpenClawConfig
 /** Build the shared allowlist/default target adapter surface for account-scoped channel configs. */
 export function createScopedAccountConfigAccessors<
   ResolvedAccount,
-  Config extends OpenClawConfig = OpenClawConfig,
+  Config extends EasyConfig = EasyConfig,
 >(params: {
   resolveAccount: (params: { cfg: Config; accountId?: string | null }) => ResolvedAccount;
   resolveAllowFrom: (account: ResolvedAccount) => Array<string | number> | null | undefined;
@@ -78,7 +78,7 @@ export function createScopedAccountConfigAccessors<
   "resolveAllowFrom" | "formatAllowFrom" | "resolveDefaultTo"
 > {
   const base = {
-    resolveAllowFrom: ({ cfg, accountId }: { cfg: OpenClawConfig; accountId?: string | null }) =>
+    resolveAllowFrom: ({ cfg, accountId }: { cfg: EasyConfig; accountId?: string | null }) =>
       mapAllowFromEntries(
         params.resolveAllowFrom(params.resolveAccount({ cfg: cfg as Config, accountId })),
       ),
@@ -102,7 +102,7 @@ export function createScopedAccountConfigAccessors<
 /** Build the common CRUD/config helpers for channels that store multiple named accounts. */
 export function createScopedChannelConfigBase<
   ResolvedAccount,
-  Config extends OpenClawConfig = OpenClawConfig,
+  Config extends EasyConfig = EasyConfig,
 >(params: {
   sectionKey: string;
   listAccountIds: (cfg: Config) => string[];
@@ -149,7 +149,7 @@ export function createScopedChannelConfigBase<
 export function createScopedChannelConfigAdapter<
   ResolvedAccount,
   AccessorAccount = ResolvedAccount,
-  Config extends OpenClawConfig = OpenClawConfig,
+  Config extends EasyConfig = EasyConfig,
 >(params: {
   sectionKey: string;
   listAccountIds: (cfg: Config) => string[];
@@ -198,7 +198,7 @@ export function createScopedChannelConfigAdapter<
   };
 }
 
-function setTopLevelChannelEnabledInConfigSection<Config extends OpenClawConfig>(params: {
+function setTopLevelChannelEnabledInConfigSection<Config extends EasyConfig>(params: {
   cfg: Config;
   sectionKey: string;
   enabled: boolean;
@@ -216,7 +216,7 @@ function setTopLevelChannelEnabledInConfigSection<Config extends OpenClawConfig>
   } as Config;
 }
 
-function removeTopLevelChannelConfigSection<Config extends OpenClawConfig>(params: {
+function removeTopLevelChannelConfigSection<Config extends EasyConfig>(params: {
   cfg: Config;
   sectionKey: string;
 }): Config {
@@ -231,7 +231,7 @@ function removeTopLevelChannelConfigSection<Config extends OpenClawConfig>(param
   return nextCfg;
 }
 
-function clearTopLevelChannelConfigFields<Config extends OpenClawConfig>(params: {
+function clearTopLevelChannelConfigFields<Config extends EasyConfig>(params: {
   cfg: Config;
   sectionKey: string;
   clearBaseFields: string[];
@@ -256,7 +256,7 @@ function clearTopLevelChannelConfigFields<Config extends OpenClawConfig>(params:
 /** Build CRUD/config helpers for top-level single-account channels. */
 export function createTopLevelChannelConfigBase<
   ResolvedAccount,
-  Config extends OpenClawConfig = OpenClawConfig,
+  Config extends EasyConfig = EasyConfig,
 >(params: {
   sectionKey: string;
   resolveAccount: (cfg: Config) => ResolvedAccount;
@@ -305,7 +305,7 @@ export function createTopLevelChannelConfigBase<
 export function createTopLevelChannelConfigAdapter<
   ResolvedAccount,
   AccessorAccount = ResolvedAccount,
-  Config extends OpenClawConfig = OpenClawConfig,
+  Config extends EasyConfig = EasyConfig,
 >(params: {
   sectionKey: string;
   resolveAccount: (cfg: Config) => ResolvedAccount;
@@ -357,7 +357,7 @@ export function createTopLevelChannelConfigAdapter<
 /** Build CRUD/config helpers for channels where the default account lives at channel root and named accounts live under `accounts`. */
 export function createHybridChannelConfigBase<
   ResolvedAccount,
-  Config extends OpenClawConfig = OpenClawConfig,
+  Config extends EasyConfig = EasyConfig,
 >(params: {
   sectionKey: string;
   listAccountIds: (cfg: Config) => string[];
@@ -427,7 +427,7 @@ export function createHybridChannelConfigBase<
 export function createHybridChannelConfigAdapter<
   ResolvedAccount,
   AccessorAccount = ResolvedAccount,
-  Config extends OpenClawConfig = OpenClawConfig,
+  Config extends EasyConfig = EasyConfig,
 >(params: {
   sectionKey: string;
   listAccountIds: (cfg: Config) => string[];
@@ -496,7 +496,7 @@ export function createScopedDmSecurityResolver<
     accountId,
     account,
   }: {
-    cfg: OpenClawConfig;
+    cfg: EasyConfig;
     accountId?: string | null;
     account: ResolvedAccount;
   }) =>
@@ -527,7 +527,7 @@ export {
 
 /** Read the effective WhatsApp allowlist through the active plugin contract. */
 export function resolveWhatsAppConfigAllowFrom(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   accountId?: string | null;
 }): string[] {
   const account = getChannelPlugin("whatsapp")?.config.resolveAccount(params.cfg, params.accountId);
@@ -543,7 +543,7 @@ export function formatWhatsAppConfigAllowFromEntries(allowFrom: Array<string | n
 
 /** Resolve the effective WhatsApp default recipient after account and root config fallback. */
 export function resolveWhatsAppConfigDefaultTo(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   accountId?: string | null;
 }): string | undefined {
   const root = params.cfg.channels?.whatsapp;
@@ -554,7 +554,7 @@ export function resolveWhatsAppConfigDefaultTo(params: {
 
 /** Read iMessage allowlist entries from the active plugin's resolved account view. */
 export function resolveIMessageConfigAllowFrom(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   accountId?: string | null;
 }): string[] {
   const account = getChannelPlugin("imessage")?.config.resolveAccount(params.cfg, params.accountId);
@@ -566,7 +566,7 @@ export function resolveIMessageConfigAllowFrom(params: {
 
 /** Resolve the effective iMessage default recipient from the plugin-resolved account config. */
 export function resolveIMessageConfigDefaultTo(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   accountId?: string | null;
 }): string | undefined {
   const account = getChannelPlugin("imessage")?.config.resolveAccount(params.cfg, params.accountId);

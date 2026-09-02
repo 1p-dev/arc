@@ -6,7 +6,7 @@ import {
   type ThinkLevel,
   type VerboseLevel,
 } from "../../auto-reply/thinking.js";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import {
   CURRENT_EASY_SESSION_VERSION,
   evaluateSessionFreshness,
@@ -45,7 +45,7 @@ type SessionKeyResolution = {
 };
 
 export function resolveSessionKeyForRequest(opts: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   to?: string;
   sessionId?: string;
   sessionKey?: string;
@@ -130,7 +130,7 @@ export function resolveSessionKeyForRequest(opts: {
 }
 
 export function resolveSession(opts: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   to?: string;
   sessionId?: string;
   sessionKey?: string;

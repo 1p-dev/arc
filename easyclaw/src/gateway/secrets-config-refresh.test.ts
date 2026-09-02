@@ -1,20 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { createGatewaySecretsConfigRefreshCoordinator } from "./secrets-config-refresh.js";
 
 describe("createGatewaySecretsConfigRefreshCoordinator", () => {
   it("flushes an early channel write before later writes use the attached reloader", async () => {
-    const channelStartupSourceConfig: OpenClawConfig = {
+    const channelStartupSourceConfig: EasyConfig = {
       gateway: { reload: { debounceMs: 0 } },
       channels: {},
       models: { mode: "merge" },
     };
-    const earlySourceConfig: OpenClawConfig = {
+    const earlySourceConfig: EasyConfig = {
       gateway: { reload: { debounceMs: 0 } },
       channels: { slack: { enabled: true } },
       models: { mode: "replace" },
     };
-    const laterSourceConfig: OpenClawConfig = {
+    const laterSourceConfig: EasyConfig = {
       ...earlySourceConfig,
       channels: { slack: { enabled: false } },
     };
@@ -74,7 +74,7 @@ describe("createGatewaySecretsConfigRefreshCoordinator", () => {
   });
 
   it("keeps generic secret activation for writes the channel reloader declines", async () => {
-    const sourceConfig: OpenClawConfig = { models: { mode: "replace" } };
+    const sourceConfig: EasyConfig = { models: { mode: "replace" } };
     const activateSourceConfig = vi.fn().mockResolvedValue(undefined);
     const applyChannelSourceConfig = vi.fn().mockResolvedValue(false);
     const coordinator = createGatewaySecretsConfigRefreshCoordinator({

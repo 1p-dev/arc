@@ -11,7 +11,7 @@ import {
   getGatewayPluginToolRegistry,
 } from "./runtime.js";
 import { setPluginToolMeta } from "./tool-provenance.js";
-import type { OpenClawPluginToolContext } from "./types.js";
+import type { EasyPluginToolContext } from "./types.js";
 
 export { getPluginToolMeta } from "./tool-provenance.js";
 
@@ -41,7 +41,7 @@ function isOptionalToolAllowed(params: {
 }
 
 export function resolvePluginTools(params: {
-  context: OpenClawPluginToolContext;
+  context: EasyPluginToolContext;
   existingToolNames?: Set<string>;
   toolAllowlist?: string[];
   suppressNameConflicts?: boolean;

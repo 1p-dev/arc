@@ -13,7 +13,7 @@ import { ENGRAM_AGENT_ID } from "../agents/policy/system-agents.js";
 import { EASY_STATE_DIR_ENV } from "../canon/env-names.js";
 import { resolveEasyConfigPath } from "../canon/paths.js";
 import { composeAgentsIntoConfig } from "../config/mutate.js";
-import type { OpenClawConfig } from "../config/types.openclaw.js";
+import type { EasyConfig } from "../config/types.openclaw.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
 const CONFIG_FILENAME = "voice-config.json";
@@ -141,10 +141,10 @@ function resolveConfigPathFor(stateDir?: string): string {
  * the answer is the authority's default rather than a local invention.
  */
 function resolveWorkspace(agentId: string, stateDir?: string): string {
-  let config: OpenClawConfig = {} as OpenClawConfig;
+  let config: EasyConfig = {} as EasyConfig;
   try {
     config = composeAgentsIntoConfig(
-      JSON.parse(fs.readFileSync(resolveConfigPathFor(stateDir), "utf-8")) as OpenClawConfig,
+      JSON.parse(fs.readFileSync(resolveConfigPathFor(stateDir), "utf-8")) as EasyConfig,
     );
   } catch {
     // No readable config: the authority's own defaults decide.

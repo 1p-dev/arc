@@ -3,7 +3,7 @@ import {
   createStandardChannelSetupStatus,
   DEFAULT_ACCOUNT_ID,
   hasConfiguredSecretInput,
-  type OpenClawConfig,
+  type EasyConfig,
   patchChannelConfigForAccount,
   setChannelDmPolicyWithAllowFrom,
   setSetupChannelEnabled,
@@ -29,9 +29,9 @@ import {
 const channel = "telegram" as const;
 
 function ensureTelegramDefaultGroupMentionGate(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   accountId: string,
-): OpenClawConfig {
+): EasyConfig {
   const resolved = resolveTelegramAccount({ cfg, accountId });
   const wildcardGroup = resolved.config.groups?.["*"];
   if (wildcardGroup?.requireMention !== undefined) {
@@ -53,7 +53,7 @@ function ensureTelegramDefaultGroupMentionGate(
   });
 }
 
-function shouldShowTelegramDmAccessWarning(cfg: OpenClawConfig, accountId: string): boolean {
+function shouldShowTelegramDmAccessWarning(cfg: EasyConfig, accountId: string): boolean {
   const merged = mergeTelegramAccountConfig(cfg, accountId);
   const policy = merged.dmPolicy ?? "pairing";
   const hasAllowFrom =

@@ -1,5 +1,5 @@
 import { isAuthorizedAcpSession } from "../acp/runtime/session-authority.js";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
 import { isEngramAgentId } from "../engram/runtime-policy.js";
 import { isAcpSessionKey, isValidAgentId, parseAgentSessionKey } from "../routing/session-key.js";
@@ -7,7 +7,7 @@ import { isRegisteredAgentId, resolveSessionAgentId } from "./agent-scope.js";
 
 /** Canonical authority check for a session principal at an execution boundary. */
 export function isAuthorizedSessionAgent(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   sessionKey: string;
   entry?: SessionEntry;
 }): boolean {

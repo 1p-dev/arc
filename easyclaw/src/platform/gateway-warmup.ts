@@ -49,7 +49,7 @@ import fsSync from "node:fs";
 import os from "node:os";
 import * as nodePath from "node:path";
 import { bootEmitNow, bootRecord } from "../infra/boot-profiler.js";
-import type { OpenClawPluginApi } from "../plugins/types.js";
+import type { EasyPluginApi } from "../plugins/types.js";
 import { resolveOpenClawDistDir } from "./dist-path.js";
 
 /**
@@ -57,7 +57,7 @@ import { resolveOpenClawDistDir } from "./dist-path.js";
  * lifecycle, and a logger. The plugin api satisfies it; the gateway's own
  * `health.ready` handler passes a host that says so directly.
  */
-export type GatewayWarmupHost = Pick<OpenClawPluginApi, "logger"> & {
+export type GatewayWarmupHost = Pick<EasyPluginApi, "logger"> & {
   runtime: { process?: { isGateway?: boolean } };
 };
 

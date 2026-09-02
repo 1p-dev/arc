@@ -9,7 +9,7 @@ import {
   resolveInternalSessionKey,
   resolveMainSessionAlias,
 } from "../../agents/tools/sessions-helpers.js";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import {
   normalizeStoreSessionKey,
   resolveSessionStoreEntry,
@@ -117,7 +117,7 @@ function resolveAbortTargetKey(ctx: MsgContext): string | undefined {
 }
 
 function normalizeRequesterSessionKey(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   key: string | undefined,
 ): string | undefined {
   const cleaned = key?.trim();
@@ -129,7 +129,7 @@ function normalizeRequesterSessionKey(
 }
 
 function stopActiveSubagentRun(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   run: {
     runId: string;
     childSessionKey: string;
@@ -155,7 +155,7 @@ function stopActiveSubagentRun(params: {
 }
 
 export function stopSubagentsForRequester(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   requesterSessionKey?: string;
 }): { stopped: number } {
   const requesterKey = normalizeRequesterSessionKey(params.cfg, params.requesterSessionKey);
@@ -203,7 +203,7 @@ export function stopSubagentsForRequester(params: {
  * children so health checks and websocket traffic can continue.
  */
 export async function stopSubagentsForRequesterYielding(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   requesterSessionKey?: string;
 }): Promise<{ stopped: number }> {
   const requesterKey = normalizeRequesterSessionKey(params.cfg, params.requesterSessionKey);
@@ -247,7 +247,7 @@ export async function stopSubagentsForRequesterYielding(params: {
 
 export async function tryFastAbortFromMessage(params: {
   ctx: FinalizedMsgContext;
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
 }): Promise<{ handled: boolean; aborted: boolean; stoppedSubagents?: number }> {
   const { ctx, cfg } = params;
   const targetKey = resolveAbortTargetKey(ctx);

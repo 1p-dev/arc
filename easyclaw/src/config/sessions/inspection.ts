@@ -1,7 +1,7 @@
 import path from "node:path";
 import { isValidAgentId, normalizeAgentId } from "../../routing/session-key.js";
 import { resolveStateDir } from "../paths.js";
-import type { OpenClawConfig } from "../types.openclaw.js";
+import type { EasyConfig } from "../types.openclaw.js";
 import { resolveStorePath } from "./paths.js";
 import {
   inspectSessionsDbNamespace,
@@ -133,7 +133,7 @@ function inspectTarget(target: SessionStoreTarget): SessionStoreNamespaceInspect
  * and preserves unavailable/corrupt states instead of reporting false emptiness.
  */
 export function inspectSessionStoreNamespacesSync(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   options: InspectSessionStoreNamespacesOptions = {},
 ): SessionStoreInspectionReport {
   const env = options.env ?? process.env;

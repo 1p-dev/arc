@@ -8,7 +8,7 @@ import {
   normalizeThinkLevel,
   supportsXHighThinking,
 } from "../api.js";
-import type { OpenClawPluginApi } from "../api.js";
+import type { EasyPluginApi } from "../api.js";
 
 const AjvCtor = Ajv as unknown as typeof import("ajv").default;
 
@@ -49,7 +49,7 @@ type PluginCfg = {
 const INVALID_THINKING_LEVELS_HINT =
   "off, minimal, low, medium, high, adaptive, and xhigh where supported";
 
-export function createLlmTaskTool(api: OpenClawPluginApi) {
+export function createLlmTaskTool(api: EasyPluginApi) {
   return {
     name: "llm-task",
     label: "LLM Task",

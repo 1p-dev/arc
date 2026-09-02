@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { OpenClawConfig } from "../../../config/config.js";
+import type { EasyConfig } from "../../../config/config.js";
 import { resolveQueueSettings } from "./settings.js";
 
-const emptyCfg = {} as OpenClawConfig;
+const emptyCfg = {} as EasyConfig;
 
 describe("resolveQueueSettings", () => {
   it("defaults webchat to steer (Claude Code-style mid-turn injection)", () => {
@@ -35,14 +35,14 @@ describe("resolveQueueSettings", () => {
   });
 
   it("global messages.queue.mode overrides the webchat default", () => {
-    const cfg = { messages: { queue: { mode: "collect" } } } as OpenClawConfig;
+    const cfg = { messages: { queue: { mode: "collect" } } } as EasyConfig;
     expect(resolveQueueSettings({ cfg, channel: "webchat" }).mode).toBe("collect");
   });
 
   it("per-channel byChannel overrides the channel default (both directions)", () => {
     const cfg = {
       messages: { queue: { byChannel: { telegram: "collect", slack: "steer" } } },
-    } as OpenClawConfig;
+    } as EasyConfig;
     // telegram DM would default to steer; byChannel forces it back to collect.
     expect(resolveQueueSettings({ cfg, channel: "telegram" }).mode).toBe("collect");
     // a slack group would default to collect; byChannel opts it into steer.
@@ -58,7 +58,7 @@ describe("resolveQueueSettings", () => {
   it("session entry queueMode overrides channel config", () => {
     const cfg = {
       messages: { queue: { byChannel: { telegram: "followup" } } },
-    } as OpenClawConfig;
+    } as EasyConfig;
     const settings = resolveQueueSettings({
       cfg,
       channel: "telegram",
@@ -68,7 +68,7 @@ describe("resolveQueueSettings", () => {
   });
 
   it("inline directive mode wins over everything", () => {
-    const cfg = { messages: { queue: { mode: "collect" } } } as OpenClawConfig;
+    const cfg = { messages: { queue: { mode: "collect" } } } as EasyConfig;
     const settings = resolveQueueSettings({
       cfg,
       channel: "telegram",

@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import { withEnv } from "../../test-utils/env.js";
 import { createFixtureSuite } from "../../test-utils/fixture-suite.js";
 import { writeSkill } from "../skills.e2e-test-helpers.js";
@@ -60,8 +60,8 @@ async function workspaceWithCatalogue(prefix: string): Promise<string> {
   return workspaceDir;
 }
 
-function configWithLimits(limits?: Record<string, number>): OpenClawConfig | undefined {
-  return limits === undefined ? undefined : ({ skills: { limits } } as OpenClawConfig);
+function configWithLimits(limits?: Record<string, number>): EasyConfig | undefined {
+  return limits === undefined ? undefined : ({ skills: { limits } } as EasyConfig);
 }
 
 /**
@@ -72,7 +72,7 @@ function configWithLimits(limits?: Record<string, number>): OpenClawConfig | und
  */
 function servedSkillsPrompt(params: {
   workspaceDir: string;
-  config?: OpenClawConfig;
+  config?: EasyConfig;
   remote?: SkillEligibilityContext["remote"];
 }): { prompt: string; snapshot: ReturnType<typeof buildWorkspaceSkillSnapshot> } {
   const snapshot = withEnv({ HOME: params.workspaceDir, PATH: "" }, () =>

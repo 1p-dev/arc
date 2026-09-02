@@ -11,7 +11,7 @@ import { resolveDefaultModelForAgent } from "../../agents/model-selection.js";
 import { completeSimple } from "../../agents/pi-api-registry.js";
 import { resolveModelAsync } from "../../agents/pi-embedded-runner/model.js";
 import { prepareModelForSimpleCompletion } from "../../agents/simple-completion-transport.js";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import { logVerbose } from "../../globals.js";
 
 export { resolveAutoTopicLabelConfig } from "./auto-topic-label-config.js";
@@ -26,7 +26,7 @@ export type AutoTopicLabelParams = {
   /** System prompt for the LLM. */
   prompt: string;
   /** The full config object. */
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   /** Agent ID for model resolution. */
   agentId?: string;
   /** Routed agent directory for model/auth resolution. */
@@ -44,7 +44,7 @@ function isTextContentBlock(block: { type: string }): block is TextContent {
 export async function generateTopicLabel(params: {
   userMessage: string;
   prompt: string;
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   agentId?: string;
   agentDir?: string;
 }): Promise<string | null> {

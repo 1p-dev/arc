@@ -8,7 +8,7 @@ import type {
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import type { ReasoningLevel, ThinkLevel } from "../auto-reply/thinking.js";
 import type { GetReplyOptions, ReplyPayload } from "../auto-reply/types.js";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import {
   resolveSessionFilePath,
   resolveSessionFilePathOptions,
@@ -126,7 +126,7 @@ function resolveSessionTranscriptPath(params: {
 }
 
 async function resolveRuntimeModel(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   provider: string;
   model: string;
   agentDir: string;
@@ -171,7 +171,7 @@ async function resolveRuntimeModel(params: {
 }
 
 type RunBtwSideQuestionParams = {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   agentDir: string;
   provider: string;
   model: string;

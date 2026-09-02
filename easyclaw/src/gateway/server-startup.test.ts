@@ -3,7 +3,7 @@ import {
   resetModelFallbackFixture,
   seedRoutingDefaultChain,
 } from "../agents/test-helpers/model-fallback-config-fixture.js";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 
 const ensureOpenClawModelsJsonMock = vi.fn<
   (config: unknown, agentDir: unknown) => Promise<{ agentDir: string; wrote: boolean }>
@@ -66,7 +66,7 @@ describe("gateway startup primary model warmup", () => {
           },
         },
       },
-    } as OpenClawConfig;
+    } as EasyConfig;
     // Warmup keys off the router, not agents.defaults.model: without an
     // explicitly configured chain in the routing store the route reads as
     // "platform" and warmup is skipped by design.
@@ -93,7 +93,7 @@ describe("gateway startup primary model warmup", () => {
     const { __testing } = await import("./server-startup.js");
 
     await __testing.prewarmConfiguredPrimaryModel({
-      cfg: {} as OpenClawConfig,
+      cfg: {} as EasyConfig,
       log: { warn: vi.fn() },
     });
 

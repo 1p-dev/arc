@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
-import type { OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
 import { isDiagnosticsEnabled } from "easy/plugin-sdk/infra-runtime";
 import { formatErrorMessage } from "easy/plugin-sdk/infra-runtime";
 import { readJsonBodyWithLimit } from "easy/plugin-sdk/infra-runtime";
@@ -106,7 +106,7 @@ function hasValidTelegramWebhookSecret(
 export async function startTelegramWebhook(opts: {
   token: string;
   accountId?: string;
-  config?: OpenClawConfig;
+  config?: EasyConfig;
   path?: string;
   port?: number;
   host?: string;

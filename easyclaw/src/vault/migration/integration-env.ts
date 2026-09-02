@@ -1,4 +1,4 @@
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import { normalizeOptionalAccountId } from "../../routing/account-id.js";
 import type { VaultMigrationCandidate, VaultMigrationUnknownCandidate } from "./types.js";
 
@@ -214,14 +214,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
-function hasConfiguredChannel(config: OpenClawConfig | undefined, channelId: string): boolean {
+function hasConfiguredChannel(config: EasyConfig | undefined, channelId: string): boolean {
   const channels = config?.channels as Record<string, unknown> | undefined;
   const channel = channels?.[channelId];
   return isRecord(channel) && channel.enabled !== false;
 }
 
 function configuredPlugin(
-  config: OpenClawConfig | undefined,
+  config: EasyConfig | undefined,
   pluginId: string,
 ): Record<string, unknown> | undefined {
   const plugins = config?.plugins as Record<string, unknown> | undefined;
@@ -285,7 +285,7 @@ function matrixScopedBindingForEnvironmentName(
 
 function bindingIsActive(params: {
   binding: IntegrationEnvironmentBinding;
-  config?: OpenClawConfig;
+  config?: EasyConfig;
   env: EnvironmentMap;
 }): boolean {
   return (
@@ -299,7 +299,7 @@ function bindingIsActive(params: {
 
 function sourceValues(input: {
   env?: EnvironmentMap;
-  config?: OpenClawConfig;
+  config?: EasyConfig;
 }): Array<{ sourceType: "process-env" | "config-env"; values: EnvironmentMap }> {
   const configValues = input.config?.env?.vars;
   return [
@@ -432,7 +432,7 @@ export function isKnownIntegrationEnvironmentName(name: string): boolean {
 export function discoverIntegrationEnvironmentCandidates(
   input: {
     env?: EnvironmentMap;
-    config?: OpenClawConfig;
+    config?: EasyConfig;
   } = {},
 ): {
   candidates: VaultMigrationCandidate[];

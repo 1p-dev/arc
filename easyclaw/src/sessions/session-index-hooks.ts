@@ -1,4 +1,4 @@
-import type { OpenClawPluginApi } from "../plugins/types.js";
+import type { EasyPluginApi } from "../plugins/types.js";
 
 import {
   SESSION_USAGE_SCHEMA_VERSION,
@@ -88,7 +88,7 @@ async function selfHealUsageTracking(params: {
  * Every handler is best-effort: a thrown error is logged and swallowed
  * so the hook chain never breaks on a session-index failure.
  */
-export function installSessionIndexHooks(api: OpenClawPluginApi): void {
+export function installSessionIndexHooks(api: EasyPluginApi): void {
   api.on("session_start", async (_event: any, ctx: any) => {
     const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
     const sessionId = typeof _event.sessionId === "string" ? _event.sessionId : "";

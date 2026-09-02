@@ -106,7 +106,7 @@ interface GlobalState {
   __hostSiteMounts?: Map<string, SiteMount>;
   /** In-flight registry read; see loadMounts. */
   __hostSiteMountsInflight?: Promise<Map<string, SiteMount>>;
-  /** OpenClawPluginApi captured at boot so the POST handler can wake agents. */
+  /** EasyPluginApi captured at boot so the POST handler can wake agents. */
   __hostSiteApi?: any;
   /** Tail of the registry write queue; see persistMounts. */
   __hostSiteWriteChain?: Promise<void>;

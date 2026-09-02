@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { CHANNEL_ENV_PREFIXES, RESERVED_CHANNEL_CONFIG_KEYS } from "../canon/channel-ids.js";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { resolveOAuthDir } from "../config/paths.js";
 import { DEFAULT_ACCOUNT_ID } from "../routing/session-key.js";
 
@@ -49,7 +49,7 @@ function hasWhatsAppAuthState(env: NodeJS.ProcessEnv): boolean {
 }
 
 export function listPotentialConfiguredChannelIds(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   env: NodeJS.ProcessEnv = process.env,
 ): string[] {
   const configuredChannelIds = new Set<string>();
@@ -100,7 +100,7 @@ function hasEnvConfiguredChannel(env: NodeJS.ProcessEnv): boolean {
 }
 
 export function hasPotentialConfiguredChannels(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   env: NodeJS.ProcessEnv = process.env,
 ): boolean {
   const channels = isRecord(cfg.channels) ? cfg.channels : null;

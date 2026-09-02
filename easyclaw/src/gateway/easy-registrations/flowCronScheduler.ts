@@ -20,7 +20,7 @@
  */
 
 import { Cron } from "croner";
-import type { OpenClawPluginApi } from "../../plugins/types.js";
+import type { EasyPluginApi } from "../../plugins/types.js";
 import { fireCompiledTrigger } from "../../flowdown/runtime/trigger-fire.js";
 import { flowScheduleFromDeclaration, setFlowTriggerState } from "../../flowdown/store/trigger-registry.js";
 import type { FlowTriggerSubscription } from "../../flowdown/store/trigger-registry.js";
@@ -78,7 +78,7 @@ function findDueSlot(
   }
 }
 
-async function tick(api: OpenClawPluginApi): Promise<void> {
+async function tick(api: EasyPluginApi): Promise<void> {
   if (_running) return;
   _running = true;
   try {
@@ -149,11 +149,11 @@ async function tick(api: OpenClawPluginApi): Promise<void> {
 }
 
 /** One scheduler pass, for tests that need the fire path without the timer. */
-export async function runFlowCronTick(api: OpenClawPluginApi): Promise<void> {
+export async function runFlowCronTick(api: EasyPluginApi): Promise<void> {
   await tick(api);
 }
 
-export function startFlowCronScheduler(api: OpenClawPluginApi): void {
+export function startFlowCronScheduler(api: EasyPluginApi): void {
   if (_timer) return;
   // Run once shortly after startup so a freshly-restarted gateway
   // picks up missed slots without waiting for the first interval.

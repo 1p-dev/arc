@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
 import type { DeliverSessionInputParams } from "../session-input/types.js";
 import { __testing, createAgentChatRuntime } from "./runtime.js";
@@ -34,15 +34,15 @@ afterEach(() => {
   fs.rmSync(tempDir, { recursive: true, force: true });
 });
 
-function config(): OpenClawConfig {
+function config(): EasyConfig {
   return {
     agents: { list: [{ id: "main" }, { id: "researcher" }] },
     tools: { sessions: { visibility: "all" } },
     session: { agentToAgent: { maxPingPongTurns: 7 } },
-  } as OpenClawConfig;
+  } as EasyConfig;
 }
 
-function configWithAllow(allow: string[]): OpenClawConfig {
+function configWithAllow(allow: string[]): EasyConfig {
   return {
     agents: { list: [{ id: "main" }, { id: "researcher" }] },
     tools: {
@@ -50,10 +50,10 @@ function configWithAllow(allow: string[]): OpenClawConfig {
       agentToAgent: { enabled: true, allow },
     },
     session: { agentToAgent: { maxPingPongTurns: 7 } },
-  } as OpenClawConfig;
+  } as EasyConfig;
 }
 
-function configWithSandbox(mode: "all" | "non-main", agentId = "researcher"): OpenClawConfig {
+function configWithSandbox(mode: "all" | "non-main", agentId = "researcher"): EasyConfig {
   return {
     ...config(),
     agents: {
@@ -62,7 +62,7 @@ function configWithSandbox(mode: "all" | "non-main", agentId = "researcher"): Op
         { id: agentId, sandbox: { mode } },
       ],
     },
-  } as OpenClawConfig;
+  } as EasyConfig;
 }
 
 function openPair() {

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { MODEL_CONTEXT_TOKEN_CACHE } from "../../agents/context-cache.js";
 import { _routerInternals } from "../../agents/routing/router.js";
 import type { ModelAliasIndex } from "../../agents/model-selection.js";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { parseInlineDirectives } from "./directive-handling.js";
 import { persistInlineDirectives } from "./directive-handling.persist.js";
@@ -60,7 +60,7 @@ async function persistedContextTokens(params: {
   const cfg = {
     commands: { text: true },
     agents: { defaults },
-  } as unknown as OpenClawConfig;
+  } as unknown as EasyConfig;
   const sessionEntry = {} as SessionEntry;
   const result = await persistInlineDirectives({
     directives: parseInlineDirectives("hello"),

@@ -1,4 +1,4 @@
-import { loadConfig, type OpenClawConfig } from "../../config/config.js";
+import { loadConfig, type EasyConfig } from "../../config/config.js";
 import type { ModelDefinitionConfig } from "../../config/types.models.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveOpenClawAgentDir } from "../agent-paths.js";
@@ -81,7 +81,7 @@ const realDiscover: DiscoverFns = {
  *  Fail-open to {} (keyless discovery) on any error. */
 export async function resolveStoredProviderApiKey(params: {
   provider: string;
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   store: AuthProfileStore;
   agentDir: string;
 }): Promise<string | undefined> {

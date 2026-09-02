@@ -2,7 +2,7 @@ import type { EnqueueCommandOptions } from "../../../process/command-queue.js";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import type { ReasoningLevel, ThinkLevel, VerboseLevel } from "../../../auto-reply/thinking.js";
 import type { ReplyPayload } from "../../../auto-reply/types.js";
-import type { OpenClawConfig } from "../../../config/config.js";
+import type { EasyConfig } from "../../../config/config.js";
 import type { enqueueCommand } from "../../../process/command-queue.js";
 import type { InputProvenance } from "../../../sessions/input-provenance.js";
 import type { InputSystemEntry } from "../../../sessions/system-entry.js";
@@ -109,7 +109,7 @@ export type RunEmbeddedPiAgentParams = {
   sessionFile: string;
   workspaceDir: string;
   agentDir?: string;
-  config?: OpenClawConfig;
+  config?: EasyConfig;
   skillsSnapshot?: SkillSnapshot;
   prompt: string;
   /** Typed internal turn input; `prompt` remains a non-visible run description. */

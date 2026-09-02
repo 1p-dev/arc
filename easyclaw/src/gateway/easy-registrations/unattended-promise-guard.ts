@@ -1,4 +1,4 @@
-import type { OpenClawPluginApi } from "../../plugins/types.js";
+import type { EasyPluginApi } from "../../plugins/types.js";
 
 type MessageContentPart = {
   type?: string;
@@ -140,7 +140,7 @@ export function resetUnattendedPromiseGuardForTests(): void {
   evidence().clear();
 }
 
-export function installUnattendedPromiseGuard(api: OpenClawPluginApi): void {
+export function installUnattendedPromiseGuard(api: EasyPluginApi): void {
   api.on("after_tool_call", (event: any, ctx: any) => {
     const sessionKey = typeof ctx?.sessionKey === "string" ? ctx.sessionKey : "";
     if (!sessionKey || !isAcceptedBackgroundTurn(event ?? {})) return;

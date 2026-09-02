@@ -4,7 +4,7 @@ import {
   readConfigFileSnapshotForWrite,
   writeConfigFile,
 } from "../config/config.js";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { logConfigUpdated } from "../config/logging.js";
 import type { AgentBinding, AgentDeliveryBinding } from "../config/types.js";
 import { type RuntimeEnv, writeRuntimeJson } from "../runtime.js";
@@ -24,7 +24,7 @@ type ConfigWriteBaseline = Awaited<
 async function loadConfigForWrite(
   runtime: RuntimeEnv,
   json: boolean | undefined,
-): Promise<{ cfg: OpenClawConfig; writeOptions: ConfigWriteBaseline } | null> {
+): Promise<{ cfg: EasyConfig; writeOptions: ConfigWriteBaseline } | null> {
   const { snapshot, writeOptions } = await readConfigFileSnapshotForWrite();
   if (!snapshot.valid) {
     failWith(runtime, json, "Config file is invalid; fix it before changing delivery bindings.");

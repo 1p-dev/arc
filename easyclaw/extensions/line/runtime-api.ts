@@ -3,8 +3,8 @@
 
 export type {
   ChannelPlugin,
-  OpenClawConfig,
-  OpenClawPluginApi,
+  EasyConfig,
+  EasyPluginApi,
   PluginRuntime,
 } from "easy/plugin-sdk/core";
 export { clearAccountEntryFields } from "easy/plugin-sdk/core";

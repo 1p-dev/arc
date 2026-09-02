@@ -1,5 +1,5 @@
 import type { ChannelOutboundTargetMode } from "../../channels/plugins/types.js";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { normalizeAccountId } from "../../utils/account-id.js";
 import {
@@ -29,7 +29,7 @@ export type AgentDeliveryPlan = {
 export function resolveAgentDeliveryPlan(params: {
   sessionEntry?: SessionEntry;
   /** Config and session key are read only to look up a `delivery` binding. */
-  cfg?: OpenClawConfig;
+  cfg?: EasyConfig;
   sessionKey?: string;
   requestedChannel?: string;
   explicitTo?: string;
@@ -145,7 +145,7 @@ export function resolveAgentDeliveryPlan(params: {
 }
 
 export function resolveAgentOutboundTarget(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   plan: AgentDeliveryPlan;
   targetMode?: ChannelOutboundTargetMode;
   validateExplicitTarget?: boolean;

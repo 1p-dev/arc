@@ -58,7 +58,7 @@ function agentDirFor(agentId: string): string {
   return statePath("agents", agentId);
 }
 
-interface OpenClawConfig {
+interface EasyConfig {
   models?: { providers?: Record<string, unknown>; [k: string]: unknown };
   agents?: { list?: Array<Record<string, unknown>>; [k: string]: unknown };
   [k: string]: unknown;
@@ -124,7 +124,7 @@ function buildAgentEntry(
  * Apply the easy-dev-fake provider + per-window dev-fake-* agent mutations to a
  * config object. Returns true if anything changed. Touches ONLY our keys.
  */
-export function applyDevFakeMutations(config: OpenClawConfig, enabled: boolean): boolean {
+export function applyDevFakeMutations(config: EasyConfig, enabled: boolean): boolean {
   let changed = false;
 
   if (!config.models) config.models = {};
@@ -241,7 +241,7 @@ export async function reconcileDevFakeConfig(enabled: boolean, logger: Logger): 
   try {
     const outcome = await mutateConfigFile(
       (freshConfig) => {
-        const config = freshConfig as OpenClawConfig;
+        const config = freshConfig as EasyConfig;
         const beforeIds = new Set(
           (config.agents?.list ?? [])
             .map((entry) => String(entry?.id ?? ""))

@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { makeAbortReason } from "./abort-reason.js";
 import type { EmbeddedContextFile } from "./pi-embedded-helpers.js";
 import type { WorkspaceBootstrapFile } from "./workspace.js";
@@ -215,7 +215,7 @@ describe("runCliAgent with process supervisor", () => {
             bootstrapTotalMaxChars: 50,
           },
         },
-      } satisfies OpenClawConfig,
+      } satisfies EasyConfig,
       prompt: "hi",
       provider: "codex-cli",
       model: "gpt-5.2-codex",
@@ -513,7 +513,7 @@ describe("runCliAgent with process supervisor", () => {
           workspace: fallbackWorkspace,
         },
       },
-    } satisfies OpenClawConfig;
+    } satisfies EasyConfig;
 
     supervisorSpawnMock.mockResolvedValueOnce(
       createManagedRun({

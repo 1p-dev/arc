@@ -1,4 +1,4 @@
-import { loadConfig, type OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import { loadConfig, type EasyConfig } from "easy/plugin-sdk/config-runtime";
 import { resolveMarkdownTableMode } from "easy/plugin-sdk/config-runtime";
 import { kindFromMime } from "easy/plugin-sdk/media-runtime";
 import { resolveOutboundAttachmentFromUrl } from "easy/plugin-sdk/media-runtime";
@@ -8,7 +8,7 @@ import { markdownToSignalText, type SignalTextStyleRange } from "./format.js";
 import { resolveSignalRpcContext } from "./rpc-context.js";
 
 export type SignalSendOpts = {
-  cfg?: OpenClawConfig;
+  cfg?: EasyConfig;
   baseUrl?: string;
   account?: string;
   accountId?: string;

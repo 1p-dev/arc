@@ -51,7 +51,7 @@
 import * as fs from "fs";
 import { createRequire } from "node:module";
 import * as nodePath from "path";
-import type { OpenClawPluginApi } from "../plugins/types.js";
+import type { EasyPluginApi } from "../plugins/types.js";
 
 import { foldHealth, foldStatus } from "../knowledge/fold-manager.js";
 import { getSearchIndexerStatus } from "../search/search-indexer.js";
@@ -280,7 +280,7 @@ export function getComponentVersions(): ComponentVersions {
  * Sync sources (Gateway / Voice) are already in-process and read on each
  * call regardless.
  */
-export function registerComponentVersionsRpc(api: OpenClawPluginApi): void {
+export function registerComponentVersionsRpc(api: EasyPluginApi): void {
   api.registerGatewayMethod("platform.versions", async ({ respond }: any) => {
     await refreshAllAsync();
     respond(true, getComponentVersions());

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import { __testing, createOpenClawTools } from "../openclaw-tools.js";
 
 afterEach(() => {
@@ -34,7 +34,7 @@ describe("agent chat tool surface", () => {
           sessions: { visibility: "all" },
           agentToAgent: { enabled: true, allow: ["main"] },
         },
-      } as OpenClawConfig,
+      } as EasyConfig,
       loadConfig: () =>
         ({
           agents: { list: [{ id: "main" }, { id: "researcher" }] },
@@ -42,7 +42,7 @@ describe("agent chat tool surface", () => {
             sessions: { visibility: "all" },
             agentToAgent: { enabled: true, allow: ["*"] },
           },
-        }) as OpenClawConfig,
+        }) as EasyConfig,
     });
     const tool = createOpenClawTools({ agentSessionKey: "agent:main:main" }).find(
       (candidate) => candidate.name === "oc_agent_chat",

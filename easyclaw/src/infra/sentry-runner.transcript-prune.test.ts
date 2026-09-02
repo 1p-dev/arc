@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { resolveMainSessionKey } from "../config/sessions.js";
 import { runSentryOnce } from "./sentry-runner.js";
 import {
@@ -64,7 +64,7 @@ describe("heartbeat transcript pruning", () => {
           agent: { workspace: tmpDir },
           sessionStore: storePath,
           channels: { telegram: {} },
-        } as unknown as OpenClawConfig;
+        } as unknown as EasyConfig;
 
         await runSentryOnce({
           agentId: undefined,

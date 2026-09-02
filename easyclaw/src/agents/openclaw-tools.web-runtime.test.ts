@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import {
   activateSecretsRuntimeSnapshot,
   clearSecretsRuntimeSnapshot,
@@ -12,11 +12,11 @@ vi.mock("../plugins/tools.js", () => ({
   resolvePluginTools: () => [],
 }));
 
-function asConfig(value: unknown): OpenClawConfig {
-  return value as OpenClawConfig;
+function asConfig(value: unknown): EasyConfig {
+  return value as EasyConfig;
 }
 
-function findTool(name: string, config: OpenClawConfig) {
+function findTool(name: string, config: EasyConfig) {
   const allTools = createOpenClawTools({ config, sandboxed: true });
   const tool = allTools.find((candidate) => candidate.name === name);
   expect(tool).toBeDefined();
@@ -32,7 +32,7 @@ function makeHeaders(map: Record<string, string>): { get: (key: string) => strin
   };
 }
 
-async function prepareAndActivate(params: { config: OpenClawConfig; env?: NodeJS.ProcessEnv }) {
+async function prepareAndActivate(params: { config: EasyConfig; env?: NodeJS.ProcessEnv }) {
   const snapshot = await prepareSecretsRuntimeSnapshot({
     config: params.config,
     env: params.env,

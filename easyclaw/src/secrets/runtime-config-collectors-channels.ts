@@ -1,4 +1,4 @@
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { coerceSecretRef, resolveSecretInputRef } from "../config/types.secrets.js";
 import { collectTtsApiKeyAssignments } from "./runtime-config-collectors-tts.js";
 import {
@@ -131,7 +131,7 @@ function collectSimpleChannelFieldAssignments(params: {
 }
 
 function collectTelegramAssignments(params: {
-  config: OpenClawConfig;
+  config: EasyConfig;
   defaults: SecretDefaults | undefined;
   context: ResolverContext;
 }): void {
@@ -250,7 +250,7 @@ function collectTelegramAssignments(params: {
 }
 
 function collectSlackAssignments(params: {
-  config: OpenClawConfig;
+  config: EasyConfig;
   defaults: SecretDefaults | undefined;
   context: ResolverContext;
 }): void {
@@ -364,7 +364,7 @@ function collectSlackAssignments(params: {
 }
 
 function collectDiscordAssignments(params: {
-  config: OpenClawConfig;
+  config: EasyConfig;
   defaults: SecretDefaults | undefined;
   context: ResolverContext;
 }): void {
@@ -451,7 +451,7 @@ function collectDiscordAssignments(params: {
 }
 
 function collectIrcAssignments(params: {
-  config: OpenClawConfig;
+  config: EasyConfig;
   defaults: SecretDefaults | undefined;
   context: ResolverContext;
 }): void {
@@ -518,7 +518,7 @@ function collectIrcAssignments(params: {
 // config writer resolve here like every other channel, before plugin config
 // is consumed (#501).
 function collectEmailAssignments(params: {
-  config: OpenClawConfig;
+  config: EasyConfig;
   defaults: SecretDefaults | undefined;
   context: ResolverContext;
 }): void {
@@ -575,7 +575,7 @@ function collectEmailAssignments(params: {
 }
 
 function collectBlueBubblesAssignments(params: {
-  config: OpenClawConfig;
+  config: EasyConfig;
   defaults: SecretDefaults | undefined;
   context: ResolverContext;
 }): void {
@@ -601,7 +601,7 @@ function collectBlueBubblesAssignments(params: {
 }
 
 function collectMSTeamsAssignments(params: {
-  config: OpenClawConfig;
+  config: EasyConfig;
   defaults: SecretDefaults | undefined;
   context: ResolverContext;
 }): void {
@@ -628,7 +628,7 @@ function collectMSTeamsAssignments(params: {
 }
 
 function collectMattermostAssignments(params: {
-  config: OpenClawConfig;
+  config: EasyConfig;
   defaults: SecretDefaults | undefined;
   context: ResolverContext;
 }): void {
@@ -654,7 +654,7 @@ function collectMattermostAssignments(params: {
 }
 
 function collectMatrixAssignments(params: {
-  config: OpenClawConfig;
+  config: EasyConfig;
   defaults: SecretDefaults | undefined;
   context: ResolverContext;
 }): void {
@@ -743,7 +743,7 @@ function collectMatrixAssignments(params: {
 }
 
 function collectZaloAssignments(params: {
-  config: OpenClawConfig;
+  config: EasyConfig;
   defaults: SecretDefaults | undefined;
   context: ResolverContext;
 }): void {
@@ -841,7 +841,7 @@ function collectZaloAssignments(params: {
 }
 
 function collectFeishuAssignments(params: {
-  config: OpenClawConfig;
+  config: EasyConfig;
   defaults: SecretDefaults | undefined;
   context: ResolverContext;
 }): void {
@@ -960,7 +960,7 @@ function collectFeishuAssignments(params: {
 }
 
 function collectNextcloudTalkAssignments(params: {
-  config: OpenClawConfig;
+  config: EasyConfig;
   defaults: SecretDefaults | undefined;
   context: ResolverContext;
 }): void {
@@ -1138,7 +1138,7 @@ function collectGoogleChatAssignments(params: {
 }
 
 function collectExtensionChannelAssignments(params: {
-  config: OpenClawConfig;
+  config: EasyConfig;
   defaults: SecretDefaults | undefined;
   context: ResolverContext;
   channelKey: string;
@@ -1163,7 +1163,7 @@ function collectExtensionChannelAssignments(params: {
 }
 
 export function collectChannelConfigAssignments(params: {
-  config: OpenClawConfig;
+  config: EasyConfig;
   defaults: SecretDefaults | undefined;
   context: ResolverContext;
 }): void {

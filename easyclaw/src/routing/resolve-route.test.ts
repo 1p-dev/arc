@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 import type { ChatType } from "../channels/chat-type.js";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import * as routingBindings from "./bindings.js";
 import {
   deriveLastRoutePolicy,
@@ -8,7 +8,7 @@ import {
   resolveInboundLastRouteSessionKey,
 } from "./resolve-route.js";
 
-function resolveDirectMessageRoute(params: { peerId: string; cfg?: OpenClawConfig }) {
+function resolveDirectMessageRoute(params: { peerId: string; cfg?: EasyConfig }) {
   return resolveAgentRoute({
     cfg: params.cfg ?? {},
     channel: "telegram",
@@ -36,7 +36,7 @@ describe("direct-message sender session isolation (#437)", () => {
   });
 
   test("does not let identityLinks merge distinct sender authorities", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       session: {
         dmScope: "per-account-channel-peer",
         identityLinks: {
@@ -77,7 +77,7 @@ describe("direct-message sender session isolation (#437)", () => {
 });
 
 describe("resolveAgentRoute", () => {
-  const resolveDiscordGuildRoute = (cfg: OpenClawConfig) =>
+  const resolveDiscordGuildRoute = (cfg: EasyConfig) =>
     resolveAgentRoute({
       cfg,
       channel: "discord",
@@ -87,7 +87,7 @@ describe("resolveAgentRoute", () => {
     });
 
   test("defaults to main/default when no bindings exist", () => {
-    const cfg: OpenClawConfig = {};
+    const cfg: EasyConfig = {};
     const route = resolveAgentRoute({
       cfg,
       channel: "whatsapp",
@@ -105,7 +105,7 @@ describe("resolveAgentRoute", () => {
   });
 
   test("a second sender on the same account never joins the first sender's session", () => {
-    const cfg: OpenClawConfig = {};
+    const cfg: EasyConfig = {};
     const keyFor = (peerId: string) =>
       resolveAgentRoute({
         cfg,
@@ -124,7 +124,7 @@ describe("resolveAgentRoute", () => {
       "per-account-channel-peer" as const,
     ];
     for (const dmScope of cases) {
-      const cfg: OpenClawConfig = {
+      const cfg: EasyConfig = {
         session: { dmScope },
       };
       const route = resolveAgentRoute({
@@ -139,7 +139,7 @@ describe("resolveAgentRoute", () => {
   });
 
   test("dmScope main remains accepted but cannot merge inbound senders", () => {
-    const cfg: OpenClawConfig = { session: { dmScope: "main" } };
+    const cfg: EasyConfig = { session: { dmScope: "main" } };
     const route = resolveAgentRoute({
       cfg,
       channel: "whatsapp",
@@ -201,7 +201,7 @@ describe("resolveAgentRoute", () => {
       },
     ];
     for (const testCase of cases) {
-      const cfg: OpenClawConfig = {
+      const cfg: EasyConfig = {
         session: {
           dmScope: testCase.dmScope,
           identityLinks: {
@@ -222,7 +222,7 @@ describe("resolveAgentRoute", () => {
   });
 
   test("peer binding wins over account binding", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       bindings: [
         {
           agentId: "a",
@@ -250,7 +250,7 @@ describe("resolveAgentRoute", () => {
   });
 
   test("discord channel peer binding wins over guild binding", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       bindings: [
         {
           agentId: "chan",
@@ -277,7 +277,7 @@ describe("resolveAgentRoute", () => {
   });
 
   test("coerces numeric peer ids to stable session keys", () => {
-    const cfg: OpenClawConfig = {};
+    const cfg: EasyConfig = {};
     const route = resolveAgentRoute({
       cfg,
       channel: "discord",
@@ -288,7 +288,7 @@ describe("resolveAgentRoute", () => {
   });
 
   test("guild binding wins over account binding when peer not bound", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       bindings: [
         {
           agentId: "guild",
@@ -310,7 +310,7 @@ describe("resolveAgentRoute", () => {
   });
 
   test("peer+guild binding does not act as guild-wide fallback when peer mismatches (#14752)", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       bindings: [
         {
           agentId: "olga",
@@ -340,7 +340,7 @@ describe("resolveAgentRoute", () => {
   });
 
   test("peer+guild binding requires guild match even when peer matches", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       bindings: [
         {
           agentId: "wrongguild",
@@ -370,7 +370,7 @@ describe("resolveAgentRoute", () => {
   });
 
   test("peer+team binding does not act as team-wide fallback when peer mismatches", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       bindings: [
         {
           agentId: "roomonly",
@@ -400,7 +400,7 @@ describe("resolveAgentRoute", () => {
   });
 
   test("peer+team binding requires team match even when peer matches", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       bindings: [
         {
           agentId: "wrongteam",
@@ -430,7 +430,7 @@ describe("resolveAgentRoute", () => {
   });
 
   test("missing accountId in binding matches default account only", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       bindings: [{ agentId: "defaultAcct", match: { channel: "whatsapp" } }],
     };
 
@@ -453,7 +453,7 @@ describe("resolveAgentRoute", () => {
   });
 
   test("accountId=* matches any account as a channel fallback", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       bindings: [
         {
           agentId: "any",
@@ -472,7 +472,7 @@ describe("resolveAgentRoute", () => {
   });
 
   test("binding accountId matching is canonicalized", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       bindings: [{ agentId: "biz", match: { channel: "discord", accountId: "BIZ" } }],
     };
     const route = resolveAgentRoute({
@@ -487,7 +487,7 @@ describe("resolveAgentRoute", () => {
   });
 
   test("defaultAgentId is used when no binding matches", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       agents: {
         list: [{ id: "home", default: true, workspace: "~/openclaw-home" }],
       },
@@ -504,7 +504,7 @@ describe("resolveAgentRoute", () => {
 });
 
 test("dmScope=per-account-channel-peer isolates DM sessions per account, channel and sender", () => {
-  const cfg: OpenClawConfig = {
+  const cfg: EasyConfig = {
     session: { dmScope: "per-account-channel-peer" },
   };
   const route = resolveAgentRoute({
@@ -517,7 +517,7 @@ test("dmScope=per-account-channel-peer isolates DM sessions per account, channel
 });
 
 test("dmScope=per-account-channel-peer uses default accountId when not provided", () => {
-  const cfg: OpenClawConfig = {
+  const cfg: EasyConfig = {
     session: { dmScope: "per-account-channel-peer" },
   };
   const route = resolveAgentRoute({
@@ -554,7 +554,7 @@ describe("parentPeer binding inheritance (thread support)", () => {
   }
 
   function resolveDiscordThreadRoute(params: {
-    cfg: OpenClawConfig;
+    cfg: EasyConfig;
     parentPeer?: { kind: "channel"; id: string } | null;
     guildId?: string;
   }) {
@@ -569,7 +569,7 @@ describe("parentPeer binding inheritance (thread support)", () => {
   }
 
   test("thread inherits binding from parent channel when no direct match", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       bindings: [makeDiscordPeerBinding("adecco", defaultParentPeer.id)],
     };
     const route = resolveDiscordThreadRoute({ cfg });
@@ -578,7 +578,7 @@ describe("parentPeer binding inheritance (thread support)", () => {
   });
 
   test("direct peer binding wins over parent peer binding", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       bindings: [
         makeDiscordPeerBinding("thread-agent", threadPeer.id),
         makeDiscordPeerBinding("parent-agent", defaultParentPeer.id),
@@ -590,7 +590,7 @@ describe("parentPeer binding inheritance (thread support)", () => {
   });
 
   test("parent peer binding wins over guild binding", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       bindings: [
         makeDiscordPeerBinding("parent-agent", defaultParentPeer.id),
         makeDiscordGuildBinding("guild-agent", "guild-789"),
@@ -602,7 +602,7 @@ describe("parentPeer binding inheritance (thread support)", () => {
   });
 
   test("falls back to guild binding when no parent peer match", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       bindings: [
         makeDiscordPeerBinding("other-parent-agent", "other-parent-999"),
         makeDiscordGuildBinding("guild-agent", "guild-789"),
@@ -614,7 +614,7 @@ describe("parentPeer binding inheritance (thread support)", () => {
   });
 
   test("parentPeer with empty id is ignored", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       bindings: [makeDiscordPeerBinding("parent-agent", defaultParentPeer.id)],
     };
     const route = resolveDiscordThreadRoute({ cfg, parentPeer: { kind: "channel", id: "" } });
@@ -623,7 +623,7 @@ describe("parentPeer binding inheritance (thread support)", () => {
   });
 
   test("null parentPeer is handled gracefully", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       bindings: [makeDiscordPeerBinding("parent-agent", defaultParentPeer.id)],
     };
     const route = resolveDiscordThreadRoute({ cfg, parentPeer: null });
@@ -634,7 +634,7 @@ describe("parentPeer binding inheritance (thread support)", () => {
 
 describe("backward compatibility: peer.kind dm → direct", () => {
   test("legacy dm in config matches runtime direct peer", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       bindings: [
         {
           agentId: "alex",
@@ -658,7 +658,7 @@ describe("backward compatibility: peer.kind dm → direct", () => {
   });
 
   test("runtime dm peer.kind matches config direct binding (#22730)", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       bindings: [
         {
           agentId: "alex",
@@ -684,7 +684,7 @@ describe("backward compatibility: peer.kind dm → direct", () => {
 
 describe("backward compatibility: peer.kind group ↔ channel", () => {
   test("config group binding matches runtime channel scope", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       bindings: [
         {
           agentId: "slack-group-agent",
@@ -706,7 +706,7 @@ describe("backward compatibility: peer.kind group ↔ channel", () => {
   });
 
   test("config channel binding matches runtime group scope", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       bindings: [
         {
           agentId: "slack-channel-agent",
@@ -728,7 +728,7 @@ describe("backward compatibility: peer.kind group ↔ channel", () => {
   });
 
   test("group/channel compatibility does not match direct peer kind", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       bindings: [
         {
           agentId: "group-only-agent",
@@ -751,7 +751,7 @@ describe("backward compatibility: peer.kind group ↔ channel", () => {
 });
 
 describe("role-based agent routing", () => {
-  type DiscordBinding = NonNullable<OpenClawConfig["bindings"]>[number];
+  type DiscordBinding = NonNullable<EasyConfig["bindings"]>[number];
 
   function makeDiscordRoleBinding(
     agentId: string,
@@ -910,7 +910,7 @@ describe("role-based agent routing", () => {
     // When an earlier binding (different scope) has a non-existent agent, skip it
     // and continue searching. Here the peer-specific binding points at a bogus agent;
     // it should NOT match (different peer), so the channel-wide binding matches cleanly.
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       agents: {
         list: [{ id: "support" }, { id: "main" }],
       },
@@ -948,7 +948,7 @@ describe("role-based agent routing", () => {
     // When a binding matches the incoming scope (channel+account+peer) but its
     // agent doesn't exist, the route should be flagged as dropped so callers
     // refuse to deliver the message instead of falling back to the default agent.
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       agents: {
         list: [{ id: "main" }],
       },
@@ -975,7 +975,7 @@ describe("role-based agent routing", () => {
 describe("binding evaluation cache scalability", () => {
   test("does not rescan full bindings after channel/account cache rollover (#36915)", () => {
     const bindingCount = 2_205;
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       bindings: Array.from({ length: bindingCount }, (_, idx) => ({
         agentId: `agent-${idx}`,
         match: {

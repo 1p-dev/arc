@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import { resolveCompactionRuntimeTarget } from "./compaction-runtime-target.js";
 
 describe("resolveCompactionRuntimeTarget", () => {
@@ -12,7 +12,7 @@ describe("resolveCompactionRuntimeTarget", () => {
           },
         },
       },
-    } as OpenClawConfig;
+    } as EasyConfig;
 
     expect(
       resolveCompactionRuntimeTarget({

@@ -2,7 +2,7 @@ import os from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CliDeps } from "../cli/deps.js";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { SsrFBlockedError } from "../infra/net/ssrf.js";
 
 const {
@@ -53,7 +53,7 @@ vi.mock("../cron/isolated-agent.js", () => ({
 
 import { buildGatewayCronService } from "./server-cron.js";
 
-function createCronConfig(name: string): OpenClawConfig {
+function createCronConfig(name: string): EasyConfig {
   const tmpDir = path.join(os.tmpdir(), `${name}-${Date.now()}`);
   return {
     session: {
@@ -62,7 +62,7 @@ function createCronConfig(name: string): OpenClawConfig {
     cron: {
       store: path.join(tmpDir, "cron.json"),
     },
-  } as OpenClawConfig;
+  } as EasyConfig;
 }
 
 describe("buildGatewayCronService", () => {
@@ -167,7 +167,7 @@ describe("buildGatewayCronService", () => {
       cron: {
         store: path.join(tmpDir, "cron.json"),
       },
-    } as OpenClawConfig;
+    } as EasyConfig;
     loadConfigMock.mockReturnValue(cfg);
 
     const state = buildGatewayCronService({
@@ -204,7 +204,7 @@ describe("buildGatewayCronService", () => {
       agents: {
         list: [{ id: "main", default: true }, { id: "scout" }],
       },
-    } as OpenClawConfig;
+    } as EasyConfig;
     loadConfigMock.mockReturnValue(cfg);
 
     const state = buildGatewayCronService({

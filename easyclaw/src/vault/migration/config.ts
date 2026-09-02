@@ -1,4 +1,4 @@
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import { coerceSecretRef } from "../../config/types.secrets.js";
 import { runSecretsApply, type SecretsApplyResult } from "../../secrets/apply.js";
 import type { SecretsApplyPlan, SecretsPlanTarget } from "../../secrets/plan.js";
@@ -16,7 +16,7 @@ import type {
 export type ConfigMigrationRuntime = {
   service: VaultService;
   context: VaultAuthorizationContext;
-  config: OpenClawConfig;
+  config: EasyConfig;
   env?: NodeJS.ProcessEnv;
   now?: () => number;
   generatedBy?: SecretsApplyPlan["generatedBy"];
@@ -74,7 +74,7 @@ function isEmptyOptionalValue(value: unknown): boolean {
 }
 
 function discoverConfigCandidates(
-  config: OpenClawConfig,
+  config: EasyConfig,
   env: NodeJS.ProcessEnv,
 ): {
   candidates: ConfigCandidate[];
@@ -151,7 +151,7 @@ function importSummary(
   };
 }
 
-export async function scanOpenClawConfigMigration(
+export async function scanEasyConfigMigration(
   runtime: ConfigMigrationRuntime,
 ): Promise<VaultMigrationScanResult> {
   const discovered = discoverConfigCandidates(runtime.config, runtime.env ?? process.env);
@@ -183,7 +183,7 @@ export async function scanOpenClawConfigMigration(
   };
 }
 
-export async function importOpenClawConfigMigration(
+export async function importEasyConfigMigration(
   runtime: ConfigMigrationRuntime,
 ): Promise<VaultMigrationImportResult> {
   const { candidates } = discoverConfigCandidates(runtime.config, runtime.env ?? process.env);

@@ -4,7 +4,7 @@ import { resolveOpenClawAgentDir } from "../agents/agent-paths.js";
 import { modelKey, normalizeModelRef, normalizeProviderId } from "../agents/model-selection.js";
 import type { NormalizedUsage } from "../agents/usage.js";
 import { CURATED } from "../catalog/curated-models.js";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import type { ModelProviderConfig } from "../config/types.models.js";
 import { getCachedGatewayModelPricing } from "../gateway/model-pricing-cache.js";
 
@@ -151,7 +151,7 @@ function loadModelsJsonCostIndex(): Map<string, ModelCostConfig> {
 function findConfiguredProviderCost(params: {
   provider?: string;
   model?: string;
-  config?: OpenClawConfig;
+  config?: EasyConfig;
 }): ModelCostConfig | undefined {
   const key = toResolvedModelKey(params);
   if (!key) {
@@ -163,7 +163,7 @@ function findConfiguredProviderCost(params: {
 export function resolveModelCostConfig(params: {
   provider?: string;
   model?: string;
-  config?: OpenClawConfig;
+  config?: EasyConfig;
 }): ModelCostConfig | undefined {
   const key = toResolvedModelKey(params);
   if (!key) {

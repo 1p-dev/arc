@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
@@ -136,7 +136,7 @@ interface BootHistoryFile {
   lock: { atMs: number; count: number; reason: string } | null;
 }
 
-export function resolveSafeModeConfig(cfg?: OpenClawConfig): ResolvedSafeModeConfig {
+export function resolveSafeModeConfig(cfg?: EasyConfig): ResolvedSafeModeConfig {
   const resources = (cfg as { resources?: Record<string, unknown> } | undefined)?.resources ?? {};
   const raw = (resources.safeMode ?? {}) as Record<string, unknown>;
   const holdMinutes =
@@ -237,7 +237,7 @@ function emitChange(): void {
  * overwrites the marker evidence). Never throws.
  */
 export function evaluateBootSafeMode(opts?: {
-  cfg?: OpenClawConfig;
+  cfg?: EasyConfig;
   nowMs?: number;
   stateDir?: string;
 }): SafeModeStatus {
@@ -597,7 +597,7 @@ export function clearSafeMode(opts: { by: string }): { cleared: boolean } {
 }
 
 /** Hot-reload seam: the kill switch must release even mid-hold. */
-export function updateSafeModeConfig(cfg: OpenClawConfig): void {
+export function updateSafeModeConfig(cfg: EasyConfig): void {
   const resolved = resolveSafeModeConfig(cfg);
   if (!resolved.enabled && sharedState.status.active) {
     clearSafeMode({ by: "config" });

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReplyPayload } from "../../auto-reply/types.js";
 import { setDefaultChannelPluginRegistryForTests } from "../../commands/channel-test-helpers.js";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import { setActivePluginRegistry } from "../../plugins/runtime.js";
 import { createTestRegistry } from "../../test-utils/channel-plugins.js";
 import { typedCases } from "../../test-utils/typed-cases.js";
@@ -31,7 +31,7 @@ beforeEach(() => {
 });
 
 describe("DirectoryCache", () => {
-  const cfg = {} as OpenClawConfig;
+  const cfg = {} as EasyConfig;
 
   afterEach(() => {
     vi.useRealTimers();
@@ -282,13 +282,13 @@ const slackConfig = {
       appToken: "xapp-test",
     },
   },
-} as OpenClawConfig;
+} as EasyConfig;
 
 const discordConfig = {
   channels: {
     discord: {},
   },
-} as OpenClawConfig;
+} as EasyConfig;
 
 describe("outbound policy", () => {
   beforeEach(() => {
@@ -301,7 +301,7 @@ describe("outbound policy", () => {
       tools: {
         message: { crossContext: { allowAcrossProviders: true } },
       },
-    } as OpenClawConfig;
+    } as EasyConfig;
 
     expect(() =>
       enforceCrossContextPolicy({
@@ -343,7 +343,7 @@ describe("resolveOutboundSessionRoute", () => {
 
   it("uses resolved Discord user targets to route bare numeric ids as DMs", async () => {
     const route = await resolveOutboundSessionRoute({
-      cfg: {} as OpenClawConfig,
+      cfg: {} as EasyConfig,
       channel: "discord",
       agentId: "main",
       target: "123",
@@ -365,7 +365,7 @@ describe("resolveOutboundSessionRoute", () => {
   it("uses resolved Mattermost user targets to route bare ids as DMs", async () => {
     const userId = "dthcxgoxhifn3pwh65cut3ud3w";
     const route = await resolveOutboundSessionRoute({
-      cfg: {} as OpenClawConfig,
+      cfg: {} as EasyConfig,
       channel: "mattermost",
       agentId: "main",
       target: userId,
@@ -387,7 +387,7 @@ describe("resolveOutboundSessionRoute", () => {
   it("rejects bare numeric Discord targets when the caller has no kind hint", async () => {
     await expect(
       resolveOutboundSessionRoute({
-        cfg: {} as OpenClawConfig,
+        cfg: {} as EasyConfig,
         channel: "discord",
         agentId: "main",
         target: "123",

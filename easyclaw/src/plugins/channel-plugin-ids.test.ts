@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 
 const listPotentialConfiguredChannelIds = vi.hoisted(() => vi.fn());
 const loadPluginManifestRegistry = vi.hoisted(() => vi.fn());
@@ -61,7 +61,7 @@ describe("resolveGatewayStartupPluginIds", () => {
           "diagnostics-otel": { enabled: true },
         },
       },
-    } as OpenClawConfig;
+    } as EasyConfig;
 
     expect(
       resolveGatewayStartupPluginIds({
@@ -73,7 +73,7 @@ describe("resolveGatewayStartupPluginIds", () => {
   });
 
   it("does not pull default-on bundled non-channel plugins into startup", () => {
-    const config = {} as OpenClawConfig;
+    const config = {} as EasyConfig;
 
     expect(
       resolveGatewayStartupPluginIds({
@@ -91,7 +91,7 @@ describe("resolveGatewayStartupPluginIds", () => {
           email: { enabled: false },
         },
       },
-    } as OpenClawConfig;
+    } as EasyConfig;
 
     expect(
       resolveGatewayStartupPluginIds({
@@ -114,7 +114,7 @@ describe("resolveGatewayStartupPluginIds with a bundled email channel", () => {
       allow: ["easy-models", "email", "team-orchestration"],
       entries: { email: { enabled: true } },
     },
-  } as OpenClawConfig;
+  } as EasyConfig;
 
   function bundledEmailRegistry(extra: Record<string, unknown> = {}) {
     return {
@@ -182,7 +182,7 @@ describe("resolveGatewayStartupPluginIds with a bundled email channel", () => {
 
     expect(
       resolveGatewayStartupPluginIds({
-        config: {} as OpenClawConfig,
+        config: {} as EasyConfig,
         workspaceDir: "/tmp",
         env: process.env,
       }),
@@ -196,7 +196,7 @@ describe("resolveGatewayStartupPluginIds with a bundled email channel", () => {
       resolveGatewayStartupPluginIds({
         config: {
           plugins: { allow: ["easy-models", "email", "matrix", "team-orchestration"] },
-        } as OpenClawConfig,
+        } as EasyConfig,
         workspaceDir: "/tmp",
         env: process.env,
       }),
@@ -216,7 +216,7 @@ describe("resolveGatewayStartupPluginIds with a bundled email channel", () => {
             allow: ["easy-models", "email", "team-orchestration"],
             entries: { email: { enabled: false } },
           },
-        } as OpenClawConfig,
+        } as EasyConfig,
         workspaceDir: "/tmp",
         env: process.env,
       }),
@@ -232,7 +232,7 @@ describe("resolveGatewayStartupPluginIds with a bundled email channel", () => {
       resolveGatewayStartupPluginIds({
         config: {
           plugins: { deny: ["email"], entries: { email: { enabled: true } } },
-        } as OpenClawConfig,
+        } as EasyConfig,
         workspaceDir: "/tmp",
         env: process.env,
       }),

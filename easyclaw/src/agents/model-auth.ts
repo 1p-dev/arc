@@ -1,7 +1,7 @@
 import path from "node:path";
 import { type Api, type Model } from "@earendil-works/pi-ai";
 import { formatCliCommand } from "../cli/command-format.js";
-import { getRuntimeConfigSourceSnapshot, type OpenClawConfig } from "../config/config.js";
+import { getRuntimeConfigSourceSnapshot, type EasyConfig } from "../config/config.js";
 import type { ModelProviderAuthMode, ModelProviderConfig } from "../config/types.js";
 import { coerceSecretRef } from "../config/types.secrets.js";
 import { getShellEnvAppliedKeys } from "../infra/shell-env.js";
@@ -55,7 +55,7 @@ function resolveEnvCredentialMode(source: string): "api-key" | "oauth" | "token"
 }
 
 function resolveProviderConfig(
-  cfg: OpenClawConfig | undefined,
+  cfg: EasyConfig | undefined,
   provider: string,
 ): ModelProviderConfig | undefined {
   const providers = cfg?.models?.providers ?? {};
@@ -77,7 +77,7 @@ function resolveProviderConfig(
 }
 
 function describeUnresolvedProviderApiKeyRef(
-  cfg: OpenClawConfig | undefined,
+  cfg: EasyConfig | undefined,
   provider: string,
 ): string | undefined {
   const runtimeSource = getRuntimeConfigSourceSnapshot();
@@ -96,7 +96,7 @@ function describeUnresolvedProviderApiKeyRef(
 }
 
 export function getCustomProviderApiKey(
-  cfg: OpenClawConfig | undefined,
+  cfg: EasyConfig | undefined,
   provider: string,
 ): string | undefined {
   const entry = resolveProviderConfig(cfg, provider);
@@ -109,7 +109,7 @@ type ResolvedCustomProviderApiKey = {
 };
 
 export function resolveUsableCustomProviderApiKey(params: {
-  cfg: OpenClawConfig | undefined;
+  cfg: EasyConfig | undefined;
   provider: string;
   env?: NodeJS.ProcessEnv;
 }): ResolvedCustomProviderApiKey | null {
@@ -139,7 +139,7 @@ export function resolveUsableCustomProviderApiKey(params: {
 }
 
 export function hasUsableCustomProviderApiKey(
-  cfg: OpenClawConfig | undefined,
+  cfg: EasyConfig | undefined,
   provider: string,
   env?: NodeJS.ProcessEnv,
 ): boolean {
@@ -160,7 +160,7 @@ export function hasUsableCustomProviderApiKey(
  */
 export function hasStaticProviderAuth(params: {
   provider: string;
-  cfg?: OpenClawConfig;
+  cfg?: EasyConfig;
   agentDir?: string;
 }): boolean {
   if (params.provider === TEST_HARNESS_PROVIDER_ID && isTestHarnessProviderEnabled()) {
@@ -193,7 +193,7 @@ export function hasStaticProviderAuth(params: {
 }
 
 function resolveProviderAuthOverride(
-  cfg: OpenClawConfig | undefined,
+  cfg: EasyConfig | undefined,
   provider: string,
 ): ModelProviderAuthMode | undefined {
   const entry = resolveProviderConfig(cfg, provider);
@@ -239,7 +239,7 @@ function isCustomLocalProviderConfig(providerConfig: ModelProviderConfig): boole
 }
 
 function resolveSyntheticLocalProviderAuth(params: {
-  cfg: OpenClawConfig | undefined;
+  cfg: EasyConfig | undefined;
   provider: string;
 }): ResolvedProviderAuth | null {
   const providerConfig = resolveProviderConfig(params.cfg, params.provider);
@@ -381,7 +381,7 @@ export function hasVaultCutoverForProvider(
 // A connection's credential lives in auth-profiles, never in curated-models.ts.
 export async function resolveApiKeyForProvider(params: {
   provider: string;
-  cfg?: OpenClawConfig;
+  cfg?: EasyConfig;
   profileId?: string;
   preferredProfile?: string;
   store?: AuthProfileStore;
@@ -573,7 +573,7 @@ export type { EnvApiKeyResult } from "./model-auth-env.js";
 
 export function resolveModelAuthMode(
   provider?: string,
-  cfg?: OpenClawConfig,
+  cfg?: EasyConfig,
   store?: AuthProfileStore,
 ): ModelAuthMode | undefined {
   const resolved = provider?.trim();
@@ -633,7 +633,7 @@ export function resolveModelAuthMode(
 
 export async function hasAvailableAuthForProvider(params: {
   provider: string;
-  cfg?: OpenClawConfig;
+  cfg?: EasyConfig;
   preferredProfile?: string;
   store?: AuthProfileStore;
   agentDir?: string;
@@ -688,7 +688,7 @@ export async function hasAvailableAuthForProvider(params: {
 
 export async function getApiKeyForModel(params: {
   model: Model<Api>;
-  cfg?: OpenClawConfig;
+  cfg?: EasyConfig;
   profileId?: string;
   preferredProfile?: string;
   store?: AuthProfileStore;

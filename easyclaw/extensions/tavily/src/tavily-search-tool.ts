@@ -1,6 +1,6 @@
 import { Type } from "@sinclair/typebox";
 import { jsonResult, readNumberParam, readStringParam } from "easy/plugin-sdk/agent-runtime";
-import type { OpenClawPluginApi } from "easy/plugin-sdk/plugin-runtime";
+import type { EasyPluginApi } from "easy/plugin-sdk/plugin-runtime";
 import { runTavilySearch } from "./tavily-client.js";
 
 function optionalStringEnum<const T extends readonly string[]>(
@@ -54,7 +54,7 @@ const TavilySearchToolSchema = Type.Object(
   { additionalProperties: false },
 );
 
-export function createTavilySearchTool(api: OpenClawPluginApi) {
+export function createTavilySearchTool(api: EasyPluginApi) {
   return {
     name: "tavily_search",
     label: "Tavily Search",

@@ -1,7 +1,7 @@
 import * as os from "node:os";
 import * as path from "node:path";
 import * as v8 from "node:v8";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { loadConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -350,7 +350,7 @@ const DISK_EMERGENCY_SAMPLE_INTERVAL_MS = 2_000;
 /** A tick slower than its own cadence must not reschedule itself at zero. */
 const MIN_SCHEDULE_DELAY_MS = 250;
 
-export function resolveResourcesConfig(cfg?: OpenClawConfig): ResolvedResourcesConfig {
+export function resolveResourcesConfig(cfg?: EasyConfig): ResolvedResourcesConfig {
   const raw = (cfg as { resources?: Record<string, unknown> } | undefined)?.resources ?? {};
   const thresholds = (raw.thresholds ?? {}) as Partial<PressureThresholds>;
   const retention = (raw.retention ?? {}) as Partial<ResourceRetention>;
@@ -618,11 +618,11 @@ export function setDiskSafeguardStatusForTests(status: DiskSafeguardStatus): voi
 
 export type ResourceMonitor = {
   stop: () => void;
-  updateConfig: (cfg: OpenClawConfig) => void;
+  updateConfig: (cfg: EasyConfig) => void;
 };
 
 export function startResourceMonitor(opts: {
-  cfg?: OpenClawConfig;
+  cfg?: EasyConfig;
   onPressureChange?: (snapshot: ResourceSnapshot, previous: PressureState) => void;
   /** Fired on disk-state transitions (#138 Phase 5); NOT wired to the governor. */
   onDiskStateChange?: (snapshot: ResourceSnapshot, previousDisk: PressureState) => void;
@@ -1405,7 +1405,7 @@ export function startResourceMonitor(opts: {
 
   return {
     stop,
-    updateConfig: (cfg: OpenClawConfig) => {
+    updateConfig: (cfg: EasyConfig) => {
       const next = resolveResourcesConfig(cfg);
       const wasEnabled = resolved.enabled;
       const thresholdsChanged =
@@ -1457,7 +1457,7 @@ export function startResourceMonitor(opts: {
   };
 }
 
-function safeLoadConfig(): OpenClawConfig | undefined {
+function safeLoadConfig(): EasyConfig | undefined {
   try {
     return loadConfig();
   } catch {

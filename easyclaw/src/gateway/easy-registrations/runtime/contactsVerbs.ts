@@ -8,12 +8,12 @@
 //
 // SURFACE.md § 3 lists these under "rt.contacts.find / get".
 
-import type { OpenClawPluginApi } from "../../../plugins/types.js";
+import type { EasyPluginApi } from "../../../plugins/types.js";
 import type { ContactKind } from "../../../flowdown/runtime/types.js";
 import { countContacts, findChannelByAddress, getContact, getPrimaryContact, listAllContacts, listContactRefs, listContacts } from "../../../flowdown/runtime/contacts.js";
 import { registerRuntimeMethod } from "./registerRuntimeMethod.js";
 
-export function registerContactsVerbs(api: OpenClawPluginApi): void {
+export function registerContactsVerbs(api: EasyPluginApi): void {
   registerRuntimeMethod(api, "flow.runtime.contacts.find", async (params) => {
     // Accept legacy workspaceId param OR the new listId param. listId
     // wins if both are passed; absence of both falls back to the main

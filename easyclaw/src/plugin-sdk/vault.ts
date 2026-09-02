@@ -111,9 +111,9 @@ export { AUTOMATIC_VAULT_BOOT_MIGRATION_ID } from "../vault/migration/ids.js";
 // import exactly like a static one -- that chain was half of the shipped
 // seam's discovery reach (plugin-migration chunk 23, ruling R10).
 export {
-  importOpenClawConfigMigration,
+  importEasyConfigMigration,
   importProviderEnvironmentMigration,
-  scanOpenClawConfigMigration,
+  scanEasyConfigMigration,
   scanProviderEnvironmentMigration,
 } from "../vault/migration/registry.js";
 
@@ -165,3 +165,11 @@ export {
   type CredentialDegradationEvent,
   type DegradedCredentialConsumer,
 } from "../secrets/degradation-events.js";
+
+// One-release aliases of the SDK-exported OpenClaw* names renamed by the
+// identifier pass (operator ruling 2, 2026-09-02, PLAN §4). The measurement
+// found no out-of-repo consumer; belt-and-braces only. They die at the cut
+// with the openclaw/plugin-sdk specifier (R9). Marker lines are skipped by
+// the rename tool's identifier mode.
+export { importEasyConfigMigration as importOpenClawConfigMigration } from "../vault/migration/registry.js"; // EASY-ID-RENAME-ALIAS
+export { scanEasyConfigMigration as scanOpenClawConfigMigration } from "../vault/migration/registry.js"; // EASY-ID-RENAME-ALIAS

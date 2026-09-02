@@ -11,7 +11,7 @@ vi.mock("node:child_process", () => ({
   spawn: (...args: unknown[]) => spawnMock(...args),
 }));
 vi.mock("./tmp-openclaw-dir.js", () => ({
-  resolvePreferredOpenClawTmpDir: () => resolvePreferredOpenClawTmpDirMock(),
+  resolvePreferredEasyTmpDir: () => resolvePreferredOpenClawTmpDirMock(),
 }));
 
 type WindowsTaskRestartModule = typeof import("./windows-task-restart.js");

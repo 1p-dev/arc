@@ -87,7 +87,7 @@ export type {
   DmPolicy,
   GroupPolicy,
   MarkdownTableMode,
-  OpenClawConfig,
+  EasyConfig,
   ReplyToMode,
   SignalReactionNotificationMode,
   SlackAccountConfig,

@@ -12,7 +12,7 @@ import {
   inheritConfigSourceLineage,
   setRuntimeConfigSnapshotRefreshHandler,
   setRuntimeConfigSnapshot,
-  type OpenClawConfig,
+  type EasyConfig,
 } from "../config/config.js";
 import { resolveUserPath } from "../utils.js";
 import {
@@ -35,16 +35,16 @@ import { createVaultResolverForSecretPath } from "./vault-resolution.js";
 export type { SecretResolverWarning } from "./runtime-shared.js";
 
 export type PreparedSecretsRuntimeSnapshot = {
-  sourceConfig: OpenClawConfig;
-  config: OpenClawConfig;
+  sourceConfig: EasyConfig;
+  config: EasyConfig;
   authStores: Array<{ agentDir: string; store: AuthProfileStore }>;
   warnings: SecretResolverWarning[];
   webTools: RuntimeWebToolsMetadata;
 };
 
 export type SecretsRuntimeConfigRefreshParams = {
-  previousSourceConfig: OpenClawConfig;
-  sourceConfig: OpenClawConfig;
+  previousSourceConfig: EasyConfig;
+  sourceConfig: EasyConfig;
 };
 
 export type SecretsRuntimeConfigRefreshHandler = (
@@ -111,7 +111,7 @@ function clearActiveSecretsRuntimeState(): void {
 }
 
 function collectCandidateAgentDirs(
-  config: OpenClawConfig,
+  config: EasyConfig,
   env: NodeJS.ProcessEnv = process.env,
 ): string[] {
   const dirs = new Set<string>();
@@ -123,7 +123,7 @@ function collectCandidateAgentDirs(
 }
 
 function resolveRefreshAgentDirs(
-  config: OpenClawConfig,
+  config: EasyConfig,
   context: SecretsRuntimeRefreshContext,
 ): string[] {
   const configDerived = collectCandidateAgentDirs(config, context.env);
@@ -151,7 +151,7 @@ function mergeSecretsRuntimeEnv(
 
 async function resolveAssignmentOrDisable(params: {
   assignment: import("./runtime-shared.js").SecretAssignment;
-  sourceConfig: OpenClawConfig;
+  sourceConfig: EasyConfig;
   context: ReturnType<typeof createResolverContext>;
 }): Promise<void> {
   const { assignment, sourceConfig, context } = params;
@@ -203,7 +203,7 @@ async function resolveAssignmentOrDisable(params: {
 }
 
 export async function prepareSecretsRuntimeSnapshot(params: {
-  config: OpenClawConfig;
+  config: EasyConfig;
   env?: NodeJS.ProcessEnv;
   agentDirs?: string[];
   loadAuthStore?: (agentDir?: string) => AuthProfileStore;

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import { flushRouterCaches } from "../routing/router.js";
 import { setRoutingDbPathForTests, writeRoutingTable } from "../routing/store.js";
 
@@ -16,7 +16,7 @@ import { setRoutingDbPathForTests, writeRoutingTable } from "../routing/store.js
  * Tests using this fixture should call `resetModelFallbackFixture()` in
  * afterEach (or rely on a fresh seed per makeModelFallbackCfg call).
  */
-export function makeModelFallbackCfg(overrides: Partial<OpenClawConfig> = {}): OpenClawConfig {
+export function makeModelFallbackCfg(overrides: Partial<EasyConfig> = {}): EasyConfig {
   type LegacyModel = string | { primary?: string; fallbacks?: string[] };
   const agents = overrides.agents as
     | { defaults?: { model?: LegacyModel } & Record<string, unknown> }
@@ -37,12 +37,12 @@ export function makeModelFallbackCfg(overrides: Partial<OpenClawConfig> = {}): O
   seedRoutingDefaultChain(chain);
 
   // Strip the legacy key from the returned cfg -- nothing reads it.
-  const cfg: Partial<OpenClawConfig> = { ...overrides };
+  const cfg: Partial<EasyConfig> = { ...overrides };
   if (agents?.defaults) {
     const { model: _legacy, ...defaults } = agents.defaults;
-    cfg.agents = { ...agents, defaults } as OpenClawConfig["agents"];
+    cfg.agents = { ...agents, defaults } as EasyConfig["agents"];
   }
-  return cfg as OpenClawConfig;
+  return cfg as EasyConfig;
 }
 
 /** Seed a fresh throwaway routing store whose default chain is `models`. */

@@ -1,4 +1,4 @@
-import type { OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
 import type { DiscordGuildChannelConfig, DiscordGuildEntry } from "easy/plugin-sdk/config-runtime";
 import { isRecord } from "easy/plugin-sdk/text-runtime";
 import { inspectDiscordAccount } from "./account-inspect.js";
@@ -71,7 +71,7 @@ function listConfiguredGuildChannelKeys(
 }
 
 export function collectDiscordAuditChannelIds(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   accountId?: string | null;
 }) {
   const account = inspectDiscordAccount({

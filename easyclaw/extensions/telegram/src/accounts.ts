@@ -8,7 +8,7 @@ import {
   resolveAccountEntry,
   resolveListedDefaultAccountId,
   resolveAccountWithDefaultFallback,
-  type OpenClawConfig,
+  type EasyConfig,
 } from "easy/plugin-sdk/account-resolution";
 import { isTruthyEnvValue } from "easy/plugin-sdk/infra-runtime";
 import { listBoundAccountIds, resolveDefaultAgentBoundAccountId } from "easy/plugin-sdk/routing";
@@ -53,7 +53,7 @@ export type ResolvedTelegramAccount = {
   config: TelegramAccountConfig;
 };
 
-function listConfiguredAccountIds(cfg: OpenClawConfig): string[] {
+function listConfiguredAccountIds(cfg: EasyConfig): string[] {
   const ids = new Set<string>();
   for (const key of Object.keys(cfg.channels?.telegram?.accounts ?? {})) {
     if (key) {
@@ -71,7 +71,7 @@ function listConfiguredAccountIds(cfg: OpenClawConfig): string[] {
  * top-level-token default bot silently never started polling (#18). Mirrors
  * the implicitAccountId pattern other channels use (synology-chat, twitch).
  */
-function resolveImplicitTelegramAccountId(cfg: OpenClawConfig): string | undefined {
+function resolveImplicitTelegramAccountId(cfg: EasyConfig): string | undefined {
   const tg = cfg.channels?.telegram;
   const hasTopLevelToken =
     Boolean(normalizeSecretInputString(tg?.botToken)) ||
@@ -80,7 +80,7 @@ function resolveImplicitTelegramAccountId(cfg: OpenClawConfig): string | undefin
   return hasTopLevelToken ? DEFAULT_ACCOUNT_ID : undefined;
 }
 
-export function listTelegramAccountIds(cfg: OpenClawConfig): string[] {
+export function listTelegramAccountIds(cfg: EasyConfig): string[] {
   const ids = listCombinedAccountIds({
     configuredAccountIds: listConfiguredAccountIds(cfg),
     additionalAccountIds: listBoundAccountIds(cfg, "telegram"),
@@ -98,7 +98,7 @@ export function resetMissingDefaultWarnFlag(): void {
   emittedMissingDefaultWarn = false;
 }
 
-export function resolveDefaultTelegramAccountId(cfg: OpenClawConfig): string {
+export function resolveDefaultTelegramAccountId(cfg: EasyConfig): string {
   const boundDefault = resolveDefaultAgentBoundAccountId(cfg, "telegram");
   if (boundDefault) {
     return boundDefault;
@@ -122,7 +122,7 @@ export function resolveDefaultTelegramAccountId(cfg: OpenClawConfig): string {
 }
 
 export function resolveTelegramAccountConfig(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   accountId: string,
 ): TelegramAccountConfig | undefined {
   const normalized = normalizeAccountId(accountId);
@@ -130,7 +130,7 @@ export function resolveTelegramAccountConfig(
 }
 
 export function mergeTelegramAccountConfig(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   accountId: string,
 ): TelegramAccountConfig {
   const {
@@ -159,7 +159,7 @@ export function mergeTelegramAccountConfig(
 }
 
 export function createTelegramActionGate(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   accountId?: string | null;
 }): (key: keyof TelegramActionConfig, defaultValue?: boolean) => boolean {
   const accountId = normalizeAccountId(params.accountId);
@@ -188,7 +188,7 @@ export function resolveTelegramPollActionGateState(
 }
 
 export function resolveTelegramAccount(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   accountId?: string | null;
 }): ResolvedTelegramAccount {
   const baseEnabled = params.cfg.channels?.telegram?.enabled !== false;
@@ -227,7 +227,7 @@ export function resolveTelegramAccount(params: {
   });
 }
 
-export function listEnabledTelegramAccounts(cfg: OpenClawConfig): ResolvedTelegramAccount[] {
+export function listEnabledTelegramAccounts(cfg: EasyConfig): ResolvedTelegramAccount[] {
   return listTelegramAccountIds(cfg)
     .map((accountId) => resolveTelegramAccount({ cfg, accountId }))
     .filter((account) => account.enabled);

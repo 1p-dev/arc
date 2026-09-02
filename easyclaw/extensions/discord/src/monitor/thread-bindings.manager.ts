@@ -1,5 +1,5 @@
 import { Routes } from "discord-api-types/v10";
-import { getRuntimeConfigSnapshot, type OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import { getRuntimeConfigSnapshot, type EasyConfig } from "easy/plugin-sdk/config-runtime";
 import {
   registerSessionBindingAdapter,
   resolveThreadBindingConversationIdFromBindingId,
@@ -172,7 +172,7 @@ export function createThreadBindingManager(
   params: {
     accountId?: string;
     token?: string;
-    cfg?: OpenClawConfig;
+    cfg?: EasyConfig;
     persist?: boolean;
     enableSweeper?: boolean;
     idleTimeoutMs?: number;

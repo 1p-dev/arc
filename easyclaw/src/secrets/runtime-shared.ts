@@ -1,4 +1,4 @@
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { coerceSecretRef, type SecretRef } from "../config/types.secrets.js";
 import type { SecretRefResolveCache } from "./resolve.js";
 import { isRecord } from "./shared.js";
@@ -40,7 +40,7 @@ export function isNativeEasyVaultRef(ref: SecretRef): boolean {
 }
 
 export type ResolverContext = {
-  sourceConfig: OpenClawConfig;
+  sourceConfig: EasyConfig;
   env: NodeJS.ProcessEnv;
   cache: SecretRefResolveCache;
   warnings: SecretResolverWarning[];
@@ -48,10 +48,10 @@ export type ResolverContext = {
   assignments: SecretAssignment[];
 };
 
-export type SecretDefaults = NonNullable<OpenClawConfig["secrets"]>["defaults"];
+export type SecretDefaults = NonNullable<EasyConfig["secrets"]>["defaults"];
 
 export function createResolverContext(params: {
-  sourceConfig: OpenClawConfig;
+  sourceConfig: EasyConfig;
   env: NodeJS.ProcessEnv;
 }): ResolverContext {
   return {

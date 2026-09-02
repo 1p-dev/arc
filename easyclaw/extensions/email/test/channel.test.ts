@@ -1,6 +1,6 @@
 // Smoke test for the ChannelPlugin SDK glue. Validates that the exported
 // emailChannelPlugin object has the mandatory ChannelPlugin shape and that
-// its config adapter works against a representative OpenClawConfig slice.
+// its config adapter works against a representative EasyConfig slice.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -60,7 +60,7 @@ describe("emailChannelPlugin — SDK shape", () => {
     expect("lifecycle" in emailChannelPlugin).toBe(false);
   });
 
-  it("config.listAccountIds reads the email slice from OpenClawConfig", () => {
+  it("config.listAccountIds reads the email slice from EasyConfig", () => {
     expect(emailChannelPlugin.config.listAccountIds(exampleCfg as never)).toEqual(["support"]);
   });
 

@@ -20,7 +20,7 @@ import fs from "node:fs/promises";
 import { resolveEasyConfigPath } from "../canon/paths.js";
 import { composeAgentsListFromFiles } from "./agent-files.js";
 import { readConfigFileSnapshotForWrite, writeConfigFile } from "./io.js";
-import type { OpenClawConfig } from "./types.js";
+import type { EasyConfig } from "./types.js";
 import { type ConfigWriteLease, withConfigWriteLease } from "./write-transaction.js";
 
 export type ConfigLockRelease = (() => Promise<void>) & { readonly lease: ConfigWriteLease };
@@ -100,7 +100,7 @@ export const SKIP_WRITE: unique symbol = Symbol("skip-config-write");
  */
 export function composeAgentsIntoConfig<T extends Record<string, any> | null>(config: T): T {
   if (config == null) return config;
-  return composeAgentsListFromFiles(config as OpenClawConfig) as T;
+  return composeAgentsListFromFiles(config as EasyConfig) as T;
 }
 
 /**

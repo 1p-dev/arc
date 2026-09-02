@@ -1,4 +1,4 @@
-import type { OpenClawConfig } from "./types.js";
+import type { EasyConfig } from "./types.js";
 
 export const DEFAULT_AGENT_MAX_CONCURRENT = 6;
 // Width of the subagent command lane. Excess runs queue rather than fail, so
@@ -17,7 +17,7 @@ export const DEFAULT_SUBAGENT_MAX_SPAWN_DEPTH = 8;
 // fan-out per agent; the global subagent lane still caps concurrent execution.
 export const DEFAULT_SUBAGENT_MAX_CHILDREN_PER_AGENT = 12;
 
-export function resolveAgentMaxConcurrent(cfg?: OpenClawConfig): number {
+export function resolveAgentMaxConcurrent(cfg?: EasyConfig): number {
   const raw = cfg?.agents?.defaults?.maxConcurrent;
   if (typeof raw === "number" && Number.isFinite(raw)) {
     return Math.max(1, Math.floor(raw));
@@ -25,7 +25,7 @@ export function resolveAgentMaxConcurrent(cfg?: OpenClawConfig): number {
   return DEFAULT_AGENT_MAX_CONCURRENT;
 }
 
-export function resolveSubagentMaxConcurrent(cfg?: OpenClawConfig): number {
+export function resolveSubagentMaxConcurrent(cfg?: EasyConfig): number {
   const raw = cfg?.agents?.defaults?.subagents?.maxConcurrent;
   if (typeof raw === "number" && Number.isFinite(raw)) {
     return Math.max(1, Math.floor(raw));
@@ -74,7 +74,7 @@ export const TURN_BUDGET_RESERVED_INTERACTIVE = 2;
  * (no budget — the static lane widths remain the only bound).
  */
 export function resolveMaxConcurrentTurns(
-  cfg: OpenClawConfig | undefined,
+  cfg: EasyConfig | undefined,
   cpuLimit: number | null | undefined,
 ): number | null {
   const raw = cfg?.agents?.defaults?.maxConcurrentTurns;

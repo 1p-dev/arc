@@ -86,13 +86,13 @@ export async function importProviderEnvironmentMigration(
   return await entryPoints("import provider environment").importProviderEnvironment(runtime);
 }
 
-export async function scanOpenClawConfigMigration(
+export async function scanEasyConfigMigration(
   runtime: ConfigMigrationRuntime,
 ): Promise<VaultMigrationScanResult> {
   return await entryPoints("scan openclaw config").scanOpenClawConfig(runtime);
 }
 
-export async function importOpenClawConfigMigration(
+export async function importEasyConfigMigration(
   runtime: ConfigMigrationRuntime,
 ): Promise<VaultMigrationImportResult> {
   return await entryPoints("import openclaw config").importOpenClawConfig(runtime);

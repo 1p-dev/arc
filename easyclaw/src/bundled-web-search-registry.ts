@@ -6,11 +6,11 @@ import googlePlugin from "../extensions/google/index.js";
 import moonshotPlugin from "../extensions/moonshot/index.js";
 import perplexityPlugin from "../extensions/perplexity/index.js";
 import tavilyPlugin from "../extensions/tavily/index.js";
-import type { OpenClawPluginApi } from "./plugins/types.js";
+import type { EasyPluginApi } from "./plugins/types.js";
 
 type RegistrablePlugin = {
   id: string;
-  register: (api: OpenClawPluginApi) => void;
+  register: (api: EasyPluginApi) => void;
 };
 
 export const bundledWebSearchPluginRegistrations: ReadonlyArray<{

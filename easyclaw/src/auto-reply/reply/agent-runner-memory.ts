@@ -1,5 +1,5 @@
 import { isCliProvider } from "../../agents/model-selection.js";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import {
   resolveAgentIdFromSessionKey,
   resolveSessionFilePath,
@@ -86,7 +86,7 @@ async function persistMemoryReminderState(params: {
 }
 
 export async function runMemoryReminderIfNeeded(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   provider: string;
   sessionId?: string;
   sessionFile?: string;
@@ -181,7 +181,7 @@ function normalizeReplyCount(value: unknown): number {
 }
 
 export function shouldTrackMemoryReminderReplies(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   provider: string;
   isSentry: boolean;
 }): boolean {
@@ -190,7 +190,7 @@ export function shouldTrackMemoryReminderReplies(params: {
 
 /** Update the current in-memory entry; the usage write persists the same increment. */
 export function recordMemoryReminderReply(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   provider: string;
   sessionEntry?: SessionEntry;
   sessionStore?: Record<string, SessionEntry>;

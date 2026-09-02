@@ -40,8 +40,8 @@ export type {
 export type {
   AnyAgentTool,
   MediaUnderstandingProviderPlugin,
-  OpenClawPluginApi,
-  OpenClawPluginConfigSchema,
+  EasyPluginApi,
+  EasyPluginConfigSchema,
   PluginLogger,
   ProviderAuthContext,
   ProviderAuthResult,
@@ -54,9 +54,9 @@ export type {
   SubagentRunParams,
   SubagentRunResult,
 } from "../plugins/runtime/types.js";
-export type { OpenClawConfig } from "../config/config.js";
-/** @deprecated Use OpenClawConfig instead */
-export type { OpenClawConfig as ClawdbotConfig } from "../config/config.js";
+export type { EasyConfig } from "../config/config.js";
+/** @deprecated Use EasyConfig instead */
+export type { EasyConfig as ClawdbotConfig } from "../config/config.js";
 export * from "./image-generation.js";
 export type { SecretInput, SecretRef } from "../config/types.secrets.js";
 export type { RuntimeEnv } from "../runtime.js";
@@ -79,3 +79,12 @@ export { emptyPluginConfigSchema } from "../plugins/config-schema.js";
 export { registerContextEngine } from "../context-engine/registry.js";
 export { delegateCompactionToRuntime } from "../context-engine/delegate.js";
 export { onDiagnosticEvent } from "../infra/diagnostic-events.js";
+
+// One-release aliases of the SDK-exported OpenClaw* names renamed by the
+// identifier pass (operator ruling 2, 2026-09-02, PLAN §4). The measurement
+// found no out-of-repo consumer; belt-and-braces only. They die at the cut
+// with the openclaw/plugin-sdk specifier (R9). Marker lines are skipped by
+// the rename tool's identifier mode.
+export type { EasyConfig as OpenClawConfig } from "../config/config.js"; // EASY-ID-RENAME-ALIAS
+export type { EasyPluginApi as OpenClawPluginApi } from "../plugins/types.js"; // EASY-ID-RENAME-ALIAS
+export type { EasyPluginConfigSchema as OpenClawPluginConfigSchema } from "../plugins/types.js"; // EASY-ID-RENAME-ALIAS

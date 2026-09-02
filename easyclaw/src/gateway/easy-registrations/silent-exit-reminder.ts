@@ -23,7 +23,7 @@
 
 import { randomUUID } from "node:crypto";
 
-import type { OpenClawPluginApi } from "../../plugins/types.js";
+import type { EasyPluginApi } from "../../plugins/types.js";
 
 import { findClaimedTasksForSession } from "../../jobs/store/task-sessions.js";
 import { isOperatorEngaged } from "../../sessions/operator-engagement.js";
@@ -186,7 +186,7 @@ Do NOT silently end again -- the coordinator will retry the task on the next exi
  * REMINDED Map on globalThis dedupes effects per (sessionKey, task)
  * pair across whichever invocation fires first.
  */
-export function installSilentExitReminderHook(api: OpenClawPluginApi): void {
+export function installSilentExitReminderHook(api: EasyPluginApi): void {
   api.on("subagent_ended", (event: any) => {
     const deps: ReminderDeps = {
       subagentRun: (params) => api.runtime.subagent.run(params),

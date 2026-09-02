@@ -1,4 +1,4 @@
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import {
   resolveAgentMainSessionKey,
   resolveMainSessionKey,
@@ -26,7 +26,7 @@ function normalizeKey(value?: string) {
   return trimmed ? trimmed : undefined;
 }
 
-export function resolveMainSessionAlias(cfg: OpenClawConfig) {
+export function resolveMainSessionAlias(cfg: EasyConfig) {
   const mainKey = normalizeMainKey(cfg.session?.mainKey);
   const scope = cfg.session?.scope ?? "per-sender";
   const alias = scope === "global" ? "global" : mainKey;
@@ -45,7 +45,7 @@ export function resolveMainSessionAlias(cfg: OpenClawConfig) {
  * agent's main conversation (or "global" when session scope is global).
  */
 export function resolveMainAliasTargetKey(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   requesterInternalKey?: string;
 }): string {
   if ((params.cfg.session?.scope ?? "per-sender") === "global") {

@@ -1,5 +1,5 @@
 import path from "node:path";
-import type { OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
 import { resetInboundDedupe } from "easy/plugin-sdk/reply-runtime";
 import type { GetReplyOptions, MsgContext } from "easy/plugin-sdk/reply-runtime";
 import { beforeEach, vi, type Mock } from "vitest";
@@ -145,7 +145,7 @@ export const telegramBotDepsForTest: TelegramBotDeps = {
   loadConfig: (() =>
     ({
       channels: { telegram: { dmPolicy: "open", allowFrom: ["*"] } },
-    }) as OpenClawConfig) as TelegramBotDeps["loadConfig"],
+    }) as EasyConfig) as TelegramBotDeps["loadConfig"],
   resolveStorePath: vi.fn(
     (storePath?: string) => storePath ?? "/tmp/telegram-media-sessions.json",
   ) as TelegramBotDeps["resolveStorePath"],

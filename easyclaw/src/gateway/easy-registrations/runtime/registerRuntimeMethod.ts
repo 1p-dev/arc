@@ -16,13 +16,13 @@
 // runtime method") even though they worked over the WebSocket
 // gateway from the SDK.
 
-import type { OpenClawPluginApi } from "../../../plugins/types.js";
+import type { EasyPluginApi } from "../../../plugins/types.js";
 import { registerFlowRuntimeLocalBridgeHandlers } from "../../../flowdown/runtime/local-bridge.js";
 
 export type PrimitiveHandler = (params: Record<string, unknown>) => Promise<unknown>;
 
 export function registerRuntimeMethod(
-  api: OpenClawPluginApi,
+  api: EasyPluginApi,
   method: string,
   handler: PrimitiveHandler,
 ): void {

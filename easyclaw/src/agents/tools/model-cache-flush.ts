@@ -22,7 +22,7 @@
  * see the note on `triggerFlush` for why this surface cannot honestly say.
  */
 
-import type { OpenClawPluginApi } from "../../plugins/types.js";
+import type { EasyPluginApi } from "../../plugins/types.js";
 
 /**
  * This reports that a flush was REQUESTED and deliberately names no caches
@@ -67,7 +67,7 @@ function triggerFlush(): { signal: "SIGUSR2"; flush: "requested" } {
 }
 
 /** Register the `models.flushCaches` gateway RPC (UI / SDK callers). */
-export function registerModelCacheFlushMethod(api: OpenClawPluginApi): void {
+export function registerModelCacheFlushMethod(api: EasyPluginApi): void {
   (api as any).registerGatewayMethod(
     "models.flushCaches",
     async ({ respond }: { respond: (ok: boolean, payload: unknown) => void }) => {

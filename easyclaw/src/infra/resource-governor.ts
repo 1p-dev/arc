@@ -1,4 +1,4 @@
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { loadConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { redrainAllLanes, setLaneWidthGovernor } from "../process/command-queue.js";
@@ -133,7 +133,7 @@ const DENIAL_RETRY_MS = 30_000;
 /** Reconcile cadence: catches stale-snapshot decay and missed edges. */
 const RECONCILE_INTERVAL_MS = 20_000;
 
-export function resolveGovernorConfig(cfg?: OpenClawConfig): ResolvedGovernorConfig {
+export function resolveGovernorConfig(cfg?: EasyConfig): ResolvedGovernorConfig {
   const resources = (cfg as { resources?: Record<string, unknown> } | undefined)?.resources ?? {};
   const raw = (resources.governor ?? {}) as Record<string, unknown>;
   return {
@@ -517,10 +517,10 @@ export function resetResourceGovernorForTests(): void {
 
 export type ResourceGovernor = {
   stop: () => void;
-  updateConfig: (cfg: OpenClawConfig) => void;
+  updateConfig: (cfg: EasyConfig) => void;
 };
 
-export function startResourceGovernor(opts: { cfg?: OpenClawConfig }): ResourceGovernor {
+export function startResourceGovernor(opts: { cfg?: EasyConfig }): ResourceGovernor {
   // An in-process restart may start a second governor before the first one's
   // close handler ran; tear the old one down so timers and subscriptions
   // never double up.
@@ -663,7 +663,7 @@ export function startResourceGovernor(opts: { cfg?: OpenClawConfig }): ResourceG
 
   return {
     stop: cleanup,
-    updateConfig: (cfg: OpenClawConfig) => {
+    updateConfig: (cfg: EasyConfig) => {
       if (stopped) {
         return;
       }
@@ -673,7 +673,7 @@ export function startResourceGovernor(opts: { cfg?: OpenClawConfig }): ResourceG
   };
 }
 
-function safeLoadConfig(): OpenClawConfig | undefined {
+function safeLoadConfig(): EasyConfig | undefined {
   try {
     return loadConfig();
   } catch {

@@ -12,7 +12,7 @@ import {
 import {
   clearRuntimeConfigSnapshot,
   setRuntimeConfigSnapshot,
-  type OpenClawConfig,
+  type EasyConfig,
 } from "../config/config.js";
 import {
   closeEasyDb,
@@ -102,7 +102,7 @@ function pinAgentRegistrations(agentIds: string[]): void {
   vi.stubEnv("OPENCLAW_AGENT_FILES", "off");
   setRuntimeConfigSnapshot({
     agents: { list: agentIds.map((id) => ({ id })) },
-  } as OpenClawConfig);
+  } as EasyConfig);
 }
 
 describe("easy.db Projects store", () => {

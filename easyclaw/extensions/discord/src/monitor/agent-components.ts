@@ -24,7 +24,7 @@ import {
   resolveEnvelopeFormatOptions,
 } from "easy/plugin-sdk/channel-inbound";
 import { createChannelReplyPipeline } from "easy/plugin-sdk/channel-reply-pipeline";
-import type { OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
 import { isDangerousNameMatchingEnabled } from "easy/plugin-sdk/config-runtime";
 import { resolveMarkdownTableMode } from "easy/plugin-sdk/config-runtime";
 import { readSessionUpdatedAt, resolveStorePath } from "easy/plugin-sdk/config-runtime";

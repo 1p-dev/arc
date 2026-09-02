@@ -34,7 +34,7 @@ export type {
 } from "../channels/plugins/types.js";
 export type { ChannelPlugin } from "../channels/plugins/types.plugin.js";
 export { createChannelReplyPipeline } from "./channel-reply-pipeline.js";
-export type { OpenClawConfig } from "../config/config.js";
+export type { EasyConfig } from "../config/config.js";
 export { isDangerousNameMatchingEnabled } from "../config/dangerous-name-matching.js";
 export {
   resolveDefaultGroupPolicy,
@@ -45,10 +45,10 @@ export type { GroupToolPolicyConfig, MarkdownTableMode } from "../config/types.j
 export { ToolPolicySchema } from "../config/zod-schema.agent-runtime.js";
 export { MarkdownConfigSchema } from "../config/zod-schema.core.js";
 export { resolveManagedEasyTmpDir } from "../infra/managed-temp.js";
-export { resolvePreferredOpenClawTmpDir } from "../infra/tmp-openclaw-dir.js";
+export { resolvePreferredEasyTmpDir } from "../infra/tmp-openclaw-dir.js";
 export { emptyPluginConfigSchema } from "../plugins/config-schema.js";
 export type { PluginRuntime } from "../plugins/runtime/types.js";
-export type { AnyAgentTool, OpenClawPluginApi } from "../plugins/types.js";
+export type { AnyAgentTool, EasyPluginApi } from "../plugins/types.js";
 export { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "../routing/session-key.js";
 export type { RuntimeEnv } from "../runtime.js";
 export type { WizardPrompter } from "../wizard/prompts.js";
@@ -84,3 +84,10 @@ const zalouserSetup = createOptionalChannelSetupSurface({
 
 export const zalouserSetupAdapter = zalouserSetup.setupAdapter;
 export const zalouserSetupWizard = zalouserSetup.setupWizard;
+
+// One-release aliases of the SDK-exported OpenClaw* names renamed by the
+// identifier pass (operator ruling 2, 2026-09-02, PLAN §4). The measurement
+// found no out-of-repo consumer; belt-and-braces only. They die at the cut
+// with the openclaw/plugin-sdk specifier (R9). Marker lines are skipped by
+// the rename tool's identifier mode.
+export { resolvePreferredEasyTmpDir as resolvePreferredOpenClawTmpDir } from "../infra/tmp-openclaw-dir.js"; // EASY-ID-RENAME-ALIAS

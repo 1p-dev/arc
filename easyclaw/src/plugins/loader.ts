@@ -4,7 +4,7 @@ import path from "node:path";
 import { createJiti } from "jiti";
 import type { ChannelPlugin } from "../channels/plugins/types.js";
 import { isChannelConfigured } from "../config/channel-configured.js";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import type { PluginInstallRecord } from "../config/types.plugins.js";
 import type { GatewayRequestHandler, GatewayRequestHandlers } from "../gateway/server-methods/types.js";
 import { openBoundaryFileSync } from "../infra/boundary-file-read.js";
@@ -55,7 +55,7 @@ import {
   shouldPreferNativeJiti,
 } from "./sdk-alias.js";
 import type {
-  OpenClawPluginDefinition,
+  EasyPluginDefinition,
   OpenClawPluginModule,
   PluginDiagnostic,
   PluginBundleFormat,
@@ -66,7 +66,7 @@ import type {
 export type PluginLoadResult = PluginRegistry;
 
 export type PluginLoadOptions = {
-  config?: OpenClawConfig;
+  config?: EasyConfig;
   workspaceDir?: string;
   // Allows callers to resolve plugin roots and load paths against an explicit env
   // instead of the process-global environment.
@@ -336,8 +336,8 @@ function validatePluginConfig(params: {
 }
 
 function resolvePluginModuleExport(moduleExport: unknown): {
-  definition?: OpenClawPluginDefinition;
-  register?: OpenClawPluginDefinition["register"];
+  definition?: EasyPluginDefinition;
+  register?: EasyPluginDefinition["register"];
 } {
   const resolved =
     moduleExport &&
@@ -347,11 +347,11 @@ function resolvePluginModuleExport(moduleExport: unknown): {
       : moduleExport;
   if (typeof resolved === "function") {
     return {
-      register: resolved as OpenClawPluginDefinition["register"],
+      register: resolved as EasyPluginDefinition["register"],
     };
   }
   if (resolved && typeof resolved === "object") {
-    const def = resolved as OpenClawPluginDefinition;
+    const def = resolved as EasyPluginDefinition;
     const register = def.register ?? def.activate;
     return { definition: def, register };
   }
@@ -385,7 +385,7 @@ function shouldLoadChannelPluginInSetupRuntime(params: {
   manifestChannels: string[];
   setupSource?: string;
   startupDeferConfiguredChannelFullLoadUntilAfterListen?: boolean;
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   env: NodeJS.ProcessEnv;
   preferSetupRuntimeForChannelPlugins?: boolean;
 }): boolean {
@@ -595,7 +595,7 @@ function matchesPathMatcher(matcher: PathMatcher, sourcePath: string): boolean {
 }
 
 function buildProvenanceIndex(params: {
-  config: OpenClawConfig;
+  config: EasyConfig;
   normalizedLoadPaths: string[];
   env: NodeJS.ProcessEnv;
 }): PluginProvenanceIndex {
@@ -788,7 +788,7 @@ function warnAboutUntrackedLoadedPlugins(params: {
 function activatePluginRegistry(
   registry: PluginRegistry,
   cacheKey: string,
-  config: OpenClawConfig | undefined,
+  config: EasyConfig | undefined,
 ): void {
   setActivePluginRegistry(registry, cacheKey);
   initializeGlobalHookRunner(registry, config);
@@ -1580,7 +1580,7 @@ function buildRegistryView(
  * "once per process" hold across agents and turns, not only across the boot's
  * four passes.
  */
-function discoverForGeneration(options: PluginLoadOptions, cfg: OpenClawConfig, env: NodeJS.ProcessEnv) {
+function discoverForGeneration(options: PluginLoadOptions, cfg: EasyConfig, env: NodeJS.ProcessEnv) {
   const normalized = normalizePluginsConfig(cfg.plugins);
   const discovery = discoverOpenClawPlugins({
     workspaceDir: options.workspaceDir,

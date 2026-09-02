@@ -5,7 +5,7 @@
 // be live, and must come back when hooks are switched on again.
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import {
   getEndpointByName,
   listActiveEndpointsBySource,
@@ -13,14 +13,14 @@ import {
 import { setOrchestrationDbPathForTests } from "../easy-db/orchestration-store.js";
 import { reconcileWebhookEndpointsFromConfig } from "./webhook-endpoint-sync.js";
 
-const withHooks = (enabled: boolean): OpenClawConfig =>
+const withHooks = (enabled: boolean): EasyConfig =>
   ({
     hooks: {
       enabled,
       token: "hook-secret",
       mappings: [{ match: { path: "thrivecart" }, action: "agent", agentId: "main" }],
     },
-  }) as unknown as OpenClawConfig;
+  }) as unknown as EasyConfig;
 
 describe("reconcileWebhookEndpointsFromConfig (hooks enable/disable)", () => {
   beforeEach(() => setOrchestrationDbPathForTests(":memory:"));

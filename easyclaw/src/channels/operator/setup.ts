@@ -25,7 +25,7 @@
  */
 
 import { emitProviderEvent } from "../../flowdown/runtime/provider-events.js";
-import type { OpenClawPluginApi } from "../../plugins/types.js";
+import type { EasyPluginApi } from "../../plugins/types.js";
 import { isConversationLocked } from "../flow-conversation-locks.js";
 import { sendRuntimeChannelMessage } from "../runtime-channel-send.js";
 import { createConversationReplyAdapter } from "./adapters/conversation.js";
@@ -43,7 +43,7 @@ import {
 } from "./registry.js";
 import { readOperatorChannelConfig } from "./store.js";
 
-export function setupOperatorChannel(api: OpenClawPluginApi): void {
+export function setupOperatorChannel(api: EasyPluginApi): void {
   // -- sync config reader -------------------------------------------------
   setOperatorConfigReader((): OperatorConfig => {
     const parsed = readOperatorChannelConfig();
@@ -249,7 +249,7 @@ function gcRecentBridgedMessageIds(): void {
  * hooks firing for the same message only emit once.
  */
 async function tryBridgeInboundToFlowDispatcher(
-  api: OpenClawPluginApi,
+  api: EasyPluginApi,
   event: any,
   channel: string,
 ): Promise<boolean> {

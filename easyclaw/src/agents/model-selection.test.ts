@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { CURATED } from "../catalog/curated-models.js";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import type { ModelRoutingConfig } from "../config/types.model-routing.js";
 import { resetLogger, setLoggerOverride } from "../logging/logger.js";
 import {
@@ -46,7 +46,7 @@ const EXPLICIT_ALLOWLIST_CONFIG = {
       },
     },
   },
-} as OpenClawConfig;
+} as EasyConfig;
 
 const BUNDLED_ALLOWLIST_CATALOG = [
   { provider: "anthropic", id: "claude-sonnet-4-5", name: "Claude Sonnet 4.5" },
@@ -62,7 +62,7 @@ const ANTHROPIC_OPUS_CATALOG = [
   },
 ];
 
-function resolveAnthropicOpusThinking(cfg: OpenClawConfig) {
+function resolveAnthropicOpusThinking(cfg: EasyConfig) {
   return resolveThinkingDefault({
     cfg,
     provider: "anthropic",
@@ -102,7 +102,7 @@ function createAgentFallbackConfig(params: {
         },
       },
     },
-  } as OpenClawConfig;
+  } as EasyConfig;
 }
 
 function createProviderWithModelsConfig(provider: string, models: Array<Record<string, unknown>>) {
@@ -115,12 +115,12 @@ function createProviderWithModelsConfig(provider: string, models: Array<Record<s
         },
       },
     },
-  } as Partial<OpenClawConfig>;
+  } as Partial<EasyConfig>;
 }
 
-function resolveConfiguredRefForTest(cfg: Partial<OpenClawConfig>) {
+function resolveConfiguredRefForTest(cfg: Partial<EasyConfig>) {
   return resolveConfiguredModelRef({
-    cfg: cfg as OpenClawConfig,
+    cfg: cfg as EasyConfig,
     defaultProvider: "anthropic",
     defaultModel: "claude-opus-4-6",
   });
@@ -305,7 +305,7 @@ describe("model-selection", () => {
             },
           },
         },
-      } as OpenClawConfig;
+      } as EasyConfig;
 
       expect(
         inferUniqueProviderFromConfiguredModels({
@@ -325,7 +325,7 @@ describe("model-selection", () => {
             },
           },
         },
-      } as OpenClawConfig;
+      } as EasyConfig;
 
       expect(
         inferUniqueProviderFromConfiguredModels({
@@ -344,7 +344,7 @@ describe("model-selection", () => {
             },
           },
         },
-      } as OpenClawConfig;
+      } as EasyConfig;
 
       expect(
         inferUniqueProviderFromConfiguredModels({
@@ -363,7 +363,7 @@ describe("model-selection", () => {
             },
           },
         },
-      } as OpenClawConfig;
+      } as EasyConfig;
 
       expect(
         inferUniqueProviderFromConfiguredModels({
@@ -376,7 +376,7 @@ describe("model-selection", () => {
 
   describe("buildModelAliasIndex", () => {
     it("should build alias index from config", () => {
-      const cfg: Partial<OpenClawConfig> = {
+      const cfg: Partial<EasyConfig> = {
         agents: {
           defaults: {
             models: {
@@ -388,7 +388,7 @@ describe("model-selection", () => {
       };
 
       const index = buildModelAliasIndex({
-        cfg: cfg as OpenClawConfig,
+        cfg: cfg as EasyConfig,
         defaultProvider: "anthropic",
       });
 
@@ -431,7 +431,7 @@ describe("model-selection", () => {
             },
           },
         },
-      } as OpenClawConfig;
+      } as EasyConfig;
 
       const result = buildAllowedModelSet({
         cfg,
@@ -547,7 +547,7 @@ describe("model-selection", () => {
     });
 
     it("strips trailing auth profile suffix before allowlist matching", () => {
-      const cfg: OpenClawConfig = {
+      const cfg: EasyConfig = {
         agents: {
           defaults: {
             models: {
@@ -555,7 +555,7 @@ describe("model-selection", () => {
             },
           },
         },
-      } as OpenClawConfig;
+      } as EasyConfig;
 
       const result = resolveAllowedModelRef({
         cfg,
@@ -678,7 +678,7 @@ describe("model-selection", () => {
       // the legacy keys; the router announces compile problems once instead.
       seedRoutingStore({ default: { models: ["claude-3-5-sonnet"] } });
       const result = resolveConfiguredModelRef({
-        cfg: {} as OpenClawConfig,
+        cfg: {} as EasyConfig,
         defaultProvider: "google",
         defaultModel: "gemini-pro",
       });
@@ -686,9 +686,9 @@ describe("model-selection", () => {
     });
 
     it("should use default provider/model if config is empty", () => {
-      const cfg: Partial<OpenClawConfig> = {};
+      const cfg: Partial<EasyConfig> = {};
       const result = resolveConfiguredModelRef({
-        cfg: cfg as OpenClawConfig,
+        cfg: cfg as EasyConfig,
         defaultProvider: "openai",
         defaultModel: "gpt-4",
       });
@@ -759,7 +759,7 @@ describe("model-selection", () => {
             },
           },
         },
-      } as Partial<OpenClawConfig>;
+      } as Partial<EasyConfig>;
       expect(resolveConfiguredRefForTest(both)).toEqual({
         provider: "anthropic",
         model: "claude-opus-4-6",
@@ -800,7 +800,7 @@ describe("model-selection", () => {
       // else configured, the caller's stated default answers.
       seedRoutingStore({ default: { models: ["openai/"] } });
       const result = resolveConfiguredModelRef({
-        cfg: {} as OpenClawConfig,
+        cfg: {} as EasyConfig,
         defaultProvider: "anthropic",
         defaultModel: "claude-opus-4-6",
       });
@@ -821,7 +821,7 @@ describe("model-selection", () => {
             },
           },
         },
-      } as OpenClawConfig;
+      } as EasyConfig;
 
       expect(resolveAnthropicOpusThinking(cfg)).toBe("high");
     });
@@ -837,7 +837,7 @@ describe("model-selection", () => {
             },
           },
         },
-      } as OpenClawConfig;
+      } as EasyConfig;
 
       expect(
         resolveThinkingDefault({
@@ -859,13 +859,13 @@ describe("model-selection", () => {
             },
           },
         },
-      } as OpenClawConfig;
+      } as EasyConfig;
 
       expect(resolveAnthropicOpusThinking(cfg)).toBe("adaptive");
     });
 
     it("defaults Anthropic Claude 4.6 models to adaptive", () => {
-      const cfg = {} as OpenClawConfig;
+      const cfg = {} as EasyConfig;
 
       expect(resolveAnthropicOpusThinking(cfg)).toBe("adaptive");
 
@@ -924,7 +924,7 @@ describe("buildConfiguredModelCatalog curated snapshot", () => {
     // gone -- the snapshot must still populate the configured catalogue.
     const cfg = {
       models: { providers: { anthropic: { models: [] }, openai: { models: [] } } },
-    } as unknown as OpenClawConfig;
+    } as unknown as EasyConfig;
     const catalog = buildConfiguredModelCatalog({ cfg });
     const keys = new Set(catalog.map((entry) => modelKey(entry.provider, entry.id)));
     for (const model of INJECTED_CURATED) {
@@ -943,7 +943,7 @@ describe("buildConfiguredModelCatalog curated snapshot", () => {
   it("returns empty when no providers block is configured (preserves catalogue fallthrough)", () => {
     // A totally-absent providers block must stay empty so callers fall through
     // to the full pi-ai catalogue rather than being pinned to the snapshot.
-    expect(buildConfiguredModelCatalog({ cfg: {} as OpenClawConfig })).toEqual([]);
+    expect(buildConfiguredModelCatalog({ cfg: {} as EasyConfig })).toEqual([]);
   });
 
   it("lets a configured row win over the snapshot (neutral while inject runs, no duplicate)", () => {
@@ -954,7 +954,7 @@ describe("buildConfiguredModelCatalog curated snapshot", () => {
           anthropic: { models: [{ id: curatedId, name: "Operator Override" }] },
         },
       },
-    } as unknown as OpenClawConfig;
+    } as unknown as EasyConfig;
 
     const catalog = buildConfiguredModelCatalog({ cfg });
     const matches = catalog.filter(
@@ -967,7 +967,7 @@ describe("buildConfiguredModelCatalog curated snapshot", () => {
   it("preserves custom-provider rows alongside the merged snapshot", () => {
     const cfg = {
       models: { providers: { "my-proxy": { models: [{ id: "house-model", name: "House" }] } } },
-    } as unknown as OpenClawConfig;
+    } as unknown as EasyConfig;
 
     const catalog = buildConfiguredModelCatalog({ cfg });
     expect(

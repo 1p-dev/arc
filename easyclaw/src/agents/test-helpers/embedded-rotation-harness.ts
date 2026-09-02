@@ -22,7 +22,7 @@ import type {
   closeRoutingStore as CloseRoutingStore,
   writeRoutingTable as WriteRoutingTable,
 } from "../routing/store.js";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import type { AuthProfileFailureReason } from "../auth-profiles.js";
 import type { EmbeddedRunAttemptResult } from "../pi-embedded-runner/run/types.js";
 
@@ -80,7 +80,7 @@ let runnerRouting: {
   buildMigratedRoutingTable: typeof BuildMigratedRoutingTable;
 } | null = null;
 
-export function seedLegacyModelRouting(cfg: OpenClawConfig): OpenClawConfig {
+export function seedLegacyModelRouting(cfg: EasyConfig): EasyConfig {
   if (!runnerRouting) {
     // Deliberately fatal rather than falling back to the static import: seeding
     // through the wrong instance is silent and produces exactly the #504
@@ -310,7 +310,7 @@ export const makeAttempt = (
  * define (#504). Seeds the migrated chain into the store as a side effect, so
  * every existing call site keeps working unchanged.
  */
-export const makeConfig = (opts?: { fallbacks?: string[]; apiKey?: string }): OpenClawConfig =>
+export const makeConfig = (opts?: { fallbacks?: string[]; apiKey?: string }): EasyConfig =>
   seedLegacyModelRouting({
     agents: {
       defaults: {
@@ -340,7 +340,7 @@ export const makeConfig = (opts?: { fallbacks?: string[]; apiKey?: string }): Op
         },
       },
     },
-  } satisfies OpenClawConfig);
+  } satisfies EasyConfig);
 
 export type HarnessUsageStats = Record<
   string,

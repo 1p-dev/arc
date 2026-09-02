@@ -34,14 +34,14 @@
 // All verbs sit under the namespace flow.runtime.* (matches v3
 // conventions). The CLI maps shorter command names to these.
 
-import type { OpenClawPluginApi } from "../../../plugins/types.js";
+import type { EasyPluginApi } from "../../../plugins/types.js";
 import { appendRuntimeEvent, newId } from "../../../flowdown/store/runs.js";
 import { createWait } from "../../../flowdown/runtime/run-waits.js";
 import type { EventMatcher } from "../../../flowdown/runtime/types.js";
 import { getState, setState, deleteState } from "./runState.js";
 import { registerRuntimeMethod } from "./registerRuntimeMethod.js";
 
-export function registerCoreVerbs(api: OpenClawPluginApi): void {
+export function registerCoreVerbs(api: EasyPluginApi): void {
   // -------------------------------------------------------------------
   // rt.state.get / set / delete
   // -------------------------------------------------------------------

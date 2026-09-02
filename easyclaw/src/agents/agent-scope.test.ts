@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import type { ModelRoutingConfig } from "../config/types.model-routing.js";
 import {
   hasConfiguredModelFallbacks,
@@ -42,7 +42,7 @@ describe("resolveAgentConfig", () => {
   it("does not let malformed or noncanonical legacy ids establish agents", () => {
     const cfg = {
       agents: { list: [{ id: "Scout" }, { id: "sc out" }, { id: "researcher" }] },
-    } as OpenClawConfig;
+    } as EasyConfig;
 
     expect(listAgentIds(cfg)).toEqual(["researcher"]);
     expect(resolveDefaultAgentId(cfg)).toBe("researcher");
@@ -57,19 +57,19 @@ describe("resolveAgentConfig", () => {
 
     const malformed = {
       agents: { list: [{ id: "Scout" }, { id: "sc out" }] },
-    } as OpenClawConfig;
+    } as EasyConfig;
     expect(listAgentIds(malformed)).toEqual([]);
     expect(isRegisteredAgentId(malformed, "main")).toBe(false);
   });
 
   it("should return undefined when no agents config exists", () => {
-    const cfg: OpenClawConfig = {};
+    const cfg: EasyConfig = {};
     const result = resolveAgentConfig(cfg, "main");
     expect(result).toBeUndefined();
   });
 
   it("should return undefined when agent id does not exist", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       agents: {
         list: [{ id: "main", workspace: "~/openclaw" }],
       },
@@ -79,7 +79,7 @@ describe("resolveAgentConfig", () => {
   });
 
   it("should return basic agent config", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       agents: {
         list: [
           {
@@ -107,7 +107,7 @@ describe("resolveAgentConfig", () => {
   });
 
   it("resolves explicit and effective model primary from the routing store", () => {
-    const cfg: OpenClawConfig = { agents: { list: [{ id: "main" }] } };
+    const cfg: EasyConfig = { agents: { list: [{ id: "main" }] } };
 
     // Default chain only: effective resolves, explicit (rule-scoped) does not.
     seedRoutingStore({ default: { models: ["anthropic/claude-sonnet-4-6"] } });
@@ -121,7 +121,7 @@ describe("resolveAgentConfig", () => {
   });
 
   it("supports per-agent rules with primary+fallback chains", () => {
-    const cfg: OpenClawConfig = { agents: { list: [{ id: "linus" }] } };
+    const cfg: EasyConfig = { agents: { list: [{ id: "linus" }] } };
     seedRoutingStore({
       rules: [
         {
@@ -174,7 +174,7 @@ describe("resolveAgentConfig", () => {
   });
 
   it("resolves run fallback overrides via shared helper", () => {
-    const cfg: OpenClawConfig = { agents: { list: [{ id: "support" }] } };
+    const cfg: EasyConfig = { agents: { list: [{ id: "support" }] } };
     seedRoutingStore({
       rules: [
         {
@@ -204,7 +204,7 @@ describe("resolveAgentConfig", () => {
   });
 
   it("resolves a task=job rule's fallbacks for a job-worker key (derives taskKind from the key)", () => {
-    const cfg: OpenClawConfig = { agents: { list: [{ id: "general" }] } };
+    const cfg: EasyConfig = { agents: { list: [{ id: "general" }] } };
     seedRoutingStore({
       rules: [
         {
@@ -247,7 +247,7 @@ describe("resolveAgentConfig", () => {
   });
 
   it("computes whether any model fallbacks are configured via shared helper", () => {
-    const cfg: OpenClawConfig = { agents: { list: [{ id: "main" }, { id: "support" }] } };
+    const cfg: EasyConfig = { agents: { list: [{ id: "main" }, { id: "support" }] } };
 
     seedRoutingStore({
       rules: [
@@ -277,7 +277,7 @@ describe("resolveAgentConfig", () => {
   });
 
   it("should return agent-specific sandbox config", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       agents: {
         list: [
           {
@@ -305,7 +305,7 @@ describe("resolveAgentConfig", () => {
   });
 
   it("should return agent-specific tools config", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       agents: {
         list: [
           {
@@ -335,7 +335,7 @@ describe("resolveAgentConfig", () => {
   });
 
   it("should return both sandbox and tools config", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       agents: {
         list: [
           {
@@ -359,7 +359,7 @@ describe("resolveAgentConfig", () => {
   });
 
   it("should normalize agent id", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       agents: {
         list: [{ id: "main", workspace: "~/openclaw" }],
       },
@@ -374,7 +374,7 @@ describe("resolveAgentConfig", () => {
     const home = path.join(path.sep, "srv", "openclaw-home");
     vi.stubEnv("EASY_HOME", home);
 
-    const workspace = resolveAgentWorkspaceDir({} as OpenClawConfig, "main");
+    const workspace = resolveAgentWorkspaceDir({} as EasyConfig, "main");
     expect(workspace).toBe(path.join(path.resolve(home), ".openclaw", "workspace"));
   });
 
@@ -384,7 +384,7 @@ describe("resolveAgentConfig", () => {
     // Clear state dir so it falls back to EASY_HOME
     vi.stubEnv("EASY_STATE_DIR", "");
 
-    const agentDir = resolveAgentDir({} as OpenClawConfig, "main");
+    const agentDir = resolveAgentDir({} as EasyConfig, "main");
     expect(agentDir).toBe(path.join(path.resolve(home), ".openclaw", "agents", "main", "agent"));
   });
 });
@@ -393,7 +393,7 @@ describe("resolveAgentIdByWorkspacePath", () => {
   it("returns the most specific workspace match for a directory", () => {
     const workspaceRoot = `/tmp/openclaw-agent-scope-${Date.now()}-root`;
     const opsWorkspace = `${workspaceRoot}/projects/ops`;
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       agents: {
         list: [
           { id: "main", workspace: workspaceRoot },
@@ -407,7 +407,7 @@ describe("resolveAgentIdByWorkspacePath", () => {
 
   it("returns undefined when directory has no matching workspace", () => {
     const workspaceRoot = `/tmp/openclaw-agent-scope-${Date.now()}-root`;
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       agents: {
         list: [
           { id: "main", workspace: workspaceRoot },
@@ -434,7 +434,7 @@ describe("resolveAgentIdByWorkspacePath", () => {
         process.platform === "win32" ? "junction" : "dir",
       );
 
-      const cfg: OpenClawConfig = {
+      const cfg: EasyConfig = {
         agents: {
           list: [
             { id: "main", workspace: realWorkspaceRoot },
@@ -460,7 +460,7 @@ describe("resolveAgentIdsByWorkspacePath", () => {
     const workspaceRoot = `/tmp/openclaw-agent-scope-${Date.now()}-root`;
     const opsWorkspace = `${workspaceRoot}/projects/ops`;
     const opsDevWorkspace = `${opsWorkspace}/dev`;
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       agents: {
         list: [
           { id: "main", workspace: workspaceRoot },

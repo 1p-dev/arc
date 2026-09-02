@@ -13,7 +13,7 @@ import {
   type ActiveEmbeddedRunInfo,
 } from "../agents/pi-embedded-runner/runs.js";
 import { steerIntoActiveRun } from "../agents/steering.js";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import type { DiskSafeguardStatus } from "../infra/resource-disk.js";
 import {
   getDiskSafeguardStatus,
@@ -81,7 +81,7 @@ function isInteractiveDefaultRun(
 }
 
 export function createDiskSafeguardCoordinator(params: {
-  getConfig: () => OpenClawConfig;
+  getConfig: () => EasyConfig;
   getDefaultAgentId: () => string;
   listTrackedRuns: () => ActiveSessionRun[];
   abortTrackedRun: (runId: string, sessionKey: string) => void;
@@ -90,7 +90,7 @@ export function createDiskSafeguardCoordinator(params: {
   listEmbeddedRuns?: () => ActiveEmbeddedRunInfo[];
   steerMainRun?: (sessionId: string, text: string) => void;
   abortEmbeddedRunsExceptAgent?: (agentId: string) => void;
-  cancelAcpNonMainTurns?: (params: { cfg: OpenClawConfig; defaultAgentId: string }) => void;
+  cancelAcpNonMainTurns?: (params: { cfg: EasyConfig; defaultAgentId: string }) => void;
   cancelManagedProcesses?: () => void;
   subscribeEmbeddedRunStarts?: (cb: (info: ActiveEmbeddedRunInfo) => void) => () => void;
   abortEmbeddedRun?: (sessionId: string) => void;

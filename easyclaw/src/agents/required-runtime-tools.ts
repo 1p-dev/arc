@@ -1,4 +1,4 @@
-import type { OpenClawConfig } from "../config/types.js";
+import type { EasyConfig } from "../config/types.js";
 import { resolveAgentConfig } from "./agent-scope.js";
 import {
   requiresOperatorNotifyTool,
@@ -29,7 +29,7 @@ export const TEAMMATE_TOOL_NAME = "teammate";
 export const OPERATOR_NOTIFY_TOOL_NAME = "operator_notify";
 
 export function requiredRuntimeToolNames(
-  cfg: OpenClawConfig | undefined,
+  cfg: EasyConfig | undefined,
   agentId: string | undefined,
   sandboxed: boolean,
 ): string[] {

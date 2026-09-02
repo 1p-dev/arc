@@ -31,7 +31,7 @@ import {
   type CommandArgs,
   type NativeCommandSpec,
 } from "easy/plugin-sdk/command-auth";
-import type { OpenClawConfig, loadConfig } from "easy/plugin-sdk/config-runtime";
+import type { EasyConfig, loadConfig } from "easy/plugin-sdk/config-runtime";
 import { isDangerousNameMatchingEnabled } from "easy/plugin-sdk/config-runtime";
 import { resolveOpenProviderRuntimeGroupPolicy } from "easy/plugin-sdk/config-runtime";
 import {
@@ -85,11 +85,11 @@ import { resolveDiscordSenderIdentity } from "./sender-identity.js";
 import type { ThreadBindingManager } from "./thread-bindings.js";
 import { resolveDiscordThreadParentInfo } from "./threading.js";
 
-type DiscordConfig = NonNullable<OpenClawConfig["channels"]>["discord"];
+type DiscordConfig = NonNullable<EasyConfig["channels"]>["discord"];
 const log = createSubsystemLogger("discord/native-command");
 
 function resolveDiscordNativeCommandAllowlistAccess(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   accountId?: string | null;
   sender: { id: string; name?: string; tag?: string };
   chatType: "direct" | "group" | "thread" | "channel";

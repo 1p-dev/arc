@@ -1,4 +1,4 @@
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import type { ChannelSentryVisibilityConfig } from "../config/types.channels.js";
 import type { GatewayMessageChannel } from "../utils/message-channel.js";
 
@@ -20,7 +20,7 @@ const DEFAULT_VISIBILITY: ResolvedSentryVisibility = {
  * For webchat, uses channels.defaults.sentry since webchat doesn't have per-channel config.
  */
 export function resolveSentryVisibility(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   channel: GatewayMessageChannel;
   accountId?: string;
 }): ResolvedSentryVisibility {

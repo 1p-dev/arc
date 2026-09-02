@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
   clearRuntimeConfigSnapshot,
   setRuntimeConfigSnapshot,
-  type OpenClawConfig,
+  type EasyConfig,
 } from "../config/config.js";
 import { clearPluginManifestRegistryCache } from "../plugins/manifest-registry.js";
 import { createFixtureSuite } from "../test-utils/fixture-suite.js";
@@ -391,7 +391,7 @@ describe("applySkillEnvOverrides", () => {
     await writeEnvSkill(workspaceDir);
 
     const entries = loadWorkspaceSkillEntries(workspaceDir, resolveTestSkillDirs(workspaceDir));
-    const sourceConfig: OpenClawConfig = {
+    const sourceConfig: EasyConfig = {
       skills: {
         entries: {
           "env-skill": {
@@ -404,7 +404,7 @@ describe("applySkillEnvOverrides", () => {
         },
       },
     };
-    const runtimeConfig: OpenClawConfig = {
+    const runtimeConfig: EasyConfig = {
       skills: {
         entries: {
           "env-skill": {

@@ -4,7 +4,7 @@ import {
   startAccountAndTrackLifecycle,
   waitForStartedMocks,
 } from "../../../test/helpers/extensions/start-account-lifecycle.js";
-import type { OpenClawConfig } from "../api.js";
+import type { EasyConfig } from "../api.js";
 
 const hoisted = vi.hoisted(() => ({
   monitorTwitchProvider: vi.fn(),
@@ -52,7 +52,7 @@ describe("twitchPlugin.status.buildAccountSnapshot", () => {
           },
         },
       },
-    } as OpenClawConfig;
+    } as EasyConfig;
 
     const snapshot = await twitchPlugin.status?.buildAccountSnapshot?.({
       account: secondary,
@@ -78,7 +78,7 @@ describe("twitchPlugin.config configured state", () => {
           },
         },
       },
-    } as OpenClawConfig;
+    } as EasyConfig;
     const account = twitchPlugin.config.resolveAccount(cfg, "secondary");
 
     await expect(Promise.resolve(twitchPlugin.config.isConfigured?.(account, cfg))).resolves.toBe(
@@ -105,7 +105,7 @@ describe("twitchPlugin.config configured state", () => {
           },
         },
       },
-    } as OpenClawConfig;
+    } as EasyConfig;
     const account = twitchPlugin.config.resolveAccount(cfg, "secondary");
 
     await expect(Promise.resolve(twitchPlugin.config.isConfigured?.(account, cfg))).resolves.toBe(

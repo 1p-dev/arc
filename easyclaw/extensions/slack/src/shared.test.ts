@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ResolvedSlackAccount } from "./accounts.js";
-import type { OpenClawConfig } from "./runtime-api.js";
+import type { EasyConfig } from "./runtime-api.js";
 import {
   buildSlackSetupLines,
   isSlackPluginAccountConfigured,
@@ -63,9 +63,9 @@ describe("slackConfigAdapter", () => {
     if (!resolveAllowFrom) {
       throw new Error("slack resolveAllowFrom unavailable");
     }
-    const resolve = (slack: NonNullable<OpenClawConfig["channels"]>["slack"]) =>
+    const resolve = (slack: NonNullable<EasyConfig["channels"]>["slack"]) =>
       resolveAllowFrom({
-        cfg: { channels: { slack } } as OpenClawConfig,
+        cfg: { channels: { slack } } as EasyConfig,
         accountId: "default",
       });
 

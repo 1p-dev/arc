@@ -1,7 +1,7 @@
 // Canon fact 2: the rotation whitelist is a derived view of the canon reason
 // policy; the rationale lives on the table's rotationWorthy column.
 import { ROTATE_WORTHY_REASONS } from "../../canon/reason-policy.js";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import {
   type AuthProfileFailureReason,
   type AuthProfileStore,
@@ -32,7 +32,7 @@ export type ProviderAccountFailureReporterParams = {
   provider: string;
   profileId?: string;
   store: AuthProfileStore;
-  cfg?: OpenClawConfig;
+  cfg?: EasyConfig;
   agentDir?: string;
   runId?: string;
   now?: () => number;

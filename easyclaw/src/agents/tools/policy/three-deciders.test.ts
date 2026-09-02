@@ -46,7 +46,7 @@ vi.mock("../web-tools.js", () => ({
   createWebFetchTool: () => null,
 }));
 
-import type { OpenClawConfig } from "../../../config/config.js";
+import type { EasyConfig } from "../../../config/config.js";
 import { resolveStorePath } from "../../../config/sessions/paths.js";
 import { mutateSessionStoreEntry } from "../../../config/sessions/store.js";
 import type { PluginRegistry } from "../../../plugins/registry.js";
@@ -118,7 +118,7 @@ describe("load, advertise and dispatch agree on the effective tool set", () => {
   function setUpFixture(params: {
     agentId: string;
     tools: Record<string, unknown>;
-  }): OpenClawConfig {
+  }): EasyConfig {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "three-deciders-"));
     const config = {
       agents: { list: [{ id: params.agentId, tools: params.tools }] },
@@ -129,11 +129,11 @@ describe("load, advertise and dispatch agree on the effective tool set", () => {
     vi.stubEnv("EASY_CONFIG_PATH", configPath);
     vi.stubEnv("EASY_STATE_DIR", path.join(directory, "state"));
     clearAllowlistCache();
-    return config as unknown as OpenClawConfig;
+    return config as unknown as EasyConfig;
   }
 
   function gatewayToolNames(params: {
-    config: OpenClawConfig;
+    config: EasyConfig;
     agentId: string;
     sessionKey: string;
     senderIsOwner: boolean;

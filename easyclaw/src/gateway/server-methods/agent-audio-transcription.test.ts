@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import {
   transcribeAudioAttachments,
   webchatTranscribableAttachments,
@@ -14,7 +14,7 @@ describe("transcribeAudioAttachments", () => {
     const transcribeFile = vi.fn(
       async (params: {
         filePath: string;
-        cfg: OpenClawConfig;
+        cfg: EasyConfig;
         agentDir?: string;
         mime?: string;
         provider: string;
@@ -25,7 +25,7 @@ describe("transcribeAudioAttachments", () => {
         return { text: bytes === "first clip" ? "First words." : "Second words." };
       },
     );
-    const cfg = {} as OpenClawConfig;
+    const cfg = {} as EasyConfig;
 
     const result = await transcribeAudioAttachments({
       message: "<chat-attachments>[]</chat-attachments>",
@@ -93,7 +93,7 @@ describe("transcribeAudioAttachments", () => {
           fileName: "clip.webm",
         },
       ],
-      cfg: {} as OpenClawConfig,
+      cfg: {} as EasyConfig,
       agentDir: "C:/state/agents/main/agent",
       transcribeFile: async () => ({ text: "Spoken request." }),
     });
@@ -111,7 +111,7 @@ describe("transcribeAudioAttachments", () => {
           fileName: "clip.webm",
         },
       ],
-      cfg: {} as OpenClawConfig,
+      cfg: {} as EasyConfig,
       agentDir: "C:/state/agents/main/agent",
       transcribeFile: async () => {
         throw new Error("missing Groq credential");
@@ -146,7 +146,7 @@ describe("transcribeAudioAttachments workspace references", () => {
           path: relative,
           size,
         }],
-        cfg: {} as OpenClawConfig,
+        cfg: {} as EasyConfig,
         workspaceRoot: root,
         transcribeFile: async ({ filePath: seen }) => {
           transcribedFrom = seen;
@@ -177,7 +177,7 @@ describe("transcribeAudioAttachments workspace references", () => {
     const result = await transcribeAudioAttachments({
       message: "keep me",
       attachments: [attachment],
-      cfg: {} as OpenClawConfig,
+      cfg: {} as EasyConfig,
       transcribeFile,
     });
 
@@ -210,7 +210,7 @@ describe("transcribeAudioAttachments raw RPC shape", () => {
           path: relative,
           size: (await fs.stat(filePath)).size,
         }],
-        cfg: {} as OpenClawConfig,
+        cfg: {} as EasyConfig,
         workspaceRoot: root,
         transcribeFile: async () => ({ text: "Stop and look at this." }),
       });

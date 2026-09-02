@@ -38,7 +38,7 @@ vi.mock("../../easyclaw/src/gateway/system-entry.js", () => ({
 
 import { bumpSkillsSnapshotVersion } from "../../easyclaw/src/agents/skills/refresh.js";
 import { ensureSkillSnapshot } from "../../easyclaw/src/auto-reply/reply/session-updates.js";
-import type { OpenClawConfig } from "../../easyclaw/src/config/config.js";
+import type { EasyConfig } from "../../easyclaw/src/config/config.js";
 import { resolveStorePath, SessionStore } from "../../easyclaw/src/config/sessions.js";
 import type { SessionEntry } from "../../easyclaw/src/config/sessions/types.js";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
@@ -58,7 +58,7 @@ let previousFastTests: string | undefined;
 
 // The watcher is a per-workspace fs.watch; these cases assert on reads, not on
 // invalidation, so leaving watchers behind would only leak handles.
-const cfg = { skills: { load: { watch: false } } } as unknown as OpenClawConfig;
+const cfg = { skills: { load: { watch: false } } } as unknown as EasyConfig;
 
 function writeSkill(skillsDir: string, name: string, marker: string): void {
   const dir = join(skillsDir, name);

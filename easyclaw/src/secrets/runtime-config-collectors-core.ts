@@ -1,4 +1,4 @@
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { collectTtsApiKeyAssignments } from "./runtime-config-collectors-tts.js";
 import { evaluateGatewayAuthSurfaceStates } from "./runtime-gateway-auth-surfaces.js";
 import {
@@ -99,7 +99,7 @@ function collectSkillAssignments(params: {
 }
 
 function collectAgentMemorySearchAssignments(params: {
-  config: OpenClawConfig;
+  config: EasyConfig;
   defaults: SecretDefaults | undefined;
   context: ResolverContext;
 }): void {
@@ -184,7 +184,7 @@ function collectAgentMemorySearchAssignments(params: {
 }
 
 function collectTalkAssignments(params: {
-  config: OpenClawConfig;
+  config: EasyConfig;
   defaults: SecretDefaults | undefined;
   context: ResolverContext;
 }): void {
@@ -224,7 +224,7 @@ function collectTalkAssignments(params: {
 }
 
 function collectGatewayAssignments(params: {
-  config: OpenClawConfig;
+  config: EasyConfig;
   defaults: SecretDefaults | undefined;
   context: ResolverContext;
 }): void {
@@ -294,7 +294,7 @@ function collectGatewayAssignments(params: {
 }
 
 function collectMessagesTtsAssignments(params: {
-  config: OpenClawConfig;
+  config: EasyConfig;
   defaults: SecretDefaults | undefined;
   context: ResolverContext;
 }): void {
@@ -311,7 +311,7 @@ function collectMessagesTtsAssignments(params: {
 }
 
 function collectCronAssignments(params: {
-  config: OpenClawConfig;
+  config: EasyConfig;
   defaults: SecretDefaults | undefined;
   context: ResolverContext;
 }): void {
@@ -332,7 +332,7 @@ function collectCronAssignments(params: {
 }
 
 function collectHooksAssignments(params: {
-  config: OpenClawConfig;
+  config: EasyConfig;
   defaults: SecretDefaults | undefined;
   context: ResolverContext;
 }): void {
@@ -359,7 +359,7 @@ function collectHooksAssignments(params: {
 }
 
 function collectSandboxSshAssignments(params: {
-  config: OpenClawConfig;
+  config: EasyConfig;
   defaults: SecretDefaults | undefined;
   context: ResolverContext;
 }): void {
@@ -443,7 +443,7 @@ function collectSandboxSshAssignments(params: {
 }
 
 function collectVoiceCallPluginAssignments(params: {
-  config: OpenClawConfig;
+  config: EasyConfig;
   defaults: SecretDefaults | undefined;
   context: ResolverContext;
 }): void {
@@ -505,7 +505,7 @@ function collectVoiceCallPluginAssignments(params: {
 }
 
 export function collectCoreConfigAssignments(params: {
-  config: OpenClawConfig;
+  config: EasyConfig;
   defaults: SecretDefaults | undefined;
   context: ResolverContext;
 }): void {

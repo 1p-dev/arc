@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import { StaticVaultKeyProvider } from "../key-provider.js";
 import {
   closeVaultRuntimeForTests,
@@ -12,8 +12,8 @@ import {
 import type { VaultAuthorizationContext } from "../types.js";
 import {
   cutoverOpenClawConfigMigration,
-  importOpenClawConfigMigration,
-  scanOpenClawConfigMigration,
+  importEasyConfigMigration,
+  scanEasyConfigMigration,
 } from "./config.js";
 
 process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
@@ -60,17 +60,17 @@ describe("OpenClaw config vault migration", () => {
 
   it("imports, grants, and atomically replaces plaintext config values with native refs", async () => {
     const secret = "config-only-example-secret";
-    const config = { talk: { apiKey: secret } } as OpenClawConfig;
+    const config = { talk: { apiKey: secret } } as EasyConfig;
     fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
     const service = await getVaultService();
 
-    const scan = await scanOpenClawConfigMigration({ service, context: operator, config });
+    const scan = await scanEasyConfigMigration({ service, context: operator, config });
     expect(scan.candidates).toEqual([
       expect.objectContaining({ sourceName: "talk.apiKey", status: "ready" }),
     ]);
     expect(JSON.stringify(scan)).not.toContain(secret);
 
-    const imported = await importOpenClawConfigMigration({ service, context: operator, config });
+    const imported = await importEasyConfigMigration({ service, context: operator, config });
     expect(imported.records[0]).toEqual(expect.objectContaining({ status: "imported" }));
     const itemId = imported.records[0].ref?.id;
     expect(itemId).toBeTruthy();
@@ -87,17 +87,17 @@ describe("OpenClaw config vault migration", () => {
       env: process.env,
     });
     expect(cutover.applied).toEqual(expect.objectContaining({ mode: "write", changed: true }));
-    const written = JSON.parse(fs.readFileSync(configPath, "utf8")) as OpenClawConfig;
+    const written = JSON.parse(fs.readFileSync(configPath, "utf8")) as EasyConfig;
     expect(written.talk?.apiKey).toEqual({ source: "vault", provider: "easy", id: itemId });
     expect(fs.readFileSync(configPath, "utf8")).not.toContain(secret);
   });
 
   it("ignores empty optional credential fields without review noise", async () => {
-    const config = { talk: { apiKey: "" } } as OpenClawConfig;
+    const config = { talk: { apiKey: "" } } as EasyConfig;
     fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
     const service = await getVaultService();
 
-    const scan = await scanOpenClawConfigMigration({ service, context: operator, config });
+    const scan = await scanEasyConfigMigration({ service, context: operator, config });
 
     expect(scan.candidates).toEqual([]);
     expect(scan.unknown).toEqual([]);
@@ -105,11 +105,11 @@ describe("OpenClaw config vault migration", () => {
   });
 
   it("keeps oversized credential fields marked for review", async () => {
-    const config = { talk: { apiKey: "x".repeat(1024 * 1024 + 1) } } as OpenClawConfig;
+    const config = { talk: { apiKey: "x".repeat(1024 * 1024 + 1) } } as EasyConfig;
     fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
     const service = await getVaultService();
 
-    const scan = await scanOpenClawConfigMigration({ service, context: operator, config });
+    const scan = await scanEasyConfigMigration({ service, context: operator, config });
 
     expect(scan.candidates).toEqual([]);
     expect(scan.unknown).toEqual([
@@ -134,11 +134,11 @@ describe("OpenClaw config vault migration", () => {
           },
         },
       },
-    } as OpenClawConfig;
+    } as EasyConfig;
     fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
     const service = await getVaultService();
 
-    const scan = await scanOpenClawConfigMigration({ service, context: operator, config });
+    const scan = await scanEasyConfigMigration({ service, context: operator, config });
     expect(scan.candidates).toEqual([
       expect.objectContaining({
         sourceName: "skills.entries.notion.env.NOTION_API_KEY",
@@ -160,7 +160,7 @@ describe("OpenClaw config vault migration", () => {
         expect.objectContaining({ principalType: "integration", principalId: "skill:notion" }),
       ]),
     );
-    const written = JSON.parse(fs.readFileSync(configPath, "utf8")) as OpenClawConfig;
+    const written = JSON.parse(fs.readFileSync(configPath, "utf8")) as EasyConfig;
     expect(written.skills?.entries?.notion?.env?.NOTION_API_KEY).toEqual({
       source: "vault",
       provider: "easy",
@@ -172,7 +172,7 @@ describe("OpenClaw config vault migration", () => {
 
   it("migrates the shared HTTP hook token and grants the hook integration use access", async () => {
     const secret = "shared-hook-migration-secret"; // secret-scan-ok
-    const config = { hooks: { enabled: true, token: secret } } as OpenClawConfig;
+    const config = { hooks: { enabled: true, token: secret } } as EasyConfig;
     fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
     const service = await getVaultService();
 
@@ -193,7 +193,7 @@ describe("OpenClaw config vault migration", () => {
         }),
       ]),
     );
-    const written = JSON.parse(fs.readFileSync(configPath, "utf8")) as OpenClawConfig;
+    const written = JSON.parse(fs.readFileSync(configPath, "utf8")) as EasyConfig;
     expect(written.hooks?.token).toEqual({ source: "vault", provider: "easy", id: itemId });
     expect(fs.readFileSync(configPath, "utf8")).not.toContain(secret);
   });
@@ -209,7 +209,7 @@ describe("OpenClaw config vault migration", () => {
           },
         },
       },
-    } as OpenClawConfig;
+    } as EasyConfig;
     fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
     const service = await getVaultService();
 
@@ -232,7 +232,7 @@ describe("OpenClaw config vault migration", () => {
         itemId!,
       ),
     ).resolves.toEqual(Buffer.from(secret));
-    const written = JSON.parse(fs.readFileSync(configPath, "utf8")) as OpenClawConfig;
+    const written = JSON.parse(fs.readFileSync(configPath, "utf8")) as EasyConfig;
     expect(written.agents?.defaults?.memorySearch?.remote?.apiKey).toEqual({
       source: "vault",
       provider: "easy",
@@ -243,10 +243,10 @@ describe("OpenClaw config vault migration", () => {
   it("fails closed when the resolved config file is not the scanned config", async () => {
     const scannedSecret = "scanned-config-secret"; // secret-scan-ok
     const liveSecret = "unrelated-live-secret"; // secret-scan-ok
-    const config = { talk: { apiKey: scannedSecret } } as OpenClawConfig; // secret-scan-ok
+    const config = { talk: { apiKey: scannedSecret } } as EasyConfig; // secret-scan-ok
     const liveConfig = {
       messages: { tts: { openai: { apiKey: liveSecret } } },
-    } as OpenClawConfig;
+    } as EasyConfig;
     fs.writeFileSync(configPath, `${JSON.stringify(liveConfig, null, 2)}\n`, { mode: 0o600 });
     const service = await getVaultService();
 
@@ -265,8 +265,8 @@ describe("OpenClaw config vault migration", () => {
   it("fails closed when a target changes between discovery and cutover", async () => {
     const scannedSecret = "stale-config-secret"; // secret-scan-ok
     const replacementSecret = "replacement-config-secret"; // secret-scan-ok
-    const config = { talk: { apiKey: scannedSecret } } as OpenClawConfig; // secret-scan-ok
-    const changedConfig = { talk: { apiKey: replacementSecret } } as OpenClawConfig; // secret-scan-ok
+    const config = { talk: { apiKey: scannedSecret } } as EasyConfig; // secret-scan-ok
+    const changedConfig = { talk: { apiKey: replacementSecret } } as EasyConfig; // secret-scan-ok
     fs.writeFileSync(configPath, `${JSON.stringify(changedConfig, null, 2)}\n`, { mode: 0o600 });
     const service = await getVaultService();
 

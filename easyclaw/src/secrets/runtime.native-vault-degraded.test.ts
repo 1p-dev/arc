@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AuthProfileStore } from "../agents/auth-profiles.js";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 
 vi.mock("../plugins/web-search-providers.js", () => ({
   resolveBundledPluginWebSearchProviders: () => [],
@@ -17,7 +17,7 @@ vi.mock("./vault-resolution.js", () => ({
 
 import { clearSecretsRuntimeSnapshot, prepareSecretsRuntimeSnapshot } from "./runtime.js";
 
-const asConfig = (value: unknown): OpenClawConfig => value as OpenClawConfig;
+const asConfig = (value: unknown): EasyConfig => value as EasyConfig;
 const missingVaultRef = {
   source: "vault",
   provider: "easy",

@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { resolveDiscordGroupRequireMention } from "../../extensions/discord/src/group-policy.js";
 import { resolveSlackGroupRequireMention } from "../../extensions/slack/src/group-policy.js";
 import type { ChannelPlugin } from "../channels/plugins/types.js";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import type { GroupKeyResolution } from "../config/sessions.js";
 import { createEmptyPluginRegistry } from "../plugins/registry-empty.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
@@ -776,7 +776,7 @@ describe("initSessionState BodyStripped", () => {
   it("prefers BodyForAgent over Body for group chats", async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-sender-meta-"));
     const storePath = path.join(root, "sessions.json");
-    const cfg = { session: { store: storePath } } as OpenClawConfig;
+    const cfg = { session: { store: storePath } } as EasyConfig;
 
     const result = await initSessionState({
       ctx: {
@@ -798,7 +798,7 @@ describe("initSessionState BodyStripped", () => {
   it("prefers BodyForAgent over Body for direct chats", async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-sender-meta-direct-"));
     const storePath = path.join(root, "sessions.json");
-    const cfg = { session: { store: storePath } } as OpenClawConfig;
+    const cfg = { session: { store: storePath } } as EasyConfig;
 
     const result = await initSessionState({
       ctx: {
@@ -902,7 +902,7 @@ describe("resolveGroupRequireMention", () => {
 
   it("respects Discord guild/channel requireMention settings", () => {
     installGroupPolicyPlugin("discord", resolveDiscordGroupRequireMention);
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       channels: {
         discord: {
           guilds: {
@@ -933,7 +933,7 @@ describe("resolveGroupRequireMention", () => {
 
   it("respects Slack channel requireMention settings", () => {
     installGroupPolicyPlugin("slack", resolveSlackGroupRequireMention);
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       channels: {
         slack: {
           channels: {
@@ -958,7 +958,7 @@ describe("resolveGroupRequireMention", () => {
   });
 
   it("respects LINE prefixed group keys in reply-stage requireMention resolution", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       channels: {
         line: {
           groups: {
@@ -982,7 +982,7 @@ describe("resolveGroupRequireMention", () => {
   });
 
   it("preserves plugin-backed channel requireMention resolution", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       channels: {
         bluebubbles: {
           groups: {

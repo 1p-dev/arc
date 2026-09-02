@@ -2,7 +2,7 @@ import { hasMeaningfulChannelConfig } from "../channels/config-presence.js";
 import { ensureChannelAuthPresenceBuiltinsRegistered } from "../channels/plugins/channel-auth-presence-builtins.js";
 import { hasChannelAuthPresence } from "../channels/plugins/channel-auth-presence.js";
 import { isRecord } from "../utils.js";
-import type { OpenClawConfig } from "./config.js";
+import type { EasyConfig } from "./config.js";
 
 function hasNonEmptyString(value: unknown): boolean {
   return typeof value === "string" && value.trim().length > 0;
@@ -26,7 +26,7 @@ function accountsHaveKeys(value: unknown, keys: readonly string[]): boolean {
 }
 
 function resolveChannelConfig(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   channelId: string,
 ): Record<string, unknown> | null {
   const channels = cfg.channels as Record<string, unknown> | undefined;
@@ -101,7 +101,7 @@ function hasAnyNumberKeys(entry: Record<string, unknown>, keys: readonly string[
 }
 
 function isStructuredChannelConfigured(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   channelId: string,
   env: NodeJS.ProcessEnv,
   spec: StructuredChannelConfigSpec,
@@ -128,7 +128,7 @@ function isStructuredChannelConfigured(
   return hasMeaningfulChannelConfig(entry);
 }
 
-function isWhatsAppConfigured(cfg: OpenClawConfig): boolean {
+function isWhatsAppConfigured(cfg: EasyConfig): boolean {
   if (hasChannelAuthPresence(cfg, "whatsapp")) {
     return true;
   }
@@ -139,13 +139,13 @@ function isWhatsAppConfigured(cfg: OpenClawConfig): boolean {
   return hasMeaningfulChannelConfig(entry);
 }
 
-function isGenericChannelConfigured(cfg: OpenClawConfig, channelId: string): boolean {
+function isGenericChannelConfigured(cfg: EasyConfig, channelId: string): boolean {
   const entry = resolveChannelConfig(cfg, channelId);
   return hasMeaningfulChannelConfig(entry);
 }
 
 export function isChannelConfigured(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   channelId: string,
   env: NodeJS.ProcessEnv = process.env,
 ): boolean {

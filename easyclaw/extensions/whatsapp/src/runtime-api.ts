@@ -14,7 +14,7 @@ export {
   ToolAuthorizationError,
   WhatsAppConfigSchema,
   type ChannelPlugin,
-  type OpenClawConfig,
+  type EasyConfig,
 } from "easy/plugin-sdk/whatsapp-core";
 
 export {

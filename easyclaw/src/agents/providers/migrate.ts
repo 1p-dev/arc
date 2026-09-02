@@ -1,4 +1,4 @@
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import { getRuntimeConfigSnapshot } from "../../config/io.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { seedProvidersStore } from "./seed.js";
@@ -25,7 +25,7 @@ const log = createSubsystemLogger("providers-store");
  * the gateway may seed, so CLI tooling / unit tests resolving synthetic configs
  * never write a developer's real providers.db).
  */
-export function migrateProvidersStore(cfg: OpenClawConfig): {
+export function migrateProvidersStore(cfg: EasyConfig): {
   migrated: boolean;
   seeded: string[];
   reason?: string;
@@ -72,7 +72,7 @@ export function migrateProvidersStore(cfg: OpenClawConfig): {
  * Config comes from the runtime snapshot because the flush seam carries none.
  * A null snapshot (very early boot) means skip: boot's own seed still runs.
  */
-export function seedProvidersStoreAfterRecovery(cfg?: OpenClawConfig): void {
+export function seedProvidersStoreAfterRecovery(cfg?: EasyConfig): void {
   const config = cfg ?? getRuntimeConfigSnapshot();
   if (!config) {
     return;

@@ -1,4 +1,4 @@
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import type { AgentModelConfig } from "../../config/types.agents-shared.js";
 import type { ModelRoutingConfig, RoutingRule } from "../../config/types.model-routing.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -47,7 +47,7 @@ function hasLegacyFallbackOverride(model: AgentModelConfig | undefined): boolean
 const LEGACY_IMPLICIT_SAFE_PROVIDERS = new Set(["anthropic", "openai-codex"]);
 
 /** Reproduce the pre-router primary when legacy config supplied no primary. */
-function legacyImplicitPrimary(cfg: OpenClawConfig): string {
+function legacyImplicitPrimary(cfg: EasyConfig): string {
   const providers = cfg.models?.providers;
   if (providers && typeof providers === "object" && !providers[DEFAULT_PROVIDER]) {
     const safeProvider = Object.entries(providers).find(
@@ -65,7 +65,7 @@ function legacyImplicitPrimary(cfg: OpenClawConfig): string {
 }
 
 /** True when the config still carries any legacy model keys worth migrating. */
-export function hasLegacyModelConfig(cfg: OpenClawConfig): boolean {
+export function hasLegacyModelConfig(cfg: EasyConfig): boolean {
   if (
     legacyPrimary(cfg.agents?.defaults?.model) ||
     hasLegacyFallbackOverride(cfg.agents?.defaults?.model)
@@ -77,7 +77,7 @@ export function hasLegacyModelConfig(cfg: OpenClawConfig): boolean {
   );
 }
 
-export function buildMigratedRoutingTable(cfg: OpenClawConfig): ModelRoutingConfig {
+export function buildMigratedRoutingTable(cfg: EasyConfig): ModelRoutingConfig {
   const defaults = cfg.agents?.defaults?.model;
   const carriesLegacyConfig = hasLegacyModelConfig(cfg);
   const effectiveDefaultPrimary = carriesLegacyConfig
@@ -134,7 +134,7 @@ export function buildMigratedRoutingTable(cfg: OpenClawConfig): ModelRoutingConf
  * Returns true when a migration was performed (store revision bumped).
  * Never throws.
  */
-export function migrateLegacyRoutingIntoStore(cfg: OpenClawConfig): boolean {
+export function migrateLegacyRoutingIntoStore(cfg: EasyConfig): boolean {
   try {
     const table = readRoutingTable();
     if (table.migratedFrom) {

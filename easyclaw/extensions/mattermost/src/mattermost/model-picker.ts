@@ -5,7 +5,7 @@ import {
   resolveStoredModelOverride,
   SessionStore,
   type ModelsProviderData,
-  type OpenClawConfig,
+  type EasyConfig,
 } from "../runtime-api.js";
 import type { MattermostInteractiveButtonInput } from "./interactions.js";
 
@@ -213,7 +213,7 @@ export function buildMattermostAllowedModelRefs(data: ModelsProviderData): Set<s
 }
 
 export function resolveMattermostModelPickerCurrentModel(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   route: { agentId: string; sessionKey: string };
   data: ModelsProviderData;
   skipCache?: boolean;

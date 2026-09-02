@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { upsertAcpSessionMeta } from "../../acp/runtime/session-meta.js";
 import * as jsonFiles from "../../infra/json-files.js";
 import * as transcriptEvents from "../../sessions/transcript-events.js";
-import type { OpenClawConfig } from "../config.js";
+import type { EasyConfig } from "../config.js";
 import {
   clearSessionStoreCacheForTest,
   CURRENT_EASY_SESSION_VERSION,
@@ -394,7 +394,7 @@ describe("session store lock (Promise chain mutex)", () => {
       session: {
         store: storePath,
       },
-    } as OpenClawConfig;
+    } as EasyConfig;
 
     const result = await upsertAcpSessionMeta({
       cfg,

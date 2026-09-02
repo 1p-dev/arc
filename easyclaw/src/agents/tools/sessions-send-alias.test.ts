@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import { createSessionsSendTool } from "./sessions-send-tool.js";
 
 describe("sessions_send compatibility alias", () => {
   it("emits a durable deprecation warning even when the legacy call is invalid", async () => {
     const tool = createSessionsSendTool({
       agentSessionKey: "agent:main:main",
-      config: { tools: { sessions: { visibility: "all" } } } as OpenClawConfig,
+      config: { tools: { sessions: { visibility: "all" } } } as EasyConfig,
     });
 
     const result = await tool.execute("call-1", {});

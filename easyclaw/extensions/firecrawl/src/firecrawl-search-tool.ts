@@ -5,7 +5,7 @@ import {
   readStringArrayParam,
   readStringParam,
 } from "easy/plugin-sdk/agent-runtime";
-import type { OpenClawPluginApi } from "easy/plugin-sdk/plugin-runtime";
+import type { EasyPluginApi } from "easy/plugin-sdk/plugin-runtime";
 import { runFirecrawlSearch } from "./firecrawl-client.js";
 
 const FirecrawlSearchToolSchema = Type.Object(
@@ -43,7 +43,7 @@ const FirecrawlSearchToolSchema = Type.Object(
   { additionalProperties: false },
 );
 
-export function createFirecrawlSearchTool(api: OpenClawPluginApi) {
+export function createFirecrawlSearchTool(api: EasyPluginApi) {
   return {
     name: "firecrawl_search",
     label: "Firecrawl Search",

@@ -1,4 +1,4 @@
-import { loadConfig, type OpenClawConfig } from "../config/config.js";
+import { loadConfig, type EasyConfig } from "../config/config.js";
 import { isEngramAgentId } from "../engram/runtime-policy.js";
 import { callGateway } from "../gateway/call.js";
 import { FALLBACK_AGENT_ID } from "../gateway/http-utils.js";
@@ -44,7 +44,7 @@ import { resolveWorkspaceRoot } from "./workspace-dir.js";
 type OpenClawToolsDeps = {
   callGateway: typeof callGateway;
   loadConfig: typeof loadConfig;
-  config?: OpenClawConfig;
+  config?: EasyConfig;
 };
 
 const defaultOpenClawToolsDeps: OpenClawToolsDeps = {
@@ -74,7 +74,7 @@ export function createOpenClawTools(
     sandboxFsBridge?: SandboxFsBridge;
     fsPolicy?: ToolFsPolicy;
     sandboxed?: boolean;
-    config?: OpenClawConfig;
+    config?: EasyConfig;
     pluginToolAllowlist?: string[];
     /** Current channel ID for auto-threading (Slack). */
     currentChannelId?: string;

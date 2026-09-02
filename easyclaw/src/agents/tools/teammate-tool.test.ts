@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
 import { createTeammateTool } from "./teammate-tool.js";
 
@@ -8,7 +8,7 @@ const config = {
     sessions: { visibility: "all" },
     agentToAgent: { enabled: true, allow: ["main"] },
   },
-} as OpenClawConfig;
+} as EasyConfig;
 
 describe("teammate tool", () => {
   it("exposes only start and send", () => {

@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import type { GatewayHttpProxyConfig } from "../config/types.gateway.js";
 import type { AuthRateLimiter } from "./auth-rate-limit.js";
 import { authorizeHttpGatewayConnect, type ResolvedGatewayAuth } from "./auth.js";
@@ -22,7 +22,7 @@ import {
 type ProtocolProxyHttpOptions = {
   auth: ResolvedGatewayAuth;
   config?: GatewayHttpProxyConfig;
-  cfg?: OpenClawConfig;
+  cfg?: EasyConfig;
   trustedProxies?: string[];
   allowRealIpFallback?: boolean;
   rateLimiter?: AuthRateLimiter;

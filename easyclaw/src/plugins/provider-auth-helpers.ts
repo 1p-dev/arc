@@ -9,7 +9,7 @@ import {
 } from "../agents/auth-profiles/profiles.js";
 import type { AuthProfileCredential } from "../agents/auth-profiles/types.js";
 import { normalizeProviderIdForAuth } from "../agents/provider-id.js";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
 import {
   coerceSecretRef,
@@ -128,7 +128,7 @@ export function buildApiKeyCredential(
 }
 
 export function applyAuthProfileConfig(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   params: {
     profileId: string;
     provider: string;
@@ -136,7 +136,7 @@ export function applyAuthProfileConfig(
     email?: string;
     preferProfileFirst?: boolean;
   },
-): OpenClawConfig {
+): EasyConfig {
   const normalizedProvider = normalizeProviderIdForAuth(params.provider);
   const profiles = {
     ...cfg.auth?.profiles,

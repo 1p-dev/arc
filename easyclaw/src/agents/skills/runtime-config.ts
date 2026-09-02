@@ -1,5 +1,5 @@
-import { getRuntimeConfigSnapshot, type OpenClawConfig } from "../../config/config.js";
+import { getRuntimeConfigSnapshot, type EasyConfig } from "../../config/config.js";
 
-export function resolveSkillRuntimeConfig(config?: OpenClawConfig): OpenClawConfig | undefined {
+export function resolveSkillRuntimeConfig(config?: EasyConfig): EasyConfig | undefined {
   return getRuntimeConfigSnapshot() ?? config;
 }

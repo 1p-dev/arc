@@ -1,4 +1,4 @@
-import type { OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
 import type { SignalReactionNotificationMode } from "easy/plugin-sdk/config-runtime";
 import { loadConfig } from "easy/plugin-sdk/config-runtime";
 import {
@@ -41,7 +41,7 @@ export type MonitorSignalOpts = {
   abortSignal?: AbortSignal;
   account?: string;
   accountId?: string;
-  config?: OpenClawConfig;
+  config?: EasyConfig;
   baseUrl?: string;
   autoStart?: boolean;
   startupTimeoutMs?: number;

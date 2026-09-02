@@ -1,4 +1,4 @@
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import { providersStoreRevision, readProviders } from "./store.js";
 
 /**
@@ -23,12 +23,12 @@ import { providersStoreRevision, readProviders } from "./store.js";
  * input config unchanged so a config read can never break on store trouble.
  */
 
-type ProvidersMap = NonNullable<NonNullable<OpenClawConfig["models"]>["providers"]>;
+type ProvidersMap = NonNullable<NonNullable<EasyConfig["models"]>["providers"]>;
 type ProviderConfig = ProvidersMap[string];
 
-const overlayMemo = new WeakMap<OpenClawConfig, { revision: number; merged: OpenClawConfig }>();
+const overlayMemo = new WeakMap<EasyConfig, { revision: number; merged: EasyConfig }>();
 
-export function applyProvidersOverlay(cfg: OpenClawConfig): OpenClawConfig {
+export function applyProvidersOverlay(cfg: EasyConfig): EasyConfig {
   try {
     const providers = readProviders();
     const revision = providersStoreRevision();
@@ -65,7 +65,7 @@ export function applyProvidersOverlay(cfg: OpenClawConfig): OpenClawConfig {
       changed = true;
     }
 
-    const merged: OpenClawConfig = changed
+    const merged: EasyConfig = changed
       ? { ...cfg, models: { ...cfg.models, providers: mergedProviders } }
       : cfg;
     overlayMemo.set(cfg, { revision, merged });

@@ -9,7 +9,7 @@ export {
   looksLikeSlackTargetId,
   normalizeSlackMessagingTarget,
 } from "easy/plugin-sdk/slack-targets";
-export type { ChannelPlugin, OpenClawConfig, SlackAccountConfig } from "easy/plugin-sdk/slack";
+export type { ChannelPlugin, EasyConfig, SlackAccountConfig } from "easy/plugin-sdk/slack";
 export {
   buildChannelConfigSchema,
   getChatChannelMeta,

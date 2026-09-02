@@ -21,7 +21,7 @@ import { normalizeProviderId } from "../../agents/model-selection.js";
 import { resolveDefaultAgentWorkspaceDir } from "../../agents/workspace.js";
 import { formatCliCommand } from "../../cli/command-format.js";
 import { parseDurationMs } from "../../cli/parse-duration.js";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import { logConfigUpdated } from "../../config/logging.js";
 import {
   applyAuthProfileConfig,
@@ -85,7 +85,7 @@ function resolveDefaultTokenProfileId(provider: string): string {
 }
 
 type ResolvedModelsAuthContext = {
-  config: OpenClawConfig;
+  config: EasyConfig;
   agentDir: string;
   workspaceDir: string;
   providers: ProviderPlugin[];
@@ -272,7 +272,7 @@ async function persistProviderAuthResult(params: {
 }
 
 async function runProviderAuthMethod(params: {
-  config: OpenClawConfig;
+  config: EasyConfig;
   agentDir: string;
   workspaceDir: string;
   provider: ProviderPlugin;

@@ -1,4 +1,4 @@
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { loadOpenClawPlugins } from "./loader.js";
 import type { PluginLoadOptions } from "./loader.js";
@@ -16,7 +16,7 @@ type WebSearchProviderSnapshotCacheEntry = {
   providers: PluginWebSearchProviderEntry[];
 };
 const webSearchProviderSnapshotCache = new WeakMap<
-  OpenClawConfig,
+  EasyConfig,
   WeakMap<NodeJS.ProcessEnv, Map<string, WebSearchProviderSnapshotCacheEntry>>
 >();
 
@@ -69,7 +69,7 @@ function resolveCacheMs(rawValue: string | undefined, defaultMs: number): number
 }
 
 function buildWebSearchSnapshotCacheKey(params: {
-  config?: OpenClawConfig;
+  config?: EasyConfig;
   workspaceDir?: string;
   bundledAllowlistCompat?: boolean;
   env: NodeJS.ProcessEnv;

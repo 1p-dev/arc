@@ -1,5 +1,5 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { createAnthropicVertexStreamFnForModel } from "./anthropic-vertex-stream.js";
 import { ensureCustomApiRegistered } from "./custom-api-registry.js";
 import { createConfiguredOllamaStreamFn } from "./ollama-stream.js";
@@ -11,7 +11,7 @@ function resolveAnthropicVertexSimpleApi(baseUrl?: string): Api {
 
 export function prepareModelForSimpleCompletion<TApi extends Api>(params: {
   model: Model<TApi>;
-  cfg?: OpenClawConfig;
+  cfg?: EasyConfig;
 }): Model<Api> {
   const { model, cfg } = params;
   if (model.api === "ollama") {

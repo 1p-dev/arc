@@ -15,7 +15,7 @@ import {
   resolveAuthProfileStoreIdentity,
   withAuthProfileStoreLock,
 } from "../../easyclaw/src/agents/auth-profiles/store.js";
-import type { OpenClawConfig } from "../../easyclaw/src/config/config.js";
+import type { EasyConfig } from "../../easyclaw/src/config/config.js";
 import {
   discoverAuthProfileStorePaths,
   migrateAuthProfilesToSingleStore,
@@ -29,7 +29,7 @@ const previousEnvironment = {
 };
 process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
 
-function discover(config: OpenClawConfig = {}): string[] {
+function discover(config: EasyConfig = {}): string[] {
   return discoverAuthProfileStorePaths({
     loadConfig: () => config,
     resolveAgentDir,

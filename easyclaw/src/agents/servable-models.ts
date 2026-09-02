@@ -1,4 +1,4 @@
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { loadModelCatalog } from "./model-catalog.js";
 import {
   readOperatorDisabledProviderIds,
@@ -35,7 +35,7 @@ export type ServableModel = {
 };
 
 export async function listServableModels(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
 }): Promise<ServableModel[]> {
   const catalog = await loadModelCatalog({ config: params.cfg });
   const disabledProviders = readOperatorDisabledProviderIds();

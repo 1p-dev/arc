@@ -1,6 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
-import type { OpenClawConfig } from "../../../config/config.js";
+import type { EasyConfig } from "../../../config/config.js";
 import { emitSessionTranscriptUpdate } from "../../../sessions/transcript-events.js";
 import { invalidateSessionTranscriptMutation } from "../../../sessions/transcript-mutations.js";
 import { markSessionTranscriptSeqFullRewrite } from "../../../sessions/transcript-seq.js";
@@ -249,7 +249,7 @@ export function resolveAttemptSpawnWorkspaceDir(params: {
 export function shouldAppendAttemptCacheTtl(params: {
   timedOutDuringCompaction: boolean;
   compactionOccurredThisAttempt: boolean;
-  config?: OpenClawConfig;
+  config?: EasyConfig;
   provider: string;
   modelId: string;
   isCacheTtlEligibleProvider: (provider: string, modelId: string) => boolean;
@@ -269,7 +269,7 @@ export function appendAttemptCacheTtlIfNeeded(params: {
   };
   timedOutDuringCompaction: boolean;
   compactionOccurredThisAttempt: boolean;
-  config?: OpenClawConfig;
+  config?: EasyConfig;
   provider: string;
   modelId: string;
   isCacheTtlEligibleProvider: (provider: string, modelId: string) => boolean;

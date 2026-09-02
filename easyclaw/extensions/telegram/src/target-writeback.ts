@@ -1,4 +1,4 @@
-import type { OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
 import { readConfigFileSnapshotForWrite, writeConfigFile } from "easy/plugin-sdk/config-runtime";
 import { loadCronStore, resolveCronStorePath, saveCronStore } from "easy/plugin-sdk/config-runtime";
 import { createSubsystemLogger } from "easy/plugin-sdk/runtime-env";
@@ -91,7 +91,7 @@ function rewriteTargetIfMatch(params: {
 }
 
 function replaceTelegramDefaultToTargets(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   matchKey: string;
   resolvedTarget: string;
 }): boolean {
@@ -130,7 +130,7 @@ function replaceTelegramDefaultToTargets(params: {
 }
 
 export async function maybePersistResolvedTelegramTarget(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   rawTarget: string;
   resolvedChatId: string;
   verbose?: boolean;

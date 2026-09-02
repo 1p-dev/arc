@@ -1,5 +1,5 @@
 import { isRecord } from "../utils.js";
-import type { OpenClawConfig } from "./types.js";
+import type { EasyConfig } from "./types.js";
 import { validateConfigObjectWithPlugins } from "./validation.js";
 import { OpenClawSchema } from "./zod-schema.js";
 
@@ -27,7 +27,7 @@ const MAX_DROPPED_PATHS = 100;
 
 export type BootConfigSanitizeResult = {
   /** Config that now passes validation, with model/agent/session defaults applied. */
-  config: OpenClawConfig;
+  config: EasyConfig;
   /** Dot-paths that were removed to reach a valid config, for logging. */
   droppedPaths: string[];
 };

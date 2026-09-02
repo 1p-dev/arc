@@ -1,6 +1,6 @@
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { listAgentIds } from "../agent-scope.js";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 
 /**
  * `registeredAgentIdsFromConfig` lived in the `easy-config` seam itself rather
@@ -9,7 +9,7 @@ import type { OpenClawConfig } from "../../config/config.js";
  * byte-identical; it dies with the seam.
  */
 const registeredAgentIdsFromConfig = (config: Record<string, any> | null): string[] =>
-  listAgentIds((config ?? {}) as OpenClawConfig);
+  listAgentIds((config ?? {}) as EasyConfig);
 import * as fs from "fs/promises";
 import * as nodePath from "path";
 import { resolveEasyConfigPath, resolveEasyWorkspacesDir } from "../../canon/paths.js";

@@ -3,7 +3,7 @@ import { listProfilesForProvider } from "../../agents/auth-profiles/profiles.js"
 import { updateAuthProfileStoreWithLock } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileCredential, AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { normalizeProviderIdForAuth } from "../../agents/model-selection.js";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import { listBundledWebSearchPluginIds } from "../../plugins/bundled-web-search-ids.js";
 import {
   runSecretsApply,
@@ -88,7 +88,7 @@ function planTargetForPath(path: string, ref: VaultRef): SecretsPlanTarget | und
   };
 }
 
-function configValueAtPath(config: OpenClawConfig | undefined, path: string): unknown {
+function configValueAtPath(config: EasyConfig | undefined, path: string): unknown {
   let current: unknown = config;
   for (const part of path.split(".")) {
     const currentRecord = record(current);
@@ -105,7 +105,7 @@ function hasConfiguredSecretValue(value: unknown): boolean {
 
 /** Binds observed active integration fallbacks without overriding explicit config. */
 export function buildIntegrationEnvironmentVaultTargets(params: {
-  config?: OpenClawConfig;
+  config?: EasyConfig;
   candidates: VaultMigrationCandidate[];
   refs: Map<string, VaultRef>;
 }): SecretsPlanTarget[] {
@@ -140,7 +140,7 @@ export function buildIntegrationEnvironmentVaultTargets(params: {
 
 /** Binds configured web surfaces and observed environment-backed auto-detection. */
 export function buildProviderWebVaultTargets(params: {
-  config?: OpenClawConfig;
+  config?: EasyConfig;
   candidates: VaultMigrationCandidate[];
   refs: Map<string, VaultRef>;
 }): SecretsPlanTarget[] {
@@ -179,7 +179,7 @@ export function buildProviderWebVaultTargets(params: {
 
 /** Binds observed TTS environment credentials without loading dormant providers. */
 export function buildProviderTtsVaultTargets(params: {
-  config?: OpenClawConfig;
+  config?: EasyConfig;
   candidates: VaultMigrationCandidate[];
   refs: Map<string, VaultRef>;
 }): SecretsPlanTarget[] {
@@ -361,7 +361,7 @@ function vaultCredential(
 /** Applies already-imported refs to an auth store while preserving prior order. */
 export function applyVaultProfilesToAuthStore(params: {
   store: AuthProfileStore;
-  config?: OpenClawConfig;
+  config?: EasyConfig;
   candidates: VaultMigrationCandidate[];
   refs: Map<string, VaultRef>;
   cutoverMode?: "legacy-bridge" | "secure";

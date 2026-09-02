@@ -4,7 +4,7 @@ import {
   expectDirectorySurface,
 } from "../../../test/helpers/extensions/directory.ts";
 import { whatsappPlugin } from "./channel.js";
-import type { OpenClawConfig } from "./runtime-api.js";
+import type { EasyConfig } from "./runtime-api.js";
 
 describe("whatsapp directory", () => {
   const runtimeEnv = createDirectoryTestRuntime() as never;
@@ -25,7 +25,7 @@ describe("whatsapp directory", () => {
           },
         },
       },
-    } as unknown as OpenClawConfig;
+    } as unknown as EasyConfig;
 
     const directory = expectDirectorySurface(whatsappPlugin.directory);
 

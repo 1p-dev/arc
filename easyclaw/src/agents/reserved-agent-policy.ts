@@ -1,13 +1,13 @@
 import { isDeepStrictEqual } from "node:util";
 import { agentFilesMode, type AgentFilesMode } from "../config/agent-files.js";
-import type { OpenClawConfig } from "../config/types.openclaw.js";
+import type { EasyConfig } from "../config/types.openclaw.js";
 import { ENGRAM_AGENT_ID } from "../projects/types.js";
 import { normalizeAgentId } from "../routing/session-key.js";
 import { listAgentTargetedBindings } from "../config/bindings.js";
 
-type AgentEntry = NonNullable<NonNullable<OpenClawConfig["agents"]>["list"]>[number];
+type AgentEntry = NonNullable<NonNullable<EasyConfig["agents"]>["list"]>[number];
 
-function findAgentEntry(config: OpenClawConfig | undefined, agentId: string): AgentEntry | undefined {
+function findAgentEntry(config: EasyConfig | undefined, agentId: string): AgentEntry | undefined {
   return config?.agents?.list?.find((entry) => entry.id === agentId);
 }
 
@@ -23,9 +23,9 @@ function findAgentEntry(config: OpenClawConfig | undefined, agentId: string): Ag
  * canonical entry exactly. Legacy array-only mode treats omission as deletion.
  */
 export function changesReservedEngramAgent(params: {
-  currentSource: OpenClawConfig;
-  next: OpenClawConfig;
-  currentRuntime?: OpenClawConfig;
+  currentSource: EasyConfig;
+  next: EasyConfig;
+  currentRuntime?: EasyConfig;
   mode?: AgentFilesMode;
 }): boolean {
   if (

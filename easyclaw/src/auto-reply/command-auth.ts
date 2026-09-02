@@ -1,7 +1,7 @@
 import { getChannelPlugin, listChannelPlugins } from "../channels/plugins/index.js";
 import type { ChannelId, ChannelPlugin } from "../channels/plugins/types.js";
 import { normalizeAnyChannelId } from "../channels/registry.js";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { normalizeStringEntries } from "../shared/string-normalization.js";
 import {
   INTERNAL_MESSAGE_CHANNEL,
@@ -22,7 +22,7 @@ export type CommandAuthorization = {
 
 function resolveProviderFromContext(
   ctx: MsgContext,
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
 ): { providerId: ChannelId | undefined; hadResolutionError: boolean } {
   const explicitMessageChannel =
     normalizeMessageChannel(ctx.Provider) ??
@@ -96,7 +96,7 @@ function resolveProviderFromContext(
 
 function formatAllowFromList(params: {
   plugin?: ChannelPlugin;
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   accountId?: string | null;
   allowFrom: Array<string | number>;
 }): string[] {
@@ -112,7 +112,7 @@ function formatAllowFromList(params: {
 
 function normalizeAllowFromEntry(params: {
   plugin?: ChannelPlugin;
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   accountId?: string | null;
   value: string;
 }): string[] {
@@ -127,7 +127,7 @@ function normalizeAllowFromEntry(params: {
 
 function resolveProviderAllowFrom(params: {
   plugin?: ChannelPlugin;
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   accountId?: string | null;
 }): {
   allowFrom: Array<string | number>;
@@ -184,7 +184,7 @@ function describeAllowFromResolutionError(err: unknown): string {
 
 function resolveOwnerAllowFromList(params: {
   plugin?: ChannelPlugin;
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   accountId?: string | null;
   providerId?: ChannelId;
   allowFrom?: Array<string | number>;
@@ -231,7 +231,7 @@ function resolveOwnerAllowFromList(params: {
  */
 function resolveCommandsAllowFromList(params: {
   plugin?: ChannelPlugin;
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   accountId?: string | null;
   providerId?: ChannelId;
 }): string[] | null {
@@ -291,7 +291,7 @@ function shouldUseFromAsSenderFallback(params: {
 function resolveSenderCandidates(params: {
   plugin?: ChannelPlugin;
   providerId?: ChannelId;
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   accountId?: string | null;
   senderId?: string | null;
   senderE164?: string | null;
@@ -334,7 +334,7 @@ function resolveSenderCandidates(params: {
 }
 
 function resolveFallbackAllowFrom(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   providerId?: ChannelId;
   accountId?: string | null;
 }): Array<string | number> {
@@ -439,7 +439,7 @@ function resolveFallbackCommandOptions(providerId?: ChannelId): {
 
 export function resolveCommandAuthorization(params: {
   ctx: MsgContext;
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   commandAuthorized: boolean;
 }): CommandAuthorization {
   const { ctx, cfg, commandAuthorized } = params;

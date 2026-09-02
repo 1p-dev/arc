@@ -3,7 +3,7 @@ import {
   attemptProviderDispatch,
   type ProviderResultAssessment,
 } from "../../canon/provider-result.js";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import { redactSensitiveText } from "../../logging/redact.js";
 import { prepareProviderRuntimeAuth } from "../../plugins/provider-runtime.js";
 import { resolveOpenClawAgentDir } from "../agent-paths.js";
@@ -101,7 +101,7 @@ export const accountProbeDeps = {
  * refresh inside credential resolution applies here unchanged.
  */
 export async function probeProviderAccount(params: {
-  config: OpenClawConfig;
+  config: EasyConfig;
   provider: string;
   model: string;
   profileId?: string;

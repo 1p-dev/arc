@@ -5,7 +5,7 @@ import {
   resolveOperatorIgnoredModelKeys,
 } from "../canon/availability.js";
 import { CURATED, type CuratedModel } from "../catalog/curated-models.js";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { resolveAgentConfig } from "./agent-scope.js";
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "./defaults.js";
 import type { ModelCatalogEntry } from "./model-catalog.js";
@@ -70,7 +70,7 @@ export {
   normalizeProviderIdForAuth,
 };
 
-export function isCliProvider(provider: string, cfg?: OpenClawConfig): boolean {
+export function isCliProvider(provider: string, cfg?: EasyConfig): boolean {
   const normalized = normalizeProviderId(provider);
   if (normalized === "claude-cli") {
     return true;
@@ -155,7 +155,7 @@ export function parseModelRef(raw: string, defaultProvider: string): ModelRef | 
 }
 
 export function inferUniqueProviderFromConfiguredModels(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   model: string;
 }): string | undefined {
   const model = params.model.trim();
@@ -199,7 +199,7 @@ export function resolveAllowlistModelKey(raw: string, defaultProvider: string): 
 }
 
 export function buildConfiguredAllowlistKeys(params: {
-  cfg: OpenClawConfig | undefined;
+  cfg: EasyConfig | undefined;
   defaultProvider: string;
 }): Set<string> | null {
   const rawAllowlist = Object.keys(params.cfg?.agents?.defaults?.models ?? {});
@@ -218,7 +218,7 @@ export function buildConfiguredAllowlistKeys(params: {
 }
 
 export function buildModelAliasIndex(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   defaultProvider: string;
 }): ModelAliasIndex {
   const byAlias = new Map<string, { alias: string; ref: ModelRef }>();
@@ -269,7 +269,7 @@ export function resolveModelRefFromString(params: {
 }
 
 export function resolveConfiguredModelRef(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   defaultProvider: string;
   defaultModel: string;
 }): ModelRef {
@@ -294,7 +294,7 @@ export function resolveConfiguredModelRef(params: {
 }
 
 export function resolveDefaultModelForAgent(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   agentId?: string;
 }): ModelRef {
   return resolveRoute({
@@ -303,12 +303,12 @@ export function resolveDefaultModelForAgent(params: {
   }).primary;
 }
 
-function resolveAllowedFallbacks(params: { cfg: OpenClawConfig; agentId?: string }): string[] {
+function resolveAllowedFallbacks(params: { cfg: EasyConfig; agentId?: string }): string[] {
   return resolveRoute({ cfg: params.cfg, context: { agentId: params.agentId } }).fallbacks;
 }
 
 export function resolveSubagentConfiguredModelSelection(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   agentId: string;
 }): string | undefined {
   // subagents.model stays config-side: it is an input to the spawned
@@ -343,7 +343,7 @@ export function resolveSubagentConfiguredModelSelection(params: {
  * "does not pin a concrete provider or model".
  */
 export function resolveSubagentSpawnModelSelection(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   agentId: string;
   modelOverride?: unknown;
 }): string | undefined {
@@ -365,7 +365,7 @@ export function resolveSubagentSpawnModelSelection(params: {
  * Those entries can extend the gateway catalogue, but must never narrow it.
  */
 export function buildAllowedModelSet(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   catalog: ModelCatalogEntry[];
   defaultProvider: string;
   defaultModel?: string;
@@ -602,7 +602,7 @@ export type RunPrimaryRefusal =
  * carve-outs exactly as before. Returns null when admitted.
  */
 export function resolveRunPrimaryRefusal(params: {
-  cfg?: OpenClawConfig;
+  cfg?: EasyConfig;
   provider: string;
   model: string;
   disabledProviders: ReadonlySet<string>;
@@ -639,7 +639,7 @@ export function resolveRunPrimaryRefusal(params: {
   return params.inCatalog ? "not_allowed" : "not_in_catalog";
 }
 
-export function buildConfiguredModelCatalog(params: { cfg: OpenClawConfig }): ModelCatalogEntry[] {
+export function buildConfiguredModelCatalog(params: { cfg: EasyConfig }): ModelCatalogEntry[] {
   const providers = params.cfg.models?.providers;
   // No providers block at all => no configured catalogue. Return empty so the
   // callers' "configured catalogue is empty" signal still fires and they fall
@@ -720,7 +720,7 @@ export type ModelRefStatus = {
 };
 
 export function getModelRefStatus(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   catalog: ModelCatalogEntry[];
   ref: ModelRef;
   defaultProvider: string;
@@ -742,7 +742,7 @@ export function getModelRefStatus(params: {
 }
 
 export function resolveAllowedModelRef(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   catalog: ModelCatalogEntry[];
   raw: string;
   defaultProvider: string;
@@ -785,7 +785,7 @@ export function resolveAllowedModelRef(params: {
 }
 
 export function resolveThinkingDefault(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   provider: string;
   model: string;
   catalog?: ModelCatalogEntry[];
@@ -841,7 +841,7 @@ export function resolveReasoningDefault(params: {
  * Returns null if hooks.gmail.model is not set.
  */
 export function resolveHooksGmailModel(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   defaultProvider: string;
 }): ModelRef | null {
   const hooksModel = params.cfg.hooks?.gmail?.model;

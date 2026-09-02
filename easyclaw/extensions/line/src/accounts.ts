@@ -3,7 +3,7 @@ import {
   normalizeAccountId as normalizeSharedAccountId,
   normalizeOptionalAccountId,
 } from "easy/plugin-sdk/account-id";
-import type { OpenClawConfig } from "easy/plugin-sdk/account-resolution";
+import type { EasyConfig } from "easy/plugin-sdk/account-resolution";
 import { resolveAccountEntry } from "easy/plugin-sdk/account-resolution";
 import { tryReadSecretFileSync } from "easy/plugin-sdk/infra-runtime";
 import type {
@@ -90,7 +90,7 @@ function resolveSecret(params: {
 }
 
 export function resolveLineAccount(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   accountId?: string;
 }): ResolvedLineAccount {
   const cfg = params.cfg;
@@ -143,7 +143,7 @@ export function resolveLineAccount(params: {
   };
 }
 
-export function listLineAccountIds(cfg: OpenClawConfig): string[] {
+export function listLineAccountIds(cfg: EasyConfig): string[] {
   const lineConfig = cfg.channels?.line as LineConfig | undefined;
   const accounts = lineConfig?.accounts;
   const ids = new Set<string>();
@@ -165,7 +165,7 @@ export function listLineAccountIds(cfg: OpenClawConfig): string[] {
   return Array.from(ids);
 }
 
-export function resolveDefaultLineAccountId(cfg: OpenClawConfig): string {
+export function resolveDefaultLineAccountId(cfg: EasyConfig): string {
   const preferred = normalizeOptionalAccountId(
     (cfg.channels?.line as LineConfig | undefined)?.defaultAccount,
   );

@@ -8,7 +8,7 @@ vi.mock("easy/plugin-sdk/infra-runtime", async (importOriginal) => {
   return {
     ...actual,
     resolveManagedEasyTmpDir: () => "/tmp",
-    resolvePreferredOpenClawTmpDir: () => "/tmp",
+    resolvePreferredEasyTmpDir: () => "/tmp",
   };
 });
 

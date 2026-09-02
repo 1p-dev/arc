@@ -18,7 +18,7 @@ export {
   type DiscordAccountConfig,
   type DiscordActionConfig,
   type DiscordConfig,
-  type OpenClawConfig,
+  type EasyConfig,
 } from "easy/plugin-sdk/discord-core";
 export { DiscordConfigSchema } from "easy/plugin-sdk/discord-core";
 export { readBooleanParam } from "easy/plugin-sdk/boolean-param";

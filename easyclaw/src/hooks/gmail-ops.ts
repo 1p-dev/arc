@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { formatCliCommand } from "../cli/command-format.js";
 import {
-  type OpenClawConfig,
+  type EasyConfig,
   CONFIG_PATH,
   loadConfig,
   readConfigFileSnapshotForWrite,
@@ -200,7 +200,7 @@ export async function runGmailSetup(opts: GmailSetupOptions) {
     true,
   );
 
-  const nextConfig: OpenClawConfig = {
+  const nextConfig: EasyConfig = {
     ...baseConfig,
     hooks: {
       ...baseConfig.hooks,

@@ -23,7 +23,7 @@ import {
   type CommandArgValues,
   type CommandArgs,
 } from "easy/plugin-sdk/command-auth";
-import type { OpenClawConfig, loadConfig } from "easy/plugin-sdk/config-runtime";
+import type { EasyConfig, loadConfig } from "easy/plugin-sdk/config-runtime";
 import { resolveStorePath, SessionStore } from "easy/plugin-sdk/config-runtime";
 import type { ResolvedAgentRoute } from "easy/plugin-sdk/routing";
 import { logVerbose } from "easy/plugin-sdk/runtime-env";
@@ -49,7 +49,7 @@ import { resolveDiscordBoundConversationRoute } from "./route-resolution.js";
 import type { ThreadBindingManager } from "./thread-bindings.js";
 import { resolveDiscordThreadParentInfo } from "./threading.js";
 
-type DiscordConfig = NonNullable<OpenClawConfig["channels"]>["discord"];
+type DiscordConfig = NonNullable<EasyConfig["channels"]>["discord"];
 
 const DISCORD_COMMAND_ARG_CUSTOM_ID_KEY = "cmdarg";
 

@@ -1,5 +1,5 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { CHARS_PER_TOKEN_ESTIMATE } from "./pi-embedded-runner/tool-result-char-estimator.js";
 
 export const COMPACTION_WARNING_LEAD_TOKENS = 5_000;
@@ -35,7 +35,7 @@ export type CompactionBoundaries = {
 };
 
 export type ResolveCompactionBoundariesParams = {
-  cfg: OpenClawConfig | undefined;
+  cfg: EasyConfig | undefined;
   provider: string;
   model: string;
   /** Provider-surface fallback when the configured model row has no window. */
@@ -135,7 +135,7 @@ function normalizePositiveInteger(value: unknown): number | undefined {
 }
 
 function resolveConfiguredModelWindow(params: {
-  cfg: OpenClawConfig | undefined;
+  cfg: EasyConfig | undefined;
   provider: string;
   model: string;
 }): number | undefined {

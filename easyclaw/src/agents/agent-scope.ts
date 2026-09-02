@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import {
@@ -25,7 +25,7 @@ function stripNullBytes(s: string): string {
 
 export { resolveAgentIdFromSessionKey };
 
-type AgentEntry = NonNullable<NonNullable<OpenClawConfig["agents"]>["list"]>[number];
+type AgentEntry = NonNullable<NonNullable<EasyConfig["agents"]>["list"]>[number];
 
 type ResolvedAgentConfig = {
   name?: string;
@@ -48,7 +48,7 @@ type ResolvedAgentConfig = {
 
 let defaultAgentWarned = false;
 
-export function listAgentEntries(cfg: OpenClawConfig): AgentEntry[] {
+export function listAgentEntries(cfg: EasyConfig): AgentEntry[] {
   const list = cfg.agents?.list;
   if (!Array.isArray(list)) {
     return [];
@@ -56,14 +56,14 @@ export function listAgentEntries(cfg: OpenClawConfig): AgentEntry[] {
   return list.filter((entry): entry is AgentEntry => Boolean(entry && typeof entry === "object"));
 }
 
-function listCanonicalAgentEntries(cfg: OpenClawConfig): AgentEntry[] {
+function listCanonicalAgentEntries(cfg: EasyConfig): AgentEntry[] {
   return listAgentEntries(cfg).filter((entry) => {
     const rawId = entry?.id;
     return isValidAgentId(rawId) && rawId === normalizeAgentId(rawId);
   });
 }
 
-export function listAgentIds(cfg: OpenClawConfig): string[] {
+export function listAgentIds(cfg: EasyConfig): string[] {
   const configuredList = cfg.agents?.list;
   if (
     configuredList === undefined ||
@@ -94,12 +94,12 @@ export function listAgentIds(cfg: OpenClawConfig): string[] {
  * or workspace directory as proof that an agent exists. An empty legacy
  * configuration retains the platform's bootstrap `main` registration.
  */
-export function isRegisteredAgentId(cfg: OpenClawConfig, agentId: string): boolean {
+export function isRegisteredAgentId(cfg: EasyConfig, agentId: string): boolean {
   if (!isValidAgentId(agentId)) return false;
   return listAgentIds(cfg).includes(normalizeAgentId(agentId));
 }
 
-export function resolveDefaultAgentId(cfg: OpenClawConfig): string {
+export function resolveDefaultAgentId(cfg: EasyConfig): string {
   const agents = listCanonicalAgentEntries(cfg);
   if (agents.length === 0) {
     return DEFAULT_AGENT_ID;
@@ -115,7 +115,7 @@ export function resolveDefaultAgentId(cfg: OpenClawConfig): string {
 
 export function resolveSessionAgentIds(params: {
   sessionKey?: string;
-  config?: OpenClawConfig;
+  config?: EasyConfig;
   agentId?: string;
 }): {
   defaultAgentId: string;
@@ -135,18 +135,18 @@ export function resolveSessionAgentIds(params: {
 
 export function resolveSessionAgentId(params: {
   sessionKey?: string;
-  config?: OpenClawConfig;
+  config?: EasyConfig;
 }): string {
   return resolveSessionAgentIds(params).sessionAgentId;
 }
 
-function resolveAgentEntry(cfg: OpenClawConfig, agentId: string): AgentEntry | undefined {
+function resolveAgentEntry(cfg: EasyConfig, agentId: string): AgentEntry | undefined {
   const id = normalizeAgentId(agentId);
   return listCanonicalAgentEntries(cfg).find((entry) => entry.id === id);
 }
 
 export function resolveAgentConfig(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   agentId: string,
 ): ResolvedAgentConfig | undefined {
   const id = normalizeAgentId(agentId);
@@ -178,7 +178,7 @@ export function resolveAgentConfig(
 }
 
 export function resolveAgentSkillsFilter(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   agentId: string,
 ): string[] | undefined {
   return normalizeSkillFilter(resolveAgentConfig(cfg, agentId)?.skills);
@@ -192,7 +192,7 @@ export function resolveAgentSkillsFilter(
 
 /** Primary from a rule scoped to this agent (undefined when only default/platform routing applies). */
 export function resolveAgentExplicitModelPrimary(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   agentId: string,
 ): string | undefined {
   const route = resolveRoute({ cfg, context: { agentId: normalizeAgentId(agentId) } });
@@ -200,7 +200,7 @@ export function resolveAgentExplicitModelPrimary(
 }
 
 export function resolveAgentEffectiveModelPrimary(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   agentId: string,
 ): string | undefined {
   const route = resolveRoute({ cfg, context: { agentId: normalizeAgentId(agentId) } });
@@ -210,13 +210,13 @@ export function resolveAgentEffectiveModelPrimary(
 }
 
 // Backward-compatible alias. Prefer explicit/effective helpers at new call sites.
-export function resolveAgentModelPrimary(cfg: OpenClawConfig, agentId: string): string | undefined {
+export function resolveAgentModelPrimary(cfg: EasyConfig, agentId: string): string | undefined {
   return resolveAgentExplicitModelPrimary(cfg, agentId);
 }
 
 /** Fallback chain from a rule scoped to this agent (undefined when no rule matched). */
 export function resolveAgentModelFallbacksOverride(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   agentId: string,
 ): string[] | undefined {
   const route = resolveRoute({ cfg, context: { agentId: normalizeAgentId(agentId) } });
@@ -240,7 +240,7 @@ export function resolveFallbackAgentId(params: {
  * to reading the deprecated config keys.
  */
 export function resolveRunModelFallbacksOverride(params: {
-  cfg: OpenClawConfig | undefined;
+  cfg: EasyConfig | undefined;
   agentId?: string | null;
   sessionKey?: string | null;
 }): string[] | undefined {
@@ -278,7 +278,7 @@ export function resolveRunModelFallbacksOverride(params: {
  * whether some unrelated provider on the instance still has a free account.
  */
 export function resolveRunModelChain(params: {
-  cfg: OpenClawConfig | undefined;
+  cfg: EasyConfig | undefined;
   agentId?: string | null;
   sessionKey?: string | null;
 }): string[] {
@@ -303,14 +303,14 @@ export function resolveRunModelChain(params: {
 }
 
 export function hasConfiguredModelFallbacks(params: {
-  cfg: OpenClawConfig | undefined;
+  cfg: EasyConfig | undefined;
   agentId?: string | null;
   sessionKey?: string | null;
 }): boolean {
   return (resolveRunModelFallbacksOverride(params) ?? []).length > 0;
 }
 
-export function resolveAgentWorkspaceDir(cfg: OpenClawConfig, agentId: string) {
+export function resolveAgentWorkspaceDir(cfg: EasyConfig, agentId: string) {
   const id = normalizeAgentId(agentId);
   const configured = resolveAgentConfig(cfg, id)?.workspace?.trim();
   if (configured) {
@@ -350,7 +350,7 @@ function isPathWithinRoot(candidatePath: string, rootPath: string): boolean {
 }
 
 export function resolveAgentIdsByWorkspacePath(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   workspacePath: string,
 ): string[] {
   const normalizedWorkspacePath = normalizePathForComparison(workspacePath);
@@ -378,14 +378,14 @@ export function resolveAgentIdsByWorkspacePath(
 }
 
 export function resolveAgentIdByWorkspacePath(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   workspacePath: string,
 ): string | undefined {
   return resolveAgentIdsByWorkspacePath(cfg, workspacePath)[0];
 }
 
 export function resolveAgentDir(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   agentId: string,
   env: NodeJS.ProcessEnv = process.env,
 ) {

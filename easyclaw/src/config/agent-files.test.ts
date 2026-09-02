@@ -24,7 +24,7 @@ import {
   writeAgentEntryFileIfChanged,
 } from "./agent-files.js";
 import { createConfigIO } from "./io.js";
-import type { OpenClawConfig } from "./types.js";
+import type { EasyConfig } from "./types.js";
 import { hashConfigSourceRaw } from "./write-transaction.js";
 
 let tmpDir: string;
@@ -45,7 +45,7 @@ function writeAgentFile(agentDirName: string, agent: Record<string, unknown>): s
   );
 }
 
-function baseConfig(): OpenClawConfig {
+function baseConfig(): EasyConfig {
   return {
     agents: {
       list: [
@@ -53,7 +53,7 @@ function baseConfig(): OpenClawConfig {
         { id: "helper", name: "Helper" },
       ],
     },
-  } as OpenClawConfig;
+  } as EasyConfig;
 }
 
 beforeEach(() => {
@@ -169,7 +169,7 @@ describe("stripAgentsListForDisk", () => {
   it("removes only the list in only mode, keeping other agents keys", () => {
     const cfg = {
       agents: { defaults: { model: { primary: "x/y" } }, list: [{ id: "main" }] },
-    } as OpenClawConfig;
+    } as EasyConfig;
     const stripped = stripAgentsListForDisk(cfg, { OPENCLAW_AGENT_FILES: "only" });
     expect(stripped.agents?.list).toBeUndefined();
     expect((stripped.agents?.defaults?.model as { primary?: string })?.primary).toBe("x/y");
@@ -245,7 +245,7 @@ describe("composeAgentsListFromFiles", () => {
     writeAgentFile("voice", { id: "voice", workspace: "/ws/main" });
     const cfg = {
       agents: { list: [{ id: "main", default: true, workspace: "/ws/main" }] },
-    } as OpenClawConfig;
+    } as EasyConfig;
     const composed = composeAgentsListFromFiles(cfg, { env });
     expect(composed.agents?.list?.map((entry) => entry.id)).toEqual(["main", "voice"]);
   });
@@ -254,7 +254,7 @@ describe("composeAgentsListFromFiles", () => {
     writeAgentFile("clone", { id: "clone", agentDir: "/state/agents/main" });
     const cfg = {
       agents: { list: [{ id: "main", default: true, agentDir: "/state/agents/main" }] },
-    } as OpenClawConfig;
+    } as EasyConfig;
     const warnings: string[] = [];
     const composed = composeAgentsListFromFiles(cfg, {
       env,
@@ -312,7 +312,7 @@ describe("syncAgentEntryFilesBestEffort", () => {
 describe("migrateAgentsListToFiles", () => {
   const quiet = { info: () => {}, warn: () => {} };
 
-  function configPathInTmp(config: OpenClawConfig = baseConfig()): string {
+  function configPathInTmp(config: EasyConfig = baseConfig()): string {
     const configPath = path.join(tmpDir, "openclaw.json");
     fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, "utf-8");
     return configPath;
@@ -401,7 +401,7 @@ describe("migrateAgentsListToFiles", () => {
           { id: "Scout", name: "Legacy noncanonical id" },
         ],
       },
-    } as OpenClawConfig;
+    } as EasyConfig;
     fs.writeFileSync(configPath, `${JSON.stringify(legacyConfig, null, 2)}\n`, "utf-8");
 
     const result = await migrateAgentsListToFiles({
@@ -452,14 +452,14 @@ describe("migrateAgentsListToFiles", () => {
 
     // The composed view still serves both agents from files alone.
     const composed = composeAgentsListFromFiles(
-      { agents: { defaults: original.agents.defaults } } as OpenClawConfig,
+      { agents: { defaults: original.agents.defaults } } as EasyConfig,
       { env: onlyEnv },
     );
     expect(composed.agents?.list?.map((entry) => entry.id)).toEqual(["helper", "main"]);
 
     // Second boot: nothing to write, nothing to prune, no divergence noise.
     const second = await migrateAgentsListToFiles({
-      config: { agents: { defaults: original.agents.defaults } } as OpenClawConfig,
+      config: { agents: { defaults: original.agents.defaults } } as EasyConfig,
       configPath,
       env: onlyEnv,
       logger: quiet,
@@ -474,7 +474,7 @@ describe("migrateAgentsListToFiles", () => {
 
     // Downgrade path: boot in dual mode rematerializes the array from files.
     const downgrade = await migrateAgentsListToFiles({
-      config: { agents: { defaults: original.agents.defaults } } as OpenClawConfig,
+      config: { agents: { defaults: original.agents.defaults } } as EasyConfig,
       configPath,
       env,
       logger: quiet,
@@ -534,7 +534,7 @@ describe("migrateAgentsListToFiles", () => {
       const logger = { info: vi.fn(), warn: vi.fn() };
 
       const result = await migrateAgentsListToFiles({
-        config: source as OpenClawConfig,
+        config: source as EasyConfig,
         configPath,
         env: onlyEnv,
         logger,
@@ -604,7 +604,7 @@ describe("migrateAgentsListToFiles", () => {
       const source = {
         agents: { list: agents },
         logging: { level: "info" },
-      } satisfies OpenClawConfig;
+      } satisfies EasyConfig;
       const sourceRaw = `${JSON.stringify(source, null, 2)}\n`;
       fs.writeFileSync(authoritativePath, sourceRaw, "utf-8");
       fs.symlinkSync(authoritativePath, configuredPath);
@@ -633,7 +633,7 @@ describe("migrateAgentsListToFiles", () => {
       fs.writeFileSync(pendingPath, interruptedBackup, "utf-8");
 
       await migrateAgentsListToFiles({
-        config: {} as OpenClawConfig,
+        config: {} as EasyConfig,
         configPath: configuredPath,
         env: onlyEnv,
         logger: quiet,
@@ -657,7 +657,7 @@ describe("migrateAgentsListToFiles", () => {
       const source = {
         agents: { list: baseConfig().agents?.list },
         logging: { level: "info" },
-      } satisfies OpenClawConfig;
+      } satisfies EasyConfig;
       const sourceRaw = `${JSON.stringify(source, null, 2)}\n`;
       fs.writeFileSync(configPath, sourceRaw, "utf-8");
       createConfigAlias(backupPath, configPath, aliasKind);
@@ -690,7 +690,7 @@ describe("migrateAgentsListToFiles", () => {
       const source = {
         agents: { list: baseConfig().agents?.list },
         logging: { level: "info" },
-      } satisfies OpenClawConfig;
+      } satisfies EasyConfig;
       const sourceRaw = `${JSON.stringify(source, null, 2)}\n`;
       fs.writeFileSync(configPath, sourceRaw, "utf-8");
       createConfigAlias(pendingPath, configPath, aliasKind);
@@ -733,7 +733,7 @@ describe("migrateAgentsListToFiles", () => {
       const logger = { info: vi.fn(), warn: vi.fn() };
 
       await migrateAgentsListToFiles({
-        config: {} as OpenClawConfig,
+        config: {} as EasyConfig,
         configPath,
         env: onlyEnv,
         logger,
@@ -762,7 +762,7 @@ describe("migrateAgentsListToFiles", () => {
       const logger = { info: vi.fn(), warn: vi.fn() };
 
       await migrateAgentsListToFiles({
-        config: {} as OpenClawConfig,
+        config: {} as EasyConfig,
         configPath,
         env: onlyEnv,
         logger,
@@ -836,7 +836,7 @@ describe("migrateAgentsListToFiles", () => {
       const source = {
         agents: { list: baseConfig().agents?.list },
         logging: { level: "info" },
-      } satisfies OpenClawConfig;
+      } satisfies EasyConfig;
       const committedRaw = `${JSON.stringify(
         { agents: {}, logging: { level: "info" } },
         null,
@@ -896,7 +896,7 @@ describe("migrateAgentsListToFiles", () => {
       const logger = { info: vi.fn(), warn: vi.fn() };
 
       await migrateAgentsListToFiles({
-        config: {} as OpenClawConfig,
+        config: {} as EasyConfig,
         configPath,
         env: onlyEnv,
         logger,

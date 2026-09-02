@@ -1,10 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { resolveAgentWorkspaceDir } from "../agents/agent-scope.js";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
 import { resolveManagedEasyTmpDir } from "../infra/managed-temp.js";
-import { resolvePreferredOpenClawTmpDir } from "../infra/tmp-openclaw-dir.js";
+import { resolvePreferredEasyTmpDir } from "../infra/tmp-openclaw-dir.js";
 
 type BuildMediaLocalRootsOptions = {
   preferredTmpDir?: string;
@@ -14,7 +14,7 @@ let cachedPreferredTmpDir: string | undefined;
 
 function resolveCachedPreferredTmpDir(): string {
   if (!cachedPreferredTmpDir) {
-    cachedPreferredTmpDir = resolvePreferredOpenClawTmpDir();
+    cachedPreferredTmpDir = resolvePreferredEasyTmpDir();
   }
   return cachedPreferredTmpDir;
 }
@@ -38,7 +38,7 @@ export function getDefaultMediaLocalRoots(): readonly string[] {
 }
 
 export function getAgentScopedMediaLocalRoots(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   agentId?: string,
 ): readonly string[] {
   const roots = buildMediaLocalRoots(resolveStateDir());
@@ -62,7 +62,7 @@ let cachedScratchRoot: string | undefined;
  * The one media root an agent is expected to WRITE to.
  *
  * Resolved, never a literal, on two counts. `/tmp/easy` is only the preferred
- * base -- `resolvePreferredOpenClawTmpDir` falls back to `os.tmpdir()/easy-<uid>`
+ * base -- `resolvePreferredEasyTmpDir` falls back to `os.tmpdir()/easy-<uid>`
  * when that is missing, unsafe or owned by another user -- and the managed
  * subdirectory beneath it is the half that matters, because that is the one the
  * gateway's reaper prunes after seven days. Scratch written directly under the
@@ -100,7 +100,7 @@ export function getMediaScratchRoot(): string {
  */
 export function filterPresentMediaLocalRoots(
   roots: readonly string[],
-  // Injected the way resolvePreferredOpenClawTmpDir takes its fs seams: mocking
+  // Injected the way resolvePreferredEasyTmpDir takes its fs seams: mocking
   // node:fs globally breaks the test runner, which itself stats constantly.
   options: { statSync?: (path: string) => { isDirectory(): boolean } } = {},
 ): string[] {

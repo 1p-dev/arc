@@ -1,6 +1,6 @@
 import type { Command } from "commander";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { loadConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { loadOpenClawPlugins } from "./loader.js";
@@ -10,7 +10,7 @@ const log = createSubsystemLogger("plugins");
 
 export function registerPluginCliCommands(
   program: Command,
-  cfg?: OpenClawConfig,
+  cfg?: EasyConfig,
   env?: NodeJS.ProcessEnv,
 ) {
   const config = cfg ?? loadConfig();

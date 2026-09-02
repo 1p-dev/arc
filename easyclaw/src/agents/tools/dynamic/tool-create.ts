@@ -13,7 +13,7 @@
 import * as fs from "fs";
 import { resolveEasyConfigPath } from "../../../canon/paths.js";
 import { composeAgentsIntoConfig } from "../../../config/mutate.js";
-import type { OpenClawConfig } from "../../../config/types.js";
+import type { EasyConfig } from "../../../config/types.js";
 import { isToolReachableBySandboxAgent } from "../../sandbox/reachability.js";
 import { isAgentSandboxed } from "../../sandbox/sandboxed-agents.js";
 import { aliasTargetRejectionReason } from "./alias-targets.js";
@@ -105,10 +105,10 @@ function aliasTargetCheck(def: DynamicToolDefinition) {
  * return type is named now only because the gateway's predicate is typed,
  * where the plugin-sdk declaration took `unknown`.
  */
-function loadComposedConfig(): OpenClawConfig | undefined {
+function loadComposedConfig(): EasyConfig | undefined {
   try {
     return composeAgentsIntoConfig(
-      JSON.parse(fs.readFileSync(resolveEasyConfigPath(), "utf-8")) as OpenClawConfig,
+      JSON.parse(fs.readFileSync(resolveEasyConfigPath(), "utf-8")) as EasyConfig,
     );
   } catch {
     return undefined;

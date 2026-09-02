@@ -15,7 +15,7 @@
 // an older gateway degrades to "no watcher", never a boot failure), and every
 // handler failure is logged and swallowed.
 
-import type { OpenClawPluginApi } from "../../plugins/types.js";
+import type { EasyPluginApi } from "../../plugins/types.js";
 import {
   onResourceDiskAlert,
   onResourcePressureAlert,
@@ -212,7 +212,7 @@ export function diskRecoveryPrompt(event: ResourceDiskAlertEvent): string {
   ].join("\n\n");
 }
 
-function resolveMainAgentId(api: OpenClawPluginApi): string {
+function resolveMainAgentId(api: EasyPluginApi): string {
   try {
     const list = ((
       api as { config?: { agents?: { list?: Array<{ id?: string; default?: boolean }> } } }
@@ -224,7 +224,7 @@ function resolveMainAgentId(api: OpenClawPluginApi): string {
   }
 }
 
-function resolveConfiguredDefaultAgentId(api: OpenClawPluginApi): string {
+function resolveConfiguredDefaultAgentId(api: EasyPluginApi): string {
   try {
     const configured = (
       api as { config?: { agents?: { default?: string } } }
@@ -241,7 +241,7 @@ async function notifyOnly(question: string, urgency: Urgency): Promise<void> {
 }
 
 async function startUnattendedChat(
-  api: OpenClawPluginApi,
+  api: EasyPluginApi,
   runRequest: { sessionKey: string; message: string; deliver: boolean; idempotencyKey: string },
 ): Promise<void> {
   // Background subscribers have no gateway request scope, so the in-process
@@ -266,7 +266,7 @@ async function startUnattendedChat(
 }
 
 async function startGuardChat(
-  api: OpenClawPluginApi,
+  api: EasyPluginApi,
   event: ResourcePressureAlertEvent,
 ): Promise<void> {
   const agentId = resolveMainAgentId(api);
@@ -279,7 +279,7 @@ async function startGuardChat(
 }
 
 async function postReduceLoadButton(
-  api: OpenClawPluginApi,
+  api: EasyPluginApi,
   event: ResourcePressureAlertEvent,
 ): Promise<void> {
   await notifyOpenChat({
@@ -293,7 +293,7 @@ async function postReduceLoadButton(
 }
 
 async function postFreeDiskSpaceButton(
-  api: OpenClawPluginApi,
+  api: EasyPluginApi,
   event: ResourceDiskAlertEvent,
 ): Promise<void> {
   await notifyOpenChat({
@@ -307,7 +307,7 @@ async function postFreeDiskSpaceButton(
 }
 
 export async function handleAlert(
-  api: OpenClawPluginApi,
+  api: EasyPluginApi,
   event: ResourcePressureAlertEvent,
 ): Promise<void> {
   const { action } = event;
@@ -351,7 +351,7 @@ export async function handleAlert(
 
 /** Disk alert delivery with an operator-opened recovery action. */
 export async function handleDiskAlert(
-  api: OpenClawPluginApi,
+  api: EasyPluginApi,
   event: ResourceDiskAlertEvent,
 ): Promise<void> {
   const { action } = event;
@@ -380,7 +380,7 @@ export async function handleDiskAlert(
  * Multi-load safe: the module evaluates from several loader callsites, so the
  * subscription is globalThis-guarded.
  */
-export function startResourcePressureWatcher(api: OpenClawPluginApi): void {
+export function startResourcePressureWatcher(api: EasyPluginApi): void {
   // The hard low-disk latch is a separate mechanical event from pressure
   // alert delivery. Start its job/worker stop even if the alert watcher was
   // already initialised by another plugin loader callsite.

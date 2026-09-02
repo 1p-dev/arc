@@ -101,12 +101,12 @@ export type PluginRuntimeCore = {
     /** Resolve auth for a model. Only provider/model and optional cfg are used. */
     getApiKeyForModel: (params: {
       model: import("@earendil-works/pi-ai").Model<import("@earendil-works/pi-ai").Api>;
-      cfg?: import("../../config/config.js").OpenClawConfig;
+      cfg?: import("../../config/config.js").EasyConfig;
     }) => Promise<import("../../agents/model-auth.js").ResolvedProviderAuth>;
     /** Resolve auth for a provider by name. Only provider and optional cfg are used. */
     resolveApiKeyForProvider: (params: {
       provider: string;
-      cfg?: import("../../config/config.js").OpenClawConfig;
+      cfg?: import("../../config/config.js").EasyConfig;
     }) => Promise<import("../../agents/model-auth.js").ResolvedProviderAuth>;
   };
 };

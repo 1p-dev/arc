@@ -277,7 +277,7 @@ function createSignedFlow(options: {
  * Default Project -- and steer the job with `job_create`'s `project_id`, which
  * has since been removed (#629). That combination (caller context claiming one
  * Project, session saying another) is a shape the runtime cannot produce
- * either: `OpenClawPluginToolContext` carries no `projectId` at all, so
+ * either: `EasyPluginToolContext` carries no `projectId` at all, so
  * `workspaceCallerContext` always leaves it undefined and the session is the
  * only source. Assigning the session is the real shape.
  */

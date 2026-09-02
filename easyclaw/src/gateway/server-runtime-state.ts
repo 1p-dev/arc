@@ -78,7 +78,7 @@ function parseCompatibilityPort(...names: string[]): number | undefined {
 }
 
 export async function createGatewayRuntimeState(params: {
-  cfg: import("../config/config.js").OpenClawConfig;
+  cfg: import("../config/config.js").EasyConfig;
   bindHost: string;
   port: number;
   controlUiEnabled: boolean;

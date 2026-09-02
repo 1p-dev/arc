@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { listServableModels } from "../agents/servable-models.js";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import type { AuthRateLimiter } from "./auth-rate-limit.js";
 import type { ResolvedGatewayAuth } from "./auth.js";
 import { authorizeGatewayBearerRequestOrReply } from "./http-auth-helpers.js";
@@ -37,7 +37,7 @@ import { listAgentsForGateway } from "./session-utils.js";
 
 export type OpenAiModelsHttpOptions = {
   auth: ResolvedGatewayAuth;
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   trustedProxies?: string[];
   allowRealIpFallback?: boolean;
   rateLimiter?: AuthRateLimiter;

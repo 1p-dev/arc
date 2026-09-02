@@ -1,5 +1,5 @@
 import type { ButtonInteraction, ComponentData, StringSelectMenuInteraction } from "@buape/carbon";
-import type { OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
 import type { DiscordAccountConfig } from "easy/plugin-sdk/config-runtime";
 import { buildAgentSessionKey } from "easy/plugin-sdk/routing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -50,7 +50,7 @@ describe("agent components", () => {
     peer: { kind: "direct", id: "123456789" },
   });
 
-  const createCfg = (): OpenClawConfig => ({}) as OpenClawConfig;
+  const createCfg = (): EasyConfig => ({}) as EasyConfig;
 
   const createBaseDmInteraction = (overrides: Record<string, unknown> = {}) => {
     const reply = vi.fn().mockResolvedValue(undefined);

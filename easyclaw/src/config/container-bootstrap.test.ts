@@ -12,7 +12,7 @@ import {
 } from "./container-bootstrap.js";
 import { clearConfigRecoveryAttempted } from "./io-recovery.js";
 import { clearConfigCache, clearConfigSnapshotCache, readGatewayBootConfigSnapshot } from "./io.js";
-import type { OpenClawConfig } from "./types.js";
+import type { EasyConfig } from "./types.js";
 
 let root: string;
 let bundledRoot: string;
@@ -598,7 +598,7 @@ describe("container config bootstrap", () => {
       expect(reconciled.changed).toBe(true);
 
       await migrateAgentsListToFiles({
-        config: {} as OpenClawConfig,
+        config: {} as EasyConfig,
         configPath,
         env: runtimeEnv,
         logger,
@@ -637,7 +637,7 @@ describe("container config bootstrap", () => {
     const recoveredConfig = {
       agents: { list: originalAgents },
       plugins: { load: { paths: [staleTeamPath, userPluginRoot] } },
-    } satisfies OpenClawConfig;
+    } satisfies EasyConfig;
     fs.writeFileSync(configPath, "{ definitely corrupt\n", "utf-8");
     fs.writeFileSync(`${configPath}.bak`, `${JSON.stringify(recoveredConfig, null, 2)}\n`, "utf-8");
     const runtimeEnv = {

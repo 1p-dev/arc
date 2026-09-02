@@ -8,7 +8,7 @@ import {
 } from "../../agents/session-dirs.js";
 import { DEFAULT_AGENT_ID, normalizeAgentId } from "../../routing/session-key.js";
 import { resolveStateDir } from "../paths.js";
-import type { OpenClawConfig } from "../types.openclaw.js";
+import type { EasyConfig } from "../types.openclaw.js";
 import { resolveAgentsDirFromSessionStorePath, resolveStorePath } from "./paths.js";
 
 export type SessionStoreSelectionOptions = {
@@ -169,7 +169,7 @@ async function resolveLogicalStorePathWithinRoot(params: {
 }
 
 function resolveSessionStoreDiscoveryState(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   env: NodeJS.ProcessEnv,
 ): {
   configuredTargets: SessionStoreTarget[];
@@ -208,7 +208,7 @@ function toDiscoveredSessionStoreTarget(
 }
 
 export function resolveAllAgentSessionStoreTargetsSync(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   params: { env?: NodeJS.ProcessEnv } = {},
 ): SessionStoreTarget[] {
   const env = params.env ?? process.env;
@@ -278,7 +278,7 @@ export function resolveAllAgentSessionStoreTargetsSync(
  * and reports filesystem failures instead of silently dropping them.
  */
 export function resolveAllAgentSessionStoreTargetsSyncWithDiagnostics(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   params: { env?: NodeJS.ProcessEnv } = {},
 ): SessionStoreTargetDiscoveryResult {
   const env = params.env ?? process.env;
@@ -409,7 +409,7 @@ export function resolveAllAgentSessionStoreTargetsSyncWithDiagnostics(
 }
 
 export async function resolveAllAgentSessionStoreTargets(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   params: { env?: NodeJS.ProcessEnv } = {},
 ): Promise<SessionStoreTarget[]> {
   const env = params.env ?? process.env;
@@ -489,7 +489,7 @@ export async function resolveAllAgentSessionStoreTargets(
 }
 
 export function resolveSessionStoreTargets(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   opts: SessionStoreSelectionOptions,
   params: { env?: NodeJS.ProcessEnv } = {},
 ): SessionStoreTarget[] {

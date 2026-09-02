@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { OpenClawPluginApi } from "../../plugins/types.js";
+import type { EasyPluginApi } from "../../plugins/types.js";
 
 import {
   createEasyAdminClientFromEnv,
@@ -437,7 +437,7 @@ export function createEasyAdminCompatibilityHandler(
 }
 
 export function registerEasyAdminCompatibilityRoute(
-  api: Pick<OpenClawPluginApi, "registerHttpRoute">,
+  api: Pick<EasyPluginApi, "registerHttpRoute">,
   options: EasyAdminCompatibilityHandlerOptions = {},
 ): void {
   api.registerHttpRoute({

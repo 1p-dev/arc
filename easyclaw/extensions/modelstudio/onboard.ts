@@ -1,6 +1,6 @@
 import {
   createModelCatalogPresetAppliers,
-  type OpenClawConfig,
+  type EasyConfig,
 } from "easy/plugin-sdk/provider-onboard";
 import {
   MODELSTUDIO_CN_BASE_URL,
@@ -21,7 +21,7 @@ export {
 
 const modelStudioPresetAppliers = createModelCatalogPresetAppliers<[string]>({
   primaryModelRef: MODELSTUDIO_DEFAULT_MODEL_REF,
-  resolveParams: (_cfg: OpenClawConfig, baseUrl: string) => {
+  resolveParams: (_cfg: EasyConfig, baseUrl: string) => {
     const provider = buildModelStudioProvider();
     return {
       providerId: "modelstudio",
@@ -36,34 +36,34 @@ const modelStudioPresetAppliers = createModelCatalogPresetAppliers<[string]>({
   },
 });
 
-export function applyModelStudioProviderConfig(cfg: OpenClawConfig): OpenClawConfig {
+export function applyModelStudioProviderConfig(cfg: EasyConfig): EasyConfig {
   return modelStudioPresetAppliers.applyProviderConfig(cfg, MODELSTUDIO_GLOBAL_BASE_URL);
 }
 
-export function applyModelStudioProviderConfigCn(cfg: OpenClawConfig): OpenClawConfig {
+export function applyModelStudioProviderConfigCn(cfg: EasyConfig): EasyConfig {
   return modelStudioPresetAppliers.applyProviderConfig(cfg, MODELSTUDIO_CN_BASE_URL);
 }
 
-export function applyModelStudioConfig(cfg: OpenClawConfig): OpenClawConfig {
+export function applyModelStudioConfig(cfg: EasyConfig): EasyConfig {
   return modelStudioPresetAppliers.applyConfig(cfg, MODELSTUDIO_GLOBAL_BASE_URL);
 }
 
-export function applyModelStudioConfigCn(cfg: OpenClawConfig): OpenClawConfig {
+export function applyModelStudioConfigCn(cfg: EasyConfig): EasyConfig {
   return modelStudioPresetAppliers.applyConfig(cfg, MODELSTUDIO_CN_BASE_URL);
 }
 
-export function applyModelStudioStandardProviderConfig(cfg: OpenClawConfig): OpenClawConfig {
+export function applyModelStudioStandardProviderConfig(cfg: EasyConfig): EasyConfig {
   return modelStudioPresetAppliers.applyProviderConfig(cfg, MODELSTUDIO_STANDARD_GLOBAL_BASE_URL);
 }
 
-export function applyModelStudioStandardProviderConfigCn(cfg: OpenClawConfig): OpenClawConfig {
+export function applyModelStudioStandardProviderConfigCn(cfg: EasyConfig): EasyConfig {
   return modelStudioPresetAppliers.applyProviderConfig(cfg, MODELSTUDIO_STANDARD_CN_BASE_URL);
 }
 
-export function applyModelStudioStandardConfig(cfg: OpenClawConfig): OpenClawConfig {
+export function applyModelStudioStandardConfig(cfg: EasyConfig): EasyConfig {
   return modelStudioPresetAppliers.applyConfig(cfg, MODELSTUDIO_STANDARD_GLOBAL_BASE_URL);
 }
 
-export function applyModelStudioStandardConfigCn(cfg: OpenClawConfig): OpenClawConfig {
+export function applyModelStudioStandardConfigCn(cfg: EasyConfig): EasyConfig {
   return modelStudioPresetAppliers.applyConfig(cfg, MODELSTUDIO_STANDARD_CN_BASE_URL);
 }

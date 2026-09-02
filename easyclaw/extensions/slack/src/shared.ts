@@ -19,7 +19,7 @@ import {
   getChatChannelMeta,
   SlackConfigSchema,
   type ChannelPlugin,
-  type OpenClawConfig,
+  type EasyConfig,
 } from "./runtime-api.js";
 
 export const SLACK_CHANNEL = "slack" as const;
@@ -119,10 +119,10 @@ export function buildSlackSetupLines(botName = "Easy"): string[] {
 }
 
 export function setSlackChannelAllowlist(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   accountId: string,
   channelKeys: string[],
-): OpenClawConfig {
+): EasyConfig {
   const channels = Object.fromEntries(channelKeys.map((key) => [key, { allow: true }]));
   return patchChannelConfigForAccount({
     cfg,

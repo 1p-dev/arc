@@ -40,8 +40,8 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import type { PluginHttpRouteRegistration } from "./registry.js";
 import type {
-  OpenClawPluginApi,
-  OpenClawPluginCommandDefinition,
+  EasyPluginApi,
+  EasyPluginCommandDefinition,
   OpenClawPluginHttpRouteParams,
   PluginHookRegistration,
 } from "./types.js";
@@ -63,16 +63,16 @@ export function coreOwnsPluginId(pluginId: string): boolean {
 }
 export const CORE_HOOK_SOURCE = "core";
 
-export type CoreHookInstaller = (api: OpenClawPluginApi) => void;
+export type CoreHookInstaller = (api: EasyPluginApi) => void;
 
 type LegacyRegistration = { events: string[]; handler: InternalHookHandler; name: string };
 
 type CoreRegistrationsState = {
-  config: OpenClawPluginApi["config"] | undefined;
+  config: EasyPluginApi["config"] | undefined;
   installers: CoreHookInstaller[];
   /** Commands the gateway registers itself; replayed after every activating
    *  build, because each one clears the process-wide command table. */
-  commands: OpenClawPluginCommandDefinition[];
+  commands: EasyPluginCommandDefinition[];
   /** HTTP routes the gateway registers itself; the plugins-http dispatcher
    *  appends them AFTER the active registry's routes at match time. */
   httpRoutes: PluginHttpRouteRegistration[];
@@ -136,7 +136,7 @@ function build(): void {
       const list = (Array.isArray(events) ? events : [events]).map((e) => e.trim()).filter(Boolean);
       legacy.push({ events: list, handler: handler as InternalHookHandler, name: opts?.name?.trim() ?? "" });
     },
-  } as unknown as OpenClawPluginApi;
+  } as unknown as EasyPluginApi;
   for (const install of state.installers) install(api);
   state.typed = typed;
   state.legacy = legacy;
@@ -203,7 +203,7 @@ export function coreLegacyHooks(): ReadonlyArray<{ events: string[]; name: strin
  * did: through `registerInternalHook`, once per hook, and only when the
  * config enables the internal hook system.
  */
-export function installCoreInternalHooks(config: OpenClawPluginApi["config"] | undefined): void {
+export function installCoreInternalHooks(config: EasyPluginApi["config"] | undefined): void {
   if (config) state.config = config;
   installInternalHooksIfEnabled();
 }
@@ -227,7 +227,7 @@ export function resetCoreRegistrationsForTests(): void {
  * plugin-registered copy of the same name wins exactly as it did before the
  * cutover.
  */
-export function registerCoreCommand(command: OpenClawPluginCommandDefinition): void {
+export function registerCoreCommand(command: EasyPluginCommandDefinition): void {
   if (!state.commands.some((existing) => existing.name === command.name)) {
     state.commands.push(command);
   }

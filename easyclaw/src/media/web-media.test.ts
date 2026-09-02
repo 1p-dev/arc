@@ -14,7 +14,7 @@ import sharp from "sharp";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { captureEnv } from "../../test/helpers/extensions/env.js";
 import { resolveStateDir } from "../config/paths.js";
-import { resolvePreferredOpenClawTmpDir } from "../infra/tmp-openclaw-dir.js";
+import { resolvePreferredEasyTmpDir } from "../infra/tmp-openclaw-dir.js";
 import { mockPinnedHostnameResolution } from "../test-helpers/ssrf.js";
 import { optimizeImageToPng } from "./image-ops.js";
 
@@ -76,7 +76,7 @@ beforeAll(async () => {
   ({ LocalMediaAccessError, loadWebMedia, loadWebMediaRaw, optimizeImageToJpeg } =
     await import("./web-media.js"));
   fixtureRoot = await fs.mkdtemp(
-    path.join(resolvePreferredOpenClawTmpDir(), "openclaw-media-test-"),
+    path.join(resolvePreferredEasyTmpDir(), "openclaw-media-test-"),
   );
   largeJpegBuffer = await sharp({
     create: {
@@ -383,7 +383,7 @@ describe("local media root guard", () => {
 
   it("allows local paths under an explicit root", async () => {
     const result = await loadWebMedia(tinyPngFile, 1024 * 1024, {
-      localRoots: [resolvePreferredOpenClawTmpDir()],
+      localRoots: [resolvePreferredEasyTmpDir()],
     });
     expect(result.kind).toBe("image");
   });
@@ -394,7 +394,7 @@ describe("local media root guard", () => {
     try {
       await expect(
         loadWebMedia("file://attacker/share/evil.png", 1024 * 1024, {
-          localRoots: [resolvePreferredOpenClawTmpDir()],
+          localRoots: [resolvePreferredEasyTmpDir()],
         }),
       ).rejects.toMatchObject({ code: "invalid-file-url" });
       expect(realpathSpy).not.toHaveBeenCalled();
@@ -408,9 +408,9 @@ describe("local media root guard", () => {
     const actualStat = await fs.stat(tinyPngFile);
     const zeroDev = typeof actualLstat.dev === "bigint" ? 0n : 0;
     // Resolve the allowed root against the REAL platform: the fixture lives
-    // under the posix `/tmp/easy` dir, and resolvePreferredOpenClawTmpDir
+    // under the posix `/tmp/easy` dir, and resolvePreferredEasyTmpDir
     // answers with the os-tmpdir fallback once process.platform reads "win32".
-    const localRoots = [resolvePreferredOpenClawTmpDir()];
+    const localRoots = [resolvePreferredEasyTmpDir()];
 
     const platformSpy = vi.spyOn(process, "platform", "get").mockReturnValue("win32");
     const lstatSpy = vi
@@ -436,7 +436,7 @@ describe("local media root guard", () => {
     try {
       await expect(
         loadWebMedia("\\\\attacker\\share\\evil.png", 1024 * 1024, {
-          localRoots: [resolvePreferredOpenClawTmpDir()],
+          localRoots: [resolvePreferredEasyTmpDir()],
         }),
       ).rejects.toMatchObject({ code: "network-path-not-allowed" });
       expect(realpathSpy).not.toHaveBeenCalled();

@@ -1,6 +1,6 @@
 import { Type } from "@sinclair/typebox";
 import { jsonResult, readNumberParam, readStringParam } from "easy/plugin-sdk/agent-runtime";
-import type { OpenClawPluginApi } from "easy/plugin-sdk/plugin-runtime";
+import type { EasyPluginApi } from "easy/plugin-sdk/plugin-runtime";
 import { runFirecrawlScrape } from "./firecrawl-client.js";
 
 function optionalStringEnum<const T extends readonly string[]>(
@@ -57,7 +57,7 @@ const FirecrawlScrapeToolSchema = Type.Object(
   { additionalProperties: false },
 );
 
-export function createFirecrawlScrapeTool(api: OpenClawPluginApi) {
+export function createFirecrawlScrapeTool(api: EasyPluginApi) {
   return {
     name: "firecrawl_scrape",
     label: "Firecrawl Scrape",

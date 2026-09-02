@@ -14,7 +14,7 @@
 // (same trust level as other UI-call methods like operator.setConfig).
 // Restrict per workspace/role when multi-tenant lands.
 
-import type { OpenClawPluginApi } from "../../../plugins/types.js";
+import type { EasyPluginApi } from "../../../plugins/types.js";
 import { addChannel, ContactChannelAddressInUseError, createContact, createContactList, deleteChannel, deleteContact, deleteContactList, findChannelByAddress, getChannel, getContact, getContactList, getContactListByName, listContactLists, listContacts, MAIN_LIST_ID, updateChannel, updateContact, updateContactList } from "../../../flowdown/runtime/contacts.js";
 import type { ContactKind } from "../../../flowdown/runtime/types.js";
 import { listFlowProvidersByManagedBy } from "../../../flowdown/store/provider-registry.js";
@@ -30,7 +30,7 @@ const ok = (respond: Respond, data: Record<string, unknown> = {}) => respond(tru
 const fail = (respond: Respond, error: string, message: string, extra: Record<string, unknown> = {}) =>
   respond(false, { error, message, ...extra });
 
-export function registerContactsGateway(api: OpenClawPluginApi): void {
+export function registerContactsGateway(api: EasyPluginApi): void {
   const register = (api as unknown as { registerGatewayMethod: (m: string, h: GatewayMethodHandler) => void }).registerGatewayMethod.bind(api);
 
   // --------------------------- LISTS ---------------------------------

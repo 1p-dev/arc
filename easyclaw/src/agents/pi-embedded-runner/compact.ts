@@ -10,7 +10,7 @@ import {
 import { resolveSentryPrompt } from "../../auto-reply/sentry.js";
 import type { ReasoningLevel, ThinkLevel } from "../../auto-reply/thinking.js";
 import { resolveChannelCapabilities } from "../../config/channel-capabilities.js";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import {
   getSessionEntry,
   invalidateSessionTokenUsage,
@@ -340,7 +340,7 @@ export type CompactEmbeddedPiSessionParams = {
   currentTokenCount?: number;
   workspaceDir: string;
   agentDir?: string;
-  config?: OpenClawConfig;
+  config?: EasyConfig;
   skillsSnapshot?: SkillSnapshot;
   provider?: string;
   model?: string;
@@ -505,7 +505,7 @@ function classifyCompactionReason(reason?: string): string {
   return "unknown";
 }
 
-function resolvePostCompactionIndexSyncMode(config?: OpenClawConfig): "off" | "async" | "await" {
+function resolvePostCompactionIndexSyncMode(config?: EasyConfig): "off" | "async" | "await" {
   const mode = config?.agents?.defaults?.compaction?.postIndexSync;
   if (mode === "off" || mode === "async" || mode === "await") {
     return mode;
@@ -514,7 +514,7 @@ function resolvePostCompactionIndexSyncMode(config?: OpenClawConfig): "off" | "a
 }
 
 async function runPostCompactionSessionMemorySync(params: {
-  config?: OpenClawConfig;
+  config?: EasyConfig;
   sessionKey?: string;
   sessionFile: string;
 }): Promise<void> {
@@ -555,7 +555,7 @@ async function runPostCompactionSessionMemorySync(params: {
 }
 
 function syncPostCompactionSessionMemory(params: {
-  config?: OpenClawConfig;
+  config?: EasyConfig;
   sessionKey?: string;
   sessionFile: string;
   mode: "off" | "async" | "await";
@@ -631,7 +631,7 @@ async function syncPostCompactionSessionUsage(
 }
 
 async function runPostCompactionSideEffects(params: {
-  config?: OpenClawConfig;
+  config?: EasyConfig;
   sessionAgentId?: string;
   sessionId?: string;
   sessionKey?: string;

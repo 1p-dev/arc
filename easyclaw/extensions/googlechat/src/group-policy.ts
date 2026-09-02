@@ -1,8 +1,8 @@
 import { resolveChannelGroupRequireMention } from "easy/plugin-sdk/channel-policy";
-import type { OpenClawConfig } from "easy/plugin-sdk/core";
+import type { EasyConfig } from "easy/plugin-sdk/core";
 
 type GoogleChatGroupContext = {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   accountId?: string | null;
   groupId?: string | null;
 };

@@ -1,5 +1,5 @@
 import { curatedModelsForRole } from "../../catalog/curated-models.js";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import type {
   ModelRoutingConfig,
   RoutingListRef,
@@ -229,7 +229,7 @@ let primedCatalog: PrimedCatalog | null = null;
  * windows). A signature change purges stale unavailable flags from the store:
  * this is the "model or provider change detected" moment.
  */
-export async function primeRouterCatalog(cfg?: OpenClawConfig): Promise<void> {
+export async function primeRouterCatalog(cfg?: EasyConfig): Promise<void> {
   try {
     // Lazy import: the resolver is in the hot synchronous path of every core
     // module; a static edge to model-catalog would drag the provider-plugin
@@ -301,7 +301,7 @@ export async function primeRouterCatalog(cfg?: OpenClawConfig): Promise<void> {
  * the gateway may migrate, so unit tests and CLI tooling that resolve models
  * with synthetic configs can never write a developer's real routing.db.
  */
-export async function initModelRouter(params: { cfg: OpenClawConfig }): Promise<void> {
+export async function initModelRouter(params: { cfg: EasyConfig }): Promise<void> {
   migrateLegacyRoutingIntoStore(params.cfg);
   await primeRouterCatalog(params.cfg);
   maintainRoutingStore();
@@ -596,7 +596,7 @@ function liveVoiceRouteHasPriority(context: RoutingContext): boolean {
   return shouldVoiceRouteOverrideSessionModel(context.sessionId);
 }
 
-function compileRoutes(cfg: OpenClawConfig): CompiledRoutes {
+function compileRoutes(cfg: EasyConfig): CompiledRoutes {
   const cacheKey = `${routingStoreRevision()}|${primedCatalog?.signature ?? ""}`;
   if (compiledCache?.cacheKey === cacheKey) {
     return compiledCache;
@@ -773,7 +773,7 @@ function isConnectedConfigProvider(providerId: string, entry: unknown): boolean 
  * say WHICH it was (#488: a switched-off provider is intent, not a missing
  * connection).
  */
-export function resolveProviderConnectivity(cfg: OpenClawConfig): {
+export function resolveProviderConnectivity(cfg: EasyConfig): {
   ids: string[];
   /** Providers the operator switched off, normalised for membership. */
   disabled: ReadonlySet<string>;
@@ -807,7 +807,7 @@ export function resolveProviderConnectivity(cfg: OpenClawConfig): {
   return { ids, disabled };
 }
 
-function connectedProviderIds(cfg: OpenClawConfig): string[] {
+function connectedProviderIds(cfg: EasyConfig): string[] {
   return resolveProviderConnectivity(cfg).ids;
 }
 
@@ -864,7 +864,7 @@ function restrictToConnectedProviders(params: {
 }
 
 function implicitDefaultChain(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   connectedIds: string[],
   providerOrder?: string[],
   unavailable: ReadonlySet<string> = new Set(),
@@ -908,7 +908,7 @@ function implicitDefaultChain(
  * specialists falls back to row 0), else for catalogue-only providers the
  * primed equivalent.
  */
-function flagshipForProvider(cfg: OpenClawConfig, providerId: string): string | undefined {
+function flagshipForProvider(cfg: EasyConfig, providerId: string): string | undefined {
   const models = cfg.models?.providers?.[providerId]?.models;
   if (Array.isArray(models) && models.length > 0) {
     const recommended = models.find(
@@ -942,7 +942,7 @@ function flagshipForProvider(cfg: OpenClawConfig, providerId: string): string | 
  * list shows what each provider would lead with). Keys are provider ids;
  * values bare model ids.
  */
-export function resolveProviderFlagships(cfg: OpenClawConfig): Record<string, string> {
+export function resolveProviderFlagships(cfg: EasyConfig): Record<string, string> {
   const out: Record<string, string> = {};
   const ids = new Set<string>([
     ...Object.keys(cfg.models?.providers ?? {}),
@@ -970,7 +970,7 @@ export function resolveProviderFlagships(cfg: OpenClawConfig): Record<string, st
  * picker still offers it). Uses the same compiled cache as resolution, so it
  * stays consistent with what resolveRoute would actually pick.
  */
-export function collectRoutedModelKeys(cfg: OpenClawConfig): Set<string> {
+export function collectRoutedModelKeys(cfg: EasyConfig): Set<string> {
   const compiled = compileRoutes(cfg);
   const keys = new Set<string>();
   for (const rule of compiled.rules) {
@@ -1056,7 +1056,7 @@ function toResolved(params: {
  * usable routing data the platform default chain answers (fail-open).
  */
 export function resolveRoute(params: {
-  cfg: OpenClawConfig | undefined;
+  cfg: EasyConfig | undefined;
   context: RoutingContext;
 }): ResolvedRoute {
   const cfg = params.cfg ?? {};
@@ -1097,7 +1097,7 @@ function appendLastResortQuarantined(params: {
   route: ResolvedRoute;
   retryable: ReadonlySet<string>;
   cacheKey: string;
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
 }): ResolvedRoute {
   const route = params.route;
   if (params.retryable.size === 0 || !route.dropped?.length) {
@@ -1158,7 +1158,7 @@ function appendLastResortQuarantined(params: {
 }
 
 function resolveRouteTier(params: {
-  cfg: OpenClawConfig | undefined;
+  cfg: EasyConfig | undefined;
   context: RoutingContext;
 }): ResolvedRoute {
   const cfg = params.cfg ?? {};

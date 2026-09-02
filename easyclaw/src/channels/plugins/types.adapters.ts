@@ -1,6 +1,6 @@
 import type { ReplyPayload } from "../../auto-reply/types.js";
 import type { ConfiguredBindingRule } from "../../config/bindings.js";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import type { GroupToolPolicyConfig } from "../../config/types.tools.js";
 import type { ExecApprovalRequest, ExecApprovalResolved } from "../../infra/exec-approvals.js";
 import type { OutboundDeliveryResult, OutboundSendDeps } from "../../infra/outbound/deliver.js";
@@ -57,66 +57,66 @@ type BivariantCallback<T extends (...args: never[]) => unknown> = {
 
 export type ChannelSetupAdapter = {
   resolveAccountId?: (params: {
-    cfg: OpenClawConfig;
+    cfg: EasyConfig;
     accountId?: string;
     input?: ChannelSetupInput;
   }) => string;
   resolveBindingAccountId?: (params: {
-    cfg: OpenClawConfig;
+    cfg: EasyConfig;
     agentId: string;
     accountId?: string;
   }) => string | undefined;
   applyAccountName?: (params: {
-    cfg: OpenClawConfig;
+    cfg: EasyConfig;
     accountId: string;
     name?: string;
-  }) => OpenClawConfig;
+  }) => EasyConfig;
   applyAccountConfig: (params: {
-    cfg: OpenClawConfig;
+    cfg: EasyConfig;
     accountId: string;
     input: ChannelSetupInput;
-  }) => OpenClawConfig;
+  }) => EasyConfig;
   afterAccountConfigWritten?: (params: {
-    previousCfg: OpenClawConfig;
-    cfg: OpenClawConfig;
+    previousCfg: EasyConfig;
+    cfg: EasyConfig;
     accountId: string;
     input: ChannelSetupInput;
     runtime: RuntimeEnv;
   }) => Promise<void> | void;
   validateInput?: (params: {
-    cfg: OpenClawConfig;
+    cfg: EasyConfig;
     accountId: string;
     input: ChannelSetupInput;
   }) => string | null;
 };
 
 export type ChannelConfigAdapter<ResolvedAccount> = {
-  listAccountIds: (cfg: OpenClawConfig) => string[];
-  resolveAccount: (cfg: OpenClawConfig, accountId?: string | null) => ResolvedAccount;
-  inspectAccount?: (cfg: OpenClawConfig, accountId?: string | null) => unknown;
-  defaultAccountId?: (cfg: OpenClawConfig) => string;
+  listAccountIds: (cfg: EasyConfig) => string[];
+  resolveAccount: (cfg: EasyConfig, accountId?: string | null) => ResolvedAccount;
+  inspectAccount?: (cfg: EasyConfig, accountId?: string | null) => unknown;
+  defaultAccountId?: (cfg: EasyConfig) => string;
   setAccountEnabled?: (params: {
-    cfg: OpenClawConfig;
+    cfg: EasyConfig;
     accountId: string;
     enabled: boolean;
-  }) => OpenClawConfig;
-  deleteAccount?: (params: { cfg: OpenClawConfig; accountId: string }) => OpenClawConfig;
-  isEnabled?: (account: ResolvedAccount, cfg: OpenClawConfig) => boolean;
-  disabledReason?: (account: ResolvedAccount, cfg: OpenClawConfig) => string;
-  isConfigured?: (account: ResolvedAccount, cfg: OpenClawConfig) => boolean | Promise<boolean>;
-  unconfiguredReason?: (account: ResolvedAccount, cfg: OpenClawConfig) => string;
-  describeAccount?: (account: ResolvedAccount, cfg: OpenClawConfig) => ChannelAccountSnapshot;
+  }) => EasyConfig;
+  deleteAccount?: (params: { cfg: EasyConfig; accountId: string }) => EasyConfig;
+  isEnabled?: (account: ResolvedAccount, cfg: EasyConfig) => boolean;
+  disabledReason?: (account: ResolvedAccount, cfg: EasyConfig) => string;
+  isConfigured?: (account: ResolvedAccount, cfg: EasyConfig) => boolean | Promise<boolean>;
+  unconfiguredReason?: (account: ResolvedAccount, cfg: EasyConfig) => string;
+  describeAccount?: (account: ResolvedAccount, cfg: EasyConfig) => ChannelAccountSnapshot;
   resolveAllowFrom?: (params: {
-    cfg: OpenClawConfig;
+    cfg: EasyConfig;
     accountId?: string | null;
   }) => Array<string | number> | undefined;
   formatAllowFrom?: (params: {
-    cfg: OpenClawConfig;
+    cfg: EasyConfig;
     accountId?: string | null;
     allowFrom: Array<string | number>;
   }) => string[];
   resolveDefaultTo?: (params: {
-    cfg: OpenClawConfig;
+    cfg: EasyConfig;
     accountId?: string | null;
   }) => string | undefined;
 };
@@ -128,7 +128,7 @@ export type ChannelGroupAdapter = {
 };
 
 export type ChannelOutboundContext = {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   to: string;
   /** Email subject line. Only the email channel acts on it. */
   subject?: string;
@@ -167,12 +167,12 @@ export type ChannelOutboundAdapter = {
   normalizePayload?: (params: { payload: ReplyPayload }) => ReplyPayload | null;
   shouldSkipPlainTextSanitization?: (params: { payload: ReplyPayload }) => boolean;
   resolveEffectiveTextChunkLimit?: (params: {
-    cfg: OpenClawConfig;
+    cfg: EasyConfig;
     accountId?: string | null;
     fallbackLimit?: number;
   }) => number | undefined;
   resolveTarget?: (params: {
-    cfg?: OpenClawConfig;
+    cfg?: EasyConfig;
     to?: string;
     allowFrom?: string[];
     accountId?: string | null;
@@ -192,14 +192,14 @@ export type ChannelStatusAdapter<ResolvedAccount, Probe = unknown, Audit = unkno
   defaultRuntime?: ChannelAccountSnapshot;
   buildChannelSummary?: (params: {
     account: ResolvedAccount;
-    cfg: OpenClawConfig;
+    cfg: EasyConfig;
     defaultAccountId: string;
     snapshot: ChannelAccountSnapshot;
   }) => Record<string, unknown> | Promise<Record<string, unknown>>;
   probeAccount?: (params: {
     account: ResolvedAccount;
     timeoutMs: number;
-    cfg: OpenClawConfig;
+    cfg: EasyConfig;
   }) => Promise<Probe>;
   formatCapabilitiesProbe?: BivariantCallback<
     (params: { probe: Probe }) => ChannelCapabilitiesDisplayLine[]
@@ -207,14 +207,14 @@ export type ChannelStatusAdapter<ResolvedAccount, Probe = unknown, Audit = unkno
   auditAccount?: (params: {
     account: ResolvedAccount;
     timeoutMs: number;
-    cfg: OpenClawConfig;
+    cfg: EasyConfig;
     probe?: Probe;
   }) => Promise<Audit>;
   buildCapabilitiesDiagnostics?: BivariantCallback<
     (params: {
       account: ResolvedAccount;
       timeoutMs: number;
-      cfg: OpenClawConfig;
+      cfg: EasyConfig;
       probe?: Probe;
       audit?: Audit;
       target?: string;
@@ -222,20 +222,20 @@ export type ChannelStatusAdapter<ResolvedAccount, Probe = unknown, Audit = unkno
   >;
   buildAccountSnapshot?: (params: {
     account: ResolvedAccount;
-    cfg: OpenClawConfig;
+    cfg: EasyConfig;
     runtime?: ChannelAccountSnapshot;
     probe?: Probe;
     audit?: Audit;
   }) => ChannelAccountSnapshot | Promise<ChannelAccountSnapshot>;
   logSelfId?: (params: {
     account: ResolvedAccount;
-    cfg: OpenClawConfig;
+    cfg: EasyConfig;
     runtime: RuntimeEnv;
     includeChannelPrefix?: boolean;
   }) => void;
   resolveAccountState?: (params: {
     account: ResolvedAccount;
-    cfg: OpenClawConfig;
+    cfg: EasyConfig;
     configured: boolean;
     enabled: boolean;
   }) => ChannelAccountState;
@@ -243,7 +243,7 @@ export type ChannelStatusAdapter<ResolvedAccount, Probe = unknown, Audit = unkno
 };
 
 export type ChannelGatewayContext<ResolvedAccount = unknown> = {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   accountId: string;
   account: ResolvedAccount;
   runtime: RuntimeEnv;
@@ -332,7 +332,7 @@ export type ChannelLoginWithQrWaitResult = {
 };
 
 export type ChannelLogoutContext<ResolvedAccount = unknown> = {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   accountId: string;
   account: ResolvedAccount;
   runtime: RuntimeEnv;
@@ -343,7 +343,7 @@ export type ChannelPairingAdapter = {
   idLabel: string;
   normalizeAllowEntry?: (entry: string) => string;
   notifyApproval?: (params: {
-    cfg: OpenClawConfig;
+    cfg: EasyConfig;
     id: string;
     accountId?: string;
     runtime?: RuntimeEnv;
@@ -368,7 +368,7 @@ export type ChannelGatewayAdapter<ResolvedAccount = unknown> = {
 
 export type ChannelAuthAdapter = {
   login?: (params: {
-    cfg: OpenClawConfig;
+    cfg: EasyConfig;
     accountId?: string | null;
     runtime: RuntimeEnv;
     verbose?: boolean;
@@ -378,24 +378,24 @@ export type ChannelAuthAdapter = {
 
 export type ChannelHeartbeatAdapter = {
   checkReady?: (params: {
-    cfg: OpenClawConfig;
+    cfg: EasyConfig;
     accountId?: string | null;
     deps?: ChannelHeartbeatDeps;
   }) => Promise<{ ok: boolean; reason: string }>;
-  resolveRecipients?: (params: { cfg: OpenClawConfig; opts?: { to?: string; all?: boolean } }) => {
+  resolveRecipients?: (params: { cfg: EasyConfig; opts?: { to?: string; all?: boolean } }) => {
     recipients: string[];
     source: string;
   };
 };
 
 type ChannelDirectorySelfParams = {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   accountId?: string | null;
   runtime: RuntimeEnv;
 };
 
 type ChannelDirectoryListParams = {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   accountId?: string | null;
   query?: string | null;
   limit?: number | null;
@@ -403,7 +403,7 @@ type ChannelDirectoryListParams = {
 };
 
 type ChannelDirectoryListGroupMembersParams = {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   accountId?: string | null;
   groupId: string;
   limit?: number | null;
@@ -433,7 +433,7 @@ export type ChannelResolveResult = {
 
 export type ChannelResolverAdapter = {
   resolveTargets: (params: {
-    cfg: OpenClawConfig;
+    cfg: EasyConfig;
     accountId?: string | null;
     inputs: string[];
     kind: ChannelResolveKind;
@@ -443,7 +443,7 @@ export type ChannelResolverAdapter = {
 
 export type ChannelElevatedAdapter = {
   allowFromFallback?: (params: {
-    cfg: OpenClawConfig;
+    cfg: EasyConfig;
     accountId?: string | null;
   }) => Array<string | number> | undefined;
 };
@@ -455,13 +455,13 @@ export type ChannelCommandAdapter = {
 
 export type ChannelLifecycleAdapter = {
   onAccountConfigChanged?: (params: {
-    prevCfg: OpenClawConfig;
-    nextCfg: OpenClawConfig;
+    prevCfg: EasyConfig;
+    nextCfg: EasyConfig;
     accountId: string;
     runtime: RuntimeEnv;
   }) => Promise<void> | void;
   onAccountRemoved?: (params: {
-    prevCfg: OpenClawConfig;
+    prevCfg: EasyConfig;
     accountId: string;
     runtime: RuntimeEnv;
   }) => Promise<void> | void;
@@ -469,33 +469,33 @@ export type ChannelLifecycleAdapter = {
 
 export type ChannelExecApprovalAdapter = {
   getInitiatingSurfaceState?: (params: {
-    cfg: OpenClawConfig;
+    cfg: EasyConfig;
     accountId?: string | null;
   }) => ChannelExecApprovalInitiatingSurfaceState;
   shouldSuppressLocalPrompt?: (params: {
-    cfg: OpenClawConfig;
+    cfg: EasyConfig;
     accountId?: string | null;
     payload: ReplyPayload;
   }) => boolean;
-  hasConfiguredDmRoute?: (params: { cfg: OpenClawConfig }) => boolean;
+  hasConfiguredDmRoute?: (params: { cfg: EasyConfig }) => boolean;
   shouldSuppressForwardingFallback?: (params: {
-    cfg: OpenClawConfig;
+    cfg: EasyConfig;
     target: ChannelExecApprovalForwardTarget;
     request: ExecApprovalRequest;
   }) => boolean;
   buildPendingPayload?: (params: {
-    cfg: OpenClawConfig;
+    cfg: EasyConfig;
     request: ExecApprovalRequest;
     target: ChannelExecApprovalForwardTarget;
     nowMs: number;
   }) => ReplyPayload | null;
   buildResolvedPayload?: (params: {
-    cfg: OpenClawConfig;
+    cfg: EasyConfig;
     resolved: ExecApprovalResolved;
     target: ChannelExecApprovalForwardTarget;
   }) => ReplyPayload | null;
   beforeDeliverPending?: (params: {
-    cfg: OpenClawConfig;
+    cfg: EasyConfig;
     target: ChannelExecApprovalForwardTarget;
     payload: ReplyPayload;
   }) => Promise<void> | void;
@@ -503,7 +503,7 @@ export type ChannelExecApprovalAdapter = {
 
 export type ChannelAllowlistAdapter = {
   applyConfigEdit?: (params: {
-    cfg: OpenClawConfig;
+    cfg: EasyConfig;
     parsedConfig: Record<string, unknown>;
     accountId?: string | null;
     scope: "dm" | "group";
@@ -531,7 +531,7 @@ export type ChannelAllowlistAdapter = {
           }
       >
     | null;
-  readConfig?: (params: { cfg: OpenClawConfig; accountId?: string | null }) =>
+  readConfig?: (params: { cfg: EasyConfig; accountId?: string | null }) =>
     | {
         dmAllowFrom?: Array<string | number>;
         groupAllowFrom?: Array<string | number>;
@@ -547,7 +547,7 @@ export type ChannelAllowlistAdapter = {
         groupOverrides?: Array<{ label: string; entries: Array<string | number> }>;
       }>;
   resolveNames?: (params: {
-    cfg: OpenClawConfig;
+    cfg: EasyConfig;
     accountId?: string | null;
     scope: "dm" | "group";
     entries: string[];

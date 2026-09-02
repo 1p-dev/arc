@@ -5,7 +5,7 @@ import {
   type NormalizedLocation,
 } from "easy/plugin-sdk/channel-inbound";
 import { normalizeCommandBody } from "easy/plugin-sdk/command-auth";
-import type { OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
 import { readSessionUpdatedAt, resolveStorePath } from "easy/plugin-sdk/config-runtime";
 import type {
   TelegramDirectConfig,
@@ -40,7 +40,7 @@ import type { TelegramContext } from "./bot/types.js";
 import { resolveTelegramGroupPromptSettings } from "./group-config-helpers.js";
 
 export async function buildTelegramInboundContextPayload(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   primaryCtx: TelegramContext;
   msg: TelegramContext["message"];
   allMedia: TelegramMediaRef[];

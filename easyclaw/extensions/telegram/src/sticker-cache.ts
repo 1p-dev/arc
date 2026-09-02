@@ -7,7 +7,7 @@ import {
   modelSupportsVision,
 } from "easy/plugin-sdk/agent-runtime";
 import { resolveDefaultModelForAgent } from "easy/plugin-sdk/agent-runtime";
-import type { OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
 import { loadJsonFile, saveJsonFile } from "easy/plugin-sdk/json-store";
 import { AUTO_IMAGE_KEY_PROVIDERS, DEFAULT_IMAGE_MODELS } from "easy/plugin-sdk/media-runtime";
 import { resolveAutoImageModel } from "easy/plugin-sdk/media-runtime";
@@ -146,7 +146,7 @@ const STICKER_DESCRIPTION_PROMPT =
 
 export interface DescribeStickerParams {
   imagePath: string;
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   agentDir?: string;
   agentId?: string;
 }

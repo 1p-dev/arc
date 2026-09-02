@@ -37,7 +37,7 @@
 import * as nodePath from "path";
 import * as os from "os";
 
-import type { OpenClawPluginApi, PluginLogger } from "../../plugins/types.js";
+import type { EasyPluginApi, PluginLogger } from "../../plugins/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { createPluginRuntime } from "../../plugins/runtime/index.js";
 import {
@@ -174,7 +174,7 @@ import { registerBackupGatewayMethods } from "../../backup/gateway.js";
 import { startBackupTtlCleaner } from "../../backup/ttl-cleaner.js";
 
 type EasyRegistrationsInput = {
-  cfg: OpenClawPluginApi["config"];
+  cfg: EasyPluginApi["config"];
   log?: PluginLogger;
 };
 

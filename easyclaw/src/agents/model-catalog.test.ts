@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { CURATED, recommendedModelForProvider } from "../catalog/curated-models.js";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { resetLogger, setLoggerOverride } from "../logging/logger.js";
 import type { ModelCatalogEntry } from "./model-catalog.js";
 import {
@@ -74,7 +74,7 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
     try {
       const getCallCount = mockCatalogImportFailThenRecover();
 
-      const cfg = {} as OpenClawConfig;
+      const cfg = {} as EasyConfig;
       const first = await loadModelCatalog({ config: cfg });
       expect(first).toEqual([]);
 
@@ -114,7 +114,7 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
           }) as unknown as PiSdkModule,
       );
 
-      const result = await loadModelCatalog({ config: {} as OpenClawConfig });
+      const result = await loadModelCatalog({ config: {} as EasyConfig });
       expect(result).toEqual([{ id: "gpt-4.1", name: "GPT-4.1", provider: "openai" }]);
       expect(warnSpy).toHaveBeenCalledTimes(1);
     } finally {
@@ -168,7 +168,7 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
             },
           },
         },
-      } as unknown as OpenClawConfig,
+      } as unknown as EasyConfig,
     });
 
     const haiku = result.filter(
@@ -220,7 +220,7 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
     ];
     __setModelCatalogAugmentForTest(async () => curatedSupplemental);
     try {
-      const result = await loadModelCatalog({ config: {} as OpenClawConfig });
+      const result = await loadModelCatalog({ config: {} as EasyConfig });
 
       const pro = result.filter(
         (m) => m.provider === "google" && m.id === "gemini-3.1-pro-preview",
@@ -256,7 +256,7 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
     const curated = CURATED.zai.find((model) => model.id === flagshipId)!;
     mockPiDiscoveryModels([{ id: flagshipId, provider: "zai", name: flagshipId }]);
 
-    const result = await loadModelCatalog({ config: {} as OpenClawConfig });
+    const result = await loadModelCatalog({ config: {} as EasyConfig });
 
     const flagship = result.find((m) => m.provider === "zai" && m.id === flagshipId);
     expect(flagship).toBeTruthy();
@@ -302,7 +302,7 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
             },
           },
         },
-      } as unknown as OpenClawConfig,
+      } as unknown as EasyConfig,
     });
 
     const entry = result.find((m) => m.id === "google/gemini-3-pro-preview");
@@ -336,7 +336,7 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
             },
           },
         },
-      } as OpenClawConfig,
+      } as EasyConfig,
     });
 
     expect(result).toContainEqual(
@@ -385,7 +385,7 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
             },
           },
         },
-      } as OpenClawConfig,
+      } as EasyConfig,
     });
 
     const matches = result.filter(
@@ -413,7 +413,7 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
           },
         },
       },
-    } as unknown as OpenClawConfig;
+    } as unknown as EasyConfig;
 
     mergeConfiguredOptInProviderModels({
       config,
@@ -439,7 +439,7 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
           },
         },
       },
-    } as unknown as OpenClawConfig;
+    } as unknown as EasyConfig;
 
     mergeConfiguredOptInProviderModels({ config, models });
 

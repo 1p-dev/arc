@@ -24,7 +24,7 @@ import { SENTRY_TOKEN } from "../auto-reply/tokens.js";
 import type { ReplyPayload } from "../auto-reply/types.js";
 import { getChannelPlugin } from "../channels/plugins/index.js";
 import type { ChannelHeartbeatDeps } from "../channels/plugins/types.js";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { loadConfig } from "../config/config.js";
 import {
   resolveAgentIdFromSessionKey,
@@ -107,15 +107,15 @@ type SentryAgentState = {
 
 export type SentryRunner = {
   stop: () => void;
-  updateConfig: (cfg: OpenClawConfig) => void;
+  updateConfig: (cfg: EasyConfig) => void;
 };
 
-function hasExplicitSentryAgents(cfg: OpenClawConfig) {
+function hasExplicitSentryAgents(cfg: EasyConfig) {
   const list = cfg.agents?.list ?? [];
   return list.some((entry) => Boolean(entry?.sentry));
 }
 
-function resolveSentryConfig(cfg: OpenClawConfig, agentId?: string): SentryConfig | undefined {
+function resolveSentryConfig(cfg: EasyConfig, agentId?: string): SentryConfig | undefined {
   const defaults = cfg.agents?.defaults?.sentry;
   if (!agentId) {
     return defaults;
@@ -127,7 +127,7 @@ function resolveSentryConfig(cfg: OpenClawConfig, agentId?: string): SentryConfi
   return { ...defaults, ...overrides };
 }
 
-function resolveSentryAgents(cfg: OpenClawConfig): SentryAgent[] {
+function resolveSentryAgents(cfg: EasyConfig): SentryAgent[] {
   const list = cfg.agents?.list ?? [];
   if (hasExplicitSentryAgents(cfg)) {
     return list
@@ -142,11 +142,11 @@ function resolveSentryAgents(cfg: OpenClawConfig): SentryAgent[] {
   return [{ agentId: fallbackId, sentry: resolveSentryConfig(cfg, fallbackId) }];
 }
 
-export function resolveSentryPrompt(cfg: OpenClawConfig, sentry?: SentryConfig) {
+export function resolveSentryPrompt(cfg: EasyConfig, sentry?: SentryConfig) {
   return resolveSentryPromptText(sentry?.prompt ?? cfg.agents?.defaults?.sentry?.prompt);
 }
 
-function resolveSentryAckMaxChars(cfg: OpenClawConfig, sentry?: SentryConfig) {
+function resolveSentryAckMaxChars(cfg: EasyConfig, sentry?: SentryConfig) {
   return Math.max(
     0,
     sentry?.ackMaxChars ??
@@ -155,7 +155,7 @@ function resolveSentryAckMaxChars(cfg: OpenClawConfig, sentry?: SentryConfig) {
   );
 }
 
-function resolveSentrySession(cfg: OpenClawConfig, agentId?: string) {
+function resolveSentrySession(cfg: EasyConfig, agentId?: string) {
   const sessionCfg = cfg.session;
   const scope = sessionCfg?.scope ?? "per-sender";
   const resolvedAgentId = normalizeAgentId(agentId ?? resolveDefaultAgentId(cfg));
@@ -330,7 +330,7 @@ function resolveSentryReasonFlags(reason?: string): SentryReasonFlags {
 }
 
 async function resolveSentryPreflight(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   agentId: string;
   sentry?: SentryConfig;
   reason?: string;
@@ -416,7 +416,7 @@ function appendSentryWorkspacePathHint(prompt: string, workspaceDir: string): st
 }
 
 function resolveSentryRunPrompt(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   sentry?: SentryConfig;
   preflight: SentryPreflight;
   canRelayToUser: boolean;
@@ -458,7 +458,7 @@ function resolveSentryRunPrompt(params: {
 }
 
 export async function runSentryOnce(opts: {
-  cfg?: OpenClawConfig;
+  cfg?: EasyConfig;
   agentId?: string;
   sessionKey?: string;
   sentry?: SentryConfig;
@@ -885,7 +885,7 @@ export async function runSentryOnce(opts: {
 }
 
 export function startSentryRunner(opts: {
-  cfg?: OpenClawConfig;
+  cfg?: EasyConfig;
   runtime?: RuntimeEnv;
   abortSignal?: AbortSignal;
   runOnce?: typeof runSentryOnce;
@@ -945,7 +945,7 @@ export function startSentryRunner(opts: {
     state.timer.unref?.();
   };
 
-  const updateConfig = (cfg: OpenClawConfig) => {
+  const updateConfig = (cfg: EasyConfig) => {
     if (state.stopped) {
       return;
     }

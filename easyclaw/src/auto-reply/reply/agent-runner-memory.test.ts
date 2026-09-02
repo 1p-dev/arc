@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import {
   ensureSessionTranscriptHeader,
   loadSessionStore,
@@ -58,7 +58,7 @@ async function runReminder(
   params?: { cfg?: Record<string, unknown>; nowMs?: number },
 ) {
   return await runMemoryReminderIfNeeded({
-    cfg: (params?.cfg ?? {}) as OpenClawConfig,
+    cfg: (params?.cfg ?? {}) as EasyConfig,
     provider: "anthropic",
     sessionId: fixture.sessionId,
     sessionFile: fixture.sessionFile,

@@ -10,7 +10,7 @@ import { MODEL_CONTEXT_TOKEN_CACHE } from "../../agents/context-cache.js";
 import type { ModelAliasIndex } from "../../agents/model-selection.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../../agents/providers/store.js";
 import { flagModelUnavailable, setRoutingDbPathForTests } from "../../agents/routing/store.js";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { appendModelFitRefusalSystemEntry } from "../../gateway/system-entry.js";
 import { enqueueSystemEvent } from "../../infra/system-events.js";
@@ -54,11 +54,11 @@ function baseAliasIndex(): ModelAliasIndex {
   return { byAlias: new Map(), byKey: new Map() };
 }
 
-function baseConfig(): OpenClawConfig {
+function baseConfig(): EasyConfig {
   return {
     commands: { text: true },
     agents: { defaults: {} },
-  } as unknown as OpenClawConfig;
+  } as unknown as EasyConfig;
 }
 
 beforeEach(() => {
@@ -97,7 +97,7 @@ function resolveModelSelectionForCommand(params: {
 }) {
   return resolveModelSelectionFromDirective({
     directives: parseInlineDirectives(params.command),
-    cfg: { commands: { text: true } } as unknown as OpenClawConfig,
+    cfg: { commands: { text: true } } as unknown as EasyConfig,
     agentDir: TEST_AGENT_DIR,
     defaultProvider: "anthropic",
     defaultModel: "claude-opus-4-5",
@@ -154,7 +154,7 @@ describe("/model chat UX", () => {
 
   it("auto-applies closest match for typos", () => {
     const directives = parseInlineDirectives("/model anthropic/claud-opus-4-5");
-    const cfg = { commands: { text: true } } as unknown as OpenClawConfig;
+    const cfg = { commands: { text: true } } as unknown as EasyConfig;
 
     const resolved = resolveModelSelectionFromDirective({
       directives,
@@ -345,7 +345,7 @@ describe("/model chat UX", () => {
 
     const resolved = resolveModelSelectionFromDirective({
       directives: parseInlineDirectives("/model gpt@20251001"),
-      cfg: { commands: { text: true } } as unknown as OpenClawConfig,
+      cfg: { commands: { text: true } } as unknown as EasyConfig,
       agentDir: "/tmp/agent",
       defaultProvider: "anthropic",
       defaultModel: "claude-opus-4-5",

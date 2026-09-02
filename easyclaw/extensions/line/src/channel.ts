@@ -20,7 +20,7 @@ import {
   type ChannelStatusIssue,
   type LineConfig,
   type LineChannelData,
-  type OpenClawConfig,
+  type EasyConfig,
   type ResolvedLineAccount,
 } from "../api.js";
 import { lineChannelPluginCommon } from "./channel-shared.js";
@@ -163,7 +163,7 @@ export const linePlugin: ChannelPlugin<ResolvedLineAccount> = createChatChannelP
       },
       logoutAccount: async ({ accountId, cfg }) => {
         const envToken = process.env.LINE_CHANNEL_ACCESS_TOKEN?.trim() ?? "";
-        const nextCfg = { ...cfg } as OpenClawConfig;
+        const nextCfg = { ...cfg } as EasyConfig;
         const lineConfig = (cfg.channels?.line ?? {}) as LineConfig;
         const nextLine = { ...lineConfig };
         let cleared = false;

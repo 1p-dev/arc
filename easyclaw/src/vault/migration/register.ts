@@ -20,8 +20,8 @@ export function registerVaultMigrationEntryPointsFromBoot(): () => void {
     importProviderEnvironment: async (runtime) =>
       await (await import("./import.js")).importProviderEnvironmentMigration(runtime),
     scanOpenClawConfig: async (runtime) =>
-      await (await import("./config.js")).scanOpenClawConfigMigration(runtime),
+      await (await import("./config.js")).scanEasyConfigMigration(runtime),
     importOpenClawConfig: async (runtime) =>
-      await (await import("./config.js")).importOpenClawConfigMigration(runtime),
+      await (await import("./config.js")).importEasyConfigMigration(runtime),
   });
 }

@@ -5,7 +5,7 @@ import {
   resolveSentryPrompt as resolveSentryPromptText,
 } from "../auto-reply/sentry.js";
 import { parseDurationMs } from "../cli/parse-duration.js";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import type { AgentDefaultsConfig } from "../config/types.agent-defaults.js";
 import { normalizeAgentId } from "../routing/session-key.js";
 
@@ -23,12 +23,12 @@ export type SentrySummary = {
 
 const DEFAULT_SENTRY_TARGET = "none";
 
-function hasExplicitSentryAgents(cfg: OpenClawConfig) {
+function hasExplicitSentryAgents(cfg: EasyConfig) {
   const list = cfg.agents?.list ?? [];
   return list.some((entry) => Boolean(entry?.sentry));
 }
 
-export function isSentryEnabledForAgent(cfg: OpenClawConfig, agentId?: string): boolean {
+export function isSentryEnabledForAgent(cfg: EasyConfig, agentId?: string): boolean {
   const resolvedAgentId = normalizeAgentId(agentId ?? resolveDefaultAgentId(cfg));
   const list = cfg.agents?.list ?? [];
   const hasExplicit = hasExplicitSentryAgents(cfg);
@@ -41,7 +41,7 @@ export function isSentryEnabledForAgent(cfg: OpenClawConfig, agentId?: string): 
 }
 
 export function resolveSentryIntervalMs(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   overrideEvery?: string,
   sentry?: SentryConfig,
 ) {
@@ -70,7 +70,7 @@ export function resolveSentryIntervalMs(
 }
 
 export function resolveSentrySummaryForAgent(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   agentId?: string,
 ): SentrySummary {
   const defaults = cfg.agents?.defaults?.sentry;

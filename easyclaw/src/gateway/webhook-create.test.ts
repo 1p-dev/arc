@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import type { DeliveryTargetResolution } from "../cron/isolated-agent/delivery-target.js";
 import { setOrchestrationDbPathForTests } from "../easy-db/orchestration-store.js";
 import { getEndpointByName } from "../infra/webhook-endpoints.js";
 import { createWebhookEndpoint, type WebhookCreateDeps } from "./webhook-create.js";
 
-const cfg = { hooks: { enabled: true, token: "tok" } } as unknown as OpenClawConfig;
+const cfg = { hooks: { enabled: true, token: "tok" } } as unknown as EasyConfig;
 const okTarget: DeliveryTargetResolution = { ok: true, channel: "telegram", to: "123", mode: "explicit" };
 const badTarget: DeliveryTargetResolution = {
   ok: false,
@@ -38,7 +38,7 @@ describe("createWebhookEndpoint (Plan 04 slice 2.3a)", () => {
   it("fails closed when hooks are disabled", async () => {
     const r = await createWebhookEndpoint(
       { kind: "notify", target: {} },
-      deps({ cfg: { hooks: { enabled: false } } as unknown as OpenClawConfig }),
+      deps({ cfg: { hooks: { enabled: false } } as unknown as EasyConfig }),
     );
     expect(r).toMatchObject({ ok: false, error: "feature_unavailable" });
   });

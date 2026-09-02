@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { OpenClawConfig } from "../config/types.openclaw.js";
+import type { EasyConfig } from "../config/types.openclaw.js";
 import { changesReservedEngramAgent } from "./reserved-agent-policy.js";
 
 const entry = {
@@ -9,8 +9,8 @@ const entry = {
   skills: [],
 };
 
-function config(agent = entry): OpenClawConfig {
-  return { agents: { list: [agent] } } as OpenClawConfig;
+function config(agent = entry): EasyConfig {
+  return { agents: { list: [agent] } } as EasyConfig;
 }
 
 describe("reserved Engram config policy", () => {

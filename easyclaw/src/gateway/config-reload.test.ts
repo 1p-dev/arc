@@ -2,7 +2,7 @@ import chokidar from "chokidar";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listChannelPlugins } from "../channels/plugins/index.js";
 import type { ChannelPlugin } from "../channels/plugins/types.js";
-import type { ConfigFileSnapshot, OpenClawConfig } from "../config/config.js";
+import type { ConfigFileSnapshot, EasyConfig } from "../config/config.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
 import { createTestRegistry } from "../test-utils/channel-plugins.js";
 import {
@@ -300,12 +300,12 @@ function makeSnapshot(partial: Partial<ConfigFileSnapshot> = {}): ConfigFileSnap
 
 function createReloaderHarness(
   readSnapshot: () => Promise<ConfigFileSnapshot>,
-  initialSourceConfig: OpenClawConfig = { gateway: { reload: { debounceMs: 0 } } },
+  initialSourceConfig: EasyConfig = { gateway: { reload: { debounceMs: 0 } } },
 ) {
   const watcher = createWatcherMock();
   vi.spyOn(chokidar, "watch").mockReturnValue(watcher as unknown as never);
   const onHotReload = vi.fn(
-    async (_plan: ReturnType<typeof buildGatewayReloadPlan>, _nextConfig: OpenClawConfig) => {},
+    async (_plan: ReturnType<typeof buildGatewayReloadPlan>, _nextConfig: EasyConfig) => {},
   );
   const onRestart = vi.fn();
   const log = {
@@ -438,7 +438,7 @@ describe("startGatewayConfigReloader", () => {
   it("retries the same snapshot after restart preflight fails", async () => {
     const nextConfig = {
       gateway: { reload: { debounceMs: 0 }, port: 18790 },
-    } satisfies OpenClawConfig;
+    } satisfies EasyConfig;
     const readSnapshot = vi
       .fn<() => Promise<ConfigFileSnapshot>>()
       .mockResolvedValueOnce(
@@ -488,7 +488,7 @@ describe("startGatewayConfigReloader", () => {
     const nextConfig = {
       gateway: { reload: { debounceMs: 0 } },
       hooks: { enabled: true },
-    } satisfies OpenClawConfig;
+    } satisfies EasyConfig;
     const readSnapshot = vi
       .fn<() => Promise<ConfigFileSnapshot>>()
       .mockResolvedValue(makeSnapshot({ config: nextConfig, hash: "hot-retry" }));
@@ -517,11 +517,11 @@ describe("startGatewayConfigReloader", () => {
     });
 
     it("hot-reloads Slack once and absorbs the matching watcher event", async () => {
-      const initialSourceConfig: OpenClawConfig = {
+      const initialSourceConfig: EasyConfig = {
         gateway: { reload: { debounceMs: 0 } },
         channels: {},
       };
-      const sourceConfig: OpenClawConfig = {
+      const sourceConfig: EasyConfig = {
         gateway: { reload: { debounceMs: 0 } },
         channels: { slack: { enabled: true, botToken: "test-token" } },
       };
@@ -562,7 +562,7 @@ describe("startGatewayConfigReloader", () => {
           gateway: { reload: { debounceMs: 0 } },
           channels: {},
           models: { mode: "merge" as const },
-        } satisfies OpenClawConfig,
+        } satisfies EasyConfig,
       },
       {
         name: "mixed channel and non-channel",
@@ -570,10 +570,10 @@ describe("startGatewayConfigReloader", () => {
           gateway: { reload: { debounceMs: 0 } },
           channels: { slack: { enabled: true } },
           models: { mode: "merge" as const },
-        } satisfies OpenClawConfig,
+        } satisfies EasyConfig,
       },
     ])("rejects a $name write without advancing the watcher baseline", async ({ sourceConfig }) => {
-      const initialSourceConfig: OpenClawConfig = {
+      const initialSourceConfig: EasyConfig = {
         gateway: { reload: { debounceMs: 0 } },
         channels: {},
       };
@@ -603,17 +603,17 @@ describe("startGatewayConfigReloader", () => {
     });
 
     it("applies a channel write while retaining an earlier non-channel watcher delta", async () => {
-      const initialSourceConfig: OpenClawConfig = {
+      const initialSourceConfig: EasyConfig = {
         gateway: { reload: { debounceMs: 0 } },
         channels: {},
         models: { mode: "merge" },
       };
-      const previousSourceConfig: OpenClawConfig = {
+      const previousSourceConfig: EasyConfig = {
         gateway: { reload: { debounceMs: 0 } },
         channels: {},
         models: { mode: "replace" },
       };
-      const sourceConfig: OpenClawConfig = {
+      const sourceConfig: EasyConfig = {
         gateway: { reload: { debounceMs: 0 } },
         channels: { slack: { enabled: true } },
         models: { mode: "replace" },
@@ -642,11 +642,11 @@ describe("startGatewayConfigReloader", () => {
     });
 
     it("leaves reload.mode=off channel writes to the generic runtime refresh", async () => {
-      const initialSourceConfig: OpenClawConfig = {
+      const initialSourceConfig: EasyConfig = {
         gateway: { reload: { mode: "off", debounceMs: 0 } },
         channels: {},
       };
-      const sourceConfig: OpenClawConfig = {
+      const sourceConfig: EasyConfig = {
         gateway: { reload: { mode: "off", debounceMs: 0 } },
         channels: { slack: { enabled: true } },
       };
@@ -679,11 +679,11 @@ describe("startGatewayConfigReloader", () => {
 
     it("serializes a direct channel write behind an in-flight watcher reload", async () => {
       vi.useRealTimers();
-      const initialSourceConfig: OpenClawConfig = {
+      const initialSourceConfig: EasyConfig = {
         gateway: { reload: { debounceMs: 0 } },
         channels: {},
       };
-      const sourceConfig: OpenClawConfig = {
+      const sourceConfig: EasyConfig = {
         gateway: { reload: { debounceMs: 0 } },
         channels: { slack: { enabled: true } },
       };
@@ -728,11 +728,11 @@ describe("startGatewayConfigReloader", () => {
     });
 
     it("lets the watcher retry a direct channel write that failed to apply", async () => {
-      const initialSourceConfig: OpenClawConfig = {
+      const initialSourceConfig: EasyConfig = {
         gateway: { reload: { debounceMs: 0 } },
         channels: {},
       };
-      const sourceConfig: OpenClawConfig = {
+      const sourceConfig: EasyConfig = {
         gateway: { reload: { debounceMs: 0 } },
         channels: { slack: { enabled: true } },
       };
@@ -760,11 +760,11 @@ describe("startGatewayConfigReloader", () => {
     });
 
     it("reports a failed direct restart preflight and allows the same write to retry", async () => {
-      const initialSourceConfig: OpenClawConfig = {
+      const initialSourceConfig: EasyConfig = {
         gateway: { reload: { mode: "restart", debounceMs: 0 } },
         channels: {},
       };
-      const sourceConfig: OpenClawConfig = {
+      const sourceConfig: EasyConfig = {
         gateway: { reload: { mode: "restart", debounceMs: 0 } },
         channels: { slack: { enabled: true } },
       };

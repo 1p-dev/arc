@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { getProcessSupervisor, type RunRecord } from "../process/supervisor/index.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
@@ -104,7 +104,7 @@ export type ExecMemoryAdmission =
     };
 
 export interface ExecMemoryAdmissionInput {
-  cfg?: OpenClawConfig;
+  cfg?: EasyConfig;
   containerLimitBytes: number | null | undefined;
   containerWorkingSetBytes: number | null | undefined;
   activeReservedBytes: number;
@@ -123,7 +123,7 @@ function optionalMiB(value: unknown): number | null {
   return Math.floor(Math.min(65_536, Math.max(128, value)));
 }
 
-export function resolveExecMemoryConfig(cfg?: OpenClawConfig): ResolvedExecMemoryConfig {
+export function resolveExecMemoryConfig(cfg?: EasyConfig): ResolvedExecMemoryConfig {
   const resources = (cfg as { resources?: Record<string, unknown> } | undefined)?.resources ?? {};
   const raw = (resources.exec ?? {}) as Record<string, unknown>;
   return {

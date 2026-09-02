@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import type { AcpRuntime } from "../runtime/types.js";
 import { applyManagerRuntimeControls } from "./manager.runtime-controls.js";
 import type { SessionAcpMeta } from "./manager.types.js";
@@ -40,7 +40,7 @@ function codexMeta(overrides: Partial<SessionAcpMeta> = {}): SessionAcpMeta {
   };
 }
 
-const cfg = {} as OpenClawConfig;
+const cfg = {} as EasyConfig;
 const handle = {
   sessionKey: "agent:codex:acp:s1",
   backend: "acpx",

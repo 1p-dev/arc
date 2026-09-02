@@ -1,4 +1,4 @@
-import { type OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import { type EasyConfig } from "easy/plugin-sdk/config-runtime";
 import { resolveTextChunkLimit } from "easy/plugin-sdk/reply-runtime";
 import { resolveAccountEntry } from "easy/plugin-sdk/routing";
 import { normalizeAccountId } from "easy/plugin-sdk/routing";
@@ -8,7 +8,7 @@ const DEFAULT_TELEGRAM_DRAFT_STREAM_MIN = 200;
 const DEFAULT_TELEGRAM_DRAFT_STREAM_MAX = 800;
 
 export function resolveTelegramDraftStreamingChunking(
-  cfg: OpenClawConfig | undefined,
+  cfg: EasyConfig | undefined,
   accountId?: string | null,
 ): {
   minChars: number;

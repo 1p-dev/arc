@@ -3,7 +3,7 @@
 // extensions were excised from the fork. The PluginRuntime and CLI send
 // surfaces keep their shape (config typing, runtime wiring, send mapping),
 // but any attempt to actually use the channel fails with a clear error.
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import type { BaseProbeResult } from "../plugins/types.core.js";
 
 const IMESSAGE_REMOVED_MESSAGE =
@@ -21,7 +21,7 @@ export type IMessageSendOpts = {
   maxBytes?: number;
   timeoutMs?: number;
   chatId?: number;
-  config?: OpenClawConfig;
+  config?: EasyConfig;
 };
 
 export type IMessageSendResult = {
@@ -42,7 +42,7 @@ export type MonitorIMessageOpts = {
   cliPath?: string;
   dbPath?: string;
   accountId?: string;
-  config?: OpenClawConfig;
+  config?: EasyConfig;
   allowFrom?: Array<string | number>;
   groupAllowFrom?: Array<string | number>;
   includeAttachments?: boolean;

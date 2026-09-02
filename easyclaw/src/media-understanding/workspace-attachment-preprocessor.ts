@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { resolveAgentDir } from "../agents/agent-scope.js";
 import { resolveRunWorkspaceDir } from "../agents/workspace-run.js";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { writeTextAtomic } from "../infra/json-files.js";
 import { createManagedTempDir } from "../infra/managed-temp.js";
 import type { InputSystemEntry } from "../sessions/system-entry.js";
@@ -94,7 +94,7 @@ export class WorkspaceAttachmentPreparationError extends Error {
 
 type AudioTranscriber = (params: {
   filePath: string;
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   agentDir: string;
   mime: string;
   signal?: AbortSignal;
@@ -106,7 +106,7 @@ export type WorkspaceAttachmentPreprocessorDependencies = {
     sessionKey: string;
     agentId: string;
     defaultWorkspaceRoot: string;
-    cfg: OpenClawConfig;
+    cfg: EasyConfig;
   }) => Promise<string> | string;
   probeAudio: (params: { filePath: string; signal?: AbortSignal }) => Promise<AudioSourceProbe>;
   transcribeAudio: AudioTranscriber;
@@ -304,7 +304,7 @@ export async function fingerprintWorkspaceAudioSource(params: {
 
 async function defaultTranscribeAudio(params: {
   filePath: string;
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   agentDir: string;
   mime: string;
 }): Promise<{ text?: string }> {
@@ -393,7 +393,7 @@ async function probeAudioOrThrow(
 
 async function prepareDirectAudio(params: {
   source: ResolvedWorkspaceAttachment;
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   agentDir: string;
   signal?: AbortSignal;
   dependencies: WorkspaceAttachmentPreprocessorDependencies;
@@ -415,7 +415,7 @@ async function prepareLongAudio(params: {
   attachmentIndex: number;
   source: ResolvedWorkspaceAttachment;
   probe: AudioSourceProbe;
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   agentDir: string;
   scratchDir: string;
   signal?: AbortSignal;
@@ -603,7 +603,7 @@ export async function prepareWorkspaceAttachmentInput(params: {
   sessionKey: string;
   message: string;
   attachments: readonly WorkspaceAttachmentReference[];
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   signal?: AbortSignal;
   dependencies?: Partial<WorkspaceAttachmentPreprocessorDependencies>;
 }): Promise<PreparedWorkspaceAttachmentInput> {

@@ -21,7 +21,7 @@
 // `rt.notify_human` is one-way: it sends a message and returns. No
 // pending_asks row, no correlationId.
 
-import type { OpenClawPluginApi } from "../../../plugins/types.js";
+import type { EasyPluginApi } from "../../../plugins/types.js";
 import { randomUUID } from "node:crypto";
 import { appendRuntimeEvent, getRun } from "../../../flowdown/store/runs.js";
 import type { AskHumanTarget } from "../../../flowdown/runtime/types.js";
@@ -42,7 +42,7 @@ type GatewayHandler = (args: {
 const DEFAULT_IDLE_MS = 5 * 60_000;
 const DEFAULT_HARD_MS = 24 * 3600_000;
 
-export function registerAskHumanVerbs(api: OpenClawPluginApi): void {
+export function registerAskHumanVerbs(api: EasyPluginApi): void {
   registerRuntimeMethod(api, "flow.runtime.askHuman", async (params) => {
     return askHuman(api, params);
   });
@@ -57,7 +57,7 @@ export function registerAskHumanVerbs(api: OpenClawPluginApi): void {
 // ---------------------------------------------------------------------------
 
 async function askHuman(
-  api: OpenClawPluginApi,
+  api: EasyPluginApi,
   params: Record<string, unknown>,
 ): Promise<{ correlationId: string } | { error: string; message: string }> {
   const ownerRunId = requiredString(params.runId, "runId");
@@ -389,7 +389,7 @@ function renderQuestionMessage(params: { goal: string; schema: Record<string, un
  * route: `{kind:"operator"}` is a target this already resolves.
  */
 export async function notifyOperator(
-  api: OpenClawPluginApi,
+  api: EasyPluginApi,
   message: string,
 ): Promise<void> {
   try {
@@ -401,7 +401,7 @@ export async function notifyOperator(
 }
 
 async function notifyHuman(
-  api: OpenClawPluginApi,
+  api: EasyPluginApi,
   params: Record<string, unknown>,
 ): Promise<{
   delivered: { channel: string; ok: boolean; error?: string }[];

@@ -10,7 +10,7 @@ import {
 import { collectModelAvailabilityAnnotations } from "../../agents/availability-annotation.js";
 import { collectRoutedModelKeys } from "../../agents/routing/router.js";
 import { selectProviderTestModel } from "../../canon/test-model.js";
-import { type OpenClawConfig, loadConfig } from "../../config/config.js";
+import { type EasyConfig, loadConfig } from "../../config/config.js";
 import {
   ErrorCodes,
   errorShape,
@@ -21,7 +21,7 @@ import type { GatewayRequestHandlers } from "./types.js";
 
 function withConfiguredEffort(params: {
   entry: ModelCatalogEntry;
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   catalog: ModelCatalogEntry[];
 }): ModelCatalogEntry {
   return {

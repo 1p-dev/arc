@@ -26,7 +26,7 @@ import {
   resolveSubagentSessionStatus,
 } from "../agents/subagent-registry.js";
 import type { SubagentRunRecord } from "../agents/subagent-registry.types.js";
-import { type OpenClawConfig, loadConfig } from "../config/config.js";
+import { type EasyConfig, loadConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
 import {
   buildGroupDisplayName,
@@ -128,7 +128,7 @@ function tryResolveExistingPath(value: string): string | null {
 }
 
 function _resolveIdentityAvatarUrl(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   agentId: string,
   avatar: string | undefined,
 ): string | undefined {
@@ -241,7 +241,7 @@ function resolveNonNegativeNumber(value: number | null | undefined): number | un
 }
 
 function resolveEstimatedSessionCostUsd(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   provider?: string;
   model?: string;
   entry?: Pick<
@@ -375,7 +375,7 @@ function resolveChildSessionKeys(
 }
 
 function resolveTranscriptUsageFallback(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   key: string;
   entry?: SessionEntry;
   storePath: string;
@@ -487,7 +487,7 @@ export function parseGroupKey(
  * returns the base URL, because the route falls back to avatar.webp there.
  */
 function buildAgentAvatarUrl(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   agentId: string,
   avatarFile?: string,
 ): string | undefined {
@@ -517,7 +517,7 @@ function buildAgentAvatarUrl(
   }
 }
 
-export function listAgentsForGateway(cfg: OpenClawConfig): {
+export function listAgentsForGateway(cfg: EasyConfig): {
   defaultId: string;
   mainKey: string;
   scope: SessionScope;
@@ -565,7 +565,7 @@ export function listAgentsForGateway(cfg: OpenClawConfig): {
 
 // Merge with existing entry based on latest timestamp to ensure data consistency and avoid overwriting with less complete data.
 function mergeSessionEntryIntoCombined(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   combined: Record<string, SessionEntry>;
   entry: SessionEntry;
   agentId: string;
@@ -593,7 +593,7 @@ function mergeSessionEntryIntoCombined(params: {
   }
 }
 
-export function loadCombinedSessionStoreForGateway(cfg: OpenClawConfig): {
+export function loadCombinedSessionStoreForGateway(cfg: EasyConfig): {
   storePath: string;
   store: Record<string, SessionEntry>;
 } {
@@ -639,7 +639,7 @@ export function loadCombinedSessionStoreForGateway(cfg: OpenClawConfig): {
   return { storePath, store: combined };
 }
 
-export function getSessionDefaults(cfg: OpenClawConfig): GatewaySessionsDefaults {
+export function getSessionDefaults(cfg: EasyConfig): GatewaySessionsDefaults {
   const resolved = resolveConfiguredModelRef({
     cfg,
     defaultProvider: DEFAULT_PROVIDER,
@@ -657,7 +657,7 @@ export function getSessionDefaults(cfg: OpenClawConfig): GatewaySessionsDefaults
 }
 
 export function resolveSessionModelRef(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   entry?:
     | SessionEntry
     | Pick<SessionEntry, "model" | "modelProvider" | "modelOverride" | "providerOverride">,
@@ -715,7 +715,7 @@ export function resolveSessionModelRef(
 }
 
 export function resolveSessionThinkingState(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   entry?: SessionEntry;
   agentId?: string;
   catalog?: ModelCatalogEntry[];
@@ -736,7 +736,7 @@ export function resolveSessionThinkingState(params: {
 }
 
 export function resolveSessionModelIdentityRef(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   entry?:
     | SessionEntry
     | Pick<SessionEntry, "model" | "modelProvider" | "modelOverride" | "providerOverride">,
@@ -785,7 +785,7 @@ export function resolveSessionModelIdentityRef(
 }
 
 export function buildGatewaySessionRow(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   storePath: string;
   store: Record<string, SessionEntry>;
   key: string;
@@ -1045,7 +1045,7 @@ function resolveGroupParentKey(
   return getSubagentRunByChildSessionKey(key)?.requesterSessionKey?.trim() || undefined;
 }
 
-function resolveSessionGroupStoreTargets(cfg: OpenClawConfig): SessionStoreTarget[] {
+function resolveSessionGroupStoreTargets(cfg: EasyConfig): SessionStoreTarget[] {
   const storeConfig = cfg.session?.store;
   if (storeConfig && !isStorePathTemplate(storeConfig)) {
     return [
@@ -1059,7 +1059,7 @@ function resolveSessionGroupStoreTargets(cfg: OpenClawConfig): SessionStoreTarge
 }
 
 function loadSessionGroupEntry(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   key: string;
   store: Record<string, SessionEntry>;
   misses: Set<string>;
@@ -1103,7 +1103,7 @@ function buildSessionGroupMember(params: {
   parentKey: string | undefined;
   childKeys: string[];
   store: Record<string, SessionEntry>;
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
 }): SessionGroupMember {
   const { key, depth, parentKey, childKeys, store, cfg } = params;
   const entry = store[key];
@@ -1306,7 +1306,7 @@ export async function loadSessionGroupCooperatively(
 }
 
 type ListSessionsFromStoreParams = {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   storePath: string;
   store: Record<string, SessionEntry>;
   opts: import("./protocol/index.js").SessionsListParams;

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
 import { isAuthorizedSessionAgent } from "./session-agent-authority.js";
 
-const cfg = { agents: { list: [{ id: "main" }, { id: "scout" }] } } as OpenClawConfig;
+const cfg = { agents: { list: [{ id: "main" }, { id: "scout" }] } } as EasyConfig;
 
 function acpEntry(agent: string): SessionEntry {
   return {

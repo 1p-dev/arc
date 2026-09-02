@@ -31,7 +31,7 @@ import {
   setRuntimeConfigSnapshot,
 } from "../config/config.js";
 import { clearConfigSnapshotCache, setRuntimeConfigSnapshotRefreshHandler } from "../config/io.js";
-import type { OpenClawConfig } from "../config/types.js";
+import type { EasyConfig } from "../config/types.js";
 import { withEnvAsync } from "./env.js";
 
 /** The nine-key registration mai's `main` carried, in its exact shape. */
@@ -118,7 +118,7 @@ export async function withBootedGateway(
         // revision bridge can trace it back to the file. This is the same call
         // the boot path makes (`server.impl.ts`, `gateway-cli/run.ts`), with
         // the same two arguments.
-        const bootConfig = JSON.parse(await fs.readFile(configPath, "utf-8")) as OpenClawConfig;
+        const bootConfig = JSON.parse(await fs.readFile(configPath, "utf-8")) as EasyConfig;
         setRuntimeConfigSnapshot(bootConfig, bootConfig);
         try {
           await run({ root, configPath });

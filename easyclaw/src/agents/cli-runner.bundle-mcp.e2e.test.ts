@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { captureEnv } from "../test-utils/env.js";
 import { runCliAgent } from "./cli-runner.js";
 import { prepareIdentitySeparationForTests } from "./test-helpers/identity-separation.js";
@@ -170,7 +170,7 @@ describe.skipIf(!identity.available)("runCliAgent bundle MCP e2e", () => {
       await writeFakeClaudeCli(fakeClaudePath);
       await writeClaudeBundle({ pluginRoot, serverScriptPath });
 
-      const config: OpenClawConfig = {
+      const config: EasyConfig = {
         agents: {
           defaults: {
             workspace: workspaceDir,

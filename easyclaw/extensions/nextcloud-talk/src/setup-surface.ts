@@ -1,5 +1,5 @@
 import type { ChannelSetupInput } from "easy/plugin-sdk/channel-setup";
-import type { OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
 import { DEFAULT_ACCOUNT_ID } from "easy/plugin-sdk/routing";
 import { hasConfiguredSecretInput } from "easy/plugin-sdk/secret-input";
 import {

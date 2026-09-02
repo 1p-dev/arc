@@ -61,7 +61,7 @@ export function computeBaseConfigSchemaResponse(params?: {
     target: "draft-07",
     unrepresentable: "any",
   });
-  schema.title = "OpenClawConfig";
+  schema.title = "EasyConfig";
   const hints = applyDerivedTags(mapSensitivePaths(OpenClawSchema, "", buildBaseHints()));
   return {
     schema: stripChannelSchema(schema),

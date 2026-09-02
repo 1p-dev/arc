@@ -11,7 +11,7 @@
 // same events (plus internal ones) to AWAITS (resuming runs).
 
 import { randomBytes } from "node:crypto";
-import type { OpenClawPluginApi } from "../../../plugins/types.js";
+import type { EasyPluginApi } from "../../../plugins/types.js";
 import { completeAskWithReply } from "../../../flowdown/runtime/ask-reply.js";
 import { resumeArtifactRun } from "./resumeRunner.js";
 import { appendRuntimeEvent } from "../../../flowdown/store/runs.js";
@@ -26,12 +26,12 @@ import { getInternalBus, publishEvent } from "../../../flowdown/runtime/event-bu
 import { resolveConversationBindingRecord } from "../../../bindings/records.js";
 import { callAgent } from "../flowRuntimeGateway.js";
 
-let _api: OpenClawPluginApi | null = null;
+let _api: EasyPluginApi | null = null;
 let _sweepTimer: NodeJS.Timeout | null = null;
 
 const SWEEP_INTERVAL_MS = 10_000;
 
-export function startDispatcher(api: OpenClawPluginApi): void {
+export function startDispatcher(api: EasyPluginApi): void {
   _api = api;
 
   // The two hooks register on EVERY pass, never behind the one-shot guard
@@ -356,7 +356,7 @@ export function autoTouchForSession(sessionKey: string): number {
  * context — the only thing that can complete an ask is a message that
  * actually arrived on the channel.
  */
-async function tryCompletePendingAskFromInbound(api: OpenClawPluginApi, event: FlowEvent): Promise<{ correlationId: string; ownerRunId: string } | null> {
+async function tryCompletePendingAskFromInbound(api: EasyPluginApi, event: FlowEvent): Promise<{ correlationId: string; ownerRunId: string } | null> {
   if (event.type !== "channel.message") return null;
   const payload = (event.payload ?? {}) as Record<string, unknown>;
   const channel = typeof payload.channel === "string" ? payload.channel : "";
@@ -424,7 +424,7 @@ async function tryCompletePendingAskFromInbound(api: OpenClawPluginApi, event: F
  * {outcome} even when the person answered in plain prose.
  */
 export async function parseReplyAgainstSchema(
-  api: OpenClawPluginApi,
+  api: EasyPluginApi,
   ownerRunId: string,
   schema: unknown,
   replyText: string,

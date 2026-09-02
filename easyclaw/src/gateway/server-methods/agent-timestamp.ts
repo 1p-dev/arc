@@ -1,5 +1,5 @@
 import { resolveUserTimezone } from "../../agents/date-time.js";
-import type { OpenClawConfig } from "../../config/types.js";
+import type { EasyConfig } from "../../config/types.js";
 
 export interface TimestampInjectionOptions {
   timezone?: string;
@@ -38,10 +38,10 @@ export function injectTimestamp(message: string, _opts?: TimestampInjectionOptio
 }
 
 /**
- * Build TimestampInjectionOptions from an OpenClawConfig. Retained so the
+ * Build TimestampInjectionOptions from an EasyConfig. Retained so the
  * existing call sites compile unchanged; `injectTimestamp` now ignores the opts.
  */
-export function timestampOptsFromConfig(cfg: OpenClawConfig): TimestampInjectionOptions {
+export function timestampOptsFromConfig(cfg: EasyConfig): TimestampInjectionOptions {
   return {
     timezone: resolveUserTimezone(cfg.agents?.defaults?.userTimezone),
   };

@@ -1,10 +1,10 @@
 import { Command } from "commander";
 import { vi } from "vitest";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { createCliRuntimeCapture } from "./test-runtime-capture.js";
 
-export const loadConfig = vi.fn<() => OpenClawConfig>(() => ({}) as OpenClawConfig);
-export const writeConfigFile = vi.fn<(config: OpenClawConfig) => Promise<void>>(
+export const loadConfig = vi.fn<() => EasyConfig>(() => ({}) as EasyConfig);
+export const writeConfigFile = vi.fn<(config: EasyConfig) => Promise<void>>(
   async () => undefined,
 );
 export const resolveStateDir = vi.fn(() => "/tmp/openclaw-state");
@@ -39,7 +39,7 @@ vi.mock("../runtime.js", () => ({
 
 vi.mock("../config/config.js", () => ({
   loadConfig: () => loadConfig(),
-  writeConfigFile: (config: OpenClawConfig) => writeConfigFile(config),
+  writeConfigFile: (config: EasyConfig) => writeConfigFile(config),
 }));
 
 vi.mock("../config/paths.js", () => ({
@@ -160,7 +160,7 @@ export function resetPluginsCliTestState() {
   installHooksFromPath.mockReset();
   recordHookInstall.mockReset();
 
-  loadConfig.mockReturnValue({} as OpenClawConfig);
+  loadConfig.mockReturnValue({} as EasyConfig);
   writeConfigFile.mockResolvedValue(undefined);
   resolveStateDir.mockReturnValue("/tmp/openclaw-state");
   resolveMarketplaceInstallShortcut.mockResolvedValue(null);
@@ -168,19 +168,19 @@ export function resetPluginsCliTestState() {
     ok: false,
     error: "marketplace install failed",
   });
-  enablePluginInConfig.mockImplementation((cfg: OpenClawConfig) => ({ config: cfg }));
-  recordPluginInstall.mockImplementation((cfg: OpenClawConfig) => cfg);
+  enablePluginInConfig.mockImplementation((cfg: EasyConfig) => ({ config: cfg }));
+  recordPluginInstall.mockImplementation((cfg: EasyConfig) => cfg);
   buildPluginStatusReport.mockReturnValue({
     plugins: [],
     diagnostics: [],
   });
-  applyExclusiveSlotSelection.mockImplementation(({ config }: { config: OpenClawConfig }) => ({
+  applyExclusiveSlotSelection.mockImplementation(({ config }: { config: EasyConfig }) => ({
     config,
     warnings: [],
   }));
   uninstallPlugin.mockResolvedValue({
     ok: true,
-    config: {} as OpenClawConfig,
+    config: {} as EasyConfig,
     warnings: [],
     actions: {
       entry: false,
@@ -194,12 +194,12 @@ export function resetPluginsCliTestState() {
   updateNpmInstalledPlugins.mockResolvedValue({
     outcomes: [],
     changed: false,
-    config: {} as OpenClawConfig,
+    config: {} as EasyConfig,
   });
   updateNpmInstalledHookPacks.mockResolvedValue({
     outcomes: [],
     changed: false,
-    config: {} as OpenClawConfig,
+    config: {} as EasyConfig,
   });
   promptYesNo.mockResolvedValue(true);
   installPluginFromPath.mockResolvedValue({ ok: false, error: "path install disabled in test" });
@@ -220,5 +220,5 @@ export function resetPluginsCliTestState() {
     ok: false,
     error: "hook npm install disabled in test",
   });
-  recordHookInstall.mockImplementation((cfg: OpenClawConfig) => cfg);
+  recordHookInstall.mockImplementation((cfg: EasyConfig) => cfg);
 }

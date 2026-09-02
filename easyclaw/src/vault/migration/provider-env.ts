@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import { isPlatformCredentialEnvironmentKey } from "../platform-credential-env.js";
 import { getProviderRotationEnvSpec, PROVIDER_ENV_VARS } from "../../secrets/provider-env-vars.js";
 import { isKnownIntegrationEnvironmentName } from "./integration-env.js";
@@ -41,7 +41,7 @@ type RotationEnvironmentMatch = {
 
 export type ProviderEnvironmentDiscoveryInput = {
   env?: EnvironmentMap;
-  config?: OpenClawConfig;
+  config?: EasyConfig;
 };
 
 function providerLabel(provider: string): string {
@@ -73,7 +73,7 @@ function sourceValues(input: ProviderEnvironmentDiscoveryInput): Array<{
 }
 
 function providersByEnvironmentName(
-  config?: OpenClawConfig,
+  config?: EasyConfig,
 ): Map<string, Array<{ provider: string; precedence: number }>> {
   const result = new Map<string, Array<{ provider: string; precedence: number }>>();
   const registry = { ...PROVIDER_ENV_VARS, ...EXTRA_PROVIDER_ENV_VARS };
@@ -103,7 +103,7 @@ function matchRotationEnvironment(params: {
   sourceName: string;
   value: string;
   providerMap: Map<string, Array<{ provider: string; precedence: number }>>;
-  config?: OpenClawConfig;
+  config?: EasyConfig;
 }): RotationEnvironmentMatch | undefined {
   const providers = new Set<string>();
   for (const entries of params.providerMap.values()) {

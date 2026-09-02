@@ -27,7 +27,7 @@ import path from "node:path";
 import { consultDispatchFault } from "../../canon/provider-result.js";
 import { FailoverError } from "../failover-error.js";
 import { clearAllFaults, installDispatchFaultHook, setFault } from "../../faults/injection-store.js";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import {
   loadAuthProfileStoreForRuntime,
   saveAuthProfileStore,
@@ -253,7 +253,7 @@ export async function runScenario(scenario: WholeFlowScenario): Promise<Scenario
   // arranged, byte for byte, before the flow touches anything.
   const storeBytesBefore = readStoreBytes(agentDir);
 
-  const cfg: OpenClawConfig = makeModelFallbackCfg();
+  const cfg: EasyConfig = makeModelFallbackCfg();
   const primary = splitCandidate(scenario.route[0]!);
   const fallbacks = scenario.route.slice(1);
 

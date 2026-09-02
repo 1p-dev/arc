@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { createLegacyDirectResumeProbe } from "./legacy-dm-resume.js";
 
 const MAIN_KEY = "agent:main:main";
@@ -17,7 +17,7 @@ const LEGACY_MARKER = {
 
 describe("createLegacyDirectResumeProbe", () => {
   let storePath: string;
-  let cfg: OpenClawConfig;
+  let cfg: EasyConfig;
   const probe = createLegacyDirectResumeProbe();
 
   const probeTelegram = (peerId = "555000123") =>
@@ -30,7 +30,7 @@ describe("createLegacyDirectResumeProbe", () => {
   beforeEach(async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), "legacy-dm-resume-"));
     storePath = path.join(dir, "sessions.json");
-    cfg = { session: { store: storePath } } as OpenClawConfig;
+    cfg = { session: { store: storePath } } as EasyConfig;
   });
 
   it("resumes the main chat for the exact peer its marker names", async () => {

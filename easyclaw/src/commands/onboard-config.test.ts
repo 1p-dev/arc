@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import {
   applyLocalSetupWorkspaceConfig,
   ONBOARDING_DEFAULT_TOOLS_PROFILE,
@@ -11,7 +11,7 @@ describe("applyLocalSetupWorkspaceConfig", () => {
   });
 
   it("applies the local setup defaults", () => {
-    const baseConfig: OpenClawConfig = {};
+    const baseConfig: EasyConfig = {};
     const result = applyLocalSetupWorkspaceConfig(baseConfig, "/tmp/workspace");
 
     expect(result.gateway?.mode).toBe("local");
@@ -40,7 +40,7 @@ describe("applyLocalSetupWorkspaceConfig", () => {
   });
 
   it("preserves an explicit tools.profile when already configured", () => {
-    const baseConfig: OpenClawConfig = {
+    const baseConfig: EasyConfig = {
       tools: {
         profile: "full",
       },

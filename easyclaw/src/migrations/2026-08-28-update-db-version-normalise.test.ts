@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot } from "../config/io.js";
-import type { OpenClawConfig } from "../config/types.js";
+import type { EasyConfig } from "../config/types.js";
 import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
 import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
 import { updateDbPath } from "../update-gate/db.js";
@@ -58,7 +58,7 @@ beforeEach(() => {
   setEasyDbPathForTests(path.join(root, "easy.db"));
   closeEasyDb();
   claimGatewayProcessOwnership();
-  const cfg = { agents: { list: [{ id: "main", workspace }] } } as OpenClawConfig;
+  const cfg = { agents: { list: [{ id: "main", workspace }] } } as EasyConfig;
   setRuntimeConfigSnapshot(cfg, cfg);
 });
 

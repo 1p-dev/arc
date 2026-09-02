@@ -2,7 +2,7 @@
 // except the two caches, which sit on process-wide slots (see installAssistantImagesHook).
 import * as fs from "fs";
 import * as nodePath from "path";
-import type { OpenClawPluginApi } from "../plugins/types.js";
+import type { EasyPluginApi } from "../plugins/types.js";
 
 import {
   type SavedAssistantImage,
@@ -95,7 +95,7 @@ function extractToolResultText(content: unknown, error: unknown): string {
 const PENDING_MEDIA_TTL_MS = 5 * 60_000;
 
 type PendingEntry<T> = { items: T[]; timer: ReturnType<typeof setTimeout> };
-export function installAssistantImagesHook(api: OpenClawPluginApi): void {
+export function installAssistantImagesHook(api: EasyPluginApi): void {
   // Cache of recently saved images keyed by sessionKey, so the sync
   // before_message_write hook can look up what the async llm_output saved.
   // One map per process: the two hooks are installed once from core, but the

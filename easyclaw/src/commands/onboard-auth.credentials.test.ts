@@ -1,5 +1,5 @@
 import { afterAll, afterEach, describe, expect, it } from "vitest";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import type { SecretRef } from "../config/types.secrets.js";
 import {
   setByteplusApiKey,
@@ -52,7 +52,7 @@ async function resolveVaultBackedKey(profile: {
   }
   const integrationId = `provider:${(profile.provider ?? "").trim().toLowerCase()}`;
   return await resolveSecretRefString(ref, {
-    config: {} as OpenClawConfig,
+    config: {} as EasyConfig,
     env: process.env,
     vaultResolver: createVaultSecretRefResolver({
       principalType: "integration",

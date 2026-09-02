@@ -1,5 +1,5 @@
 import { Type } from "@sinclair/typebox";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import { loadConfig } from "../../config/config.js";
 import {
   describeImageGenerationGeometrySupport,
@@ -133,7 +133,7 @@ function getImageGenerationProviderAuthEnvVars(providerId: string): string[] {
 }
 
 function resolveImageGenerationModelCandidates(
-  cfg: OpenClawConfig | undefined,
+  cfg: EasyConfig | undefined,
 ): Array<string | undefined> {
   const providerDefaults = new Map<string, string>();
   for (const provider of listRuntimeImageGenerationProviders({ config: cfg })) {
@@ -165,7 +165,7 @@ function resolveImageGenerationModelCandidates(
 }
 
 export function resolveImageGenerationModelConfigForTool(params: {
-  cfg?: OpenClawConfig;
+  cfg?: EasyConfig;
   agentDir?: string;
 }): ToolModelConfig | null {
   const explicit = coerceToolModelConfig(params.cfg?.agents?.defaults?.imageGenerationModel);
@@ -293,7 +293,7 @@ function throwOnImageGenerationCapabilityIssue(
  */
 function buildUnsupportedParamsMessage(params: {
   selection: ImageGenerationSelectionPlan;
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   request: ImageGenerationRequestShape;
 }): string {
   const { selection } = params;
@@ -486,7 +486,7 @@ async function inferResolutionFromInputImages(
  * `providers` tool to connect one, so it can enable image generation rather than
  * looping on a missing tool (#91).
  */
-function buildImageGenerationUnconfiguredResult(cfg: OpenClawConfig) {
+function buildImageGenerationUnconfiguredResult(cfg: EasyConfig) {
   const providers = listRuntimeImageGenerationProviders({ config: cfg });
   const ids = providers.map((provider) => provider.id).join(", ");
   const text =
@@ -510,7 +510,7 @@ function buildImageGenerationUnconfiguredResult(cfg: OpenClawConfig) {
 }
 
 export function createImageGenerateTool(options?: {
-  config?: OpenClawConfig;
+  config?: EasyConfig;
   agentDir?: string;
   workspaceDir?: string;
   sandbox?: ImageGenerateSandboxConfig;

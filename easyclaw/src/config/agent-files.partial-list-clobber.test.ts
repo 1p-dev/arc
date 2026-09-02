@@ -36,7 +36,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AGENT_FILE_SCHEMA_VERSION, agentFilePath } from "./agent-files.js";
 import { createConfigIO } from "./io.js";
-import type { OpenClawConfig } from "./types.js";
+import type { EasyConfig } from "./types.js";
 
 let tmpDir: string;
 let env: NodeJS.ProcessEnv;
@@ -143,8 +143,8 @@ describe("a partial agents.list written against the uncomposed snapshot", () => 
     // `config set`/`unset`, env-ref restoration and the root byte comparison
     // all read these. Composing into them would write agents.list back into
     // openclaw.json, which files-only mode exists to prevent.
-    expect((read.snapshot.parsed as OpenClawConfig | null)?.agents?.list).toBeUndefined();
-    expect((read.snapshot.resolved as OpenClawConfig | null)?.agents?.list).toBeUndefined();
+    expect((read.snapshot.parsed as EasyConfig | null)?.agents?.list).toBeUndefined();
+    expect((read.snapshot.resolved as EasyConfig | null)?.agents?.list).toBeUndefined();
     expect(read.snapshot.raw).not.toContain("list");
   });
 
@@ -170,7 +170,7 @@ describe("a partial agents.list written against the uncomposed snapshot", () => 
           ...read.snapshot.config.agents,
           list: [{ id: "main", tools: { profile: "coding", alsoAllow: ["web_search"], deny: [] } }],
         },
-      } as OpenClawConfig,
+      } as EasyConfig,
       read.writeOptions,
     );
 
@@ -208,7 +208,7 @@ describe("a partial agents.list written against the uncomposed snapshot", () => 
             entry.id === "main" ? { ...entry, tools: nextTools } : entry,
           ),
         },
-      } as OpenClawConfig,
+      } as EasyConfig,
       read.writeOptions,
     );
 
@@ -227,7 +227,7 @@ describe("a partial agents.list written against the uncomposed snapshot", () => 
       {
         ...read.snapshot.config,
         agents: { ...read.snapshot.config.agents, list: [{ id: "main", tools: { deny: [] } }] },
-      } as OpenClawConfig,
+      } as EasyConfig,
       read.writeOptions,
     );
 
@@ -246,7 +246,7 @@ describe("a partial agents.list written against the uncomposed snapshot", () => 
       {
         ...read.snapshot.config,
         agents: { ...read.snapshot.config.agents, list: [{ id: "main", tools: { deny: [] } }] },
-      } as OpenClawConfig,
+      } as EasyConfig,
       read.writeOptions,
     );
 
@@ -270,7 +270,7 @@ describe("a partial agents.list written against the uncomposed snapshot", () => 
       {
         ...read.snapshot.config,
         agents: { ...read.snapshot.config.agents, list: [{ id: "main", tools: { deny: [] } }] },
-      } as OpenClawConfig,
+      } as EasyConfig,
       { ...read.writeOptions, writerLabel: "unit-probe" },
     );
 
@@ -293,7 +293,7 @@ describe("a partial agents.list written against the uncomposed snapshot", () => 
       {
         ...read.snapshot.config,
         agents: { ...read.snapshot.config.agents, list: [{ id: "main", tools: { deny: [] } }] },
-      } as OpenClawConfig,
+      } as EasyConfig,
       read.writeOptions,
     );
 
@@ -349,7 +349,7 @@ describe("a roster that covers every file-backed agent", () => {
             bystanderEntry(),
           ],
         },
-      } as OpenClawConfig,
+      } as EasyConfig,
       read.writeOptions,
     );
 
@@ -373,7 +373,7 @@ describe("a roster that covers every file-backed agent", () => {
           ...read.snapshot.config.agents,
           list: [richMainEntry(tmpDir), bystanderEntry()],
         },
-      } as OpenClawConfig,
+      } as EasyConfig,
       read.writeOptions,
     );
 
@@ -400,7 +400,7 @@ describe("a writer that declares itself authoritative", () => {
           ...read.snapshot.config.agents,
           list: [{ id: "main", name: "Mai", tools: { profile: "full" } }],
         },
-      } as OpenClawConfig,
+      } as EasyConfig,
       { ...read.writeOptions, agentFileAuthoritativeIds: ["main"] },
     );
 
@@ -418,7 +418,7 @@ describe("a writer that declares itself authoritative", () => {
           ...read.snapshot.config.agents,
           list: [{ id: "helper", tools: { profile: "full" } }],
         },
-      } as OpenClawConfig,
+      } as EasyConfig,
       { ...read.writeOptions, agentFileAuthoritativeIds: ["main"] },
     );
 
@@ -442,7 +442,7 @@ describe("an agent the files do not carry yet", () => {
           ...read.snapshot.config.agents,
           list: [{ id: "fresh", name: "Fresh", tools: { profile: "coding" } }],
         },
-      } as OpenClawConfig,
+      } as EasyConfig,
       read.writeOptions,
     );
 

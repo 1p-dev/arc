@@ -15,7 +15,7 @@ import type {
   Usage,
 } from "@earendil-works/pi-ai";
 import { curatedSupportsForcedToolChoice } from "../catalog/curated-models.js";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { readJsonBodyWithLimit } from "../infra/http-body.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { estimateBase64DecodedBytes } from "../media/base64.js";
@@ -49,7 +49,7 @@ const ALLOWED_IMAGE_MIMES = new Set<string>(DEFAULT_INPUT_IMAGE_MIMES);
 type JsonObject = Record<string, unknown>;
 
 type RawOpenAiOptions = {
-  cfg?: OpenClawConfig;
+  cfg?: EasyConfig;
   maxBodyBytes?: number;
   /** The scoped key that authorised the call, for usage attribution (#427). */
   apiKey?: { id: string; name: string; storePreview?: boolean };
@@ -1030,7 +1030,7 @@ function assertRequestOpen(signal: AbortSignal): void {
 
 async function resolveRequestModel(
   body: unknown,
-  cfg?: OpenClawConfig,
+  cfg?: EasyConfig,
 ): Promise<ProtocolProxyModel> {
   if (!isObject(body)) {
     throw new ProtocolRequestError(400, "Request body must be a JSON object.");

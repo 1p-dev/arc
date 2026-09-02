@@ -4,7 +4,7 @@ import {
   effortSpecForModel,
   toModelEntry,
 } from "../catalog/curated-models.js";
-import { type OpenClawConfig, loadConfig } from "../config/config.js";
+import { type EasyConfig, loadConfig } from "../config/config.js";
 import { MODEL_APIS, type ModelApi, type ModelCapabilityGrade } from "../config/types.models.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { augmentModelCatalogWithProviderPlugins } from "../plugins/provider-runtime.runtime.js";
@@ -186,7 +186,7 @@ function normalizeConfiguredCapabilities(
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
-function readConfiguredOptInProviderModels(config: OpenClawConfig): ModelCatalogEntry[] {
+function readConfiguredOptInProviderModels(config: EasyConfig): ModelCatalogEntry[] {
   const providers = config.models?.providers;
   if (!providers || typeof providers !== "object") {
     return [];
@@ -275,7 +275,7 @@ function readConfiguredOptInProviderModels(config: OpenClawConfig): ModelCatalog
 
 // Exported for tests (see model-catalog.test.ts); also called internally below.
 export function mergeConfiguredOptInProviderModels(params: {
-  config: OpenClawConfig;
+  config: EasyConfig;
   models: ModelCatalogEntry[];
   // G1 fork patch (2026-06-04): config opt-in provider models now also pass
   // through provider-plugin suppression, closing a gap where only DISCOVERED
@@ -286,7 +286,7 @@ export function mergeConfiguredOptInProviderModels(params: {
   // 200k context (openclaw#70303); easy-models suppresses the raw entries and
   // re-supplies a corrected, pruned set via augmentModelCatalog. Optional so
   // callers/tests that don't pass it keep the prior merge-everything behaviour.
-  shouldSuppress?: (p: { provider: string; id: string; config: OpenClawConfig }) => boolean;
+  shouldSuppress?: (p: { provider: string; id: string; config: EasyConfig }) => boolean;
 }): void {
   const configured = readConfiguredOptInProviderModels(params.config);
   if (configured.length === 0) {
@@ -347,7 +347,7 @@ export function __setModelCatalogImportForTest(loader?: () => Promise<PiSdkModul
 }
 
 export async function loadModelCatalog(params?: {
-  config?: OpenClawConfig;
+  config?: EasyConfig;
   useCache?: boolean;
 }): Promise<ModelCatalogEntry[]> {
   if (params?.useCache === false) {

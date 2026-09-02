@@ -7,7 +7,7 @@ import {
   DEFAULT_ACCOUNT_ID,
   listCombinedAccountIds,
   resolveMergedAccountConfig,
-  type OpenClawConfig,
+  type EasyConfig,
 } from "easy/plugin-sdk/account-resolution";
 import { resolveDangerousNameMatchingEnabled } from "easy/plugin-sdk/config-runtime";
 import type {
@@ -17,7 +17,7 @@ import type {
 } from "./types.js";
 
 /** Extract the channel config from the full OpenClaw config object. */
-function getChannelConfig(cfg: OpenClawConfig): SynologyChatChannelConfig | undefined {
+function getChannelConfig(cfg: EasyConfig): SynologyChatChannelConfig | undefined {
   return cfg?.channels?.["synology-chat"];
 }
 
@@ -78,7 +78,7 @@ function parseRateLimitPerMinute(raw: string | undefined): number {
  * List all configured account IDs for this channel.
  * Returns ["default"] if there's a base config, plus any named accounts.
  */
-export function listAccountIds(cfg: OpenClawConfig): string[] {
+export function listAccountIds(cfg: EasyConfig): string[] {
   const channelCfg = getChannelConfig(cfg);
   if (!channelCfg) {
     return [];
@@ -95,7 +95,7 @@ export function listAccountIds(cfg: OpenClawConfig): string[] {
  * Falls back to env vars for the "default" account.
  */
 export function resolveAccount(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   accountId?: string | null,
 ): ResolvedSynologyChatAccount {
   const channelCfg = getChannelConfig(cfg) ?? {};

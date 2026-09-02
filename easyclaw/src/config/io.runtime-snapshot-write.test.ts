@@ -13,9 +13,9 @@ import {
   setRuntimeConfigSnapshot,
   writeConfigFile,
 } from "./io.js";
-import type { OpenClawConfig } from "./types.js";
+import type { EasyConfig } from "./types.js";
 
-function createSourceConfig(): OpenClawConfig {
+function createSourceConfig(): EasyConfig {
   return {
     models: {
       providers: {
@@ -29,7 +29,7 @@ function createSourceConfig(): OpenClawConfig {
   };
 }
 
-function createRuntimeConfig(): OpenClawConfig {
+function createRuntimeConfig(): EasyConfig {
   return {
     models: {
       providers: {
@@ -65,7 +65,7 @@ describe("runtime config snapshot writes", () => {
 
   it("skips source projection for non-runtime-derived configs", async () => {
     await withTempHome("openclaw-config-runtime-projection-shape-", async () => {
-      const sourceConfig: OpenClawConfig = {
+      const sourceConfig: EasyConfig = {
         ...createSourceConfig(),
         gateway: {
           auth: {
@@ -73,7 +73,7 @@ describe("runtime config snapshot writes", () => {
           },
         },
       };
-      const runtimeConfig: OpenClawConfig = {
+      const runtimeConfig: EasyConfig = {
         ...createRuntimeConfig(),
         gateway: {
           auth: {
@@ -81,7 +81,7 @@ describe("runtime config snapshot writes", () => {
           },
         },
       };
-      const independentConfig: OpenClawConfig = {
+      const independentConfig: EasyConfig = {
         models: {
           providers: {
             openai: {
@@ -149,7 +149,7 @@ describe("runtime config snapshot writes", () => {
   it("refreshes the runtime snapshot after writes so follow-up reads see persisted changes", async () => {
     await withTempHome("openclaw-config-runtime-write-refresh-", async (home) => {
       const configPath = path.join(home, ".openclaw", "openclaw.json");
-      const sourceConfig: OpenClawConfig = {
+      const sourceConfig: EasyConfig = {
         models: {
           providers: {
             openai: {
@@ -160,7 +160,7 @@ describe("runtime config snapshot writes", () => {
           },
         },
       };
-      const runtimeConfig: OpenClawConfig = {
+      const runtimeConfig: EasyConfig = {
         models: {
           providers: {
             openai: {
@@ -171,7 +171,7 @@ describe("runtime config snapshot writes", () => {
           },
         },
       };
-      const nextRuntimeConfig: OpenClawConfig = {
+      const nextRuntimeConfig: EasyConfig = {
         ...runtimeConfig,
         gateway: { auth: { mode: "token" as const } },
       };
@@ -229,7 +229,7 @@ describe("runtime config snapshot writes", () => {
       const configPath = path.join(home, ".openclaw", "openclaw.json");
       const sourceConfig = createSourceConfig();
       const runtimeConfig = createRuntimeConfig();
-      const nextRuntimeConfig: OpenClawConfig = {
+      const nextRuntimeConfig: EasyConfig = {
         ...runtimeConfig,
         gateway: { auth: { mode: "token" as const } },
       };

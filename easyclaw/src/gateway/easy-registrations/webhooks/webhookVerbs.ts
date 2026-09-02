@@ -20,7 +20,7 @@
 // recoverable issues (feature unavailable, invalid input). Only
 // programmer errors throw.
 
-import type { OpenClawPluginApi } from "../../../plugins/types.js";
+import type { EasyPluginApi } from "../../../plugins/types.js";
 // The unified-endpoint registry is gateway-owned (Plan 04); we read it via the
 // plugin-sdk re-export (plugin -> gateway, the allowed direction). webhook.list
 // surfaces it; the lifecycle RPCs manage it.
@@ -31,7 +31,7 @@ import { listActiveWebhooks, registerWebhook, revokeWebhook } from "../../../flo
 import { listSubscriptions, unregisterSubscription } from "../../../flowdown/ingress/subscriptions.js";
 import { getAllFlowTriggerSubscriptions } from "../flowTriggerRuntime.js";
 
-export function registerWebhookVerbs(api: OpenClawPluginApi): void {
+export function registerWebhookVerbs(api: EasyPluginApi): void {
   registerRuntimeMethod(api, "webhook.register", async (params) => {
     const runId = requiredString(params.runId, "runId");
     const correlationId = requiredString(params.correlationId, "correlationId");

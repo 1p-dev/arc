@@ -1,4 +1,4 @@
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { resolveSandboxRuntimeStatus } from "../agents/sandbox/runtime-status.js";
 import { getSessionProjectId } from "./store.js";
 import { resolveProjectSkillLibraryRoot } from "./skills-store.js";
@@ -14,7 +14,7 @@ export type SessionProjectSkillsContext = {
  * Sandboxed and passthrough execution deliberately receives no project root.
  */
 export function resolveSessionProjectSkillsContext(params: {
-  cfg?: OpenClawConfig;
+  cfg?: EasyConfig;
   sessionKey?: string;
   agentId?: string;
 }): SessionProjectSkillsContext | null {

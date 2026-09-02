@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { checkCronDeliveryResolvable } from "./delivery-preflight.js";
 import type { CronJob } from "./types.js";
 
-const CFG = { channels: {} } as OpenClawConfig;
+const CFG = { channels: {} } as EasyConfig;
 const AGENT_ID = "main";
 
 function job(overrides: Partial<CronJob>): Parameters<typeof checkCronDeliveryResolvable>[0]["job"] {

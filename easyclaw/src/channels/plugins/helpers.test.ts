@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import type { ChannelPlugin } from "./types.js";
 import {
   buildAccountScopedDmSecurityPolicy,
@@ -8,12 +8,12 @@ import {
   resolveChannelDefaultAccountId,
 } from "./helpers.js";
 
-function cfgWithChannel(channelKey: string, accounts?: Record<string, unknown>): OpenClawConfig {
+function cfgWithChannel(channelKey: string, accounts?: Record<string, unknown>): EasyConfig {
   return {
     channels: {
       [channelKey]: accounts ? { accounts } : {},
     },
-  } as unknown as OpenClawConfig;
+  } as unknown as EasyConfig;
 }
 
 describe("buildAccountScopedDmSecurityPolicy", () => {
@@ -102,8 +102,8 @@ describe("buildAccountScopedDmSecurityPolicy", () => {
 
 describe("resolveChannelDefaultAccountId", () => {
   function makePlugin(config: {
-    listAccountIds: (cfg: OpenClawConfig) => string[];
-    defaultAccountId?: (cfg: OpenClawConfig) => string;
+    listAccountIds: (cfg: EasyConfig) => string[];
+    defaultAccountId?: (cfg: EasyConfig) => string;
   }): ChannelPlugin<unknown> {
     // The helper only reaches into plugin.config -- the rest of the
     // ChannelPlugin surface is irrelevant for these cases.
@@ -115,12 +115,12 @@ describe("resolveChannelDefaultAccountId", () => {
       listAccountIds: () => ["alpha", "beta"],
       defaultAccountId: () => "beta",
     });
-    expect(resolveChannelDefaultAccountId({ plugin, cfg: {} as OpenClawConfig })).toBe("beta");
+    expect(resolveChannelDefaultAccountId({ plugin, cfg: {} as EasyConfig })).toBe("beta");
   });
 
   it("falls back to first listed account when defaultAccountId is absent", () => {
     const plugin = makePlugin({ listAccountIds: () => ["only"] });
-    expect(resolveChannelDefaultAccountId({ plugin, cfg: {} as OpenClawConfig })).toBe("only");
+    expect(resolveChannelDefaultAccountId({ plugin, cfg: {} as EasyConfig })).toBe("only");
   });
 
   it("treats a throw from defaultAccountId as 'no default' instead of propagating", () => {
@@ -135,7 +135,7 @@ describe("resolveChannelDefaultAccountId", () => {
         throw new Error("no email accounts configured");
       },
     });
-    expect(resolveChannelDefaultAccountId({ plugin, cfg: {} as OpenClawConfig })).toBe(
+    expect(resolveChannelDefaultAccountId({ plugin, cfg: {} as EasyConfig })).toBe(
       "fallback",
     );
   });
@@ -148,7 +148,7 @@ describe("resolveChannelDefaultAccountId", () => {
       },
     });
     // DEFAULT_ACCOUNT_ID is the routing/session-key sentinel ("default").
-    expect(resolveChannelDefaultAccountId({ plugin, cfg: {} as OpenClawConfig })).toBe("default");
+    expect(resolveChannelDefaultAccountId({ plugin, cfg: {} as EasyConfig })).toBe("default");
   });
 });
 

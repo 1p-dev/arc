@@ -19,7 +19,7 @@ export type DiscordMessageEvent = import("./listeners.js").DiscordMessageEvent;
 type DiscordMessagePreflightSharedFields = {
   cfg: LoadedConfig;
   discordConfig: NonNullable<
-    import("easy/plugin-sdk/config-runtime").OpenClawConfig["channels"]
+    import("easy/plugin-sdk/config-runtime").EasyConfig["channels"]
   >["discord"];
   accountId: string;
   token: string;

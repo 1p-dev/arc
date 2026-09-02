@@ -1,9 +1,9 @@
 import { buildModelAliasIndex, type ModelAliasIndex } from "../../agents/model-selection.js";
 import { resolveRoute } from "../../agents/routing/router.js";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 
 export function resolveDefaultModel(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   agentId?: string;
   /** Model Router context for this reply (session/channel let per-chat and channel rules match). */
   sessionKey?: string;

@@ -1,7 +1,7 @@
 // Moved out of `plugin/src/hooks/agent-bootstrap.ts` by plugin-migration chunk 22, body verbatim.
 import * as fs from "fs/promises";
 import * as nodePath from "path";
-import type { OpenClawPluginApi } from "../../plugins/types.js";
+import type { EasyPluginApi } from "../../plugins/types.js";
 
 import {
   FORCE_DISABLED_FILES,
@@ -31,7 +31,7 @@ import { rendersInstructionHierarchy } from "../prompt-config/instruction-files.
  * twice (hooks context + gateway context) and this hook fires once per
  * eval — without dedup the same custom file is appended on each call.
  */
-export function installAgentBootstrapHook(api: OpenClawPluginApi): void {
+export function installAgentBootstrapHook(api: EasyPluginApi): void {
   api.registerHook(
     "agent:bootstrap",
     async (event: any) => {

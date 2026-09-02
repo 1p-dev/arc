@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { resolveUserPath } from "../utils.js";
 import { createCacheTrace } from "./cache-trace.js";
 
@@ -13,7 +13,7 @@ afterEach(() => {
 describe("createCacheTrace", () => {
   it("returns null when diagnostics cache tracing is disabled", () => {
     const trace = createCacheTrace({
-      cfg: {} as OpenClawConfig,
+      cfg: {} as EasyConfig,
       env: {},
     });
 
@@ -250,7 +250,7 @@ describe("createCacheTrace", () => {
             includeSystem: false,
           },
         },
-      } as OpenClawConfig,
+      } as EasyConfig,
       env: {},
       provider: "openai",
       modelId: "gpt-test",

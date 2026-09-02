@@ -176,7 +176,7 @@ import { ensureGatewayWarmup } from "../platform/gateway-warmup.js";
 import { checkUpdateGate } from "../update-gate/gate.js";
 import { seedUpdateDbIfMissing } from "../update-gate/db.js";
 import { resolveEasyShippedUpdatesDir } from "../update-gate/shipped-updates-dir.js";
-import type { OpenClawConfig } from "../config/types.openclaw.js";
+import type { EasyConfig } from "../config/types.openclaw.js";
 
 const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
 let root: string;
@@ -194,13 +194,13 @@ function resetBootState() {
   delete (globalThis as Record<PropertyKey, unknown>)[Symbol.for("easy.boot.state")];
 }
 
-function cfgWithWorkspace(): OpenClawConfig {
+function cfgWithWorkspace(): EasyConfig {
   return {
     agents: { list: [{ id: "main", workspace, default: true }] },
-  } as unknown as OpenClawConfig;
+  } as unknown as EasyConfig;
 }
 
-async function bootAndSettle(cfg: OpenClawConfig): Promise<void> {
+async function bootAndSettle(cfg: EasyConfig): Promise<void> {
   runEasyBootSequence({ cfg, log });
   // Settle the fire-and-forget chains, then walk the delayed passes
   // (500ms core memory, 3s fold backfill, 10s fold heal). The hydration and

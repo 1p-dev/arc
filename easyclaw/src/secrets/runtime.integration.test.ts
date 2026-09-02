@@ -6,7 +6,7 @@ import { ensureAuthProfileStore, type AuthProfileStore } from "../agents/auth-pr
 import {
   clearConfigCache,
   loadConfig,
-  type OpenClawConfig,
+  type EasyConfig,
   readConfigFileSnapshotForWrite,
   writeConfigFile,
 } from "../config/config.js";
@@ -29,8 +29,8 @@ process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
 const OPENAI_ENV_KEY_REF = { source: "env", provider: "default", id: "OPENAI_API_KEY" } as const;
 const allowInsecureTempSecretFile = process.platform === "win32";
 
-function asConfig(value: unknown): OpenClawConfig {
-  return value as OpenClawConfig;
+function asConfig(value: unknown): EasyConfig {
+  return value as EasyConfig;
 }
 
 /**
@@ -42,7 +42,7 @@ function asConfig(value: unknown): OpenClawConfig {
  * fixtures therefore establish the same provenance a real caller has instead
  * of writing naked literals.
  */
-async function writeConfigAsCaller(next: OpenClawConfig): Promise<void> {
+async function writeConfigAsCaller(next: EasyConfig): Promise<void> {
   const { writeOptions } = await readConfigFileSnapshotForWrite();
   await writeConfigFile(next, writeOptions);
 }
@@ -193,15 +193,15 @@ describe("secrets runtime snapshot integration", () => {
       const configRefresh =
         vi.fn<
           (params: {
-            previousSourceConfig: OpenClawConfig;
-            sourceConfig: OpenClawConfig;
+            previousSourceConfig: EasyConfig;
+            sourceConfig: EasyConfig;
           }) => Promise<boolean>
         >(async () => true);
       // The handler receives the config as committed, so it also carries the
       // writer's `meta` stamp and the defaults validation filled in. Assert the
       // caller's own change reached the handler rather than pinning the exact
       // document, which would just re-encode today's bookkeeping.
-      const expectRefreshedWith = (previous: OpenClawConfig, written: OpenClawConfig) => {
+      const expectRefreshedWith = (previous: EasyConfig, written: EasyConfig) => {
         expect(configRefresh).toHaveBeenCalledTimes(1);
         const call = configRefresh.mock.calls[0]?.[0];
         expect(call).toBeDefined();
@@ -292,7 +292,7 @@ describe("secrets runtime snapshot integration", () => {
       const seed = asConfig({ channels: { slack: { enabled: true } } });
       await writeConfigAsCaller(seed);
 
-      const activateFrom = async (config: OpenClawConfig) => {
+      const activateFrom = async (config: EasyConfig) => {
         activateSecretsRuntimeSnapshot(
           await prepareSecretsRuntimeSnapshot({
             config,
@@ -310,7 +310,7 @@ describe("secrets runtime snapshot integration", () => {
       await writeConfigAsCaller({ ...loadConfig(), channels: { slack: { enabled: true } } });
       await activateFrom(getActiveSecretsRuntimeSnapshot()?.sourceConfig ?? loadConfig());
 
-      const seen: { previousSourceConfig: OpenClawConfig; sourceConfig: OpenClawConfig }[] = [];
+      const seen: { previousSourceConfig: EasyConfig; sourceConfig: EasyConfig }[] = [];
       setSecretsRuntimeConfigRefreshHandler(async (params) => {
         seen.push(params);
         return true;
@@ -507,7 +507,7 @@ describe("secrets runtime snapshot integration", () => {
 
       const persistedConfig = JSON.parse(
         await fs.readFile(path.join(home, ".openclaw", "openclaw.json"), "utf8"),
-      ) as OpenClawConfig;
+      ) as EasyConfig;
       const persistedGoogleWebSearchConfig = persistedConfig.plugins?.entries?.google?.config as
         | { webSearch?: { apiKey?: unknown } }
         | undefined;

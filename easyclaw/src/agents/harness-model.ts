@@ -1,5 +1,5 @@
 import { curatedModelsForRole } from "../catalog/curated-models.js";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { modelKey } from "./model-selection.js";
 import { resolveRoute } from "./routing/router.js";
@@ -40,7 +40,7 @@ const HARNESS_MODEL_SPEC: Record<string, { provider: string; subscription: boole
  */
 export function resolveHarnessModel(
   harness: string,
-  opts?: { cfg?: OpenClawConfig },
+  opts?: { cfg?: EasyConfig },
 ): string | undefined {
   try {
     // 1. Operator route on the text-keyed harness scope. Works for ANY harness — the

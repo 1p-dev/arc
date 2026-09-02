@@ -1,4 +1,4 @@
-import type { OpenClawConfig, SlackSlashCommandConfig } from "easy/plugin-sdk/config-runtime";
+import type { EasyConfig, SlackSlashCommandConfig } from "easy/plugin-sdk/config-runtime";
 import type { RuntimeEnv } from "easy/plugin-sdk/runtime-env";
 import type { SlackFile, SlackMessageEvent } from "../types.js";
 
@@ -7,7 +7,7 @@ export type MonitorSlackOpts = {
   appToken?: string;
   accountId?: string;
   mode?: "socket" | "http";
-  config?: OpenClawConfig;
+  config?: EasyConfig;
   runtime?: RuntimeEnv;
   abortSignal?: AbortSignal;
   mediaMaxMb?: number;

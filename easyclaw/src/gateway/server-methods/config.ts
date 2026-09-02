@@ -28,7 +28,7 @@ import {
   type ConfigSchemaResponse,
 } from "../../config/schema.js";
 import { extractDeliveryInfo } from "../../config/sessions.js";
-import type { ConfigValidationIssue, OpenClawConfig } from "../../config/types.openclaw.js";
+import type { ConfigValidationIssue, EasyConfig } from "../../config/types.openclaw.js";
 import {
   formatDoctorNonInteractiveHint,
   type RestartSentinelPayload,
@@ -64,7 +64,7 @@ const MAX_CONFIG_ISSUES_IN_ERROR_MESSAGE = 3;
 const CONFIG_WRITE_CONFLICT_MESSAGE = "config changed since last load; re-run config.get and retry";
 
 async function writeConfigOrRespond(
-  config: OpenClawConfig,
+  config: EasyConfig,
   options: NonNullable<Parameters<typeof writeConfigFile>[1]>,
   respond: RespondFn,
 ): Promise<boolean> {
@@ -162,8 +162,8 @@ function requireConfigBaseHash(
 }
 
 function requireReservedEngramUnchanged(
-  currentSource: OpenClawConfig,
-  next: OpenClawConfig,
+  currentSource: EasyConfig,
+  next: EasyConfig,
   respond: RespondFn,
 ): boolean {
   if (
@@ -219,7 +219,7 @@ function parseValidateConfigFromRawOrRespond(
   requestName: string,
   snapshot: Awaited<ReturnType<typeof readConfigFileSnapshot>>,
   respond: RespondFn,
-): { config: OpenClawConfig; schema: ConfigSchemaResponse } | null {
+): { config: EasyConfig; schema: ConfigSchemaResponse } | null {
   const rawValue = parseRawConfigOrRespond(params, requestName, respond);
   if (!rawValue) {
     return null;

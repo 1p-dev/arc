@@ -3,7 +3,7 @@ import fsSync from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { OpenClawConfig } from "../../../src/config/config.js";
+import type { EasyConfig } from "../../../src/config/config.js";
 import { redactIdentifier } from "../../../src/logging/redact-identifier.js";
 
 const loadWebMediaMock = vi.fn();
@@ -205,7 +205,7 @@ describe("web outbound", () => {
           },
         },
       },
-    } as OpenClawConfig;
+    } as EasyConfig;
 
     await sendMessageWhatsApp("+1555", "pic", {
       verbose: false,

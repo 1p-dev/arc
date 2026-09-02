@@ -1,5 +1,5 @@
 import type { OAuthCredentials } from "@earendil-works/pi-ai";
-import { loadConfig, type OpenClawConfig } from "../../config/config.js";
+import { loadConfig, type EasyConfig } from "../../config/config.js";
 import { coerceSecretRef } from "../../config/types.secrets.js";
 import { formatProviderAuthProfileApiKeyWithPlugin } from "../../plugins/provider-runtime.runtime.js";
 import { resolveSecretRefString, type SecretRefResolveCache } from "../../secrets/resolve.js";
@@ -111,7 +111,7 @@ const isCompatibleModeType = (mode: string | undefined, type: string | undefined
 };
 
 function isProfileConfigCompatible(params: {
-  cfg?: OpenClawConfig;
+  cfg?: EasyConfig;
   profileId: string;
   provider: string;
   mode: "api_key" | "token" | "oauth";
@@ -269,7 +269,7 @@ function transientOAuthRefreshError(params: {
 }
 
 type ResolveApiKeyForProfileParams = {
-  cfg?: OpenClawConfig;
+  cfg?: EasyConfig;
   store: AuthProfileStore;
   profileId: string;
   agentDir?: string;
@@ -278,7 +278,7 @@ type ResolveApiKeyForProfileParams = {
   force?: boolean;
 };
 
-type SecretDefaults = NonNullable<OpenClawConfig["secrets"]>["defaults"];
+type SecretDefaults = NonNullable<EasyConfig["secrets"]>["defaults"];
 
 async function adoptNewerMainOAuthCredential(params: {
   store: AuthProfileStore;
@@ -896,7 +896,7 @@ async function resolveProfileSecretString(params: {
   value: string | undefined;
   valueRef: unknown;
   refDefaults: SecretDefaults | undefined;
-  configForRefResolution: OpenClawConfig;
+  configForRefResolution: EasyConfig;
   cache: SecretRefResolveCache;
   inlineFailureMessage: string;
   refFailureMessage: string;

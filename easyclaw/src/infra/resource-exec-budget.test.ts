@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import {
   applyExecNodeHeap,
   bindExecMemoryReservation,
@@ -91,7 +91,7 @@ describe("exec memory admission", () => {
     const policy = decide({
       cfg: {
         resources: { exec: { aggregateMemoryFraction: 0.1 } },
-      } as unknown as OpenClawConfig,
+      } as unknown as EasyConfig,
       containerLimitBytes: 2 * GIB,
       containerWorkingSetBytes: 0,
     });
@@ -167,7 +167,7 @@ describe("exec memory admission", () => {
   it("fails open without real cgroup readings and supports a kill switch", () => {
     expect(decide({ containerLimitBytes: null })).toEqual({ allowed: true, budget: null });
     expect(decide({ containerWorkingSetBytes: null })).toEqual({ allowed: true, budget: null });
-    const cfg = { resources: { exec: { enabled: false } } } as unknown as OpenClawConfig;
+    const cfg = { resources: { exec: { enabled: false } } } as unknown as EasyConfig;
     expect(decide({ cfg })).toEqual({ allowed: true, budget: null });
   });
 
@@ -185,7 +185,7 @@ describe("exec memory admission", () => {
           sampleMilliseconds: 250,
         },
       },
-    } as unknown as OpenClawConfig;
+    } as unknown as EasyConfig;
     expect(resolveExecMemoryConfig(cfg)).toMatchObject({
       memoryFraction: 0.45,
       aggregateMemoryFraction: 0.6,
@@ -416,7 +416,7 @@ describe("exec memory admission", () => {
 
   it("reconciles settled, orphaned and expired-unbound reservations deterministically", () => {
     const params = {
-      cfg: { resources: { exec: { memoryFraction: 0.1 } } } as unknown as OpenClawConfig,
+      cfg: { resources: { exec: { memoryFraction: 0.1 } } } as unknown as EasyConfig,
       containerLimitBytes: 6 * GIB,
       containerWorkingSetBytes: 0.8 * GIB,
     };

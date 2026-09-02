@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import type { OpenClawPluginApi } from "../plugins/types.js";
+import type { EasyPluginApi } from "../plugins/types.js";
 import { getTaggedLogger } from "../logging/tagged-log.js";
 
 import type { MailboxMessage, Run, WorkspaceRef } from "../orchestration/types.js";
@@ -113,7 +113,7 @@ export function filterOperatorInboxJobsByProject<T extends { id: string }>(
 
 const log = getTaggedLogger("job-rpc");
 
-export function registerJobRpcs(api: OpenClawPluginApi): void {
+export function registerJobRpcs(api: EasyPluginApi): void {
   api.registerGatewayMethod("job.ping", async ({ respond }: any) => {
     const jobs = await listJobs();
     const build = getBuildInfo();

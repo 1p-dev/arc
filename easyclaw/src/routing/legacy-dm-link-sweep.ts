@@ -1,7 +1,7 @@
 import { listAgentEntries, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { listDeliveryBindings } from "../config/bindings.js";
 import {
-  type OpenClawConfig,
+  type EasyConfig,
   readConfigFileSnapshotForWrite,
   writeConfigFile,
 } from "../config/config.js";
@@ -40,7 +40,7 @@ export type LegacyLinkSweepSummary = {
  * fresh session in the default Project, exactly as an unmigrated tenant would.
  */
 export async function runLegacyDeliveryLinkSweep(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   log?: (message: string) => void;
 }): Promise<LegacyLinkSweepSummary> {
   const summary: LegacyLinkSweepSummary = { written: 0, skipped: [] };

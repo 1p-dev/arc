@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { expect, it } from "vitest";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { withStateDirEnv } from "../../test-helpers/state-dir-env.js";
 import { resolveSessionAuthProfileOverride } from "./session-override.js";
@@ -31,7 +31,7 @@ it("clears a manual-compaction profile that belongs to another provider", async 
     const sessionStore = { "agent:main:main": sessionEntry };
 
     const resolved = await resolveSessionAuthProfileOverride({
-      cfg: {} as OpenClawConfig,
+      cfg: {} as EasyConfig,
       provider: "openai",
       agentDir,
       sessionEntry,
