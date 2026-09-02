@@ -27,7 +27,7 @@ describe("auth-profiles (chutes)", () => {
   });
 
   it("refreshes expired Chutes OAuth credentials", async () => {
-    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-chutes-"));
+    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-chutes-"));
     const agentDir = path.join(tempDir, "agents", "main", "agent");
     await withEnvAsync(
       {
@@ -101,7 +101,7 @@ describe("auth-profiles (chutes)", () => {
   });
 
   it("never reuses a Chutes refresh token after a malformed 2xx response", async () => {
-    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-chutes-consumed-"));
+    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-chutes-consumed-"));
     const agentDir = path.join(tempDir, "agents", "main", "agent");
     await withEnvAsync(
       {

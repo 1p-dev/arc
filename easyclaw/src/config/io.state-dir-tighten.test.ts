@@ -40,7 +40,7 @@ describe("config io state dir tighten", () => {
     return { stub, chmodCalls, statCalls };
   }
 
-  const stateDir = path.join(os.tmpdir(), "openclaw-state-tighten-fixture");
+  const stateDir = path.join(os.tmpdir(), "easy-state-tighten-fixture");
   const configPath = path.join(stateDir, "openclaw.json");
   const env = { EASY_STATE_DIR: stateDir } as NodeJS.ProcessEnv;
   const homedir = () => os.tmpdir();
@@ -125,7 +125,7 @@ describe("config io state dir tighten", () => {
   it.runIf(process.platform !== "win32")(
     "full config write never chmods a state dir whose group octet is an ACL mask",
     async () => {
-      const home = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-tighten-e2e-"));
+      const home = await fs.mkdtemp(path.join(os.tmpdir(), "easy-tighten-e2e-"));
       try {
         const realStateDir = path.join(home, ".openclaw");
         await fs.mkdir(realStateDir, { recursive: true, mode: 0o700 });

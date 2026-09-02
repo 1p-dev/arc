@@ -31,7 +31,7 @@ describe("sandbox skill mirroring", () => {
   });
 
   const runContext = async (workspaceAccess: "none" | "ro") => {
-    const bundledDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-bundled-skills-"));
+    const bundledDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-bundled-skills-"));
     await fs.mkdir(bundledDir, { recursive: true });
 
     process.env.OPENCLAW_BUNDLED_SKILLS_DIR = bundledDir;

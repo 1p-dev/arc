@@ -374,7 +374,7 @@ describe("models-config", () => {
 
   it("fills anthropic-vertex apiKey with the ADC sentinel when models exist", async () => {
     await withTempHome(async () => {
-      const adcDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-adc-"));
+      const adcDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-adc-"));
       const credentialsPath = path.join(adcDir, "application_default_credentials.json");
       await fs.writeFile(credentialsPath, JSON.stringify({ project_id: "vertex-project" }), "utf8");
       const previousCredentials = process.env.GOOGLE_APPLICATION_CREDENTIALS;

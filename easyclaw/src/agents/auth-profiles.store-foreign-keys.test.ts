@@ -61,7 +61,7 @@ function readStoreFile(agentDir: string): Record<string, unknown> {
 
 function withTempAgentDir(run: (agentDir: string) => Promise<void>): () => Promise<void> {
   return async () => {
-    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-auth-foreign-keys-"));
+    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-auth-foreign-keys-"));
     const previousAgentDir = process.env.OPENCLAW_AGENT_DIR;
     const previousPiAgentDir = process.env.PI_CODING_AGENT_DIR;
     try {

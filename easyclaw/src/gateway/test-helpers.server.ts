@@ -228,8 +228,8 @@ function applyGatewaySkipEnv() {
   process.env.EASY_SKIP_CRON = "1";
   process.env.OPENCLAW_TEST_MINIMAL_GATEWAY = "1";
   process.env.EASY_BUNDLED_PLUGINS_DIR = tempHome
-    ? path.join(tempHome, "openclaw-test-no-bundled-extensions")
-    : "openclaw-test-no-bundled-extensions";
+    ? path.join(tempHome, "easy-test-no-bundled-extensions")
+    : "easy-test-no-bundled-extensions";
 }
 
 /**

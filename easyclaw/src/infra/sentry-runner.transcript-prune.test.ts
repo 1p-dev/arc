@@ -82,7 +82,7 @@ describe("heartbeat transcript pruning", () => {
         }
         expect(finalSize).toBeGreaterThanOrEqual(originalSize);
       },
-      { prefix: "openclaw-hb-prune-" },
+      { prefix: "easy-hb-prune-" },
     );
   }
 

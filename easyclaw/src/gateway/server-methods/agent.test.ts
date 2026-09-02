@@ -1033,7 +1033,7 @@ describe("gateway agent handler", () => {
   });
 
   it("persists a refused first-turn model override before dispatching the kept model", async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-agent-model-refused-"));
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-agent-model-refused-"));
     const transcriptPath = path.join(tempDir, "existing-session-id.jsonl");
     mockMainSessionEntry(
       {
@@ -1134,7 +1134,7 @@ describe("gateway agent handler", () => {
   });
 
   it("does not dispatch when a first-turn model refusal cannot be recorded", async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-agent-model-refused-error-"));
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-agent-model-refused-error-"));
     const blockedParent = path.join(tempDir, "not-a-directory");
     fs.writeFileSync(blockedParent, "blocked", "utf-8");
     const transcriptPath = path.join(blockedParent, "existing-session-id.jsonl");

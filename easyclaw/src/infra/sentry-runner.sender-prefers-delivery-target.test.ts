@@ -52,7 +52,7 @@ describe("runSentryOnce", () => {
 
         expect(sendSlack).toHaveBeenCalled();
       },
-      { prefix: "openclaw-hb-" },
+      { prefix: "easy-hb-" },
     );
   });
 });

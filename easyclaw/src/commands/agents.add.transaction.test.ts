@@ -69,7 +69,7 @@ function createDeferred(): Deferred {
 async function withTempAgentConfig(
   run: (params: { root: string; configPath: string }) => Promise<void>,
 ): Promise<void> {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-agent-add-transaction-"));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-agent-add-transaction-"));
   const configPath = path.join(root, "openclaw.json");
   await fs.writeFile(configPath, "{}\n", "utf8");
   try {

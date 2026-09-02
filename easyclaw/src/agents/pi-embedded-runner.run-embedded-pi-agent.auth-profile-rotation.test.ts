@@ -748,7 +748,7 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
     setLoggerOverrideFn({
       level: "trace",
       consoleLevel: "silent",
-      file: path.join(os.tmpdir(), `openclaw-auth-rotation-${Date.now()}.log`),
+      file: path.join(os.tmpdir(), `easy-auth-rotation-${Date.now()}.log`),
     });
     unregisterLogTransport = registerLogTransportFn((record) => {
       records.push(record);

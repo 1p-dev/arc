@@ -50,7 +50,7 @@ function createConfig(): EasyConfig {
 function createSession() {
   return {
     command: "ssh",
-    configPath: path.join(os.tmpdir(), "openclaw-test-ssh-config"),
+    configPath: path.join(os.tmpdir(), "easy-test-ssh-config"),
     host: "openclaw-sandbox",
   };
 }

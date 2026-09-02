@@ -366,7 +366,7 @@ describe("refreshOAuthProfileWithLock", () => {
   let authPath: string;
 
   beforeEach(() => {
-    agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-oauth-replace-"));
+    agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-oauth-replace-"));
     authPath = path.join(agentDir, "auth-profiles.json");
     mocks.syncExternalCliCredentials.mockReset();
     mocks.syncExternalCliCredentials.mockImplementation((_: AuthProfileStore) => false);

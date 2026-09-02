@@ -43,7 +43,7 @@ describe("describeMediaToolLocalRoots", () => {
   });
 
   it("points scratch media at a directory that is genuinely inside an allowed root", async () => {
-    const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-roots-"));
+    const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-roots-"));
     try {
       const scratchRoot = getMediaScratchRoot();
       // The scratch root sits inside the temp root rather than being it, so the
@@ -74,7 +74,7 @@ describe("describeMediaToolLocalRoots", () => {
   });
 
   it("drops the scratch advice under a workspace-only policy", async () => {
-    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-ws-only-"));
+    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-ws-only-"));
     try {
       const described = describeMediaToolLocalRoots([workspaceDir]);
 

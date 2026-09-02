@@ -95,7 +95,7 @@ describe("gateway e2e", () => {
 
       const { baseUrl: openaiBaseUrl, restore } = installOpenAiResponsesMock();
 
-      const tempHome = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-gw-mock-home-"));
+      const tempHome = await fs.mkdtemp(path.join(os.tmpdir(), "easy-gw-mock-home-"));
       process.env.HOME = tempHome;
       process.env.EASY_STATE_DIR = path.join(tempHome, ".openclaw");
       delete process.env.EASY_CONFIG_PATH;
@@ -218,7 +218,7 @@ describe("gateway e2e", () => {
       process.env.OPENCLAW_SKIP_BROWSER_CONTROL_SERVER = "1";
       delete process.env.EASY_GATEWAY_TOKEN;
 
-      const tempHome = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-wizard-home-"));
+      const tempHome = await fs.mkdtemp(path.join(os.tmpdir(), "easy-wizard-home-"));
       process.env.HOME = tempHome;
       delete process.env.EASY_STATE_DIR;
       delete process.env.EASY_CONFIG_PATH;

@@ -21,7 +21,7 @@ describe("usage-format", () => {
   let agentDir: string;
 
   beforeEach(async () => {
-    agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-usage-format-"));
+    agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-usage-format-"));
     process.env.OPENCLAW_AGENT_DIR = agentDir;
     __resetUsageFormatCachesForTest();
     __resetGatewayModelPricingCacheForTest();

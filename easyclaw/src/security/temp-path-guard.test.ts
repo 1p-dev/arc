@@ -200,8 +200,8 @@ describe("temp path guard", () => {
       "const p = path.join(os.tmpdir(), 'safe', `${token}`);",
     ];
     const staticFixtures = [
-      "const p = path.join(os.tmpdir(), 'openclaw-fixed');",
-      "const p = path.join(os.tmpdir(), `openclaw-fixed`);",
+      "const p = path.join(os.tmpdir(), 'easy-fixed');",
+      "const p = path.join(os.tmpdir(), `easy-fixed`);",
       "const p = path.join(os.tmpdir(), prefix + '-x');",
       "const p = path.join(os.tmpdir(), segment);",
       "const p = path.join('/tmp', `openclaw-${id}`);",

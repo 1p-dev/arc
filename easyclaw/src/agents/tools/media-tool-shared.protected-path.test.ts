@@ -12,7 +12,7 @@ describe("protected media source reads", () => {
   let protectedConfigPath = "";
 
   beforeEach(async () => {
-    rootDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-protected-media-"));
+    rootDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-protected-media-"));
     stateDir = path.join(rootDir, "state");
     workspaceDir = path.join(stateDir, "workspace");
     protectedConfigPath = path.join(workspaceDir, "gateway-config.json");

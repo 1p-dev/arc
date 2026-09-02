@@ -22,7 +22,7 @@ describe("buildCleanupPlan", () => {
       cfg: cfg as unknown as EasyConfig,
       stateDir: path.join(tmpRoot, "openclaw-state"),
       configPath: path.join(tmpRoot, "openclaw-state", "openclaw.json"),
-      oauthDir: path.join(tmpRoot, "openclaw-oauth"),
+      oauthDir: path.join(tmpRoot, "easy-oauth"),
     });
 
     expect(plan.configInsideState).toBe(true);

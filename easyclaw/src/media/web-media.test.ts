@@ -76,7 +76,7 @@ beforeAll(async () => {
   ({ LocalMediaAccessError, loadWebMedia, loadWebMediaRaw, optimizeImageToJpeg } =
     await import("./web-media.js"));
   fixtureRoot = await fs.mkdtemp(
-    path.join(resolvePreferredEasyTmpDir(), "openclaw-media-test-"),
+    path.join(resolvePreferredEasyTmpDir(), "easy-media-test-"),
   );
   largeJpegBuffer = await sharp({
     create: {
@@ -148,7 +148,7 @@ describe("web media loading", () => {
       path.parse(os.tmpdir()).root,
       "var",
       "lib",
-      "openclaw-media-state-test",
+      "easy-media-state-test",
     );
   });
 

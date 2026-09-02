@@ -34,7 +34,7 @@ describe("anthropic-vertex implicit provider", () => {
   it("accepts ADC credentials when the file includes a project_id", async () => {
     const agentDir = mkdtempSync(join(tmpdir(), "openclaw-test-"));
     const envSnapshot = captureEnv(["GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_CLOUD_LOCATION"]);
-    const adcDir = mkdtempSync(join(tmpdir(), "openclaw-adc-"));
+    const adcDir = mkdtempSync(join(tmpdir(), "easy-adc-"));
     const credentialsPath = join(adcDir, "application_default_credentials.json");
     writeFileSync(credentialsPath, JSON.stringify({ project_id: "vertex-project" }), "utf8");
     process.env.GOOGLE_APPLICATION_CREDENTIALS = credentialsPath;
@@ -58,7 +58,7 @@ describe("anthropic-vertex implicit provider", () => {
   it("accepts ADC credentials when the file only includes a quota_project_id", async () => {
     const agentDir = mkdtempSync(join(tmpdir(), "openclaw-test-"));
     const envSnapshot = captureEnv(["GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_CLOUD_LOCATION"]);
-    const adcDir = mkdtempSync(join(tmpdir(), "openclaw-adc-"));
+    const adcDir = mkdtempSync(join(tmpdir(), "easy-adc-"));
     const credentialsPath = join(adcDir, "application_default_credentials.json");
     writeFileSync(credentialsPath, JSON.stringify({ quota_project_id: "vertex-quota" }), "utf8");
     process.env.GOOGLE_APPLICATION_CREDENTIALS = credentialsPath;
@@ -78,7 +78,7 @@ describe("anthropic-vertex implicit provider", () => {
   it("accepts ADC credentials when project_id is resolved at runtime", async () => {
     const agentDir = mkdtempSync(join(tmpdir(), "openclaw-test-"));
     const envSnapshot = captureEnv(["GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_CLOUD_LOCATION"]);
-    const adcDir = mkdtempSync(join(tmpdir(), "openclaw-adc-"));
+    const adcDir = mkdtempSync(join(tmpdir(), "easy-adc-"));
     const credentialsPath = join(adcDir, "application_default_credentials.json");
     writeFileSync(credentialsPath, "{}", "utf8");
     process.env.GOOGLE_APPLICATION_CREDENTIALS = credentialsPath;
@@ -98,7 +98,7 @@ describe("anthropic-vertex implicit provider", () => {
   it("falls back to the default region when GOOGLE_CLOUD_LOCATION is invalid", async () => {
     const agentDir = mkdtempSync(join(tmpdir(), "openclaw-test-"));
     const envSnapshot = captureEnv(["GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_CLOUD_LOCATION"]);
-    const adcDir = mkdtempSync(join(tmpdir(), "openclaw-adc-"));
+    const adcDir = mkdtempSync(join(tmpdir(), "easy-adc-"));
     const credentialsPath = join(adcDir, "application_default_credentials.json");
     writeFileSync(credentialsPath, JSON.stringify({ project_id: "vertex-project" }), "utf8");
     process.env.GOOGLE_APPLICATION_CREDENTIALS = credentialsPath;
@@ -116,7 +116,7 @@ describe("anthropic-vertex implicit provider", () => {
   it("uses the Vertex global endpoint when GOOGLE_CLOUD_LOCATION=global", async () => {
     const agentDir = mkdtempSync(join(tmpdir(), "openclaw-test-"));
     const envSnapshot = captureEnv(["GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_CLOUD_LOCATION"]);
-    const adcDir = mkdtempSync(join(tmpdir(), "openclaw-adc-"));
+    const adcDir = mkdtempSync(join(tmpdir(), "easy-adc-"));
     const credentialsPath = join(adcDir, "application_default_credentials.json");
     writeFileSync(credentialsPath, JSON.stringify({ project_id: "vertex-project" }), "utf8");
     process.env.GOOGLE_APPLICATION_CREDENTIALS = credentialsPath;
@@ -154,7 +154,7 @@ describe("anthropic-vertex implicit provider", () => {
   it("merges the bundled catalog into explicit anthropic-vertex provider overrides", async () => {
     const agentDir = mkdtempSync(join(tmpdir(), "openclaw-test-"));
     const envSnapshot = captureEnv(["GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_CLOUD_LOCATION"]);
-    const adcDir = mkdtempSync(join(tmpdir(), "openclaw-adc-"));
+    const adcDir = mkdtempSync(join(tmpdir(), "easy-adc-"));
     const credentialsPath = join(adcDir, "application_default_credentials.json");
     writeFileSync(credentialsPath, JSON.stringify({ project_id: "vertex-project" }), "utf8");
     process.env.GOOGLE_APPLICATION_CREDENTIALS = credentialsPath;

@@ -31,7 +31,7 @@ function mkdirSafe(dir: string) {
 }
 
 function makeTempDir() {
-  const dir = mkdtempSafe(path.join(os.tmpdir(), "openclaw-plugin-auto-enable-"));
+  const dir = mkdtempSafe(path.join(os.tmpdir(), "easy-plugin-auto-enable-"));
   tempDirs.push(dir);
   return dir;
 }

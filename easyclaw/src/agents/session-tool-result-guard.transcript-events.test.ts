@@ -98,7 +98,7 @@ describe("guardSessionManager transcript updates", () => {
     const updates: SessionTranscriptUpdate[] = [];
     listeners.push(onSessionTranscriptUpdate((update) => updates.push(update)));
 
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-session-seq-gap-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-session-seq-gap-"));
     cleanupPaths.push(dir);
     const sm = SessionManager.create(dir, dir);
     sm.appendMessage({ role: "user", content: "seed", timestamp: 1 });
@@ -165,7 +165,7 @@ describe("guardSessionManager transcript updates", () => {
     const updates: SessionTranscriptUpdate[] = [];
     listeners.push(onSessionTranscriptUpdate((update) => updates.push(update)));
 
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-mid-turn-push-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-mid-turn-push-"));
     cleanupPaths.push(dir);
     const raw = SessionManager.create(dir, dir);
     raw.appendMessage({ role: "user", content: "initial turn", timestamp: 1 });
@@ -197,7 +197,7 @@ describe("guardSessionManager transcript updates", () => {
     const updates: SessionTranscriptUpdate[] = [];
     listeners.push(onSessionTranscriptUpdate((update) => updates.push(update)));
 
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-mid-turn-team-chat-push-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-mid-turn-team-chat-push-"));
     cleanupPaths.push(dir);
     const raw = SessionManager.create(dir, dir);
     raw.appendMessage({ role: "user", content: "initial turn", timestamp: 1 });
@@ -252,7 +252,7 @@ describe("guardSessionManager transcript updates", () => {
     const updates: SessionTranscriptUpdate[] = [];
     listeners.push(onSessionTranscriptUpdate((update) => updates.push(update)));
 
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-initial-flush-seq-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-initial-flush-seq-"));
     cleanupPaths.push(dir);
     const raw = SessionManager.create(dir, dir);
     raw.appendMessage({ role: "user", content: "initial turn", timestamp: 1 });
@@ -298,7 +298,7 @@ describe("guardSessionManager transcript updates", () => {
     const updates: SessionTranscriptUpdate[] = [];
     listeners.push(onSessionTranscriptUpdate((update) => updates.push(update)));
 
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-hidden-custom-push-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-hidden-custom-push-"));
     cleanupPaths.push(dir);
     const raw = SessionManager.create(dir, dir);
     raw.appendMessage({ role: "user", content: "initial turn", timestamp: 1 });

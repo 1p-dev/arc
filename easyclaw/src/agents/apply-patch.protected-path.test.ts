@@ -12,7 +12,7 @@ describe("applyPatch protected paths", () => {
 
   beforeEach(async () => {
     previousStateDir = process.env.EASY_STATE_DIR;
-    root = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-protected-patch-"));
+    root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-protected-patch-"));
     stateDir = path.join(root, "state");
     workspaceDir = path.join(stateDir, "workspace");
     await fs.mkdir(workspaceDir, { recursive: true });

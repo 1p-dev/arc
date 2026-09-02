@@ -130,7 +130,7 @@ function commandFailure(result: ReturnType<typeof runNode>): string {
 
 describe.sequential("built CLI and Feishu runtime output", () => {
   beforeAll(async () => {
-    tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-built-cli-feishu-"));
+    tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "easy-built-cli-feishu-"));
     packageRoot = path.join(tempRoot, "package");
     outDir = path.join(packageRoot, "dist");
     testHome = path.join(tempRoot, "home");

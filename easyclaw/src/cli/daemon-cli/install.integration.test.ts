@@ -48,7 +48,7 @@ describe("runDaemonInstall integration", () => {
       "EASY_GATEWAY_TOKEN",
       "OPENCLAW_GATEWAY_PASSWORD",
     ]);
-    tempHome = await makeTempWorkspace("openclaw-daemon-install-int-");
+    tempHome = await makeTempWorkspace("easy-daemon-install-int-");
     configPath = path.join(tempHome, "openclaw.json");
     process.env.HOME = tempHome;
     process.env.EASY_STATE_DIR = tempHome;

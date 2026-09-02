@@ -100,7 +100,7 @@ describe("secrets runtime snapshot integration", () => {
     if (os.platform() === "win32") {
       return;
     }
-    await withTempHome("openclaw-secrets-runtime-write-", async (home) => {
+    await withTempHome("easy-secrets-runtime-write-", async (home) => {
       const configDir = path.join(home, ".openclaw");
       const secretFile = path.join(configDir, "secrets.json");
       const agentDir = path.join(configDir, "agents", "main", "agent");
@@ -179,7 +179,7 @@ describe("secrets runtime snapshot integration", () => {
   });
 
   it("delegates every runtime config refresh to the installed gateway handler", async () => {
-    await withTempHome("openclaw-secrets-runtime-channel-write-", async () => {
+    await withTempHome("easy-secrets-runtime-channel-write-", async () => {
       const initialConfig = asConfig({ channels: {} });
       const activate = async () => {
         activateSecretsRuntimeSnapshot(
@@ -255,7 +255,7 @@ describe("secrets runtime snapshot integration", () => {
     // the first write is a create, not a stale overwrite. Refusing it strands
     // the instance, because the reload the conflict message asks for reads the
     // same absent file and fails identically, so no retry can succeed (#450).
-    await withTempHome("openclaw-secrets-runtime-first-create-", async (home) => {
+    await withTempHome("easy-secrets-runtime-first-create-", async (home) => {
       const configPath = path.join(home, ".openclaw", "openclaw.json");
       await fs.mkdir(path.dirname(configPath), { recursive: true });
       await expect(fs.stat(configPath)).rejects.toThrow();
@@ -288,7 +288,7 @@ describe("secrets runtime snapshot integration", () => {
     // path falls outside `channels.` and falls back to a full restart, so what
     // this handler receives decides restart-vs-hot-reload for every channel
     // edit an operator makes.
-    await withTempHome("openclaw-secrets-runtime-reload-diff-", async () => {
+    await withTempHome("easy-secrets-runtime-reload-diff-", async () => {
       const seed = asConfig({ channels: { slack: { enabled: true } } });
       await writeConfigAsCaller(seed);
 
@@ -332,7 +332,7 @@ describe("secrets runtime snapshot integration", () => {
     if (os.platform() === "win32") {
       return;
     }
-    await withTempHome("openclaw-secrets-runtime-refresh-fail-", async (home) => {
+    await withTempHome("easy-secrets-runtime-refresh-fail-", async (home) => {
       const configDir = path.join(home, ".openclaw");
       const secretFile = path.join(configDir, "secrets.json");
       const agentDir = path.join(configDir, "agents", "main", "agent");
@@ -432,7 +432,7 @@ describe("secrets runtime snapshot integration", () => {
   });
 
   it("activates a degraded web runtime snapshot when reload introduces an unresolved web ref", async () => {
-    await withTempHome("openclaw-secrets-runtime-web-reload-lkg-", async (home) => {
+    await withTempHome("easy-secrets-runtime-web-reload-lkg-", async (home) => {
       const prepared = await prepareSecretsRuntimeSnapshot({
         config: asConfig({
           tools: {
@@ -520,7 +520,7 @@ describe("secrets runtime snapshot integration", () => {
   }, 180_000);
 
   it("recomputes config-derived agent dirs when refreshing active secrets runtime snapshots", async () => {
-    await withTempHome("openclaw-secrets-runtime-agent-dirs-", async (home) => {
+    await withTempHome("easy-secrets-runtime-agent-dirs-", async (home) => {
       const mainAgentDir = path.join(home, ".openclaw", "agents", "main", "agent");
       const opsAgentDir = path.join(home, ".openclaw", "agents", "ops", "agent");
       await fs.mkdir(mainAgentDir, { recursive: true });

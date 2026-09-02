@@ -92,7 +92,7 @@ export async function withTempHome<T>(fn: (home: string) => Promise<T>): Promise
         PI_CODING_AGENT_DIR: (home) => path.join(home, ".openclaw", "agent"),
         OPENCLAW_TEST_ROUTING_DB: (home) => path.join(home, "routing.db"),
       },
-      prefix: "openclaw-reply-",
+      prefix: "easy-reply-",
     },
   );
 }

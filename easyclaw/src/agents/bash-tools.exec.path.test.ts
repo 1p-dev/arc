@@ -101,7 +101,7 @@ describe("exec PATH login shell merge", () => {
     }
 
     const tool = createExecTool({ host: "gateway", security: "full", ask: "off" });
-    const result = await tool.execute("call-openclaw-shell", {
+    const result = await tool.execute("call-easy-shell", {
       command: 'printf "%s" "${OPENCLAW_SHELL:-}"',
     });
     const value = normalizeText(result.content.find((c) => c.type === "text")?.text);
@@ -151,7 +151,7 @@ describe("exec PATH login shell merge", () => {
       return;
     }
     process.env.PATH = "/usr/bin";
-    const shellDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-shell-env-"));
+    const shellDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-shell-env-"));
     const unregisteredShellPath = path.join(shellDir, "unregistered-shell");
     fs.writeFileSync(unregisteredShellPath, '#!/bin/sh\nexec /bin/sh "$@"\n', {
       encoding: "utf8",

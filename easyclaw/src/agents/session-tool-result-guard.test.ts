@@ -770,7 +770,7 @@ describe("session turn stamping", () => {
   });
 
   it("appends an unstamped user message when easy.db is unavailable", () => {
-    const blockedPath = mkdtempSync(path.join(tmpdir(), "openclaw-turn-db-failure-"));
+    const blockedPath = mkdtempSync(path.join(tmpdir(), "easy-turn-db-failure-"));
     try {
       setEasyDbPathForTests(blockedPath);
       const sm = SessionManager.inMemory();

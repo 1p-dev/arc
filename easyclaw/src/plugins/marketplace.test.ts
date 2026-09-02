@@ -16,7 +16,7 @@ vi.mock("../process/exec.js", () => ({
 }));
 
 async function withTempDir<T>(fn: (dir: string) => Promise<T>): Promise<T> {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-marketplace-test-"));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-marketplace-test-"));
   try {
     return await fn(dir);
   } finally {

@@ -25,7 +25,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \\
 RUN groupadd -g 1000 sandbox && \\
     useradd -m -u 1000 -g sandbox sandbox
 
-RUN echo "openclaw-openshell-e2e" > /opt/openshell-e2e-marker.txt
+RUN echo "easy-openshell-e2e" > /opt/openshell-e2e-marker.txt
 
 WORKDIR /sandbox
 CMD ["sleep", "infinity"]
@@ -334,7 +334,7 @@ describe("openshell sandbox backend e2e", () => {
         return;
       }
 
-      const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-openshell-e2e-"));
+      const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-openshell-e2e-"));
       const env = openshellEnv(rootDir);
       const previousHome = process.env.HOME;
       const previousXdgConfigHome = process.env.XDG_CONFIG_HOME;
@@ -347,7 +347,7 @@ describe("openshell sandbox backend e2e", () => {
       const scopeSuffix = `${process.pid}-${Date.now()}`;
       const gatewayName = `openclaw-e2e-${scopeSuffix}`;
       const scopeKey = `session:openshell-e2e-deny:${scopeSuffix}`;
-      const allowSandboxName = `openclaw-policy-allow-${scopeSuffix}`;
+      const allowSandboxName = `easy-policy-allow-${scopeSuffix}`;
       const gatewayPort = await allocatePort();
       let hostPolicyServer: HostPolicyServer | null = null;
       const sandboxCfg = {
@@ -460,7 +460,7 @@ describe("openshell sandbox backend e2e", () => {
         expect(execResult.code).toBe(0);
         const stdout = execResult.stdout.trim();
         expect(stdout).toContain("/sandbox");
-        expect(stdout).toContain("openclaw-openshell-e2e");
+        expect(stdout).toContain("easy-openshell-e2e");
         expect(stdout).toContain("seed-from-local");
 
         const curlPathResult = await runBackendExec({

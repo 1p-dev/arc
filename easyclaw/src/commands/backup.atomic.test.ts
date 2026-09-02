@@ -21,7 +21,7 @@ describe("backupCreateCommand atomic archive write", () => {
   let tempHome: TempHomeEnv;
 
   beforeEach(async () => {
-    tempHome = await createTempHomeEnv("openclaw-backup-atomic-test-");
+    tempHome = await createTempHomeEnv("easy-backup-atomic-test-");
     tarCreateMock.mockReset();
     backupVerifyCommandMock.mockReset();
   });
@@ -32,7 +32,7 @@ describe("backupCreateCommand atomic archive write", () => {
 
   it("does not leave a partial final archive behind when tar creation fails", async () => {
     const stateDir = path.join(tempHome.home, ".openclaw");
-    const archiveDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-backup-failure-"));
+    const archiveDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-backup-failure-"));
     try {
       await fs.writeFile(path.join(stateDir, "openclaw.json"), JSON.stringify({}), "utf8");
       await fs.writeFile(path.join(stateDir, "state.txt"), "state\n", "utf8");
@@ -62,7 +62,7 @@ describe("backupCreateCommand atomic archive write", () => {
 
   it("does not overwrite an archive created after readiness checks complete", async () => {
     const stateDir = path.join(tempHome.home, ".openclaw");
-    const archiveDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-backup-race-"));
+    const archiveDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-backup-race-"));
     const realLink = fs.link.bind(fs);
     const linkSpy = vi.spyOn(fs, "link");
     try {
@@ -99,7 +99,7 @@ describe("backupCreateCommand atomic archive write", () => {
 
   it("falls back to exclusive copy when hard-link publication is unsupported", async () => {
     const stateDir = path.join(tempHome.home, ".openclaw");
-    const archiveDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-backup-copy-fallback-"));
+    const archiveDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-backup-copy-fallback-"));
     const linkSpy = vi.spyOn(fs, "link");
     try {
       await fs.writeFile(path.join(stateDir, "openclaw.json"), JSON.stringify({}), "utf8");

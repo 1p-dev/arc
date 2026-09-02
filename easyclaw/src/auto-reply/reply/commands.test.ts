@@ -134,7 +134,7 @@ const { buildCommandContext, handleCommands } = await import("./commands.js");
 let testWorkspaceDir = os.tmpdir();
 
 beforeAll(async () => {
-  testWorkspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-commands-"));
+  testWorkspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-commands-"));
   await fs.writeFile(path.join(testWorkspaceDir, "AGENTS.md"), "# Agents\n", "utf-8");
 });
 
@@ -179,7 +179,7 @@ async function withTempConfigPath<T>(
   initialConfig: Record<string, unknown>,
   run: (configPath: string) => Promise<T>,
 ): Promise<T> {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-commands-config-"));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-commands-config-"));
   const configPath = path.join(dir, "openclaw.json");
   const previous = process.env.EASY_CONFIG_PATH;
   process.env.EASY_CONFIG_PATH = configPath;

@@ -16,7 +16,7 @@ afterEach(() => {
 });
 
 function createHeaderOnlyTranscript(): string {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-plugin-transcript-"));
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "easy-plugin-transcript-"));
   tempDirs.push(directory);
   const sessionFilePath = path.join(directory, "session.jsonl");
   const header = createEasySessionTranscriptHeader({

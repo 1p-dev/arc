@@ -72,7 +72,7 @@ describe("provider auth-choice contract", () => {
     if (activeStateDir) {
       await lifecycle.cleanup();
     }
-    const env = await setupAuthTestEnv("openclaw-provider-auth-choice-");
+    const env = await setupAuthTestEnv("easy-provider-auth-choice-");
     activeStateDir = env.stateDir;
     lifecycle.setStateDir(env.stateDir);
   }

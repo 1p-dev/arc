@@ -106,7 +106,7 @@ describe("appendSystemEntryInSessionLane", () => {
   });
 
   function createTranscript(sessionKey: string) {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-system-entry-lane-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-system-entry-lane-"));
     tempDirs.push(dir);
     const sessionManager = SessionManager.create(dir, dir);
     sessionManager.appendMessage({ role: "user", content: "seed", timestamp: 0 });

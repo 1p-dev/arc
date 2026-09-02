@@ -74,7 +74,7 @@ function createDeferred(): Deferred {
 async function withTempAgentConfig(
   run: (params: { root: string; configPath: string; workspace: string }) => Promise<void>,
 ): Promise<void> {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-agent-delete-transaction-"));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-agent-delete-transaction-"));
   const configPath = path.join(root, "openclaw.json");
   const workspace = path.join(root, "workspace-work");
   const agentEntry = { id: "work", name: "Work", workspace };

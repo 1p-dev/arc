@@ -143,7 +143,7 @@ describe("onboard auth credentials secret refs", () => {
 
   it("captures an env-backed moonshot key as material, not an env ref, by default", async () => {
     await expectStoredAuthKey({
-      prefix: "openclaw-onboard-auth-credentials-",
+      prefix: "easy-onboard-auth-credentials-",
       envVar: "MOONSHOT_API_KEY",
       envValue: "sk-moonshot-env",
       profileId: "moonshot:default",
@@ -156,7 +156,7 @@ describe("onboard auth credentials secret refs", () => {
 
   it("stores env-backed moonshot key as keyRef when secret-input-mode=ref", async () => {
     await expectStoredAuthKey({
-      prefix: "openclaw-onboard-auth-credentials-ref-",
+      prefix: "easy-onboard-auth-credentials-ref-",
       envVar: "MOONSHOT_API_KEY",
       envValue: "sk-moonshot-env",
       profileId: "moonshot:default",
@@ -172,7 +172,7 @@ describe("onboard auth credentials secret refs", () => {
 
   it("stores ${ENV} moonshot input as keyRef even when env value is unset", async () => {
     await expectStoredAuthKey({
-      prefix: "openclaw-onboard-auth-credentials-inline-ref-",
+      prefix: "easy-onboard-auth-credentials-inline-ref-",
       profileId: "moonshot:default",
       apply: async () => {
         await setMoonshotApiKey("${MOONSHOT_API_KEY}");
@@ -186,7 +186,7 @@ describe("onboard auth credentials secret refs", () => {
 
   it("captures a literal moonshot key as material when no env ref applies", async () => {
     await expectStoredAuthKey({
-      prefix: "openclaw-onboard-auth-credentials-plaintext-",
+      prefix: "easy-onboard-auth-credentials-plaintext-",
       envVar: "MOONSHOT_API_KEY",
       envValue: "sk-moonshot-other",
       profileId: "moonshot:default",
@@ -198,7 +198,7 @@ describe("onboard auth credentials secret refs", () => {
   });
 
   it("preserves cloudflare metadata when storing keyRef", async () => {
-    const env = await setupAuthTestEnv("openclaw-onboard-auth-credentials-cloudflare-");
+    const env = await setupAuthTestEnv("easy-onboard-auth-credentials-cloudflare-");
     lifecycle.setStateDir(env.stateDir);
     process.env.CLOUDFLARE_AI_GATEWAY_API_KEY = "cf-secret"; // pragma: allowlist secret
 
@@ -218,7 +218,7 @@ describe("onboard auth credentials secret refs", () => {
 
   it("captures an env-backed openai key as material, not an env ref, by default", async () => {
     await expectStoredAuthKey({
-      prefix: "openclaw-onboard-auth-credentials-openai-",
+      prefix: "easy-onboard-auth-credentials-openai-",
       envVar: "OPENAI_API_KEY",
       envValue: "sk-openai-env",
       profileId: "openai:default",
@@ -231,7 +231,7 @@ describe("onboard auth credentials secret refs", () => {
 
   it("stores env-backed openai key as keyRef in ref mode", async () => {
     await expectStoredAuthKey({
-      prefix: "openclaw-onboard-auth-credentials-openai-ref-",
+      prefix: "easy-onboard-auth-credentials-openai-ref-",
       envVar: "OPENAI_API_KEY",
       envValue: "sk-openai-env",
       profileId: "openai:default",
@@ -246,7 +246,7 @@ describe("onboard auth credentials secret refs", () => {
   });
 
   it("stores env-backed volcengine and byteplus keys as keyRef in ref mode", async () => {
-    const env = await setupAuthTestEnv("openclaw-onboard-auth-credentials-volc-byte-");
+    const env = await setupAuthTestEnv("easy-onboard-auth-credentials-volc-byte-");
     lifecycle.setStateDir(env.stateDir);
     process.env.VOLCANO_ENGINE_API_KEY = "volcengine-secret"; // pragma: allowlist secret
     process.env.BYTEPLUS_API_KEY = "byteplus-secret"; // pragma: allowlist secret
@@ -270,7 +270,7 @@ describe("onboard auth credentials secret refs", () => {
   });
 
   it("stores shared OpenCode credentials for both runtime providers", async () => {
-    const env = await setupAuthTestEnv("openclaw-onboard-auth-credentials-opencode-");
+    const env = await setupAuthTestEnv("easy-onboard-auth-credentials-opencode-");
     lifecycle.setStateDir(env.stateDir);
     process.env.OPENCODE_API_KEY = "sk-opencode-env"; // pragma: allowlist secret
 

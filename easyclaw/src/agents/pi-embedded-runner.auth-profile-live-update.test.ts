@@ -259,8 +259,8 @@ async function refreshProfile(params: {
 
 describe("embedded OAuth credential live updates", () => {
   it("updates only the active profile while an attempt is in flight", async () => {
-    const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-live-auth-agent-"));
-    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-live-auth-workspace-"));
+    const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-live-auth-agent-"));
+    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-live-auth-workspace-"));
     const attemptStarted = createDeferred();
     const releaseAttempt = createDeferred();
     let runPromise: ReturnType<typeof runEmbeddedPiAgentInline> | undefined;
@@ -310,8 +310,8 @@ describe("embedded OAuth credential live updates", () => {
   });
 
   it("does not overwrite a refresh that lands during initial auth preparation", async () => {
-    const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-live-auth-agent-"));
-    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-live-auth-workspace-"));
+    const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-live-auth-agent-"));
+    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-live-auth-workspace-"));
     const preparationStarted = createDeferred();
     const releasePreparation = createDeferred();
     let runPromise: ReturnType<typeof runEmbeddedPiAgentInline> | undefined;
@@ -358,8 +358,8 @@ describe("embedded OAuth credential live updates", () => {
   });
 
   it("unsubscribes before a rejecting context-engine dispose", async () => {
-    const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-live-auth-agent-"));
-    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-live-auth-workspace-"));
+    const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-live-auth-agent-"));
+    const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-live-auth-workspace-"));
 
     try {
       await writeOAuthAuthStore(agentDir);

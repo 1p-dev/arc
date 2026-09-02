@@ -41,7 +41,7 @@ describe("core file tools protected paths", () => {
 
   beforeEach(async () => {
     previousStateDir = process.env.EASY_STATE_DIR;
-    root = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-protected-tools-"));
+    root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-protected-tools-"));
     stateDir = path.join(root, "state");
     workspaceDir = path.join(stateDir, "workspace");
     agentDir = path.join(root, "agent-runtime");

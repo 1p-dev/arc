@@ -18,7 +18,7 @@ afterEach(() => {
 });
 
 const writePatternFile = (basename: string, value: unknown) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-vitest-unit-config-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-vitest-unit-config-"));
   tempDirs.add(dir);
   const filePath = path.join(dir, basename);
   fs.writeFileSync(filePath, `${JSON.stringify(value)}\n`, "utf8");

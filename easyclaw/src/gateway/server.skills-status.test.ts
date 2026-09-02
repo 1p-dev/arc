@@ -13,7 +13,7 @@ installGatewayTestHooks({ scope: "suite" });
 // Build the one skill this test needs instead, which also pins the fixture.
 let bundledSkillsDir: string | undefined;
 async function createBundledDiscordSkillDir(): Promise<string> {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-skills-status-"));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-skills-status-"));
   const skillDir = path.join(root, "discord");
   await fs.mkdir(skillDir, { recursive: true });
   await fs.writeFile(

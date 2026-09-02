@@ -20,7 +20,7 @@ describe("local media roots", () => {
   });
 
   it("keeps temp, media cache, and workspace roots by default", () => {
-    const stateDir = path.join("/tmp", "openclaw-media-roots-state");
+    const stateDir = path.join("/tmp", "easy-media-roots-state");
     vi.stubEnv("EASY_STATE_DIR", stateDir);
 
     const roots = getDefaultMediaLocalRoots();
@@ -34,7 +34,7 @@ describe("local media roots", () => {
   });
 
   it("adds the active agent workspace without re-opening broad agent state roots", () => {
-    const stateDir = path.join("/tmp", "openclaw-agent-media-roots-state");
+    const stateDir = path.join("/tmp", "easy-agent-media-roots-state");
     vi.stubEnv("EASY_STATE_DIR", stateDir);
 
     const roots = getAgentScopedMediaLocalRoots({}, "ops");
@@ -59,7 +59,7 @@ describe("media local roots on disk", () => {
   });
 
   it("creates the missing roots, privately", () => {
-    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-ensure-roots-"));
+    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-ensure-roots-"));
     vi.stubEnv("EASY_STATE_DIR", stateDir);
     try {
       expect(fs.existsSync(path.join(stateDir, "workspace"))).toBe(false);
@@ -80,7 +80,7 @@ describe("media local roots on disk", () => {
   });
 
   it("leaves an existing root's permissions alone", () => {
-    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-ensure-keep-"));
+    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-ensure-keep-"));
     vi.stubEnv("EASY_STATE_DIR", stateDir);
     const existing = path.join(stateDir, "media");
     fs.mkdirSync(existing, { mode: 0o755 });
@@ -102,7 +102,7 @@ describe("media local roots on disk", () => {
     // be, so mkdir fails ENOTDIR at once. Do not reach for a /proc path here:
     // fs.mkdirSync(..., { recursive: true }) under /proc hangs forever on WSL2
     // rather than returning EACCES, which wedges the whole run.
-    const blocker = path.join(os.tmpdir(), `openclaw-not-a-dir-${process.pid}`);
+    const blocker = path.join(os.tmpdir(), `easy-not-a-dir-${process.pid}`);
     fs.writeFileSync(blocker, "");
     vi.stubEnv("EASY_STATE_DIR", path.join(blocker, "state"));
     try {
@@ -113,7 +113,7 @@ describe("media local roots on disk", () => {
   });
 
   it("still returns every root for the access check, present or not", () => {
-    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-roots-complete-"));
+    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-roots-complete-"));
     vi.stubEnv("EASY_STATE_DIR", stateDir);
     try {
       const roots = getDefaultMediaLocalRoots().map(normalizeHostPath);
@@ -132,7 +132,7 @@ describe("media local roots on disk", () => {
 
 describe("filterPresentMediaLocalRoots", () => {
   it("drops what is genuinely absent and keeps what is there", () => {
-    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-filter-"));
+    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-filter-"));
     const present = path.join(stateDir, "here");
     fs.mkdirSync(present);
     try {

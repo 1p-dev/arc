@@ -15,8 +15,8 @@ describe("skills-cli (e2e)", () => {
 
   beforeAll(() => {
     envSnapshot = captureEnv(["OPENCLAW_BUNDLED_SKILLS_DIR"]);
-    tempWorkspaceDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-skills-test-"));
-    tempBundledDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-bundled-skills-test-"));
+    tempWorkspaceDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-skills-test-"));
+    tempBundledDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-bundled-skills-test-"));
     process.env.OPENCLAW_BUNDLED_SKILLS_DIR = tempBundledDir;
   });
 
