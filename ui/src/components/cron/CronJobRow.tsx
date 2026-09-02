@@ -106,10 +106,13 @@ export default function CronJobRow({
         !job.enabled ? "opacity-60" : ""
       }`}
     >
-      {/* Toggle */}
+      {/* Pause / resume. The switch says what it will do, because "enabled"
+          is the field name, not what the person is deciding. */}
       <Switch
         checked={job.enabled}
         onCheckedChange={onToggle}
+        title={job.enabled ? "Pause" : "Resume"}
+        aria-label={job.enabled ? `Pause ${job.name}` : `Resume ${job.name}`}
         className="shrink-0"
       />
 

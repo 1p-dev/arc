@@ -156,7 +156,7 @@ function ResolvedCronJobs() {
   // Subtitle
   const scopedTotal = summary?.total ?? total;
   const enabledCount = summary?.enabledCount ?? jobs.filter((job) => job.enabled).length;
-  usePageSubtitle(`${scopedTotal} jobs, ${enabledCount} enabled`);
+  usePageSubtitle(`${scopedTotal} jobs, ${enabledCount} active`);
 
   const scopedNextRunAtMs = summary?.nextRunAtMs ?? status?.nextRunAtMs;
   const scopedRunningCount = summary?.runningCount ?? null;
@@ -320,21 +320,21 @@ function ResolvedCronJobs() {
     + "so it happens without you asking.";
   const pageDescription = loading
     ? `${scheduledLead} Checking scheduled jobs ${scopeCopy}…`
-    : `${scheduledLead} ${scopedTotal} scheduled ${scopedTotal === 1 ? "job" : "jobs"} ${scopeCopy}; ${enabledCount} enabled.`;
+    : `${scheduledLead} ${scopedTotal} scheduled ${scopedTotal === 1 ? "job" : "jobs"} ${scopeCopy}; ${enabledCount} active.`;
   const hasScopedJobs = scopedTotal > 0;
   const emptyTitle = query
     ? "No jobs match your search"
     : enabledFilter === "disabled"
-      ? "No disabled scheduled jobs"
+      ? "No paused scheduled jobs"
       : hasScopedJobs
-        ? "No enabled scheduled jobs"
+        ? "No active scheduled jobs"
         : projectsEnabled && !allProjects
           ? `No scheduled jobs in ${selectedProjectName}`
           : "No scheduled jobs yet";
   const emptyDescription = query
     ? undefined
     : hasScopedJobs
-      ? "Change the status filter or view the disabled jobs below."
+      ? "Change the status filter or view the paused jobs below."
       : projectsEnabled && !allProjects
         ? "Create one for this project, or choose All projects from the project menu to check elsewhere."
         : "Schedule any agent to run on a recurring cron or interval.";
@@ -380,7 +380,7 @@ function ResolvedCronJobs() {
         <div className="mb-4 flex flex-wrap items-center gap-2 sm:gap-3">
           {!loading && (
             <span className="hidden whitespace-nowrap text-xs tabular-nums text-muted-foreground md:inline">
-              <span className="font-semibold text-foreground">{enabledCount}</span> enabled
+              <span className="font-semibold text-foreground">{enabledCount}</span> active
               <span className="mx-1.5 text-border">·</span>
               {scopedTotal} total
             </span>
@@ -420,8 +420,9 @@ function ResolvedCronJobs() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All</SelectItem>
-              <SelectItem value="enabled">Enabled</SelectItem>
-              <SelectItem value="disabled">Disabled</SelectItem>
+              {/* The values are the API's; the words are the person's. */}
+              <SelectItem value="enabled">Active</SelectItem>
+              <SelectItem value="disabled">Paused</SelectItem>
             </SelectContent>
           </Select>
           <Select value={sortBy} onValueChange={(v) => setSortBy(v as typeof sortBy)}>
@@ -563,7 +564,7 @@ function ResolvedCronJobs() {
                 {showDisabled
                   ? <SlidersHorizontal className="w-3 h-3 rotate-90" />
                   : <SlidersHorizontal className="w-3 h-3" />}
-                {showDisabled ? "Hide" : "View"} {disabledJobs.length} disabled
+                {showDisabled ? "Hide" : "View"} {disabledJobs.length} paused
               </button>
 
               {showDisabled && (

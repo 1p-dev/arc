@@ -265,7 +265,7 @@ describe("CronJobs project scope", () => {
     expect(screen.getByRole("heading", { name: "Scheduled Jobs" })).toBeInTheDocument();
     expect(screen.getByText("Launch follow-up")).toBeInTheDocument();
     expect(screen.queryByText("Internal report")).not.toBeInTheDocument();
-    expect(screen.getByText(/1 scheduled job in Client Launch; 1 enabled\./)).toBeInTheDocument();
+    expect(screen.getByText(/1 scheduled job in Client Launch; 1 active\./)).toBeInTheDocument();
     expect(screen.queryByRole("switch", { name: "All projects" })).not.toBeInTheDocument();
     expect(state.hookProjectIds.at(-1)).toBe("project-one");
 
@@ -275,7 +275,7 @@ describe("CronJobs project scope", () => {
     expect(screen.getByTestId("location")).toHaveTextContent("/cron");
     expect(screen.getByText("Launch follow-up")).toBeInTheDocument();
     expect(screen.getByText("Internal report")).toBeInTheDocument();
-    expect(screen.getByText(/2 scheduled jobs across all projects; 2 enabled\./)).toBeInTheDocument();
+    expect(screen.getByText(/2 scheduled jobs across all projects; 2 active\./)).toBeInTheDocument();
     expect(state.hookProjectIds.at(-1)).toBeUndefined();
   });
 
@@ -311,7 +311,7 @@ describe("CronJobs project scope", () => {
     expect(screen.queryByRole("switch", { name: "All projects" })).not.toBeInTheDocument();
     expect(screen.getByText("Launch follow-up")).toBeInTheDocument();
     expect(screen.getByText("Internal report")).toBeInTheDocument();
-    expect(screen.getByText(/2 scheduled jobs on this instance; 2 enabled\./)).toBeInTheDocument();
+    expect(screen.getByText(/2 scheduled jobs on this instance; 2 active\./)).toBeInTheDocument();
     expect(state.hookProjectIds.at(-1)).toBeUndefined();
   });
 
@@ -329,7 +329,7 @@ describe("CronJobs project scope", () => {
 
     renderPage();
 
-    expect(screen.getByText(/80 scheduled jobs in Client Launch; 75 enabled\./)).toBeInTheDocument();
+    expect(screen.getByText(/80 scheduled jobs in Client Launch; 75 active\./)).toBeInTheDocument();
     expect(screen.getByText("2 jobs running")).toBeInTheDocument();
     expect(screen.queryByText("Scheduler running")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Load more (79 remaining)" }));
@@ -404,5 +404,25 @@ describe("CronJobs project scope", () => {
     await waitFor(() => expect(state.addJob).toHaveBeenCalledWith({ name: "Saved schedule" }));
     expect(state.requireProjectId).not.toHaveBeenCalled();
     expect(state.registerProjectEntityCreated).not.toHaveBeenCalled();
+  });
+
+  // "Enabled" and "Disabled" are the stored field's words. A person pauses a
+  // scheduled task and resumes it, so that is what the page says. The stored
+  // field and the filter's query values are untouched.
+  it("calls a stopped task paused and a running one active", () => {
+    state.jobs = [
+      cronJob("job-one", "Launch follow-up"),
+      cronJob("job-three", "Quarterly tidy-up", false),
+    ];
+    state.membership = {
+      "job-one": ["project-one"],
+      "job-three": ["project-one"],
+    };
+
+    renderPage();
+
+    expect(screen.getByRole("button", { name: /View 1 paused/ })).toBeInTheDocument();
+    expect(screen.getByText(/2 scheduled jobs in Client Launch; 1 active\./)).toBeInTheDocument();
+    expect(screen.queryByText(/disabled/i)).toBeNull();
   });
 });
