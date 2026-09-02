@@ -134,9 +134,11 @@ function LocationProbe() {
 function renderControls({
   withLocation = false,
   readOnly = false,
+  onOpenPreview,
 }: {
   withLocation?: boolean;
   readOnly?: boolean;
+  onOpenPreview?: () => void;
 } = {}) {
   return render(
     <MemoryRouter
@@ -144,7 +146,11 @@ function renderControls({
       future={{ v7_relativeSplatPath: true, v7_startTransition: true }}
     >
       <NowContext.Provider value={NOW}>
-        <ChatHeaderControls sessionKey={SESSION_KEY} readOnly={readOnly} />
+        <ChatHeaderControls
+          sessionKey={SESSION_KEY}
+          readOnly={readOnly}
+          onOpenPreview={onOpenPreview}
+        />
         {withLocation && <LocationProbe />}
       </NowContext.Provider>
     </MemoryRouter>,
@@ -287,6 +293,46 @@ describe("ChatHeaderControls", () => {
     expect(screen.getByText("2")).toBeInTheDocument();
     expect(screen.getByText("Last message")).toBeInTheDocument();
     expect(screen.getByText("2h ago")).toBeInTheDocument();
+  });
+
+  // The right panel used to open only when the agent called `workspace_show`.
+  // These pin the person's own way in: the control is present and calls back
+  // when the chat workspace offers one, and stays away when it does not.
+  it("opens the preview panel from the chat header", async () => {
+    const onOpenPreview = vi.fn();
+    renderControls({ onOpenPreview });
+    await waitForSessionMeta();
+
+    const controls = screen.getByTestId("chat-header-controls");
+    const preview = within(controls).getByRole("button", { name: "Open preview panel" });
+    expect(preview).toHaveAttribute("title", "Open preview panel");
+    expect(preview.querySelector("svg")).toHaveClass("lucide-panel-right");
+    expect(within(controls).getAllByRole("button")[0]).toBe(preview);
+
+    fireEvent.click(preview);
+
+    expect(onOpenPreview).toHaveBeenCalledTimes(1);
+  });
+
+  it("hides the preview control when the surface has no panel to open", async () => {
+    renderControls();
+    await waitForSessionMeta();
+
+    expect(
+      screen.queryByRole("button", { name: "Open preview panel" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps the preview control on a read-only transcript", async () => {
+    const onOpenPreview = vi.fn();
+    renderControls({ readOnly: true, onOpenPreview });
+    await waitForSessionMeta();
+
+    const controls = screen.getByTestId("chat-header-controls");
+    expect(within(controls).getAllByRole("button")).toHaveLength(2);
+    fireEvent.click(within(controls).getByRole("button", { name: "Open preview panel" }));
+
+    expect(onOpenPreview).toHaveBeenCalledTimes(1);
   });
 
   it("shows the core actions without a subagent action for a plain chat", async () => {

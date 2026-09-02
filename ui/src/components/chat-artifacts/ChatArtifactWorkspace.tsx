@@ -1476,6 +1476,33 @@ function ChatArtifactWorkspaceView({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [isMobile, hideRightPanel, rightPanelVisible, hasWorkspace, close, openTool, openLauncher]);
 
+  // The person's own way into the panel. Until now the workspace browser only
+  // ever opened because the agent called `workspace_show`: on desktop the
+  // operator had the unlabelled edge tab, and on mobile the Chat/Preview tabs
+  // appear only once the panel is already showing something, so there was no
+  // route in at all. This routes the chat header's Preview control through the
+  // same open path the tool uses, so the pane, the mobile tab and the
+  // first-discovery flag all behave identically whoever opened it.
+  const openWorkspaceBrowser = useCallback(() => {
+    try { window.localStorage.setItem(RIGHT_PANEL_OPENED_KEY, "1"); } catch { /* private mode */ }
+    setHasOpenedPanel(true);
+    openTool("workspace");
+    if (isMobile) setMobileTab("canvas");
+  }, [isMobile, openTool]);
+
+  // Hidden rather than disabled: with no workspace the pane has nothing to
+  // show, and the launcher and mobile tab bar already stay away for the same
+  // reason.
+  const chatHeaderControls = !hideChatHeaderControls && sessionKey
+    ? (
+      <ChatHeaderControls
+        sessionKey={sessionKey}
+        readOnly={readOnly}
+        onOpenPreview={!hideRightPanel && hasWorkspace ? openWorkspaceBrowser : undefined}
+      />
+    )
+    : undefined;
+
   useEffect(() => {
     if (isMobile) return;
     const panel = rightPanelRef.current;
@@ -1647,7 +1674,7 @@ function ChatArtifactWorkspaceView({
                     readOnly={readOnly}
                     readOnlyNotice={readOnlyNotice}
                     aboveComposer={readOnly ? undefined : <AgentSlider sessionKey={sessionKey} />}
-                    topLeft={!hideChatHeaderControls && sessionKey ? <ChatHeaderControls sessionKey={sessionKey} readOnly={readOnly} /> : undefined}
+                    topLeft={chatHeaderControls}
                     topRight={topRight}
                     hideScrollbar={hideTranscriptScrollbar}
                     welcomeMessage={welcomeMessage}
@@ -1692,7 +1719,7 @@ function ChatArtifactWorkspaceView({
                       readOnly={readOnly}
                       readOnlyNotice={readOnlyNotice}
                       aboveComposer={readOnly ? undefined : <AgentSlider sessionKey={sessionKey} />}
-                      topLeft={!hideChatHeaderControls && sessionKey ? <ChatHeaderControls sessionKey={sessionKey} readOnly={readOnly} /> : undefined}
+                      topLeft={chatHeaderControls}
                       topRight={topRight}
                       hideScrollbar={hideTranscriptScrollbar}
                       welcomeMessage={welcomeMessage}

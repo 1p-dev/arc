@@ -17,6 +17,7 @@ import {
   Info,
   Loader2,
   MoreVertical,
+  PanelRight,
   Pencil,
   Pin,
 } from "lucide-react";
@@ -73,6 +74,12 @@ import { NowContext } from "./contexts";
 interface ChatHeaderControlsProps {
   sessionKey: string;
   readOnly?: boolean;
+  /** Opens the workspace file browser in the right panel. The chat workspace
+   *  supplies this whenever the surface has a right panel and a workspace to
+   *  browse; without it the control is not rendered. It exists because the
+   *  panel used to be openable only by the agent's `workspace_show` tool -- a
+   *  person had the thin edge tab on desktop and nothing at all on mobile. */
+  onOpenPreview?: () => void;
 }
 
 const chatDateFormatter = new Intl.DateTimeFormat(undefined, {
@@ -83,7 +90,7 @@ const chatDateFormatter = new Intl.DateTimeFormat(undefined, {
 
 /** Floating chat information and action controls. The parent Thread positions
  * this at the top-left without reserving any space in the transcript. */
-export function ChatHeaderControls({ sessionKey, readOnly = false }: ChatHeaderControlsProps) {
+export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview }: ChatHeaderControlsProps) {
   const navigate = useNavigate();
   const gw = useGateway();
   const now = useContext(NowContext);
@@ -315,6 +322,24 @@ export function ChatHeaderControls({ sessionKey, readOnly = false }: ChatHeaderC
       data-testid="chat-header-controls"
       className="pointer-events-auto flex items-center rounded-xl border border-border/70 bg-background/90 p-1 shadow-sm backdrop-blur-sm"
     >
+      {onOpenPreview && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className={triggerClass}
+          aria-label="Open preview panel"
+          title="Open preview panel"
+          onClick={() => {
+            setInfoOpen(false);
+            setActionsOpen(false);
+            onOpenPreview();
+          }}
+        >
+          <PanelRight className="h-4 w-4" />
+        </Button>
+      )}
+
       <Popover
         open={infoOpen}
         onOpenChange={(open) => {
