@@ -6,7 +6,9 @@ Easy is a self-hosted agentic platform, based on proto-holographic memory: a run
 
 We needed it ourselves, for our friends and family. 90% of people can't (or don't want to) use a terminal; Easy puts the power of an agent harness in everyone's hands, as a web app. We've been battle-testing it with hundreds of customers since March 2026. This is the best way to make sure our collective future makes it into the hands of real people.
 
-The other half is memory. An assistant that forgets everything between conversations is useless, so from the start Easy has run on Fold, our memory store, which remembers by meaning, and on Engram, the curator that organises what agents learn and keeps that memory healthy. Both were built because the systems that did this well were becoming closed, and we wanted the opposite.
+Another reason was trust. Handing every conversation to a closed system, and tethering ourselves to a company like OpenAI or Anthropic, felt dangerous. We wanted the same features they offer on their sites, with the freedom of owning our data, chats, jobs and projects, and without the mess of switching between them and finding half our history in one place and half in the other.
+
+And then there was memory. An assistant that forgets everything between conversations is useless, and the memory that builds up on one of the big sites is theirs, not yours: if AGI arrives one day, everything you have taught it will need exporting, and that will probably not be possible. So from the start Easy has run on Fold, our memory store, which remembers by meaning, and on Engram, the curator that organises what agents learn and keeps that memory healthy. Both were built because the systems that did this well were becoming closed, and we wanted the opposite.
 
 Each installation is a customer's own, with its own state, its own connected AI accounts and its own data.
 
