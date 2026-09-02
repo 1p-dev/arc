@@ -31,8 +31,24 @@
  *     collision FAILS rather than silently answering from someone else's
  *     server, which would pass while proving nothing.
  *
+ * ── THE CHILD IS KILLED BEFORE THE VERDICT IS PRINTED ────────────────────
+ * `--strictPort` makes a leaked child poison every later run on the box. This
+ * check used to send one SIGTERM to the `npx` wrapper and then `process.exit`,
+ * awaiting nothing: on a readiness timeout the vite grandchild survived,
+ * holding :5217 for over half an hour, and every ui-dev-boot after it failed
+ * with "Port already in use" -- a different fault, pointing at the wrong
+ * change. The tell was in this check's own message, `exit=null`: it knew the
+ * child had not exited and reported the timeout anyway. So the child is spawned
+ * as its own process GROUP, the group is signalled (SIGTERM, then SIGKILL), the
+ * exit is AWAITED, and the child's fate is part of the verdict.
+ *
  * Usage: node scripts/dev-server-boot-check.mjs   (cwd: ui/)
  * Exit: 0 booted and served, 1 did not.
+ *
+ * Test seams (used by tests/unit/dev-server-boot-check-child-cleanup.test.ts,
+ * which drives a server that never becomes ready): DEV_BOOT_SERVER_CMD is a
+ * JSON argv array replacing `npx vite ...`, DEV_BOOT_READY_MS shortens the
+ * readiness deadline.
  */
 
 import { spawn } from "node:child_process";
@@ -76,7 +92,7 @@ function uiModules(uiDir) {
   return out;
 }
 
-const READY_MS = 90_000;
+const READY_MS = Number(process.env.DEV_BOOT_READY_MS || 90_000);
 /** How long to keep watching after it starts serving, for the dependency scan
  *  that runs behind the first 200. Bounded because the scan is a startup event
  *  with an end, not an open-ended wait. */
@@ -94,16 +110,95 @@ const RESOLVE_FAIL = /could not be resolved|Failed to resolve import/i;
 rmSync(join(process.cwd(), "node_modules", ".vite"), { recursive: true, force: true });
 
 let log = "";
-const child = spawn("npx", ["vite", "--port", String(PORT), "--strictPort"], {
+const serverArgv = process.env.DEV_BOOT_SERVER_CMD
+  ? JSON.parse(process.env.DEV_BOOT_SERVER_CMD)
+  : ["npx", "vite", "--port", String(PORT), "--strictPort"];
+// Own process group, so one signal reaches the whole tree. `npx` execs a
+// wrapper and vite may spawn further children; signalling only the direct child
+// leaves whatever is actually bound to the port running.
+const GROUP_KILL = process.platform !== "win32";
+const child = spawn(serverArgv[0], serverArgv.slice(1), {
   stdio: ["ignore", "pipe", "pipe"],
+  detached: GROUP_KILL,
 });
 for (const stream of [child.stdout, child.stderr]) {
   stream.setEncoding("utf8");
   stream.on("data", (chunk) => { log += chunk; });
 }
 
-const stop = () => { try { child.kill("SIGTERM"); } catch { /* already gone */ } };
-process.on("exit", stop);
+/** Set once, by the only listener that may claim the child has gone. */
+let childExit = null;
+child.on("exit", (code, signal) => { childExit = { code, signal }; });
+
+/**
+ * Is anything still in the child's process group? `kill(-pgid, 0)` is the only
+ * honest answer: the DIRECT child exiting proves nothing, because the process
+ * that binds the port is the one `npx` handed off to. Signal 0 delivers nothing
+ * and throws ESRCH once the group is empty.
+ */
+function groupAlive() {
+  if (typeof child.pid !== "number") return false;
+  if (!GROUP_KILL) return !childExit;
+  try {
+    process.kill(-child.pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function signalTree(signal) {
+  if (!groupAlive()) return;
+  try {
+    if (GROUP_KILL) process.kill(-child.pid, signal);
+    else child.kill(signal);
+  } catch { /* raced us to it */ }
+}
+
+function waitForExit(ms) {
+  if (childExit) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(Boolean(childExit)), ms);
+    child.once("exit", () => { clearTimeout(timer); resolve(true); });
+  });
+}
+
+async function waitForGroupGone(ms) {
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+    if (!groupAlive()) return true;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return !groupAlive();
+}
+
+function childFateText() {
+  const leader = !childExit
+    ? `pid ${child.pid} never exited`
+    : childExit.signal
+      ? `killed by ${childExit.signal}`
+      : `exited with code ${childExit.code}`;
+  return groupAlive() ? `${leader}, and its process group is STILL ALIVE` : leader;
+}
+
+/** Signal the group and WAIT. Every exit path goes through this, the readiness
+ *  timeout included; the returned sentence is reported beside the verdict. */
+async function stopAndWait() {
+  if (groupAlive()) {
+    signalTree("SIGTERM");
+    await waitForExit(5_000);
+    if (groupAlive()) {
+      signalTree("SIGKILL");
+      await waitForGroupGone(5_000);
+    }
+  }
+  return childFateText();
+}
+
+// Last resort only: an exit handler cannot await, so it cannot be the thing
+// that frees the port. SIGKILL rather than SIGTERM, because nothing after this
+// point can check whether a polite signal was obeyed.
+process.on("exit", () => { signalTree("SIGKILL"); });
 
 function get(path) {
   return new Promise((resolve) => {
@@ -147,9 +242,7 @@ if (RESOLVE_FAIL.test(log)) {
   const line = log.split("\n").find((l) => RESOLVE_FAIL.test(l)) ?? "";
   failures.push(`dev server reported an unresolved import: ${line.trim().slice(0, 200)}`);
 }
-if (!ready) {
-  failures.push(`dev server did not serve / within ${READY_MS / 1000}s (exit=${child.exitCode})`);
-} else {
+if (ready) {
   for (const route of ROUTES) {
     const status = await get(route);
     if (status !== 200) failures.push(`${route} answered ${status || "nothing"}, expected 200`);
@@ -179,7 +272,16 @@ if (!ready) {
   console.log(`  ${modules.length} ui modules requested, ${bad} failing`);
 }
 
-stop();
+// Before the verdict, not after it: the readiness message quotes what happened
+// to the child, which is the fact that was missing when a leaked vite held the
+// strict port through every later run.
+const childFate = await stopAndWait();
+if (!ready) {
+  failures.push(
+    `dev server did not serve / within ${READY_MS / 1000}s (child ${childFate})`,
+  );
+}
+
 if (failures.length) {
   console.error("dev-server boot FAILED:");
   for (const f of failures) console.error(`  - ${f}`);
