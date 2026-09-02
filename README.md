@@ -17,6 +17,7 @@ Easy is provider-agnostic. An installation connects the AI accounts it is given,
 ## What it does
 
 - **A team of agents**, not one chatbot: a main assistant, a general worker, a coordinator and a gallery of specialists, with jobs that put several of them on one piece of work. [Agents](docs/parts/agents.md), [Jobs](docs/parts/jobs.md)
+- **The Forge**: a catalogue of 77 ready-made specialists beside the chat. Describe the job, pick one or have a role written from scratch, and your assistant builds the agent in one pass. [The Forge](docs/parts/forge.md)
 - **Memory that lasts**: every agent searches and saves to Memory Spaces, recalled by meaning through Fold and curated by Engram. [Memory](docs/parts/memory.md)
 - **A real browser**: a Chromium of its own, driven by Playwright, headless for routine work and streamed live into the web UI through noVNC when you want to watch or take over. Logins are yours to type, in the same window, and are remembered in named profiles. [The browser](docs/parts/browser.md)
 - **A preview pane beside the chat**, where documents, web pages and the browser appear as they are made. [The preview pane](docs/parts/preview-pane.md)
@@ -39,6 +40,7 @@ Easy is provider-agnostic. An installation connects the AI accounts it is given,
 | [Engram](docs/technical/memory/engram.md) | `runtime/src/engram/` | The memory curator: a reserved agent that classifies what agents write down, consolidates it into an interlinked graph of knowledge per Memory Space, keeps a four-tier recall index that follows use, records dated events with recaps, and heals its own structure under a supervised, circuit-broken scheduler |
 | [Web UI](docs/technical/ui/README.md) | `ui/` | A React and TypeScript single-page application served as a static bundle, talking to the runtime over one WebSocket |
 | [Managed browser](docs/technical/subsystems/browser.md) | `runtime/src/browser/` | A Chromium the runtime launches and owns, driven by Playwright over the DevTools protocol: headless for routine automation, upgraded in place to a headed browser streamed into the web UI through noVNC when a person watches or signs in, with persistent named profiles bound per project |
+| [Forge](docs/technical/subsystems/agents.md) | `runtime/src/agents/forge/`, `runtime/assets/templates/packs/` | Agent creation: one pipeline from a template pack, a written role or a synthesised one, with 77 bundled packs across 13 categories and a read-only catalogue in the web UI |
 | [Flowdown](docs/technical/flowdown/README.md) | `flowdown/` | The flow language: a Markdown source format, a linter, an entry-point schema, and the runtime library that compiled flows call back through |
 | [Vault broker](docs/technical/subsystems/vault.md) | `services/vault/` | A Go binary that injects secrets into child processes over a Unix socket, so a credential can be used without entering a model's context |
 | [Search indexer](docs/technical/memory/search.md) | `services/search-indexer/` | A full-text index (SQLite FTS5) over chats, jobs, agents, skills and workspace files, fed by the runtime |

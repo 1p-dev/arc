@@ -40,6 +40,7 @@ Easy is your own AI staff, working for you around the clock. These pages explain
 - [Jobs](parts/jobs.md)
 - [Flows](parts/flows.md)
 - [Fold](parts/fold.md)
+- [The Forge](parts/forge.md)
 - [The browser](parts/browser.md)
 - [Engram](parts/engram.md)
 - [Scheduled tasks and watchers](parts/scheduled-tasks-and-watchers.md)
