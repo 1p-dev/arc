@@ -97,12 +97,11 @@
  *      boot and never again -- it does not fire once per missed interval, and it
  *      does not re-fire on the next boot.
  *
- * What is NOT bounded here, and is deliberately out of this module's scope: a
- * run that resumes, makes no progress, and re-suspends on a fresh wait is a
- * loop in the DISPATCHER's resume lifecycle, not in boot. It exists today,
- * independently of restarts, and capping it means counting progress on the
- * per-wake hot path that every flow run takes -- a different blast radius from
- * a once-per-boot sweep. Flagged for review rather than bolted on here.
+ * The fourth loop -- a run that resumes, makes no progress, and re-suspends on
+ * a fresh wait -- is in the DISPATCHER's resume lifecycle rather than in boot,
+ * exists independently of restarts, and is bounded by its own cap on that hot
+ * path: `resume-progress.ts`, `MAX_NO_PROGRESS_RESUMES`. It closes the same way
+ * this one does, through the shared `quarantineRun` in `run-quarantine.ts`.
  */
 
 import {
@@ -113,7 +112,8 @@ import {
   listEvents,
   appendRuntimeEvent,
 } from "../store/runs.js";
-import { listWaitsForRun, createWait, markOrphaned } from "./run-waits.js";
+import { listWaitsForRun, createWait } from "./run-waits.js";
+import { quarantineRun as quarantineRunTerminally } from "./run-quarantine.js";
 import { listAsks } from "./pending-asks.js";
 import { waitForBootWindowToClear, type BootWindowWait } from "../../infra/boot-window.js";
 import { markStartupDegraded } from "../../infra/startup-degraded.js";
@@ -227,41 +227,17 @@ function recordRehydrationFailure(runId: string, attempt: number, err: unknown):
  * only returns non-terminal runs, so the next boot cannot pick it up again and
  * no loop is possible. Its open waits are orphaned first, so the dispatcher
  * cannot wake it after it goes terminal either -- both doors, not one.
+ *
+ * Both halves live in `run-quarantine.ts` now, because the resume no-progress
+ * cap closes its loop the same way and two spellings of "give up on a run"
+ * drift: this one keeps its own `terminalReason` and its own evidence field,
+ * which is the whole of what was ever specific to it.
  */
 async function quarantineRun(runId: string, attempts: number): Promise<void> {
-  try {
-    for (const wait of listWaitsForRun(runId)) {
-      if (wait.status === "open") markOrphaned(wait.waitId);
-    }
-  } catch {
-    /* the transition below is the load-bearing half */
-  }
-  await applyTransition(runId, (current) => {
-    if (TERMINAL_STATUSES.has(current.status)) return { runAfter: current, events: [] };
-    return {
-      runAfter: {
-        ...current,
-        status: "failed",
-        completedAt: new Date().toISOString(),
-        terminalReason: "rehydration_quarantined",
-      },
-      events: [
-        {
-          kind: "run_interrupted",
-          payload: {
-            reason: "rehydration_quarantined",
-            interruption: "quarantined",
-            attempts,
-            resumable: false,
-            // The run is not coming back on its own and should not: say so to
-            // whoever reads the trail, because a quarantine that looks like an
-            // ordinary failure gets triaged as one.
-            needsOperator: true,
-          },
-          triggeredBy: "runtime",
-        },
-      ],
-    };
+  await quarantineRunTerminally({
+    runId,
+    terminalReason: "rehydration_quarantined",
+    detail: { attempts },
   });
 }
 

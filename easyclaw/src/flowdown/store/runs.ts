@@ -454,6 +454,46 @@ export function listEvents(params: ListEventsParams): FlowEvent[] {
   return rows.map(rowToEvent);
 }
 
+/**
+ * The MOST RECENT events of a run, newest first.
+ *
+ * `listEvents` is oldest-first with a limit, which answers "how did this run
+ * begin"; a guard that has to know what happened LAST needs the other end, and
+ * on a long-lived campaign asking for it by fetching the whole history and
+ * taking the tail is the difference between reading a handful of rows and
+ * reading ten thousand. Index-driven either way -- idx_flow_events_run is
+ * (runId, ts) -- and the limit is hard-bounded, because every caller of this is
+ * on a hot path by definition.
+ *
+ * `rowid` breaks ties. `ts` is millisecond-resolution, so two events written
+ * inside one millisecond are ordered arbitrarily by `ts` alone, and "the most
+ * recent one" is then whichever SQLite happened to return -- a guard that reads
+ * the latest record would be reading a coin toss. flow_events has an ordinary
+ * rowid (its primary key is TEXT and the table is not WITHOUT ROWID), so it is
+ * exactly insertion order.
+ */
+export function listRecentEvents(params: ListEventsParams): FlowEvent[] {
+  const db = getDb();
+  const clauses: string[] = ["runId = ?"];
+  const args: SQLInputValue[] = [params.runId];
+  if (params.since != null) {
+    clauses.push("ts >= ?");
+    args.push(params.since);
+  }
+  if (params.kinds && params.kinds.length > 0) {
+    const placeholders = params.kinds.map(() => "?").join(",");
+    clauses.push(`kind IN (${placeholders})`);
+    args.push(...params.kinds);
+  }
+  const limit = Math.min(Math.max(params.limit ?? 100, 1), 1000);
+  const rows = db
+    .prepare(
+      `SELECT * FROM flow_events WHERE ${clauses.join(" AND ")} ORDER BY ts DESC, rowid DESC LIMIT ${limit}`,
+    )
+    .all(...args) as Record<string, unknown>[];
+  return rows.map(rowToEvent);
+}
+
 export function getRunTree(rootRunId: string): { runs: FlowRun[]; events: FlowEvent[] } {
   const db = getDb();
   // BFS through parentRunId relationships

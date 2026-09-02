@@ -38,6 +38,13 @@ import {
 import { createFlowRuntimeGrant, revokeFlowRuntimeGrant } from "./grants.js";
 import { getFlowRuntimeLocalBridgeEndpoint } from "./local-bridge.js";
 import { listOpenWaits } from "./run-waits.js";
+import { quarantineRun } from "./run-quarantine.js";
+import {
+  assessResumeProgress,
+  MAX_NO_PROGRESS_RESUMES,
+  NO_PROGRESS_TERMINAL_REASON,
+  resumeProgressRecord,
+} from "./resume-progress.js";
 import {
   type FlowShapeExecutor,
   getShapeExecutor,
@@ -1840,6 +1847,27 @@ async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promis
     return run;
   }
 
+  // The no-progress cap (resume-progress.ts). Resume -> nothing happens ->
+  // re-suspend on a fresh wait -> resume is a perpetual motion machine that
+  // needs no restart and no bad row, and every part of it is otherwise
+  // correct. Assessed HERE, before the spawn, because refusing to spawn is the
+  // only thing that ends it; a run that has spent its allowance is given up on
+  // terminally, with its waits orphaned, exactly as boot rehydration gives up
+  // on a run it cannot rehydrate.
+  const progress = assessResumeProgress(run, params.resumeEvent);
+  if (progress.exhausted) {
+    await quarantineRun({
+      runId: run.id,
+      terminalReason: NO_PROGRESS_TERMINAL_REASON,
+      detail: {
+        resumes: progress.streak,
+        cap: MAX_NO_PROGRESS_RESUMES,
+        lastWake: progress.signature.wake,
+      },
+    });
+    return getRun(run.id) ?? run;
+  }
+
   const artifact = normaliseArtifact(run.artifactSnapshot as FlowArtifactSpec);
   assertFlowBuildArtifactIntegrity(artifact);
 
@@ -1984,6 +2012,11 @@ async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promis
     isolation: isolation.mode,
     runtimeIdentity: isolation.mode === "isolated" ? isolation.principal.runtimeIdentity : null,
     vaultBindings: vaultInvocation!.bindings.size,
+    // The no-progress cap's durable record: this run's comparable state at the
+    // moment it was woken, and the verdict on the wake. The counter is derived
+    // by reading these back, so nothing is held in memory and a restart neither
+    // loses the count nor inflates it.
+    progress: resumeProgressRecord(progress),
   });
 
   child.stdout.on("data", (chunk) => appendOutput(run.id, "artifact_stdout", chunk));
