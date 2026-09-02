@@ -2,12 +2,12 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { createFlowBuild } from "../../easyclaw/src/flowdown/builds/registry.js";
-import { getRun, listEvents } from "../../easyclaw/src/flowdown/store/runs.js";
-import { registerFlowRuntimeGateway } from "../../easyclaw/src/gateway/easy-registrations/flowRuntimeGateway.js";
-import { setFlowArtifactRuntimeDependenciesForTests } from "../../easyclaw/src/flowdown/runtime/artifact-runner.js";
-import { resolveStartInvocation, sourceDeclaresEntryPoint } from "../../easyclaw/src/gateway/easy-registrations/runtime/flowRunsTool.js";
+import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb } from "../../runtime/src/easy-db/orchestration-store.js";
+import { createFlowBuild } from "../../runtime/src/flowdown/builds/registry.js";
+import { getRun, listEvents } from "../../runtime/src/flowdown/store/runs.js";
+import { registerFlowRuntimeGateway } from "../../runtime/src/gateway/easy-registrations/flowRuntimeGateway.js";
+import { setFlowArtifactRuntimeDependenciesForTests } from "../../runtime/src/flowdown/runtime/artifact-runner.js";
+import { resolveStartInvocation, sourceDeclaresEntryPoint } from "../../runtime/src/gateway/easy-registrations/runtime/flowRunsTool.js";
 import { localLinuxFlowRuntimeOverrides } from "../helpers/flow-runtime-linux.js";
 
 // #582. The runtime documents `EASY_INVOCATION_REASON=direct` for a start of

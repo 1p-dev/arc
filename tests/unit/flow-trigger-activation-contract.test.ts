@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { flowTriggerSubscriptionCoveredByIngressContract } from "../../easyclaw/src/flowdown/ingress/trigger-matching.js";
-import { parseFlowdownIngressContract } from "../../easyclaw/src/flowdown/ingress/contract.js";
-import type { FlowTriggerSubscription } from "../../easyclaw/src/flowdown/store/trigger-registry.js";
+import { flowTriggerSubscriptionCoveredByIngressContract } from "../../runtime/src/flowdown/ingress/trigger-matching.js";
+import { parseFlowdownIngressContract } from "../../runtime/src/flowdown/ingress/contract.js";
+import type { FlowTriggerSubscription } from "../../runtime/src/flowdown/store/trigger-registry.js";
 
 describe("Flowdown trigger activation contract coverage", () => {
   it("rejects a broad email subscription for a sender-scoped activation report", () => {

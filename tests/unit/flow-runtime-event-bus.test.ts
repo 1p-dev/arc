@@ -11,10 +11,10 @@
  * was only observed through suites that subscribe to the bus for another
  * purpose.
  *
- * The subject is `easyclaw/src/flowdown/runtime/event-bus.ts`; plugin modules
+ * The subject is `runtime/src/flowdown/runtime/event-bus.ts`; plugin modules
  * reach it through the `easy/plugin-sdk/easy-flowdown` seam. The two-graph
  * proof for the shared emitter is
- * `easyclaw/src/plugin-sdk/easy-flowdown.plugin-graph-singleton.test.ts`.
+ * `runtime/src/plugin-sdk/easy-flowdown.plugin-graph-singleton.test.ts`.
  */
 
 import type { EventEmitter } from "node:events";
@@ -25,8 +25,8 @@ import {
   bindEventBus,
   getInternalBus,
   publishEvent,
-} from "../../easyclaw/src/flowdown/runtime/event-bus.js";
-import type { FlowEvent } from "../../easyclaw/src/flowdown/runtime/types.js";
+} from "../../runtime/src/flowdown/runtime/event-bus.js";
+import type { FlowEvent } from "../../runtime/src/flowdown/runtime/types.js";
 
 const BUS_EVENT = "runtime_v4.event";
 

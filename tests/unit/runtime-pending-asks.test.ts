@@ -12,7 +12,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb } from "../../runtime/src/easy-db/orchestration-store.js";
 import {
   createAsk,
   extendHardDeadline,
@@ -26,7 +26,7 @@ import {
   markTimedOut,
   setStatus,
   touchIdleDeadline,
-} from "../../easyclaw/src/flowdown/runtime/pending-asks.js";
+} from "../../runtime/src/flowdown/runtime/pending-asks.js";
 
 let tmpDb: string;
 

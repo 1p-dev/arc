@@ -65,7 +65,7 @@ export interface AgentsState {
 }
 
 // ---------------------------------------------------------------------------
-// Response shapes from EasyClaw gateway
+// Response shapes from Easy runtime
 // ---------------------------------------------------------------------------
 
 interface AgentsListRow {

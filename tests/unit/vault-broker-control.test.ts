@@ -1,6 +1,6 @@
 import net, { type AddressInfo, type Socket } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { VaultBrokerControlClient } from "../../easyclaw/src/vault/broker-control.js";
+import { VaultBrokerControlClient } from "../../runtime/src/vault/broker-control.js";
 
 const MAGIC = Buffer.from("EVLT", "ascii");
 const HEADER_BYTES = 20;

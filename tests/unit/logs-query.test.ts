@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { createLogsQueryTool } from "../../easyclaw/src/agents/tools/logs-query.js";
+import { createLogsQueryTool } from "../../runtime/src/agents/tools/logs-query.js";
 
 const NOW = new Date("2026-08-12T12:00:00.000Z");
 

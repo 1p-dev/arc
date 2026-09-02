@@ -2,15 +2,15 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mutateConfigFile } from "../../easyclaw/src/config/mutate.js";
+import { mutateConfigFile } from "../../runtime/src/config/mutate.js";
 import {
   DEV_FAKE_MODELS,
   DEV_FAKE_PROVIDER_ID,
   buildProviderEntry,
   devFakeAgentId,
-} from "../../easyclaw/src/dev-fake/catalog.js";
-import { reconcileDevFakeConfig } from "../../easyclaw/src/dev-fake/index.js";
-import { ensureCoreAgents } from "../../easyclaw/src/agents/registry/provision.js";
+} from "../../runtime/src/dev-fake/catalog.js";
+import { reconcileDevFakeConfig } from "../../runtime/src/dev-fake/index.js";
+import { ensureCoreAgents } from "../../runtime/src/agents/registry/provision.js";
 
 
 
@@ -29,7 +29,7 @@ import { ensureCoreAgents } from "../../easyclaw/src/agents/registry/provision.j
  *     it writes. The hand-in's first hypothesis (schema defaults applied on
  *     write are keys `buildProviderEntry()` lacks) is therefore wrong: the
  *     write path deliberately does not apply runtime defaults
- *     (`easyclaw/src/config/io.ts`, "Do NOT apply runtime defaults when
+ *     (`runtime/src/config/io.ts`, "Do NOT apply runtime defaults when
  *     writing"), and the provider block comes back off disk deep-equal to
  *     `buildProviderEntry()`.
  *  2. The hand-in's second hypothesis is right and is the one fixed: the gate

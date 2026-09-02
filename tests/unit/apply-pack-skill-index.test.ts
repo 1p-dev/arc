@@ -7,22 +7,22 @@ const hooks = vi.hoisted(() => ({ refreshSkillIndex: vi.fn(async () => ({ count:
 
 // Doubles follow the code: these modules moved into the gateway and import
 // their dependencies directly, so a double on the seam is inert.
-vi.mock("../../easyclaw/src/config/mutate.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/config/mutate.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   mutateConfigFile: vi.fn(async () => undefined),
 }));
-vi.mock("../../easyclaw/src/agents/tags/store.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/tags/store.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   setAgentTags: vi.fn(),
 }));
-vi.mock("../../easyclaw/src/agents/prompt-config/config.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/prompt-config/config.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   readPromptConfig: vi.fn(async () => ({})),
   writePromptConfig: vi.fn(async () => {}),
   getDefaultConfig: () => ({}),
 }));
 
-import { applyPackToAgent } from "../../easyclaw/src/agents/forge/apply-pack.js";
+import { applyPackToAgent } from "../../runtime/src/agents/forge/apply-pack.js";
 
 /**
  * CHUNK 13 PIN -- the skill-index refresh after a pack install.

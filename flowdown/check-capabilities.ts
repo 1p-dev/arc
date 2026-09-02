@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseFlow } from '../easyclaw/src/flowdown/lib/parser.js';
-import { checkCapabilities, formatCapabilityReport } from '../easyclaw/src/flowdown/lib/capabilities.js';
+import { parseFlow } from '../runtime/src/flowdown/lib/parser.js';
+import { checkCapabilities, formatCapabilityReport } from '../runtime/src/flowdown/lib/capabilities.js';
 
 interface CLIOptions {
   paths: string[];

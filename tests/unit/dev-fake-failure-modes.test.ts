@@ -11,14 +11,14 @@ import {
   readFailEveryConfig,
   resolveFailMode,
   shouldFailEvery,
-} from "../../easyclaw/src/dev-fake/failure-modes.js";
+} from "../../runtime/src/dev-fake/failure-modes.js";
 
 /**
  * `failure-modes.ts` is the fixture every provider-failure drill runs through,
  * so a change here silently changes what those drills exercise -- the failure a
  * tester thinks they provoked is not the failure the gateway classified.
  *
- * **Read `easyclaw/src/dev-fake/mid-stream-failure.test.ts` first.** It
+ * **Read `runtime/src/dev-fake/mid-stream-failure.test.ts` first.** It
  * is the colocated suite and it already owns the mid-stream half: that only the
  * two `stream-*` modes classify as mid-stream, that they stay out of the random
  * pool, that they are reachable by name, the frame-count override, and the

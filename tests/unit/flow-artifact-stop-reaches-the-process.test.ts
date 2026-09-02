@@ -2,15 +2,15 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { listEvents } from "../../easyclaw/src/flowdown/store/runs.js";
-import { startFlowRuntimeLocalBridge } from "../../easyclaw/src/flowdown/runtime/local-bridge.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { listEvents } from "../../runtime/src/flowdown/store/runs.js";
+import { startFlowRuntimeLocalBridge } from "../../runtime/src/flowdown/runtime/local-bridge.js";
 import {
   buildRemoteArtifactStopScript,
   setFlowArtifactRuntimeDependenciesForTests,
   startArtifactRun,
   stopArtifactRun,
-} from "../../easyclaw/src/flowdown/runtime/artifact-runner.js";
+} from "../../runtime/src/flowdown/runtime/artifact-runner.js";
 import { localLinuxFlowRuntimeOverrides } from "../helpers/flow-runtime-linux.js";
 
 /**

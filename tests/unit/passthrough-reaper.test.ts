@@ -29,13 +29,13 @@ import {
 import {
   reapPassthroughSessionsOnce,
   type PassthroughReaperDependencies,
-} from "../../easyclaw/src/sessions/passthrough-reaper.js";
-import { captureChatTrashProof } from "../../easyclaw/src/gateway/chat-trash-proof.js";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+} from "../../runtime/src/sessions/passthrough-reaper.js";
+import { captureChatTrashProof } from "../../runtime/src/gateway/chat-trash-proof.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import {
   upsertCompactionReport,
   type CompactionReportRecord,
-} from "../../easyclaw/src/gateway/compaction-reports-store.js";
+} from "../../runtime/src/gateway/compaction-reports-store.js";
 
 const NOW = Date.parse("2026-07-18T12:00:00.000Z");
 const EXPIRED_AT = NOW - 73 * 60 * 60 * 1000;

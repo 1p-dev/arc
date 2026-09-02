@@ -47,7 +47,7 @@ export type TerminalModelFailurePresentation = {
     label: string;
     // "/" is the chat itself: a malformed-conversation failure is fixed by
     // starting a new thread, not on an admin page (#529). Mirrors
-    // easyclaw/src/agents/model-fallback-failure.ts.
+    // runtime/src/agents/model-fallback-failure.ts.
     path: "/admin/providers" | "/admin/models" | "/";
   };
   attempts: ModelFailureAttempt[];

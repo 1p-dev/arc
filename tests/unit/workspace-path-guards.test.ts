@@ -17,7 +17,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
  */
 
 let baseRoot: string;
-let workspace: typeof import("../../easyclaw/src/workspaces/files.js");
+let workspace: typeof import("../../runtime/src/workspaces/files.js");
 
 const trees: string[] = [];
 
@@ -34,7 +34,7 @@ function refFor(dir: string) {
 beforeAll(async () => {
   baseRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ws-path-guards-")));
   process.env.WORKSPACE_BASE_PATH = baseRoot;
-  workspace = await import("../../easyclaw/src/workspaces/files.js");
+  workspace = await import("../../runtime/src/workspaces/files.js");
 });
 
 afterEach(() => {
@@ -197,7 +197,7 @@ describe("the inline byte ceiling fails open", () => {
     else process.env.WORKSPACE_TOOL_INLINE_BYTE_LIMIT = value;
     vi.resetModules();
     try {
-      const fresh = await import("../../easyclaw/src/workspaces/files.js");
+      const fresh = await import("../../runtime/src/workspaces/files.js");
       return fresh.WORKSPACE_TOOL_INLINE_BYTE_LIMIT;
     } finally {
       if (previous === undefined) delete process.env.WORKSPACE_TOOL_INLINE_BYTE_LIMIT;

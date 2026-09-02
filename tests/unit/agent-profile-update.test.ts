@@ -27,7 +27,7 @@ beforeAll(() => {
 
 afterAll(async () => {
   const { clearAgentProfileCache } = await import(
-    "../../easyclaw/src/agents/agent-registry.js"
+    "../../runtime/src/agents/agent-registry.js"
   );
   clearAgentProfileCache();
   for (const [k, v] of Object.entries(savedEnv)) {
@@ -38,11 +38,11 @@ afterAll(async () => {
 });
 
 async function setup() {
-  const { getAgentProfile } = await import("../../easyclaw/src/agents/registry/profiles.js");
+  const { getAgentProfile } = await import("../../runtime/src/agents/registry/profiles.js");
   const { clearAgentProfileCache } = await import(
-    "../../easyclaw/src/agents/agent-registry.js"
+    "../../runtime/src/agents/agent-registry.js"
   );
-  const { createAgentProfileUpdateTool } = await import("../../easyclaw/src/agents/tools/agent-profile-update-tool.js");
+  const { createAgentProfileUpdateTool } = await import("../../runtime/src/agents/tools/agent-profile-update-tool.js");
   const registerTestAgent = (profile: { agentId: string } & Record<string, unknown>) => {
     const agentDir = path.join(stateDir, "agents", profile.agentId);
     fs.mkdirSync(agentDir, { recursive: true });

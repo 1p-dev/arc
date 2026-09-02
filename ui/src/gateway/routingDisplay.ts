@@ -35,7 +35,7 @@ export function listRefModels(
 /**
  * The provider the router assumes for a routing entry with no `provider/`.
  *
- * Mirrors `DEFAULT_PROVIDER` in `easyclaw/src/agents/defaults.ts`, consumed by
+ * Mirrors `DEFAULT_PROVIDER` in `runtime/src/agents/defaults.ts`, consumed by
  * `resolveModelRefFromString` at `routing/router.ts:407`. Same situation as
  * `modelKey` in `@/lib/modelKey`: the UI cannot import the gateway package, so
  * the rule is duplicated, and the duplication is the thing to watch. If the

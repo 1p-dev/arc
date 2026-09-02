@@ -2,12 +2,12 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb } from "../../runtime/src/easy-db/orchestration-store.js";
 import {
   assertFlowTriggerActivationReady,
   buildChannelMessageTriggerInput,
-} from "../../easyclaw/src/flowdown/ingress/trigger-matching.js";
-import type { FlowTriggerSubscription } from "../../easyclaw/src/flowdown/store/trigger-registry.js";
+} from "../../runtime/src/flowdown/ingress/trigger-matching.js";
+import type { FlowTriggerSubscription } from "../../runtime/src/flowdown/store/trigger-registry.js";
 
 /**
  * Characterisation pins for the two trigger-runtime exports that had no

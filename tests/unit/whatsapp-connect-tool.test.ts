@@ -59,24 +59,24 @@ const mocks = vi.hoisted(() => ({
 
 // The managed temp dir is read at MODULE LOAD (`const QR_DIR = ...`), so this
 // has to be a mock rather than an env var set in beforeEach.
-vi.mock("../../easyclaw/src/infra/managed-temp.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/infra/managed-temp.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolveManagedEasyTmpDir: () => fixture.qrDir,
 }));
 
-vi.mock("../../easyclaw/src/canon/paths.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolveEasyConfigPath: () => fixture.configPath,
   resolveEasyStateDir: () => fixture.stateDir,
   easyStatePath: (...parts: string[]) => nodePath.join(fixture.stateDir, ...parts),
 }));
 
-vi.mock("../../easyclaw/src/config/credential-paths.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/config/credential-paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolveCredentialLayout: mocks.resolveCredentialLayout,
 }));
 
-vi.mock("../../easyclaw/src/agents/tools/serve-file.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/tools/serve-file.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   serveFilePath: mocks.serveFilePath,
   removeServedFile: mocks.removeServedFile,
@@ -84,18 +84,18 @@ vi.mock("../../easyclaw/src/agents/tools/serve-file.js", async (importOriginal) 
 
 // The tool asks the shared dist probe where the SHIPPED extensions are, and
 // left real that probe resolves the `easy` package from this checkout -- whose
-// `easyclaw/dist/extensions/whatsapp/login-qr-api.js` is a REAL compiled
+// `runtime/dist/extensions/whatsapp/login-qr-api.js` is a REAL compiled
 // module. The tool would then load that instead of the stub below, and every
 // case here would exercise the live WhatsApp extension. Pointed at an empty
 // directory so the state-dir candidate is the one that answers, which is the
 // arrangement these cases are about. `whatsapp-connect.module-paths.test.ts`
 // is where the resolution itself is pinned.
-vi.mock("../../easyclaw/src/platform/dist-path.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/platform/dist-path.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolveEasyDistDir: () => nodePath.join(fixture.root, "no-such-dist"),
 }));
 
-import { createWhatsAppConnectTool } from "../../easyclaw/src/agents/tools/whatsapp-connect.js";
+import { createWhatsAppConnectTool } from "../../runtime/src/agents/tools/whatsapp-connect.js";
 
 type Control = {
   start?: { qrDataUrl?: string; message: string };

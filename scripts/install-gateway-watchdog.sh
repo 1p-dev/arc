@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install, verify or remove the gateway liveness watchdog on a bare-metal host
-# (agency-agent#468). Pairs with easyclaw/src/infra/systemd-watchdog.ts.
+# (agency-agent#468). Pairs with runtime/src/infra/systemd-watchdog.ts.
 #
 # What it installs, all under the invoking user's systemd --user tree:
 #   ~/.config/systemd/user/<unit>.service.d/35-liveness-watchdog.conf
@@ -117,7 +117,7 @@ write_hook() {
 # Installed by scripts/install-gateway-watchdog.sh; do not edit by hand.
 # systemd exposes $SERVICE_RESULT only here, never to the next ExecStart, so a
 # watchdog kill is recorded in a marker the gateway consumes at its next boot
-# (easyclaw/src/infra/systemd-watchdog.ts consumeWatchdogRestartMarker).
+# (runtime/src/infra/systemd-watchdog.ts consumeWatchdogRestartMarker).
 [ "${SERVICE_RESULT:-}" = "watchdog" ] || exit 0
 [ -n "${EASY_WATCHDOG_RESTART_MARKER:-}" ] || exit 0
 at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -137,7 +137,7 @@ write_dropin() {
 # Installed by scripts/install-gateway-watchdog.sh; re-run it to change, --uninstall to remove.
 #
 # The gateway sends WATCHDOG=1 from a timer on its event loop every
-# min(30s, WatchdogSec/4) via systemd-notify (easyclaw/src/infra/systemd-watchdog.ts).
+# min(30s, WatchdogSec/4) via systemd-notify (runtime/src/infra/systemd-watchdog.ts).
 # Miss the whole window and systemd SIGKILLs the cgroup and Restart= brings it back.
 # NotifyAccess=all because MainPID is the CLI respawn wrapper, not the gateway
 # child that beats, and systemd-notify sends from its own pid.
@@ -216,7 +216,7 @@ case "$MODE" in
       if [ "$FORCE" = 1 ]; then
         log "WARNING: --force given; installing anyway. Do NOT restart the unit until a heartbeating build is deployed."
       else
-        fail "refusing to install: deploy a build containing easyclaw/src/infra/systemd-watchdog.ts first (or --force, and do not restart until you have)"
+        fail "refusing to install: deploy a build containing runtime/src/infra/systemd-watchdog.ts first (or --force, and do not restart until you have)"
       fi
     fi
     write_hook

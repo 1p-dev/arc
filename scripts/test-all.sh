@@ -2,13 +2,13 @@
 #
 # Run EVERY test this repository owns, in one command.
 #
-# Why this exists (agency-agent#506): CI deliberately runs only easyclaw's
-# `unit-fast` sub-lane -- 1,306 of 3,433 easyclaw test files. The operator's
+# Why this exists (agency-agent#506): CI deliberately runs only runtime's
+# `unit-fast` sub-lane -- 1,306 of 3,433 runtime test files. The operator's
 # ruling is that CI stays that way and the LOCAL run covers 100%. Before this
 # script, "the full run" existed only as ad-hoc commands in individual agents'
 # scratch directories: untracked, undiscoverable, and deleted by a restart.
 #
-# Three easyclaw suites are opt-in behind environment variables
+# Three runtime suites are opt-in behind environment variables
 # (scripts/test-parallel.mjs) and four directories have no owning lane at all,
 # so a bare `pnpm test` silently covers a third of the tree. Every one of those
 # gaps is closed here by an explicit lane below.
@@ -39,7 +39,7 @@
 # under vitest.e2e.config.ts. It is NOT part of the default run here: those
 # suites need a live gateway and credentials, and the smoke/e2e layers were
 # quarantined to tests/legacy/ on 2026-08-19 as old and broken. --with-e2e runs
-# the easyclaw e2e lane deliberately. This is stated rather than silently
+# the runtime e2e lane deliberately. This is stated rather than silently
 # omitted, because an unstated omission is exactly the bug this script fixes.
 #
 set -uo pipefail
@@ -124,12 +124,12 @@ add_lane() { LANES+=("$1"$'\t'"$2"$'\t'"$3"$'\t'"${4:-tests}"); }
 # --reporter=verbose does work, verified: one line per test with its duration,
 # which sorts into the answer. Costs ~12k lines in the unit log; the log is a
 # file, and not being able to name a 10-minute regression cost a whole run.
-add_lane easyclaw-unit       easyclaw "pnpm test -- --reporter=verbose"
-add_lane easyclaw-gateway    easyclaw "pnpm test:gateway"
-add_lane easyclaw-channels   easyclaw "pnpm test:channels"
-add_lane easyclaw-extensions easyclaw "pnpm test:extensions"
+add_lane runtime-unit       runtime "pnpm test -- --reporter=verbose"
+add_lane runtime-gateway    runtime "pnpm test:gateway"
+add_lane runtime-channels   runtime "pnpm test:channels"
+add_lane runtime-extensions runtime "pnpm test:extensions"
 # The directories with no owning lane, ONE PATH PER LANE. These four used to
-# share a single `easyclaw-rest` lane, and that bundle hid the exact failure
+# share a single `runtime-rest` lane, and that bundle hid the exact failure
 # this script exists to catch: the zero-collection guard is per LANE, so four
 # paths behind one name cannot show ONE path emptying. When the doctor tree was
 # deleted (100 files under src/commands, 2026-08-22) the bundled lane would
@@ -137,9 +137,9 @@ add_lane easyclaw-extensions easyclaw "pnpm test:extensions"
 # -- src/line contributes 0 today and the bundle reported fine regardless, so
 # the guard had already failed silently once. Do NOT re-bundle these for
 # tidiness; the repetition is the point.
-add_lane easyclaw-auto-reply easyclaw "pnpm vitest run --config vitest.config.ts src/auto-reply"
-add_lane easyclaw-browser    easyclaw "pnpm vitest run --config vitest.config.ts src/browser"
-add_lane easyclaw-commands   easyclaw "pnpm vitest run --config vitest.config.ts src/commands"
+add_lane runtime-auto-reply runtime "pnpm vitest run --config vitest.config.ts src/auto-reply"
+add_lane runtime-browser    runtime "pnpm vitest run --config vitest.config.ts src/browser"
+add_lane runtime-commands   runtime "pnpm vitest run --config vitest.config.ts src/commands"
 # src/line has no test files today. The lane is present ANYWAY, and that is a
 # deliberate reversal: an earlier version added it conditionally, which is the
 # vanishing behaviour this split exists to remove, wearing a conditional. A
@@ -152,9 +152,9 @@ add_lane easyclaw-commands   easyclaw "pnpm vitest run --config vitest.config.ts
 # summariser turns it into ZERO-COLLECTION, which is neither a pass nor a
 # crash, and the verdict names it. A permanently red row would just teach
 # everyone to stop reading the output.
-add_lane easyclaw-line       easyclaw "pnpm vitest run --config vitest.config.ts --passWithNoTests src/line"
-if ! ( cd "$ROOT/easyclaw" && agents_claimed_by_unit ); then
-  add_lane easyclaw-agents   easyclaw "pnpm vitest run --config vitest.config.ts src/agents"
+add_lane runtime-line       runtime "pnpm vitest run --config vitest.config.ts --passWithNoTests src/line"
+if ! ( cd "$ROOT/runtime" && agents_claimed_by_unit ); then
+  add_lane runtime-agents   runtime "pnpm vitest run --config vitest.config.ts src/agents"
 fi
 # BUILD LANES. A build is not a test and prints no counts: its EXIT CODE is the
 # whole verdict. They exist because #584 got through everything else -- an import
@@ -179,7 +179,7 @@ add_lane ui                  ui                   "npm test"
 add_lane tests-unit          tests                "npm run test:unit"
 add_lane search-indexer      services/search-indexer "npm test"
 if [ "$WITH_E2E" = "1" ]; then
-  add_lane easyclaw-e2e      easyclaw "pnpm test:e2e"
+  add_lane runtime-e2e      runtime "pnpm test:e2e"
 fi
 
 # Typechecks are part of "run them all": vitest transpiles without typechecking,
@@ -187,7 +187,7 @@ fi
 # to execute the broken path. Every package with a tsconfig gets a lane.
 TYPECHECKS=()
 add_tc() { TYPECHECKS+=("$1"$'\t'"$2"$'\t'"$3"); }
-add_tc tc-easyclaw     easyclaw             "pnpm tsgo"
+add_tc tc-runtime     runtime             "pnpm tsgo"
 add_tc tc-ui           ui                   "npm run typecheck"
 add_tc tc-tests        tests                "npm run typecheck"
 add_tc tc-searchidx    services/search-indexer "npm run typecheck"
@@ -294,7 +294,7 @@ run_all() {
     ( cd "$ROOT/$dir" && eval "$cmd" ) >"$OUT/$name.log" 2>&1
     local rc=$?
     # Counts come from the raw log, summed across every summary a lane prints
-    # (easyclaw's runner emits one per sub-lane; reading only the last reports
+    # (runtime's runner emits one per sub-lane; reading only the last reports
     # a single small sub-lane as the whole lane).
     # A build lane prints no test summary, so running it through the summariser
     # would report NO-SUMMARY -- which this script correctly treats as a
@@ -369,10 +369,10 @@ else:
         # (scripts/test-parallel.mjs:1409), so later sub-lanes never START --
         # and it never prints how many it PLANNED, so the log cannot tell a
         # genuine truncation from a last-sub-lane failure where nothing was
-        # lost. Claiming TRUNCATED was wrong on 2026-08-31: easyclaw-unit
+        # lost. Claiming TRUNCATED was wrong on 2026-08-31: runtime-unit
         # carried the flag while printing a complete summary with a duration.
         # State the fact and the risk; the certainty needs test-parallel to
-        # announce its plan, which is easyclaw's script, not this one.
+        # announce its plan, which is runtime's script, not this one.
         extra += " MAYBE-TRUNCATED"
     fsk = f"/{fs}s" if fs else ""
     tsk = f"/{tss}s" if tss else ""
@@ -536,7 +536,7 @@ if [ "$USE_LOCK" = "1" ]; then
   # EVERY flag must survive the re-exec. This used to forward only --no-lock and
   # --with-e2e, so --lanes=, --skip= and --gate were silently DROPPED whenever
   # the lock was taken -- which is the normal path. Two consequences, both
-  # observed: `--lanes=easyclaw-browser` quietly ran the entire suite, and
+  # observed: `--lanes=runtime-browser` quietly ran the entire suite, and
   # `--gate` lost its dirty-tree refusal, so the guard was off exactly when it
   # mattered. A flag that is accepted and then discarded is worse than one that
   # is rejected.

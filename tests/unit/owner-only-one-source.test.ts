@@ -8,14 +8,14 @@ import {
   isOwnerOnlyToolName,
   teachOwnerOnlyToolName,
 } from "easy/plugin-sdk/tool-policy";
-import { getTool, recordPluginTool } from "../../easyclaw/src/agents/tools/registry/catalog.js";
-import { __clearAllowlistCache } from "../../easyclaw/src/agents/tools/policy/allowlist.js";
-import { classifyNotFound, classifyNotFoundFromAllowlist } from "../../easyclaw/src/agents/tools/policy/not-found.js";
-import { createToolsLoadTool } from "../../easyclaw/src/agents/tools/policy/tools-load.js";
+import { getTool, recordPluginTool } from "../../runtime/src/agents/tools/registry/catalog.js";
+import { __clearAllowlistCache } from "../../runtime/src/agents/tools/policy/allowlist.js";
+import { classifyNotFound, classifyNotFoundFromAllowlist } from "../../runtime/src/agents/tools/policy/not-found.js";
+import { createToolsLoadTool } from "../../runtime/src/agents/tools/policy/tools-load.js";
 
 /**
  * Chunk 07 stage two: "is this NAME owner-only" has ONE source,
- * `easyclaw/src/agents/tools/policy/owner-only.ts` (a static seed plus every
+ * `runtime/src/agents/tools/policy/owner-only.ts` (a static seed plus every
  * name a tool declares with `ownerOnly: true`, learned at the boot probe and
  * at dispatch). This replaces chunk 05's three-sites measurement
  * (owner-only-three-sites.test.ts): the catalogue no longer carries a flag,

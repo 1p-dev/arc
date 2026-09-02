@@ -81,7 +81,7 @@ export function isDisableStanding(
  * During the D4 window that bit is not yet enforced for config/auth-connected
  * providers, so a provider marked off may still be serving, and hiding it
  * would leave the operator no way to notice ({9a2}'s fact-owner ruling, in
- * easyclaw/src/agents/availability-annotation.ts). Hiding is strictly stronger
+ * runtime/src/agents/availability-annotation.ts). Hiding is strictly stronger
  * than greying, so it waits for the truth to catch up.
  */
 export function allAccountsOperatorDisabled(

@@ -22,7 +22,7 @@ const files = vi.hoisted(() => ({
 }));
 const events = vi.hoisted(() => ({ emitSessionIndexUpdated: vi.fn() }));
 
-vi.mock("../../easyclaw/src/gateway/loopback/client.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/gateway/loopback/client.js", async (importOriginal) => ({
   // importOriginal plus one override: the recovery tools reach the gateway
   // through the loopback client, and there is no gateway in a unit test.
   ...(await importOriginal<Record<string, unknown>>()),
@@ -30,26 +30,26 @@ vi.mock("../../easyclaw/src/gateway/loopback/client.js", async (importOriginal) 
     run({ request: gateway.request }),
 }));
 
-vi.mock("../../easyclaw/src/sessions/session-files.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/sessions/session-files.js", async (importOriginal) => ({
   // importOriginal plus overrides: parseAgentIdFromKey stays real.
   ...(await importOriginal<Record<string, unknown>>()),
   loadSessionMeta: files.loadSessionMeta,
   resolveSessionFile: files.resolveSessionFile,
 }));
-vi.mock("../../easyclaw/src/sessions/transcript-read.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/sessions/transcript-read.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   readTranscript: files.readTranscript,
 }));
 
-vi.mock("../../easyclaw/src/infra/domain-events/publishers.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/infra/domain-events/publishers.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   ...events,
 }));
 
 import { SessionStore } from "easy/plugin-sdk/config-runtime";
 import { putTrashItem } from "easy/plugin-sdk/chat-catalog";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { sessionIndexGet } from "../../easyclaw/src/chat-catalog/session-index.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { sessionIndexGet } from "../../runtime/src/chat-catalog/session-index.js";
 import {
   createSessionsAdoptTool,
   createSessionsBatchTool,
@@ -59,7 +59,7 @@ import {
   createSessionsReloadTool,
   createSessionsRepointTool,
   createSessionsRestoreFromArchiveTool,
-} from "../../easyclaw/src/agents/tools/sessions/session-recovery.js";
+} from "../../runtime/src/agents/tools/sessions/session-recovery.js";
 
 // One state dir for the whole file: the canon resolver answers EASY_STATE_DIR
 // once per process and the session store keeps its sessions.db open there, so

@@ -16,11 +16,11 @@ import {
   createSearchIndexStatusTool,
   createSearchQueryTool,
   createSearchReindexTool,
-} from "../../easyclaw/src/agents/tools/search-index-tools.js";
+} from "../../runtime/src/agents/tools/search-index-tools.js";
 import {
   getSearchIndexerStatus,
   triggerSearchIndexerFullReindex,
-} from "../../easyclaw/src/search/search-indexer.js";
+} from "../../runtime/src/search/search-indexer.js";
 
 type Capture = { method: string; url: string; body: string };
 

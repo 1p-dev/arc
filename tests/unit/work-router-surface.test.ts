@@ -6,12 +6,12 @@ const root = join(__dirname, "../..");
 
 describe("work router surface", () => {
   it("keeps the detailed router hidden behind the force-loaded nano classifier", () => {
-    const nano = readFileSync(join(root, "easyclaw/assets/skill-data/nano-common-router/SKILL.md"), "utf8");
-    const router = readFileSync(join(root, "easyclaw/assets/skill-data/work-router/SKILL.md"), "utf8");
-    const schedule = readFileSync(join(root, "easyclaw/assets/skills/schedule-router/SKILL.md"), "utf8");
+    const nano = readFileSync(join(root, "runtime/assets/skill-data/nano-common-router/SKILL.md"), "utf8");
+    const router = readFileSync(join(root, "runtime/assets/skill-data/work-router/SKILL.md"), "utf8");
+    const schedule = readFileSync(join(root, "runtime/assets/skills/schedule-router/SKILL.md"), "utf8");
 
-    expect(existsSync(join(root, "easyclaw/assets/skills/work-router/SKILL.md"))).toBe(false);
-    expect(existsSync(join(root, "easyclaw/assets/skill-data/work-router/SKILL.md"))).toBe(true);
+    expect(existsSync(join(root, "runtime/assets/skills/work-router/SKILL.md"))).toBe(false);
+    expect(existsSync(join(root, "runtime/assets/skill-data/work-router/SKILL.md"))).toBe(true);
     expect(router).toContain("parent: nano-common-router");
     expect(router).toContain("tier: deferred");
     expect(router).not.toContain("The single entry point for all work routing");
@@ -33,7 +33,7 @@ describe("work router surface", () => {
   });
 
   it("routes ordinary coding directly and only escalates structured execution", () => {
-    const coding = readFileSync(join(root, "easyclaw/assets/skills/coding-router/SKILL.md"), "utf8");
+    const coding = readFileSync(join(root, "runtime/assets/skills/coding-router/SKILL.md"), "utf8");
 
     expect(coding).toContain("reached directly from `nano-common-router`");
     expect(coding).toContain("Load `work-router` only");
@@ -41,27 +41,27 @@ describe("work router surface", () => {
   });
 
   it("keeps general job creation outcome-first and adaptive", () => {
-    const router = readFileSync(join(root, "easyclaw/assets/skill-data/work-router/SKILL.md"), "utf8");
+    const router = readFileSync(join(root, "runtime/assets/skill-data/work-router/SKILL.md"), "utf8");
     const orchestration = readFileSync(
-      join(root, "easyclaw/assets/skill-data/easy-orchestration/SKILL.md"),
+      join(root, "runtime/assets/skill-data/easy-orchestration/SKILL.md"),
       "utf8",
     );
     const coordinator = readFileSync(
-      join(root, "easyclaw/assets/skills/job-coordinator/SKILL.md"),
+      join(root, "runtime/assets/skills/job-coordinator/SKILL.md"),
       "utf8",
     );
     // Both moved into the gateway with the job model (474a0ce50): the template
-    // ships from easyclaw/assets/jobs/, the module from easyclaw/src/jobs/model/.
+    // ships from runtime/assets/jobs/, the module from runtime/src/jobs/model/.
     const coordinatorPrompt = readFileSync(
-      join(root, "easyclaw/assets/jobs/coordinator-system.md"),
+      join(root, "runtime/assets/jobs/coordinator-system.md"),
       "utf8",
     );
     const jobPromptSource = readFileSync(
-      join(root, "easyclaw/src/jobs/model/prompt.ts"),
+      join(root, "runtime/src/jobs/model/prompt.ts"),
       "utf8",
     );
     const promptBuilderSource = readFileSync(
-      join(root, "easyclaw/src/agents/prompt/builder-hook.ts"),
+      join(root, "runtime/src/agents/prompt/builder-hook.ts"),
       "utf8",
     );
 
@@ -87,15 +87,15 @@ describe("work router surface", () => {
   });
 
   it("retires searchable, hinted, and legacy preload copies", () => {
-    const builder = readFileSync(join(root, "easyclaw/scripts/build-skills-index.mjs"), "utf8");
+    const builder = readFileSync(join(root, "runtime/scripts/build-skills-index.mjs"), "utf8");
     // The retired-name lists moved with the sync engine: the plugin file is
     // now a thin wrapper that only resolves the bundle roots.
     const runtime = readFileSync(
-      join(root, "easyclaw/src/agents/skills/sync.ts"),
+      join(root, "runtime/src/agents/skills/sync.ts"),
       "utf8",
     );
     const registry = readFileSync(
-      join(root, "easyclaw/src/agents/registry/builtin-profiles.ts"),
+      join(root, "runtime/src/agents/registry/builtin-profiles.ts"),
       "utf8",
     );
 

@@ -19,7 +19,7 @@ let setError: Error | null;
  * Enumerated rather than spread over `importOriginal`: the real client's graph
  * reaches the session tools and fails at import inside a unit suite.
  */
-vi.mock("../../easyclaw/src/gateway/loopback/client.js", () => ({
+vi.mock("../../runtime/src/gateway/loopback/client.js", () => ({
   connectGatewayClient: vi.fn(),
   LoopbackGatewayClient: class {},
   withLoopbackGateway: async (fn: (client: unknown) => Promise<unknown>) =>
@@ -54,11 +54,11 @@ vi.mock("../../easyclaw/src/gateway/loopback/client.js", () => ({
 
 // Same reason as the client mock above: the tool is a gateway module now and
 // imports the billing helper directly, so mocking the seam would be inert.
-vi.mock("../../easyclaw/src/agents/tools/model-billing.js", () => ({
+vi.mock("../../runtime/src/agents/tools/model-billing.js", () => ({
   isSubscriptionServed: () => true,
 }));
 
-import { createRoutingTool } from "../../easyclaw/src/agents/tools/routing.js";
+import { createRoutingTool } from "../../runtime/src/agents/tools/routing.js";
 
 const run = (params: Record<string, unknown>) =>
   createRoutingTool().execute("routing-test", params) as Promise<Record<string, unknown>>;

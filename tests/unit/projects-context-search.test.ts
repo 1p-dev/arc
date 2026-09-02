@@ -4,12 +4,12 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../easyclaw/src/gateway/loopback/client.js", () => ({
+vi.mock("../../runtime/src/gateway/loopback/client.js", () => ({
   withLoopbackGateway: vi.fn(),
   connectGatewayClient: vi.fn(),
   LoopbackGatewayClient: class {},
 }));
-vi.mock("../../easyclaw/src/gateway/loopback/subagent-backend.js", () => ({
+vi.mock("../../runtime/src/gateway/loopback/subagent-backend.js", () => ({
   createPluginSubagentBackend: () => ({ run: async () => ({}), close: async () => undefined }),
   createLoopbackGatewaySubagentBackend: async () => ({
     run: async () => ({}),
@@ -17,21 +17,21 @@ vi.mock("../../easyclaw/src/gateway/loopback/subagent-backend.js", () => ({
   }),
   shouldFallbackToLoopbackSubagent: () => false,
 }));
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import {
   formatSearchableSkillLocation,
   publicSkillLocationFields,
-} from "../../easyclaw/src/agents/skills/output.js";
+} from "../../runtime/src/agents/skills/output.js";
 import { createProject, linkEntity } from "easy/plugin-sdk/projects";
-import { sessionIndexSetProjectId } from "../../easyclaw/src/chat-catalog/session-index.js";
+import { sessionIndexSetProjectId } from "../../runtime/src/chat-catalog/session-index.js";
 import {
   buildProjectContextSearchScope,
   filterProjectSkillShadows,
   projectScopeIncludesFlow,
   projectScopeIncludesRuntimeHit,
-} from "../../easyclaw/src/search/context-search.js";
-import { workspaceCreate } from "../../easyclaw/src/workspaces/manager.js";
+} from "../../runtime/src/search/context-search.js";
+import { workspaceCreate } from "../../runtime/src/workspaces/manager.js";
 
 let directory: string;
 

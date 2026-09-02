@@ -21,7 +21,7 @@ import {
   resolveBackboneDir,
   resolveFlowdownRuntimeJsDir,
   flowdownRuntimeJsDirHoldsRuntime,
-} from "../../easyclaw/src/flowdown/runtime/artifact-runner.js";
+} from "../../runtime/src/flowdown/runtime/artifact-runner.js";
 
 const repoRoot = nodePath.resolve(nodePath.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -43,7 +43,7 @@ describe("the artifact runner's module anchor", () => {
     // __dirname. The anchor must fall through to import.meta.url, not to
     // nothing -- a null anchor drops every module-relative rung.
     const anchor = artifactRunnerModuleDir(null);
-    expect(anchor).toBe(nodePath.join(repoRoot, "easyclaw", "src", "flowdown", "runtime"));
+    expect(anchor).toBe(nodePath.join(repoRoot, "runtime", "src", "flowdown", "runtime"));
   });
 
   it("resolves the shipped concierge backbone from the ESM anchor", () => {
@@ -51,7 +51,7 @@ describe("the artifact runner's module anchor", () => {
     // the ladder must reach <package root>/assets/flow-backbones.
     const dir = resolveBackboneDir("concierge", artifactRunnerModuleDir(null));
     expect(dir).toBe(
-      nodePath.join(repoRoot, "easyclaw", "assets", "flow-backbones", "concierge"),
+      nodePath.join(repoRoot, "runtime", "assets", "flow-backbones", "concierge"),
     );
     expect(nodeFs.existsSync(nodePath.join(dir!, "artifact.mjs"))).toBe(true);
   });
@@ -59,7 +59,7 @@ describe("the artifact runner's module anchor", () => {
   it("resolves conductor too -- the shape every conductor run start needs", () => {
     const dir = resolveBackboneDir("conductor", artifactRunnerModuleDir(null));
     expect(dir).toBe(
-      nodePath.join(repoRoot, "easyclaw", "assets", "flow-backbones", "conductor"),
+      nodePath.join(repoRoot, "runtime", "assets", "flow-backbones", "conductor"),
     );
   });
 
@@ -68,7 +68,7 @@ describe("the artifact runner's module anchor", () => {
     // default parameter. A moduleDir built inline from `typeof __dirname`
     // is the deploy-77 defect coming back.
     const src = nodeFs.readFileSync(
-      nodePath.join(repoRoot, "easyclaw", "src", "flowdown", "runtime", "artifact-runner.ts"),
+      nodePath.join(repoRoot, "runtime", "src", "flowdown", "runtime", "artifact-runner.ts"),
       "utf8",
     );
     expect(src).not.toMatch(/moduleDir: typeof __dirname/);

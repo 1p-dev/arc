@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { ZipPartWriter, sha256File } from "../../easyclaw/src/backup/zip-stream.js";
+import { ZipPartWriter, sha256File } from "../../runtime/src/backup/zip-stream.js";
 
 let tmpDir: string;
 

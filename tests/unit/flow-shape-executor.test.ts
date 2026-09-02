@@ -13,8 +13,8 @@
  * treat someone else's directory as ours and make it writable; read too
  * narrowly, a promoted snapshot is edited in place.
  *
- * Subjects: `easyclaw/src/flowdown/runtime/shape-executor.ts` and
- * `easyclaw/src/flowdown/builds/artifacts.ts`. The executor map lives on a
+ * Subjects: `runtime/src/flowdown/runtime/shape-executor.ts` and
+ * `runtime/src/flowdown/builds/artifacts.ts`. The executor map lives on a
  * process-wide slot, which is why the empty-registry case above is a real
  * state rather than a hypothetical one.
  */
@@ -27,13 +27,13 @@ import {
   flowBuildArtifactRoot,
   isImmutableFlowBuildArtifactDirectory,
   setFlowBuildArtifactRootForTests,
-} from "../../easyclaw/src/flowdown/builds/artifacts.js";
+} from "../../runtime/src/flowdown/builds/artifacts.js";
 import {
   getShapeExecutor,
   hasShapeExecutor,
   registerShapeExecutor,
   type FlowShapeExecutor,
-} from "../../easyclaw/src/flowdown/runtime/shape-executor.js";
+} from "../../runtime/src/flowdown/runtime/shape-executor.js";
 
 const executor = (shape: string): FlowShapeExecutor =>
   ({ shape, start: async () => ({}), resume: async () => ({}) }) as never;

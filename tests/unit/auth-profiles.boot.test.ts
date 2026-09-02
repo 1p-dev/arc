@@ -5,7 +5,7 @@ vi.mock("easy/plugin-sdk/provider-auth", () => ({
   withAuthProfileStorePathLocks: vi.fn(),
 }));
 
-import { prepareAuthProfilesForBoot } from "../../easyclaw/src/agents/auth-profiles/boot-prepare.js";
+import { prepareAuthProfilesForBoot } from "../../runtime/src/agents/auth-profiles/boot-prepare.js";
 
 const logger = { info: vi.fn(), warn: vi.fn() };
 

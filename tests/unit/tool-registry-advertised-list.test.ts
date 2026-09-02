@@ -24,8 +24,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // The gather (agents/tools/policy/turn-visibility.ts, chunk 22) reads the
 // speak-back mode from the gateway module directly; the seam double it used
 // to carry would be inert against it.
-vi.mock("../../easyclaw/src/voice/conversation-modes.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/voice/conversation-modes.js")>()),
+vi.mock("../../runtime/src/voice/conversation-modes.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/voice/conversation-modes.js")>()),
   shouldUseSpeakBackMode: () => false,
   SPEAK_BACK_TOOL: "audio_say",
 }));
@@ -38,11 +38,11 @@ vi.mock("easy/plugin-sdk/config-runtime", async (importOriginal) => {
   };
 });
 
-import { __clearAllowlistCache } from "../../easyclaw/src/agents/tools/policy/allowlist.js";
+import { __clearAllowlistCache } from "../../runtime/src/agents/tools/policy/allowlist.js";
 import { listGroups, resolveTools, type ToolGroup } from "easy/plugin-sdk/tool-policy";
-import { getDefaultConfig, type AgentRoleHint } from "../../easyclaw/src/agents/prompt-config/config.js";
-import { getTool, listTools, recordPluginTool } from "../../easyclaw/src/agents/tools/registry/catalog.js";
-import { resolveToolVisibility } from "../../easyclaw/src/agents/tools/policy/turn-visibility.js";
+import { getDefaultConfig, type AgentRoleHint } from "../../runtime/src/agents/prompt-config/config.js";
+import { getTool, listTools, recordPluginTool } from "../../runtime/src/agents/tools/registry/catalog.js";
+import { resolveToolVisibility } from "../../runtime/src/agents/tools/policy/turn-visibility.js";
 
 function roleFor(group: ToolGroup, isSandbox: boolean): AgentRoleHint {
   if (isSandbox) return "sandbox";

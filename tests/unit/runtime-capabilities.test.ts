@@ -19,7 +19,7 @@ const configState = vi.hoisted(() => ({ hooksEnabled: true }));
 // `config-runtime` seam, which the gateway module no longer goes through: left
 // as it was, this double would be inert and every case below would read the
 // developer's own config again -- the exact failure the header describes.
-vi.mock("../../easyclaw/src/config/io.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/config/io.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   loadConfig: () => ({ hooks: { enabled: configState.hooksEnabled } }),
 }));
@@ -27,7 +27,7 @@ import {
   getRuntimeCapabilities,
   getPublicBaseUrl,
   listFeatureStatuses,
-} from "../../easyclaw/src/flowdown/runtime/capabilities.js";
+} from "../../runtime/src/flowdown/runtime/capabilities.js";
 
 const ENV_KEY = "EASY_PUBLIC_URL";
 

@@ -3,19 +3,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { clearJobs, getJob, saveJob } from "../../easyclaw/src/jobs/store/jobs.js";
-import { listJobsView } from "../../easyclaw/src/jobs/store/job-views.js";
-import { listMessages } from "../../easyclaw/src/jobs/store/mailbox.js";
-import { saveRuns } from "../../easyclaw/src/jobs/store/runs.js";
-import { saveTasks } from "../../easyclaw/src/jobs/store/tasks.js";
-import { createJobCloseTool } from "../../easyclaw/src/agents/tools/jobs/job-close.js";
-import { createJobCancelTool } from "../../easyclaw/src/agents/tools/jobs/job-cancel.js";
-import { createJobResumeTool } from "../../easyclaw/src/agents/tools/jobs/job-resume.js";
-import { createJobStatusTool } from "../../easyclaw/src/agents/tools/jobs/job-status.js";
-import { createRunCompleteTool } from "../../easyclaw/src/agents/tools/jobs/run-complete.js";
-import { createTaskCompleteTool } from "../../easyclaw/src/agents/tools/jobs/task-complete.js";
-import type { Job, Run, Task } from "../../easyclaw/src/orchestration/types.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { clearJobs, getJob, saveJob } from "../../runtime/src/jobs/store/jobs.js";
+import { listJobsView } from "../../runtime/src/jobs/store/job-views.js";
+import { listMessages } from "../../runtime/src/jobs/store/mailbox.js";
+import { saveRuns } from "../../runtime/src/jobs/store/runs.js";
+import { saveTasks } from "../../runtime/src/jobs/store/tasks.js";
+import { createJobCloseTool } from "../../runtime/src/agents/tools/jobs/job-close.js";
+import { createJobCancelTool } from "../../runtime/src/agents/tools/jobs/job-cancel.js";
+import { createJobResumeTool } from "../../runtime/src/agents/tools/jobs/job-resume.js";
+import { createJobStatusTool } from "../../runtime/src/agents/tools/jobs/job-status.js";
+import { createRunCompleteTool } from "../../runtime/src/agents/tools/jobs/run-complete.js";
+import { createTaskCompleteTool } from "../../runtime/src/agents/tools/jobs/task-complete.js";
+import type { Job, Run, Task } from "../../runtime/src/orchestration/types.js";
 
 let dir: string;
 

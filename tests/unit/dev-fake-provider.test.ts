@@ -7,10 +7,10 @@ import {
   renderProvisionalCompactionEntryMarker,
   renderCanonicalCompactionSystemInstruction,
   renderEasyCompactionRequestEnvelope,
-} from "../../easyclaw/src/agents/compaction-prompt.js";
-import { summarizeInStagesV2 } from "../../easyclaw/src/agents/compaction.js";
-import { finalizeSystemMessagesForModel } from "../../easyclaw/src/agents/system-message-context.js";
-import { buildSystemEntryMessage } from "../../easyclaw/src/sessions/system-entry.js";
+} from "../../runtime/src/agents/compaction-prompt.js";
+import { summarizeInStagesV2 } from "../../runtime/src/agents/compaction.js";
+import { finalizeSystemMessagesForModel } from "../../runtime/src/agents/system-message-context.js";
+import { buildSystemEntryMessage } from "../../runtime/src/sessions/system-entry.js";
 import {
   buildProviderModelDefs,
   contextWindowFor,
@@ -20,9 +20,9 @@ import {
   DEV_FAKE_TOOL_MODEL_ID,
   devFakeAgentId,
   devFakeAgentToolProfile,
-} from "../../easyclaw/src/dev-fake/catalog.js";
-import { applyDevFakeMutations } from "../../easyclaw/src/dev-fake/index.js";
-import { applyDevFakeRoutingMutations } from "../../easyclaw/src/dev-fake/routing-table.js";
+} from "../../runtime/src/dev-fake/catalog.js";
+import { applyDevFakeMutations } from "../../runtime/src/dev-fake/index.js";
+import { applyDevFakeRoutingMutations } from "../../runtime/src/dev-fake/routing-table.js";
 import {
   buildCompactionFixtureReply,
   buildReply,
@@ -41,7 +41,7 @@ import {
   parseToolChainCommand,
   parseToolLoopCommand,
   validateV2CompactionTransport,
-} from "../../easyclaw/src/dev-fake/server.js";
+} from "../../runtime/src/dev-fake/server.js";
 
 const ISO = "2026-06-02T00:00:00Z";
 const COMPACTION_ENTRY_A =

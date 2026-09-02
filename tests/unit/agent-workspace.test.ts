@@ -9,8 +9,8 @@ import {
   resolveAgentWorkspaceDirSync,
   resolveDefaultAgentId,
   resolveDefaultAgentWorkspaceDirSync,
-} from "../../easyclaw/src/agents/registry/agent-workspace.js";
-import { createSuggestionRecordTool } from "../../easyclaw/src/agents/tools/suggestion-record.js";
+} from "../../runtime/src/agents/registry/agent-workspace.js";
+import { createSuggestionRecordTool } from "../../runtime/src/agents/tools/suggestion-record.js";
 
 let stateDir: string;
 let configPath: string;
@@ -110,7 +110,7 @@ describe("agent workspace resolution", () => {
     );
   });
 
-  it("uses EasyClaw's fallback for a registered agent without an explicit path", async () => {
+  it("uses Easy's fallback for a registered agent without an explicit path", async () => {
     const custom = path.join(stateDir, "custom", "coordinator");
     writeAgentFile("coordinator", { id: "coordinator", default: true, workspace: custom });
     writeAgentFile("conventional", { id: "conventional" });

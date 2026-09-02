@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { describe, expect, it, vi } from "vitest";
-import { createConnectionOAuthHttpHandler } from "../../easyclaw/src/connections/http.js";
+import { createConnectionOAuthHttpHandler } from "../../runtime/src/connections/http.js";
 
 function responseHarness() {
   const headers = new Map<string, string>();

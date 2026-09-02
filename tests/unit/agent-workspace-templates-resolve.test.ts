@@ -6,7 +6,7 @@ import {
   bootstrapAgentWorkspace,
   cleanPassthroughWorkspace,
   seedMainAgentWorkspace,
-} from "../../easyclaw/src/agents/registry/agent-workspace-bootstrap.js";
+} from "../../runtime/src/agents/registry/agent-workspace-bootstrap.js";
 
 /**
  * THE GUARD FOR MOVING `agent-workspace-bootstrap.ts` INTO THE GATEWAY.
@@ -21,9 +21,9 @@ import {
  * broken agent PROVISIONING silently.
  *
  * That is now RESOLVED rather than hypothetical. Coordinator ruling B2 made the
- * templates gateway assets under `easyclaw/assets/workspace-templates/`, copied
+ * templates gateway assets under `runtime/assets/workspace-templates/`, copied
  * into `dist/` by both build lines, behind one canon fact
- * (`easyclaw/src/canon/workspace-template-assets.ts`) that the plugin reaches
+ * (`runtime/src/canon/workspace-template-assets.ts`) that the plugin reaches
  * through the `easy-workspace-templates` seam. So these cases now pin the
  * OUTCOME of that move: whatever the resolver answers, the bytes an agent is
  * provisioned with are still the bytes in the repository.
@@ -39,9 +39,9 @@ import {
 /** The templates as they sit in the repository, read independently of the
  *  module under test so the two can be compared rather than assumed equal. */
 // Repointed by coordinator ruling B2 (2026-08-29): the templates are gateway
-// ASSETS now (`easyclaw/assets/workspace-templates/`, copied into `dist/` by
+// ASSETS now (`runtime/assets/workspace-templates/`, copied into `dist/` by
 // both build lines), located by the canon fact
-// `easyclaw/src/canon/workspace-template-assets.ts`. This constant is the
+// `runtime/src/canon/workspace-template-assets.ts`. This constant is the
 // deliberate hand-repoint the original version of this file predicted would be
 // needed -- it is the one assertion here that names a directory directly, and
 // it is still read independently of the module under test so the two can be
@@ -49,7 +49,7 @@ import {
 const TEMPLATES_ROOT = path.resolve(
   process.cwd(),
   "..",
-  "easyclaw",
+  "runtime",
   "assets",
   "workspace-templates",
 );

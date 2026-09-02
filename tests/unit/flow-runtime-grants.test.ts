@@ -13,8 +13,8 @@
  * "this grant will never allow that", 429 and 413 say "within budget, not this
  * call".
  *
- * Subjects: `easyclaw/src/flowdown/runtime/grants.ts` and
- * `easyclaw/src/flowdown/runtime/provider-grants.ts`; plugin modules reach the
+ * Subjects: `runtime/src/flowdown/runtime/grants.ts` and
+ * `runtime/src/flowdown/runtime/provider-grants.ts`; plugin modules reach the
  * minting half through the `easy/plugin-sdk/easy-flowdown` seam, and both
  * registries live on process-wide slots so the bridge validates what the
  * artifact runner minted.
@@ -27,12 +27,12 @@ import {
   FLOW_PROVIDER_ALLOWED_METHODS,
   revokeFlowProviderGrant,
   validateFlowProviderGrant,
-} from "../../easyclaw/src/flowdown/runtime/provider-grants.js";
+} from "../../runtime/src/flowdown/runtime/provider-grants.js";
 import {
   createFlowRuntimeGrant,
   revokeFlowRuntimeGrant,
   validateFlowRuntimeGrant,
-} from "../../easyclaw/src/flowdown/runtime/grants.js";
+} from "../../runtime/src/flowdown/runtime/grants.js";
 
 const START = new Date("2026-08-30T00:00:00.000Z");
 

@@ -4,7 +4,7 @@
  * from `flowdownIngress`.
  *
  * Chunk 17, lane 17B, series 17B-d. Written green against the plugin modules
- * where they sit; repointed with them at `easyclaw/src/flowdown/`.
+ * where they sit; repointed with them at `runtime/src/flowdown/`.
  *
  * These decide, for every trigger row in an accepted manifest, whether the
  * trigger REGISTERS ACTIVE, registers disabled with a reason an operator can
@@ -26,12 +26,12 @@ import {
   UNRECOGNISED_TRIGGER_ROW_ERROR,
   UNSCHEDULED_CRON_TRIGGER_ERROR,
   type FlowTriggerSubscription,
-} from "../../easyclaw/src/flowdown/store/trigger-registry.js";
+} from "../../runtime/src/flowdown/store/trigger-registry.js";
 import {
   classifyFlowdownIngress,
   flowRequiresExternalIngress,
-} from "../../easyclaw/src/flowdown/ingress/classify.js";
-import type { ParsedFlow } from "../../easyclaw/src/flowdown/lib/types.js";
+} from "../../runtime/src/flowdown/ingress/classify.js";
+import type { ParsedFlow } from "../../runtime/src/flowdown/lib/types.js";
 
 describe("flowScheduleFromDeclaration: where a cron expression may be written", () => {
   it.each([

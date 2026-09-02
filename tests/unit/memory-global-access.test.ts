@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../easyclaw/src/engram/coordinator-bridge.js", () => ({
+vi.mock("../../runtime/src/engram/coordinator-bridge.js", () => ({
   readCoordinatedMemoryState: vi.fn(async (slug: string) => ({
     settings: {
       sleep: { enabled: true, threshold_files: 10, threshold_minutes: 60 },
@@ -52,12 +52,12 @@ vi.mock("../../easyclaw/src/engram/coordinator-bridge.js", () => ({
   writeCoordinatedMemorySettings: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/gateway/loopback/client.js", () => ({
+vi.mock("../../runtime/src/gateway/loopback/client.js", () => ({
   withLoopbackGateway: vi.fn(),
   connectGatewayClient: vi.fn(),
   LoopbackGatewayClient: class {},
 }));
-vi.mock("../../easyclaw/src/gateway/loopback/subagent-backend.js", () => ({
+vi.mock("../../runtime/src/gateway/loopback/subagent-backend.js", () => ({
   createPluginSubagentBackend: () => ({ run: async () => ({}), close: async () => undefined }),
   createLoopbackGatewaySubagentBackend: async () => ({
     run: async () => ({}),
@@ -66,14 +66,14 @@ vi.mock("../../easyclaw/src/gateway/loopback/subagent-backend.js", () => ({
   shouldFallbackToLoopbackSubagent: () => false,
 }));
 
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { memorySystemsHandlers } from "../../easyclaw/src/gateway/server-methods/memory-systems.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { memorySystemsHandlers } from "../../runtime/src/gateway/server-methods/memory-systems.js";
 import {
   createMemorySystemGetTool,
   createMemorySystemListTool,
-} from "../../easyclaw/src/knowledge/memory-system-manage.js";
-import { createSaveMemoryTool } from "../../easyclaw/src/agents/memory/save-memory.js";
+} from "../../runtime/src/knowledge/memory-system-manage.js";
+import { createSaveMemoryTool } from "../../runtime/src/agents/memory/save-memory.js";
 
 let directory: string;
 

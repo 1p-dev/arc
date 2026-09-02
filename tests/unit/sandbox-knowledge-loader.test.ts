@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { loadSandboxKnowledge } from "../../easyclaw/src/agents/sandbox/knowledge.js";
+import { loadSandboxKnowledge } from "../../runtime/src/agents/sandbox/knowledge.js";
 
 /**
  * CHUNK 13 PIN -- the sandboxed-agent KNOWLEDGE/ loader, which had no test.

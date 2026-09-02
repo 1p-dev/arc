@@ -1,0 +1,953 @@
+/**
+ * Fold integration manager for workspaces.
+ *
+ * Handles attaching/detaching Fold semantic indexing to named workspaces,
+ * plus admin operations (stats, reindex, search).
+ */
+
+import * as path from "path";
+import * as fs from "node:fs";
+import {
+  getOrchestrationDb as getDb,
+} from "../easy-db/orchestration-store.js";
+import {
+  reindexFoldProject,
+  type FoldReindexActionResult,
+} from "./fold-runtime/reindex.js";
+import {
+  getFoldBaseUrl,
+  getFoldClient,
+  isFoldConfigured,
+  type FoldHealthResponse,
+  type FoldMemory,
+  type FoldNotifyChangesResponse,
+  type FoldProject,
+  type FoldProjectStats,
+  type FoldSearchResult,
+} from "./fold-client.js";
+
+// Normalise a subdir param: strip leading/trailing slashes, reject "..", reject empty.
+function normaliseSubdir(subdir: string | undefined): string | undefined {
+  if (subdir == null) return undefined;
+  const trimmed = subdir.replace(/^[/\\]+|[/\\]+$/g, "").trim();
+  if (!trimmed) return undefined;
+  if (trimmed.split(/[/\\]/).some((seg) => seg === "..")) {
+    throw new Error("fold_subdir_invalid: '..' segments not allowed");
+  }
+  return trimmed.replace(/\\/g, "/");
+}
+
+// ---------------------------------------------------------------------------
+// Status
+// ---------------------------------------------------------------------------
+
+export function foldStatus(): { configured: boolean; url?: string } {
+  const url = getFoldBaseUrl();
+  return {
+    configured: isFoldConfigured(),
+    ...(url ? { url } : {}),
+  };
+}
+
+export async function foldHealth(): Promise<FoldHealthResponse> {
+  const client = await getFoldClient();
+  if (!client) throw new Error("fold_not_configured");
+  return client.health();
+}
+
+// Path translation between the gateway's workspace tree and the path Fold
+// sees is the canon's (runtime/src/canon/paths.ts): re-exported so the
+// consumers that reach it through this module keep working.
+import {
+  toFoldPath,
+} from "../canon/paths.js";
+export { toFoldPath };
+
+// Path containment for Fold root_paths. Fold stores POSIX roots, but on a
+// prefix-less deploy `toFoldPath` returns the local path verbatim — which uses
+// `\` separators on a Windows dev box. Normalising both sides to `/` before the
+// containment check keeps "content inside a claimed corpus project" detection
+// working cross-platform (a no-op on the Linux gateway, where paths are already
+// POSIX). Returns true when `child` equals or sits under `parent`.
+function foldPathContains(parent: string, child: string): boolean {
+  const p = parent.replace(/\\/g, "/").replace(/\/+$/, "");
+  const c = child.replace(/\\/g, "/").replace(/\/+$/, "");
+  return c === p || c.startsWith(p + "/");
+}
+
+// ---------------------------------------------------------------------------
+// Attach Fold to a workspace (create project + store ID)
+// ---------------------------------------------------------------------------
+
+export async function foldAttach(params: {
+  workspaceId: string;
+  slug?: string;
+  name?: string;
+  description?: string;
+  include?: string[];
+  exclude?: string[];
+  /**
+   * Subdirectory within the workspace to index (e.g. "fold").
+   * If provided, Fold's `root_path` is `<localPath>/<subdir>` and the watcher
+   * only notifies Fold for changes inside that subdirectory.
+   * Omit for legacy behaviour (index workspace root).
+   */
+  subdir?: string;
+}): Promise<FoldProject> {
+  const client = await getFoldClient();
+  if (!client) throw new Error("fold_not_configured");
+
+  const subdir = normaliseSubdir(params.subdir);
+
+  const db = getDb();
+  const row = db.prepare("SELECT * FROM workspaces WHERE id = ?").get(params.workspaceId) as Record<string, unknown> | undefined;
+  if (!row) throw new Error("workspace_not_found");
+
+  // Already attached?
+  if (row.foldProjectId) {
+    try {
+      return await client.getProject(row.foldProjectId as string);
+    } catch {
+      // Fold project was deleted externally -- allow re-attach
+    }
+  }
+
+  const wsName = row.name as string;
+  const wsSlug = row.slug as string;
+  const localPath = row.localPath as string;
+
+  // If a subdir was requested, ensure it exists before Fold tries to scan it.
+  // Fold tolerates missing dirs but yields an empty index until something appears.
+  const indexedRoot = subdir ? path.join(localPath, subdir) : localPath;
+  if (subdir) {
+    try { fs.mkdirSync(indexedRoot, { recursive: true }); } catch { /* best effort */ }
+  }
+
+  // Fold PROJECT slugs are a single namespace shared with memory-system
+  // projects, and duplicate-named agents share a workspace slug (two "Eira"
+  // agents both slug to "eira"). Deployed Fold returns 409 ALREADY_EXISTS on a
+  // duplicate slug, which used to leave the second agent's corpus silently
+  // unattached (foldProjectId null) — the workspace-side twin of the
+  // attachFoldToMemorySystem collision. Retry with numeric suffixes; the
+  // stored binding is the immutable project UUID, so the slug is cosmetic.
+  const baseSlug = params.slug || wsSlug;
+  const slugCandidates = [baseSlug, `${baseSlug}-2`, `${baseSlug}-3`, `${baseSlug}-4`];
+  let project: FoldProject | undefined;
+  let lastCreateErr: unknown;
+  for (const candidate of slugCandidates) {
+    try {
+      project = await client.createProject({
+        slug: candidate,
+        name: params.name || wsName,
+        description: params.description || `Workspace: ${wsName}`,
+        provider: "local",
+        root_path: toFoldPath(indexedRoot),
+        include: params.include ?? ["**/*"],
+        exclude: params.exclude,
+      });
+      break;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/\(409\)|already[_ ]exists/i.test(msg)) {
+        lastCreateErr = err; // slug taken (e.g. by a same-named agent's project) -- try the next
+        continue;
+      }
+      throw err; // a real failure (Fold unreachable / bad root_path / ...)
+    }
+  }
+  if (!project) {
+    throw lastCreateErr ?? new Error(`fold_slug_exhausted: no free Fold slug for workspace '${baseSlug}'`);
+  }
+
+  // Store the Fold project ID + subdir on the workspace row
+  const now = new Date().toISOString();
+  db.prepare("UPDATE workspaces SET foldProjectId = ?, foldSubdir = ?, updatedAt = ? WHERE id = ?")
+    .run(project.id, subdir ?? null, now, params.workspaceId);
+
+  return project;
+}
+
+/**
+ * Give a MEMORY SYSTEM its own Fold project so `context_search` can find it.
+ *
+ * Unlike `foldAttach` (one project per WORKSPACE row, stored on `workspaces`),
+ * this binds the project to the `memory_systems` row, rooted at the system's
+ * Fold-indexed content dir (`<system_root>/memory/`). An agent's in-workspace
+ * memory shares the agent's workspace with the working-corpus `fold/` project,
+ * so the two are deliberately separate Fold projects — different concerns.
+ *
+ * Verify-and-heal, not a blind no-op: an existing binding is CHECKED against
+ * the system's current root before being trusted. A binding goes stale two
+ * ways — the project was deleted externally, or the system's root moved while
+ * the project kept indexing the abandoned dir (live incident: easy-support-kb,
+ * re-created after its agent existed so its home changed). Stale roots are
+ * relocated, dead bindings are cleared and re-attached, half-bindings (slug or
+ * id missing on the row) are repaired. Throws on real Fold failures (create /
+ * relocate errors) — callers log; a failure leaves the memory fully usable,
+ * just not yet searchable.
+ */
+export async function attachFoldToMemorySystem(slug: string): Promise<FoldProject | null> {
+  if (!isFoldConfigured()) return null;
+  const client = await getFoldClient();
+  if (!client) return null;
+
+  const { getMemorySystem, registerMemorySystem, foldIndexedRoot } = await import("./memory-systems.js");
+  const row = getMemorySystem(slug);
+  if (!row) return null;
+
+  // Multi-endpoint guard: a binding that names a DIFFERENT Fold endpoint
+  // cannot be verified (or healed) through this client — getProject would
+  // report "gone" and the heal would stomp a live remote binding.
+  if (row.fold_endpoint_url) {
+    const configured = getFoldBaseUrl();
+    const bound = row.fold_endpoint_url.trim().replace(/\/+$/, "");
+    if (configured && bound && bound !== configured) {
+      throw new Error(`fold_endpoint_mismatch: '${slug}' is bound to ${bound} but this instance talks to ${configured}; not healing across endpoints`);
+    }
+  }
+
+  // The Fold-indexed content is `<system_root>/memory/` (foldIndexedRoot
+  // resolves the legacy shapes too). Ensure it exists so Fold doesn't scan a
+  // missing dir.
+  const indexedRoot = foldIndexedRoot(row.system_root);
+  try { fs.mkdirSync(indexedRoot, { recursive: true }); } catch { /* best effort */ }
+
+  if (row.fold_project || row.fold_project_id) {
+    let project: FoldProject | null = null;
+    try {
+      project = (await client.getProject(row.fold_project_id || row.fold_project!)) ?? null;
+    } catch (err) {
+      // Only a CONFIRMED not-found means the project was deleted externally
+      // (cleared + re-attached below). Any other failure — Fold down,
+      // timeout, auth — must NOT wipe a live binding: with attach running on
+      // every create/refresh, treating a transient error as "gone" would
+      // strand the system unbound the moment Fold blips. Rethrow instead;
+      // callers log it and the row stays intact.
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!/\(404\)|not[_ ]?found/i.test(msg)) throw err;
+    }
+
+    const expectedRoot = toFoldPath(indexedRoot);
+
+    if (project && project.root_path === expectedRoot) {
+      // Healthy binding. Repair the ROW if it's a half-binding (slug or id
+      // missing) so the Memories UI and context_search resolve it again.
+      if (!row.fold_project || !row.fold_project_id) {
+        registerMemorySystem({
+          slug,
+          workspace_path: row.workspace_path,
+          system_root: row.system_root,
+          fold_project: project.slug,
+          fold_project_id: project.id,
+          fold_endpoint_url: row.fold_endpoint_url,
+          fold_token_var: row.fold_token_var,
+          is_legacy_engram: row.is_legacy_engram,
+        });
+      }
+      return project;
+    }
+
+    if (project) {
+      // Root mismatch. Before relocating, check whether the project belongs
+      // to someone ELSE: the 0.2.2 migration bound legacy engrams to the
+      // agent's own workspace-corpus project, and an LLM-supplied slug can
+      // name any live project. Relocating a claimed project would re-point
+      // (and destroy) the other owner's index.
+      const claim = foldProjectClaimedBy(project.id, project.slug, slug);
+      if (claim) {
+        const projectRoot = project.root_path.replace(/\/+$/, "");
+        if (foldPathContains(projectRoot, expectedRoot)) {
+          // Shared binding (legacy engram inside the corpus project): the
+          // content IS indexed by this project. Keep sharing; repair halves.
+          if (!row.fold_project || !row.fold_project_id) {
+            registerMemorySystem({
+              slug,
+              workspace_path: row.workspace_path,
+              system_root: row.system_root,
+              fold_project: project.slug,
+              fold_project_id: project.id,
+              fold_endpoint_url: row.fold_endpoint_url,
+              fold_token_var: row.fold_token_var,
+              is_legacy_engram: row.is_legacy_engram,
+            });
+          }
+          return project;
+        }
+        // Claimed elsewhere AND our content is outside it — a bad binding
+        // from an old migration. Leave the claimed project untouched; clear
+        // the binding and fall through to a fresh attach.
+        registerMemorySystem({
+          slug,
+          workspace_path: row.workspace_path,
+          system_root: row.system_root,
+          fold_project: null,
+          fold_project_id: null,
+          fold_endpoint_url: null,
+          fold_token_var: null,
+          is_legacy_engram: row.is_legacy_engram,
+        });
+      } else {
+        // Unclaimed stale root — the system lives somewhere else now.
+        // Re-point the project at the current home and reindex; carry the
+        // full binding (incl. a repaired slug/id pair) back onto the row.
+        const res = await relocateFoldForMemorySystem({ slug, newSystemRoot: row.system_root, reindex: true });
+        registerMemorySystem({
+          slug,
+          workspace_path: row.workspace_path,
+          system_root: row.system_root,
+          fold_project: res.project.slug,
+          fold_project_id: res.project.id,
+          fold_endpoint_url: row.fold_endpoint_url,
+          fold_token_var: row.fold_token_var,
+          is_legacy_engram: row.is_legacy_engram,
+        });
+        scheduleContextSourceSync();
+        return res.project;
+      }
+    } else {
+      // Project gone — clear the dead binding and fall through to a fresh attach.
+      registerMemorySystem({
+        slug,
+        workspace_path: row.workspace_path,
+        system_root: row.system_root,
+        fold_project: null,
+        fold_project_id: null,
+        fold_endpoint_url: null,
+        fold_token_var: null,
+        is_legacy_engram: row.is_legacy_engram,
+      });
+    }
+  }
+
+  // Adopt-don't-duplicate: if an existing WORKSPACE project already indexes
+  // exactly this root (the 0.2.2 shared-binding shape, minus the row's
+  // binding), bind to it instead of creating a twin project that would
+  // re-index the whole corpus a second time.
+  {
+    const adopted = await adoptWorkspaceProjectForRoot(client, toFoldPath(indexedRoot));
+    if (adopted) {
+      registerMemorySystem({
+        slug,
+        workspace_path: row.workspace_path,
+        system_root: row.system_root,
+        fold_project: adopted.slug,
+        fold_project_id: adopted.id,
+        is_legacy_engram: row.is_legacy_engram,
+      });
+      scheduleContextSourceSync();
+      return adopted;
+    }
+  }
+
+  // The Fold PROJECT slug shares a namespace with WORKSPACE projects (foldAttach
+  // slugs a workspace project by the workspace/agent id). For an agent's PRIMARY
+  // memory the memory-system slug == the agent id == its workspace slug, so a
+  // bare create collides with the agent's own workspace-corpus project. Fold
+  // <= 0.5.x returns 409 ALREADY_EXISTS on a duplicate slug (newer Fold
+  // auto-dedups) -- so on a conflict we retry with a `-mem` suffix. The two
+  // projects index DIFFERENT roots (<ws>/fold vs <ws>/memory/memory) and must
+  // stay separate; do NOT merge/relocate the colliding project onto the memory
+  // system. context_search resolves by fold_project_id (UUID) first, slug
+  // second, so the stored slug is cosmetic -- we persist whatever Fold assigns.
+  const slugCandidates = [slug, `${slug}-mem`, `${slug}-mem-2`, `${slug}-mem-3`];
+  let project: FoldProject | undefined;
+  let lastCreateErr: unknown;
+  for (const candidate of slugCandidates) {
+    try {
+      project = await client.createProject({
+        slug: candidate,
+        name: row.title ?? slug,
+        description: row.summary?.trim() || row.purpose?.trim() || `Memory system: ${slug}`,
+        provider: "local",
+        root_path: toFoldPath(indexedRoot),
+        include: ["**/*"],
+      });
+      break;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/\(409\)|already[_ ]exists/i.test(msg)) {
+        lastCreateErr = err; // slug taken (e.g. by the agent's workspace project) -- try the next
+        continue;
+      }
+      throw err; // a real failure (Fold unreachable / bad root_path / ...) -- let the caller log it
+    }
+  }
+  if (!project) {
+    throw lastCreateErr ?? new Error(`fold_slug_exhausted: no free Fold slug for memory system '${slug}'`);
+  }
+
+  // Store the full binding (slug + immutable UUID) on the memory_systems row,
+  // so context_search resolves it by id first, slug as fallback.
+  registerMemorySystem({
+    slug,
+    workspace_path: row.workspace_path,
+    system_root: row.system_root,
+    fold_project: project.slug,
+    fold_project_id: project.id,
+    is_legacy_engram: row.is_legacy_engram,
+  });
+  scheduleContextSourceSync();
+  return project;
+}
+
+/** Is this fold project referenced by a workspaces row or by ANOTHER memory
+ *  system? Such a project must never be relocated on behalf of `exceptSlug` —
+ *  it is someone else's index. */
+function foldProjectClaimedBy(projectId: string, projectSlug: string, exceptSlug: string): string | null {
+  const db = getDb();
+  const ws = db
+    .prepare("SELECT id, name FROM workspaces WHERE foldProjectId = ?")
+    .get(projectId) as { id: string; name?: string } | undefined;
+  if (ws) return `workspace:${ws.name ?? ws.id}`;
+  const ms = db
+    .prepare("SELECT slug FROM memory_systems WHERE slug != ? AND (fold_project_id = ? OR fold_project = ?)")
+    .get(exceptSlug, projectId, projectSlug) as { slug: string } | undefined;
+  if (ms) return `memory-system:${ms.slug}`;
+  return null;
+}
+
+/** Find a live workspace-bound fold project whose root_path is EXACTLY
+ *  `expectedRoot` (fold path space). Used to adopt the 0.2.2 shared-binding
+ *  shape instead of creating a duplicate project over the same tree. */
+async function adoptWorkspaceProjectForRoot(
+  client: NonNullable<Awaited<ReturnType<typeof getFoldClient>>>,
+  expectedRoot: string,
+): Promise<FoldProject | null> {
+  const db = getDb();
+  const rows = db
+    .prepare("SELECT id, localPath, foldProjectId, foldSubdir FROM workspaces WHERE foldProjectId IS NOT NULL AND foldProjectId != ''")
+    .all() as Array<{ id: string; localPath: string; foldProjectId: string; foldSubdir?: string | null }>;
+  for (const w of rows) {
+    const subdir = w.foldSubdir ? w.foldSubdir.replace(/^[/\\]+|[/\\]+$/g, "") : "";
+    const wsIndexed = subdir ? path.join(w.localPath, subdir) : w.localPath;
+    if (toFoldPath(wsIndexed) !== expectedRoot) continue;
+    try {
+      const project = await client.getProject(w.foldProjectId);
+      if (project.root_path.replace(/\/+$/, "") === expectedRoot.replace(/\/+$/, "")) return project;
+    } catch { /* stale workspace binding — not adoptable */ }
+  }
+  return null;
+}
+
+/** Fire-and-forget context-source sync after a binding-changing attach/heal.
+ *  On established instances context_sources only syncs when the table is
+ *  EMPTY, so without this a freshly created fold project stays invisible to
+ *  context_search until someone runs an explicit sync. */
+function scheduleContextSourceSync(): void {
+  void import("../context-sources/service.js")
+    .then((m) => m.syncSources())
+    .catch(() => { /* best effort — the next explicit sync picks it up */ });
+}
+
+/** Count regular files under `root`, skipping dot-entries and node_modules
+ *  (mirrors what the watcher/fold would consider content). Stops at `cap` —
+ *  callers only need "has files" / "more files than memories" signals. */
+export function countFilesUnder(root: string, cap = 500): number {
+  let count = 0;
+  const stack: string[] = [root];
+  while (stack.length > 0 && count < cap) {
+    const dir = stack.pop()!;
+    let entries: fs.Dirent[];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { continue; }
+    for (const e of entries) {
+      if (e.name.startsWith(".") || e.name === "node_modules") continue;
+      const child = path.join(dir, e.name);
+      if (e.isDirectory()) stack.push(child);
+      else if (e.isFile() && ++count >= cap) break;
+    }
+  }
+  return count;
+}
+
+export interface MemorySystemIndexOutcome {
+  status: "unbound" | "empty_source" | "indexed" | "reindex_queued" | "verified" | "verify_failed" | "error";
+  /** Fold's total_memories at the last observation (null when unreadable). */
+  memory_count: number | null;
+  /** Files found under the system's indexed root (capped scan). */
+  source_files: number;
+  job_id?: string | null;
+  error?: string;
+}
+
+/**
+ * Make sure a memory system's fold project actually has an index, and say so.
+ *
+ * Local fold projects get NO initial scan at creation and (on k8s tenants)
+ * fold's own file watcher is off, so a project can sit at 0 memories forever
+ * while source files exist — the shipped attach never checked. This probes
+ * project stats, queues an INCREMENTAL reindex when the index is empty (or
+ * clearly behind the file count) and, when `poll` is set, waits bounded for
+ * the count to move so callers can surface a real verdict instead of silence.
+ *
+ * Never throws — failures come back as `status: "error"` so create/attach
+ * flows stay usable when fold is down.
+ */
+export async function ensureMemorySystemIndexed(
+  slug: string,
+  opts?: { poll?: boolean; timeoutMs?: number; pollIntervalMs?: number },
+): Promise<MemorySystemIndexOutcome> {
+  const client = await getFoldClient();
+  if (!client || !isFoldConfigured()) return { status: "unbound", memory_count: null, source_files: 0 };
+
+  const { getMemorySystem, foldIndexedRoot } = await import("./memory-systems.js");
+  const row = getMemorySystem(slug);
+  const projectRef = row?.fold_project_id || row?.fold_project;
+  if (!row || !projectRef) return { status: "unbound", memory_count: null, source_files: 0 };
+
+  const indexedRoot = foldIndexedRoot(row.system_root);
+  const source_files = countFilesUnder(indexedRoot);
+
+  try {
+    let stats = await client.getProjectStats(projectRef);
+    // total_memories counts sections/skip-markers — >= 1 per indexed file —
+    // so fewer memories than files means part of the tree never indexed
+    // (Linode `scout`: 14 files, 2 memories). An incremental reindex
+    // hash-skips the already-indexed files, so firing on this signal is
+    // cheap even when the gap is legitimate (e.g. empty files).
+    if (stats.total_memories > 0 && stats.total_memories >= source_files) {
+      return { status: "indexed", memory_count: stats.total_memories, source_files };
+    }
+    if (source_files === 0) {
+      return { status: "empty_source", memory_count: stats.total_memories, source_files };
+    }
+
+    const re = await client.reindexProject(projectRef);
+    if (!opts?.poll) {
+      return { status: "reindex_queued", memory_count: stats.total_memories, source_files, job_id: re.job_id ?? null };
+    }
+
+    const startedAt = stats.total_memories;
+    const deadline = Date.now() + (opts.timeoutMs ?? 20_000);
+    const interval = opts.pollIntervalMs ?? 2_000;
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, interval));
+      try { stats = await client.getProjectStats(projectRef); } catch { continue; }
+      if (stats.total_memories > startedAt) {
+        return { status: "verified", memory_count: stats.total_memories, source_files, job_id: re.job_id ?? null };
+      }
+    }
+    return {
+      status: "verify_failed",
+      memory_count: stats.total_memories,
+      source_files,
+      job_id: re.job_id ?? null,
+      error: `fold project '${projectRef}' still reports ${stats.total_memories} memories for ${source_files} source file(s) after an incremental reindex was queued — indexing may still be running (fold job ${re.job_id ?? "?"}), or the project root does not match the files`,
+    };
+  } catch (err) {
+    return {
+      status: "error",
+      memory_count: null,
+      source_files,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+export type MemorySystemFoldHealth =
+  | "live"          // project exists and indexes the system's current root
+  | "half_binding"  // project healthy but the row is missing its slug or id half
+  | "stale_root"    // project exists but indexes a different (old) root
+  | "dead_binding"  // row names a project fold no longer has
+  | "unbound"       // no fold binding on the row
+  | "endpoint_mismatch" // bound to a different fold endpoint than this instance talks to
+  | "unknown";      // fold not configured / not reachable for a verdict
+
+export interface MemorySystemFoldStatus {
+  slug: string;
+  configured: boolean;
+  health: MemorySystemFoldHealth;
+  fold_project: string | null;
+  fold_project_id: string | null;
+  /** The 0.2.2 shared shape: the binding is the agent's own workspace-corpus
+   *  project and the system's content lives inside it. Live, by design. */
+  shared_with_workspace: boolean;
+  /** Live project facts (null when the project can't be fetched). */
+  project_slug: string | null;
+  root_path: string | null;
+  memory_count: number | null;
+  /** What the project root SHOULD be for this system (fold path space). */
+  expected_root: string;
+  /** Files under the system's indexed root (capped scan). */
+  source_files: number;
+  /** Registry-side timestamp — fold's own created_at/updated_at are stamped
+   *  at response-build time upstream (known fold bug); never surface those. */
+  last_indexed: string | null;
+  /** Files fold saw under this root but deliberately did not index, with
+   *  per-reason counts (e.g. tiny_file). Fold >= 0.5.50; null when the server
+   *  predates it or stats could not be fetched. */
+  files_skipped: number | null;
+  skipped_by_reason: Record<string, number> | null;
+  error?: string;
+}
+
+/**
+ * Per-memory-system fold binding health for the Memories UI (fix A4/RC-E):
+ * the raw registry row can't distinguish live / stale / dead / half-bound,
+ * so the detail page used to render a slug pill for a corpse. Read-only —
+ * repair is `memory_systems.attach_fold` (verify-and-heal + index verify).
+ */
+export async function getMemorySystemFoldStatus(slug: string): Promise<MemorySystemFoldStatus | null> {
+  const { getMemorySystem, foldIndexedRoot } = await import("./memory-systems.js");
+  const row = getMemorySystem(slug);
+  if (!row) return null;
+
+  const indexedRoot = foldIndexedRoot(row.system_root);
+  const status: MemorySystemFoldStatus = {
+    slug,
+    configured: isFoldConfigured(),
+    health: "unknown",
+    fold_project: row.fold_project,
+    fold_project_id: row.fold_project_id,
+    shared_with_workspace: false,
+    project_slug: null,
+    root_path: null,
+    memory_count: null,
+    expected_root: toFoldPath(indexedRoot),
+    source_files: countFilesUnder(indexedRoot),
+    last_indexed: row.last_indexed,
+    files_skipped: null,
+    skipped_by_reason: null,
+  };
+
+  if (!row.fold_project && !row.fold_project_id) {
+    status.health = "unbound";
+    return status;
+  }
+  if (!status.configured) return status; // bound but no client to verify with
+
+  if (row.fold_endpoint_url) {
+    const configured = getFoldBaseUrl();
+    const bound = row.fold_endpoint_url.trim().replace(/\/+$/, "");
+    if (configured && bound && bound !== configured) {
+      status.health = "endpoint_mismatch";
+      status.error = `bound to ${bound}, this instance talks to ${configured}`;
+      return status;
+    }
+  }
+
+  const client = await getFoldClient();
+  if (!client) return status;
+
+  let project: FoldProject | null = null;
+  try {
+    project = await client.getProject(row.fold_project_id || row.fold_project!);
+  } catch (err) {
+    status.health = "dead_binding";
+    status.error = err instanceof Error ? err.message : String(err);
+    return status;
+  }
+
+  status.project_slug = project.slug;
+  status.root_path = project.root_path;
+  status.memory_count = project.memory_count ?? null;
+  try {
+    const stats = await client.getProjectStats(project.id);
+    if (typeof stats.files_skipped === "number") status.files_skipped = stats.files_skipped;
+    if (stats.skipped_by_reason) status.skipped_by_reason = stats.skipped_by_reason;
+  } catch {
+    // Older fold or a transient stats failure: the binding verdict stands and
+    // the skipped counts simply stay null.
+  }
+
+  const projectRoot = project.root_path.replace(/\/+$/, "");
+  const expected = status.expected_root.replace(/\/+$/, "");
+  const halfBound = !row.fold_project || !row.fold_project_id;
+
+  if (projectRoot === expected) {
+    status.health = halfBound ? "half_binding" : "live";
+    return status;
+  }
+  if (foldPathContains(projectRoot, expected) && foldProjectClaimedBy(project.id, project.slug, slug)) {
+    // Content sits inside a claimed (workspace-corpus) project — the shared
+    // legacy shape. Indexed, searchable, healthy.
+    status.shared_with_workspace = true;
+    status.health = halfBound ? "half_binding" : "live";
+    return status;
+  }
+  status.health = "stale_root";
+  return status;
+}
+
+/**
+ * Move a MEMORY SYSTEM's Fold project to a new on-disk home WITHOUT a re-index.
+ *
+ * The caller (the `migrate-memory-systems` skill) has already physically moved
+ * the system directory to `newSystemRoot`. This re-points the existing Fold
+ * project at the new indexed content dir (`<newSystemRoot>/memory/`) via Fold's
+ * metadata-only relocate, then carries the registry paths + the FULL Fold
+ * binding through in one step — a plain `registerMemorySystem` would null the
+ * binding, so we re-assert `fold_project_id` (and slug/url/token-var) here.
+ *
+ * No pause/resume of the Easy watcher is needed. Memory-system projects bind on
+ * the `memory_systems` row, never `workspaces.foldProjectId`, and the
+ * workspace-watcher only notifies Fold for workspace-level fold attachments
+ * (and only inside the attached `foldSubdir`). So moving a memory-system
+ * directory fires zero notify-changes from here. Fold quiesces its own in-flight
+ * jobs and re-points its own watcher inside the relocate call.
+ *
+ * Throws on a real failure (not configured / no binding / missing new path /
+ * Fold error) so the migration can stop on that system rather than silently
+ * losing or re-embedding the index.
+ */
+export async function relocateFoldForMemorySystem(params: {
+  slug: string;
+  newSystemRoot: string;
+  newWorkspacePath?: string;
+  reindex?: boolean;
+}): Promise<{ project: FoldProject; jobId: string | null; rootPath: string }> {
+  const client = await getFoldClient();
+  if (!client) throw new Error("fold_not_configured");
+
+  const { getMemorySystem, registerMemorySystem, foldIndexedRoot } = await import("./memory-systems.js");
+  const row = getMemorySystem(params.slug);
+  if (!row) throw new Error("memory_system_not_found");
+  const projectId = row.fold_project_id ?? row.fold_project;
+  if (!projectId) throw new Error("fold_not_bound");
+
+  // The Fold-indexed content is `<system_root>/memory/` (foldIndexedRoot
+  // resolves the legacy shapes too). The files were already moved here, so the
+  // dir must exist before Fold is told to point at it.
+  const newIndexedRoot = foldIndexedRoot(params.newSystemRoot);
+  if (!fs.existsSync(newIndexedRoot)) {
+    throw new Error(`new_root_missing: ${newIndexedRoot} (move the files before relocating)`);
+  }
+
+  const res = await client.relocateProject(projectId, {
+    new_root_path: toFoldPath(newIndexedRoot),
+    reindex: params.reindex,
+  });
+
+  // Carry the path update + the FULL binding through so the registry row keeps
+  // its fold_project_id (a bare re-register nulls it).
+  registerMemorySystem({
+    slug: row.slug,
+    workspace_path: params.newWorkspacePath ?? row.workspace_path,
+    system_root: params.newSystemRoot,
+    fold_project: row.fold_project,
+    fold_project_id: row.fold_project_id,
+    fold_endpoint_url: row.fold_endpoint_url,
+    fold_token_var: row.fold_token_var,
+    is_legacy_engram: row.is_legacy_engram,
+  });
+
+  return { project: res.project, jobId: res.job_id ?? null, rootPath: res.project.root_path };
+}
+
+// ---------------------------------------------------------------------------
+// Idempotent auto-attach for `kind === 'agent'` workspaces. Startup checks all
+// agents; targeted repairs may pass agent IDs. Skips silently when Fold is not
+// configured or a workspace is already attached, and treats attach failures as
+// best effort. Uses `subdir: "fold"`, the corpus created by bootstrap.
+// ---------------------------------------------------------------------------
+
+export async function ensureFoldAttachedForAgentWorkspaces(
+  logger?: { info?: (msg: string) => void; warn?: (msg: string) => void },
+  options: { agentIds?: Iterable<string> } = {},
+): Promise<{ attached: number; skipped: number; failed: number }> {
+  if (!isFoldConfigured()) return { attached: 0, skipped: 0, failed: 0 };
+
+  const db = getDb();
+  const rows = db
+    .prepare("SELECT id, name, agentId, foldProjectId FROM workspaces WHERE kind = 'agent' AND (foldProjectId IS NULL OR foldProjectId = '')")
+    .all() as Array<{
+      id: string;
+      name: string;
+      agentId: string | null;
+      foldProjectId: string | null;
+    }>;
+  const allowedAgentIds = options.agentIds
+    ? new Set(options.agentIds)
+    : null;
+  const eligibleRows = allowedAgentIds
+    ? rows.filter((row) => row.agentId !== null && allowedAgentIds.has(row.agentId))
+    : rows;
+
+  let attached = 0;
+  let failed = 0;
+  for (const row of eligibleRows) {
+    try {
+      await foldAttach({ workspaceId: row.id, subdir: "fold" });
+      attached++;
+      logger?.info?.(`[fold-auto-attach] attached agent workspace ${row.name} (${row.id}) to fold/`);
+    } catch (err) {
+      failed++;
+      logger?.warn?.(`[fold-auto-attach] failed to attach ${row.name} (${row.id}): ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  return { attached, skipped: rows.length - eligibleRows.length, failed };
+}
+
+// ---------------------------------------------------------------------------
+// Detach Fold from a workspace (delete project + clear ID)
+// ---------------------------------------------------------------------------
+
+export async function foldDetach(workspaceId: string): Promise<{ detached: true }> {
+  const client = await getFoldClient();
+  if (!client) throw new Error("fold_not_configured");
+
+  const db = getDb();
+  const row = db.prepare("SELECT foldProjectId FROM workspaces WHERE id = ?").get(workspaceId) as { foldProjectId?: string } | undefined;
+  if (!row) throw new Error("workspace_not_found");
+  if (!row.foldProjectId) throw new Error("fold_not_attached");
+
+  try {
+    await client.deleteProject(row.foldProjectId);
+  } catch {
+    // If the project was already deleted on Fold, just clear locally
+  }
+
+  const now = new Date().toISOString();
+  db.prepare("UPDATE workspaces SET foldProjectId = NULL, foldSubdir = NULL, updatedAt = ? WHERE id = ?").run(now, workspaceId);
+
+  return { detached: true };
+}
+
+// ---------------------------------------------------------------------------
+// Get Fold project for a workspace
+// ---------------------------------------------------------------------------
+
+export async function foldGetProject(workspaceId: string): Promise<FoldProject | null> {
+  const client = await getFoldClient();
+  if (!client) throw new Error("fold_not_configured");
+
+  const db = getDb();
+  const row = db.prepare("SELECT foldProjectId FROM workspaces WHERE id = ?").get(workspaceId) as { foldProjectId?: string } | undefined;
+  if (!row) throw new Error("workspace_not_found");
+  if (!row.foldProjectId) return null;
+
+  try {
+    return await client.getProject(row.foldProjectId);
+  } catch {
+    return null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Stats
+// ---------------------------------------------------------------------------
+
+export async function foldGetStats(workspaceId: string): Promise<FoldProjectStats> {
+  const client = await getFoldClient();
+  if (!client) throw new Error("fold_not_configured");
+
+  const db = getDb();
+  const row = db.prepare("SELECT foldProjectId FROM workspaces WHERE id = ?").get(workspaceId) as { foldProjectId?: string } | undefined;
+  if (!row) throw new Error("workspace_not_found");
+  if (!row.foldProjectId) throw new Error("fold_not_attached");
+
+  return client.getProjectStats(row.foldProjectId);
+}
+
+// ---------------------------------------------------------------------------
+// Reindex
+// ---------------------------------------------------------------------------
+
+export async function foldReindex(
+  workspaceId: string,
+  opts?: { force?: boolean; confirmFullReindex?: boolean },
+): Promise<FoldReindexActionResult> {
+  const client = await getFoldClient();
+  if (!client) throw new Error("fold_not_configured");
+
+  const db = getDb();
+  const row = db.prepare("SELECT foldProjectId FROM workspaces WHERE id = ?").get(workspaceId) as { foldProjectId?: string } | undefined;
+  if (!row) throw new Error("workspace_not_found");
+  if (!row.foldProjectId) throw new Error("fold_not_attached");
+
+  return reindexFoldProject(client, row.foldProjectId, {
+    force: opts?.force === true,
+    confirmFullReindex: opts?.confirmFullReindex === true,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Notify Changes
+// ---------------------------------------------------------------------------
+
+export async function foldNotifyChanges(
+  workspaceId: string,
+  params: { changed?: string[]; removed?: string[] },
+): Promise<FoldNotifyChangesResponse | null> {
+  const client = await getFoldClient();
+  if (!client) return null;
+
+  const db = getDb();
+  const row = db.prepare("SELECT foldProjectId FROM workspaces WHERE id = ?").get(workspaceId) as { foldProjectId?: string } | undefined;
+  if (!row?.foldProjectId) return null;
+
+  return client.notifyChanges(row.foldProjectId, params);
+}
+
+/**
+ * Memory-system twin of foldNotifyChanges: resolves the project from the
+ * `memory_systems` row (UUID first, slug fallback) instead of
+ * `workspaces.foldProjectId`. Paths must be relative to the system's indexed
+ * root (`<system_root>/memory/`). Returns null when the system is unbound or
+ * Fold is not configured — callers treat that as "nothing to notify".
+ */
+export async function foldNotifyChangesForMemorySystem(
+  slug: string,
+  params: { changed?: string[]; removed?: string[] },
+): Promise<FoldNotifyChangesResponse | null> {
+  const client = await getFoldClient();
+  if (!client) return null;
+
+  const { getMemorySystem } = await import("./memory-systems.js");
+  const row = getMemorySystem(slug);
+  const projectRef = row?.fold_project_id || row?.fold_project;
+  if (!projectRef) return null;
+
+  return client.notifyChanges(projectRef, params);
+}
+
+// ---------------------------------------------------------------------------
+// Search
+// ---------------------------------------------------------------------------
+
+export async function foldSearch(
+  workspaceId: string,
+  params: { query: string; limit?: number; min_score?: number; source?: "agent" | "file" | "git" },
+): Promise<{ query: string; results: FoldSearchResult[] }> {
+  const client = await getFoldClient();
+  if (!client) throw new Error("fold_not_configured");
+
+  const db = getDb();
+  const row = db.prepare("SELECT foldProjectId FROM workspaces WHERE id = ?").get(workspaceId) as { foldProjectId?: string } | undefined;
+  if (!row) throw new Error("workspace_not_found");
+  if (!row.foldProjectId) throw new Error("fold_not_attached");
+
+  // Bounded queue wait + execution deadline on the shared per-endpoint gate:
+  // this UI/agent-facing path must not park indefinitely behind a
+  // context_search fan-out.
+  return client.search(row.foldProjectId, params, { admitWithinMs: 8_000, timeoutMs: 10_000 });
+}
+
+// ---------------------------------------------------------------------------
+// Memories
+// ---------------------------------------------------------------------------
+
+export async function foldListMemories(
+  workspaceId: string,
+  params?: { limit?: number; offset?: number },
+): Promise<{ memories: FoldMemory[]; total: number }> {
+  const client = await getFoldClient();
+  if (!client) throw new Error("fold_not_configured");
+
+  const db = getDb();
+  const row = db.prepare("SELECT foldProjectId FROM workspaces WHERE id = ?").get(workspaceId) as { foldProjectId?: string } | undefined;
+  if (!row) throw new Error("workspace_not_found");
+  if (!row.foldProjectId) throw new Error("fold_not_attached");
+
+  return client.listMemories(row.foldProjectId, params);
+}
+
+// ---------------------------------------------------------------------------
+// List all Fold projects (admin)
+// ---------------------------------------------------------------------------
+
+export async function foldListProjects(): Promise<{ projects: FoldProject[]; total: number }> {
+  const client = await getFoldClient();
+  if (!client) throw new Error("fold_not_configured");
+  return client.listProjects();
+}

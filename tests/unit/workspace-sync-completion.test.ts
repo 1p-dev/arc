@@ -3,11 +3,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import {
   buildRcloneTransferRequest,
   refreshSyncOperation,
-} from "../../easyclaw/src/workspaces/sync.js";
+} from "../../runtime/src/workspaces/sync.js";
 
 /**
  * Guards the two ways a cloud sync can lie about what it did.

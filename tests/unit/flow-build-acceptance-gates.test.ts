@@ -8,7 +8,7 @@ import {
   setFlowRuntimeCredentialExecutor,
   validateAgentSafeFlowArtifact,
   validateDeclaredCredentialsAreUsed,
-} from "../../easyclaw/src/gateway/easy-registrations/flowRuntimeGateway.js";
+} from "../../runtime/src/gateway/easy-registrations/flowRuntimeGateway.js";
 
 /**
  * Pins for the four exports of flowRuntimeGateway.ts that no test named, all of
@@ -195,7 +195,7 @@ describe("the flow runtime gateway's export surface", () => {
    * leaving it is a decision, not a side effect.
    */
   it("is exactly these names", async () => {
-    const surface = await import("../../easyclaw/src/gateway/easy-registrations/flowRuntimeGateway.js");
+    const surface = await import("../../runtime/src/gateway/easy-registrations/flowRuntimeGateway.js");
     expect(Object.keys(surface).toSorted()).toEqual([
       "assertFlowdownModernBuildAcceptance",
       "callAgent",

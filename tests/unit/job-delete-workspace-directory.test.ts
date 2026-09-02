@@ -19,10 +19,10 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { saveJob } from "../../easyclaw/src/jobs/store/jobs.js";
-import { createJobDeleteTool } from "../../easyclaw/src/agents/tools/jobs/job-delete.js";
-import type { Job } from "../../easyclaw/src/orchestration/types.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { saveJob } from "../../runtime/src/jobs/store/jobs.js";
+import { createJobDeleteTool } from "../../runtime/src/agents/tools/jobs/job-delete.js";
+import type { Job } from "../../runtime/src/orchestration/types.js";
 
 const BASE = "jobs/2026/Aug/probe";
 

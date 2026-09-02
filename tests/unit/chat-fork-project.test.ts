@@ -23,16 +23,16 @@ const mocks = vi.hoisted(() => ({
 // Chunk 09 series B re-aim: the three chat methods are core gateway handlers
 // now, so every double names the module the handler imports. Left at the seam
 // they would all have gone inert and the real modules would have run.
-vi.mock("../../easyclaw/src/sessions/transcript-append.js", () => ({
+vi.mock("../../runtime/src/sessions/transcript-append.js", () => ({
   appendTranscriptMessage: mocks.appendTranscriptMessage,
 }));
 
-vi.mock("../../easyclaw/src/gateway/system-entry.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/gateway/system-entry.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   appendSystemEntryInSessionLane: mocks.appendSystemEntryInSessionLane,
 }));
 
-vi.mock("../../easyclaw/src/sessions/chat-attachment-manifest.js", () => ({
+vi.mock("../../runtime/src/sessions/chat-attachment-manifest.js", () => ({
   appendAttachmentManifestToText: mocks.appendAttachmentManifestToText,
   buildAppendedTranscriptMessage: vi.fn(),
   ensureAppendableSession: mocks.ensureAppendableSession,
@@ -41,7 +41,7 @@ vi.mock("../../easyclaw/src/sessions/chat-attachment-manifest.js", () => ({
   transcribeAudioAttachmentRefs: mocks.transcribeAudioAttachmentRefs,
 }));
 
-vi.mock("../../easyclaw/src/sessions/surface-presence.js", () => ({
+vi.mock("../../runtime/src/sessions/surface-presence.js", () => ({
   // A bare factory, not importOriginal: the real module reaches the gateway's
   // system-entry writer and, through it, the channel extensions, which the
   // plugin test lane cannot resolve. So every export is named here with an
@@ -56,7 +56,7 @@ vi.mock("../../easyclaw/src/sessions/surface-presence.js", () => ({
   hasDynamicSurface: vi.fn(() => false),
 }));
 
-vi.mock("../../easyclaw/src/infra/domain-events/publishers.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/infra/domain-events/publishers.js", async (importOriginal) => ({
   // importOriginal plus overrides: the publishers module carries the whole
   // event surface, and a factory naming only what this file stubs would blank
   // the rest for every other importer in the graph.
@@ -64,12 +64,12 @@ vi.mock("../../easyclaw/src/infra/domain-events/publishers.js", async (importOri
   emitSessionIndexUpdated: mocks.emitSessionIndexUpdated,
 }));
 
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { chatAppendHandlers } from "../../easyclaw/src/gateway/server-methods/chat-append.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { chatAppendHandlers } from "../../runtime/src/gateway/server-methods/chat-append.js";
 import {
   clearGatewaySessionInputRuntime,
   setGatewaySessionInputRuntime,
-} from "../../easyclaw/src/plugins/runtime/index.js";
+} from "../../runtime/src/plugins/runtime/index.js";
 
 let directory: string;
 

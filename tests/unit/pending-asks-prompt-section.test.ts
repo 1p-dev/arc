@@ -1,19 +1,19 @@
 /**
  * Plugin-migration chunk 22: the PENDING_FLOW_ASKS prompt section, pinned
  * byte for byte before the renderer moves beside the pending-ask store it
- * reads (`easyclaw/src/flowdown/runtime/`). Re-homed from chunk 17 by the
+ * reads (`runtime/src/flowdown/runtime/`). Re-homed from chunk 17 by the
  * coordinator's ruling of 2026-08-30 (R1).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const store = vi.hoisted(() => ({ asks: {} as Record<string, unknown[]> }));
 
-vi.mock("../../easyclaw/src/flowdown/runtime/pending-asks.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/flowdown/runtime/pending-asks.js")>()),
+vi.mock("../../runtime/src/flowdown/runtime/pending-asks.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/flowdown/runtime/pending-asks.js")>()),
   listOpenAsksForMediator: (sessionKey: string) => structuredClone(store.asks[sessionKey] ?? []),
 }));
 
-import { renderPendingAsksSection } from "../../easyclaw/src/flowdown/runtime/pending-asks-prompt.js";
+import { renderPendingAsksSection } from "../../runtime/src/flowdown/runtime/pending-asks-prompt.js";
 
 const HEADER = [
   "# PENDING_FLOW_ASKS",

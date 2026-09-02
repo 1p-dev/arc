@@ -4,9 +4,9 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { saveJob } from "../../easyclaw/src/jobs/store/jobs.js";
-import type { Job } from "../../easyclaw/src/orchestration/types.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { saveJob } from "../../runtime/src/jobs/store/jobs.js";
+import type { Job } from "../../runtime/src/orchestration/types.js";
 import {
   bindFlowdownCompilePlan,
   clearFlowdownCompileDispatches,
@@ -14,7 +14,7 @@ import {
   refreshFlowdownCompileDispatches,
   releaseFlowdownCompileDispatch,
   reserveFlowdownCompileDispatch,
-} from "../../easyclaw/src/flowdown/compile-dispatch-registry.js";
+} from "../../runtime/src/flowdown/compile-dispatch-registry.js";
 
 /**
  * The compile-dispatch table is the lane claim for a Flowdown build: one row per

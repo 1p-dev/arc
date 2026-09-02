@@ -14,11 +14,11 @@ import { describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({ sandboxed: false, agentsFileEnabled: true }));
 
-vi.mock("../../easyclaw/src/agents/prompt-config/config.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/prompt-config/config.js", async (importOriginal) => ({
   // Spread the real module: the `easy/plugin-sdk/easy-prompt-config` seam
   // re-exports thirty-odd names from here, so a bare-object factory blanks
   // the seam for every other importer and the module fails to evaluate.
-  ...(await importOriginal<typeof import("../../easyclaw/src/agents/prompt-config/config.js")>()),
+  ...(await importOriginal<typeof import("../../runtime/src/agents/prompt-config/config.js")>()),
   STANDARD_BOOTSTRAP_FILES: ["AGENTS.md", "ROLE.md", "USER.md"],
   FORCE_DISABLED_FILES: ["SOUL.md"],
   getPromptConfigCached: async () => ({ plugin: {} }),
@@ -26,17 +26,17 @@ vi.mock("../../easyclaw/src/agents/prompt-config/config.js", async (importOrigin
   isBootstrapFileEnabled: (_config: unknown, name: string) =>
     name === "AGENTS.md" ? state.agentsFileEnabled : true,
 }));
-vi.mock("../../easyclaw/src/agents/prompt-config/roles.js", () => ({ resolveRoleHint: () => "general" }));
-vi.mock("../../easyclaw/src/agents/sandbox/sandboxed-agents.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/agents/sandbox/sandboxed-agents.js")>()),
+vi.mock("../../runtime/src/agents/prompt-config/roles.js", () => ({ resolveRoleHint: () => "general" }));
+vi.mock("../../runtime/src/agents/sandbox/sandboxed-agents.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/sandbox/sandboxed-agents.js")>()),
   isAgentSandboxed: () => state.sandboxed,
 }));
 
-import { installAgentBootstrapHook } from "../../easyclaw/src/agents/prompt/bootstrap-hook.js";
+import { installAgentBootstrapHook } from "../../runtime/src/agents/prompt/bootstrap-hook.js";
 import {
   INSTRUCTION_RENDER_MAX_CHARS,
   rendersInstructionHierarchy,
-} from "../../easyclaw/src/agents/prompt-config/instruction-files.js";
+} from "../../runtime/src/agents/prompt-config/instruction-files.js";
 import { INSTRUCTION_FILE_MAX_BYTES } from "easy/plugin-sdk/projects";
 
 type BootstrapFile = { name: string; path: string; content?: string; missing?: boolean };

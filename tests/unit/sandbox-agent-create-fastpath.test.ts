@@ -330,7 +330,7 @@ describe.skipIf(process.platform !== "linux")("sandbox-agent `agent create` fast
       shares: { rw: [], ro: [] },
       present: true,
       admin: false,
-      configStatus: "owned-by-easyclaw",
+      configStatus: "owned-by-runtime",
     });
   });
 

@@ -7,9 +7,9 @@ import {
   closeEasyDb,
   getEasyDb,
   setEasyDbPathForTests,
-} from "../../easyclaw/src/easy-db/database.js";
+} from "../../runtime/src/easy-db/database.js";
 
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import {
   assertProjectEntityType,
   bulkMembership,
@@ -29,8 +29,8 @@ import {
   unlinkEntity,
   updateProject,
 } from "easy/plugin-sdk/projects";
-import { ensureProjectEntityLinked, reconcileOrphanProjectLinks, reconcileProjectEntityLinks, registerOrchestrationEntityPresenceChecks } from "../../easyclaw/src/projects/entity-links.js";
-import { reconcileAgentProjectLinks } from "../../easyclaw/src/projects/entity-links.js";
+import { ensureProjectEntityLinked, reconcileOrphanProjectLinks, reconcileProjectEntityLinks, registerOrchestrationEntityPresenceChecks } from "../../runtime/src/projects/entity-links.js";
+import { reconcileAgentProjectLinks } from "../../runtime/src/projects/entity-links.js";
 import { DEFAULT_PROJECT_ID, clearProjectEntityPresenceChecks } from "easy/plugin-sdk/projects";
 import {
   sessionIndexBulkUpsert,
@@ -40,13 +40,13 @@ import {
   sessionIndexProjectMembershipSet,
   sessionIndexSetProjectId,
   sessionIndexSetProjectIds,
-} from "../../easyclaw/src/chat-catalog/session-index.js";
-import { clearJobs, deleteJob, listJobsPaged } from "../../easyclaw/src/jobs/store/jobs.js";
-import { listJobsView } from "../../easyclaw/src/jobs/store/job-views.js";
-import { filterSearchHitsForProject } from "../../easyclaw/src/search/project-membership.js";
+} from "../../runtime/src/chat-catalog/session-index.js";
+import { clearJobs, deleteJob, listJobsPaged } from "../../runtime/src/jobs/store/jobs.js";
+import { listJobsView } from "../../runtime/src/jobs/store/job-views.js";
+import { filterSearchHitsForProject } from "../../runtime/src/search/project-membership.js";
 import { resolveCreationProjectIds } from "easy/plugin-sdk/projects";
-import { createProjectListTool } from "../../easyclaw/src/agents/tools/project-list.js";
-import { ensureNamedWorkspaceForLocalPath } from "../../easyclaw/src/workspaces/manager.js";
+import { createProjectListTool } from "../../runtime/src/agents/tools/project-list.js";
+import { ensureNamedWorkspaceForLocalPath } from "../../runtime/src/workspaces/manager.js";
 
 let directory: string;
 let databasePath: string;

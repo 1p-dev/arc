@@ -10,11 +10,11 @@ import {
   readUpdateStatus,
   seedUpdateDbIfMissing,
   updateDbPath,
-} from "../../easyclaw/src/update-gate/index.js";
+} from "../../runtime/src/update-gate/index.js";
 // The gate is gateway-owned and so is resolving the shipped notes (chunk 23);
 // the notes ship as a gateway asset since ruling R4.
-import { easyShippedUpdatesDirCandidates } from "../../easyclaw/src/update-gate/shipped-updates-dir.js";
-import { resolveEasyPackageRootSync } from "../../easyclaw/src/infra/openclaw-root.js";
+import { easyShippedUpdatesDirCandidates } from "../../runtime/src/update-gate/shipped-updates-dir.js";
+import { resolveEasyPackageRootSync } from "../../runtime/src/infra/openclaw-root.js";
 
 let tmpDir: string;
 // Private per test: the gate takes this directory as an argument, so nothing
@@ -307,7 +307,7 @@ describe("listPendingUpdateVersions version window", () => {
 describe("shipped updates dir deploy shape", () => {
   it("resolves the committed version-updates asset tree", () => {
     const packageRoot = resolveEasyPackageRootSync({
-      cwd: path.resolve(process.cwd(), "..", "easyclaw"),
+      cwd: path.resolve(process.cwd(), "..", "runtime"),
     });
     const [dir] = easyShippedUpdatesDirCandidates(packageRoot);
     expect(path.basename(dir)).toBe("version-updates");

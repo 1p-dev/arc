@@ -13,13 +13,13 @@
  * rest assert section by section.
  */
 import { describe, expect, it } from "vitest";
-import type { SandboxConfig, WorkspaceRef } from "../../easyclaw/src/orchestration/types.js";
+import type { SandboxConfig, WorkspaceRef } from "../../runtime/src/orchestration/types.js";
 import {
   buildExecWrapper,
   buildGatewayAgentSandboxConfig,
   buildSandboxConstraints,
   buildSandboxStatusLine,
-} from "../../easyclaw/src/orchestration/sandbox-constraints.js";
+} from "../../runtime/src/orchestration/sandbox-constraints.js";
 
 function sandbox(overrides: Partial<SandboxConfig> = {}): SandboxConfig {
   return { enabled: true, ...overrides } as SandboxConfig;

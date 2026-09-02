@@ -28,8 +28,8 @@ import {
   listFilesUnderRoot,
   readFileWindow,
   resolveFileUnderRoot,
-} from "../../easyclaw/src/knowledge/sandbox-memory-search.js";
-import type { MemorySystemRow } from "../../easyclaw/src/knowledge/memory-systems.js";
+} from "../../runtime/src/knowledge/sandbox-memory-search.js";
+import type { MemorySystemRow } from "../../runtime/src/knowledge/memory-systems.js";
 
 let base: string;
 let root: string;

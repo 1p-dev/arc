@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { SANDBOX_BUILTINS } from "easy/plugin-sdk/tool-policy";
-import { JAIL_FLOOR, isWithinJailFloor } from "../../easyclaw/src/agents/sandbox/jail-floor.js";
-import { isToolReachableBySandboxAgent } from "../../easyclaw/src/agents/sandbox/reachability.js";
+import { JAIL_FLOOR, isWithinJailFloor } from "../../runtime/src/agents/sandbox/jail-floor.js";
+import { isToolReachableBySandboxAgent } from "../../runtime/src/agents/sandbox/reachability.js";
 
 /**
- * `SANDBOX_BUILTINS` (plugin) is authoritative; `JAIL_FLOOR` (easyclaw) is a
- * mirror the invoke gate can see, because the plugin depends on easyclaw's SDK
- * and easyclaw cannot import upward. Two copies are only safe while something
+ * `SANDBOX_BUILTINS` (plugin) is authoritative; `JAIL_FLOOR` (runtime) is a
+ * mirror the invoke gate can see, because the plugin depends on runtime's SDK
+ * and runtime cannot import upward. Two copies are only safe while something
  * fails when they differ. This is that something.
  */
 describe("jail floor mirror", () => {

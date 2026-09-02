@@ -30,23 +30,23 @@ const serveFilePath = vi.fn((_path: string, _options: ServeFileOptions) => ({
   url: "/__files__/serve-token-1",
 }));
 
-vi.mock("../../easyclaw/src/agents/tools/serve-file.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/tools/serve-file.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   serveFilePath,
 }));
 
-const { setOrchestrationDbPathForTests: setDbPathForTests, closeOrchestrationDb: closeDb } = await import("../../easyclaw/src/easy-db/orchestration-store.js");
-const { registerBackupGatewayMethods } = await import("../../easyclaw/src/backup/gateway.js");
-const { listAudit } = await import("../../easyclaw/src/backup/audit.js");
-const registry = await import("../../easyclaw/src/backup/registry.js");
+const { setOrchestrationDbPathForTests: setDbPathForTests, closeOrchestrationDb: closeDb } = await import("../../runtime/src/easy-db/orchestration-store.js");
+const { registerBackupGatewayMethods } = await import("../../runtime/src/backup/gateway.js");
+const { listAudit } = await import("../../runtime/src/backup/audit.js");
+const registry = await import("../../runtime/src/backup/registry.js");
 const { configureSkillRoots, configureSystemSkillRoots } = await import(
-  "../../easyclaw/src/backup/pack.js"
+  "../../runtime/src/backup/pack.js"
 );
 const { configureScheduledTaskAdapter, getScheduledTaskAdapter } = await import(
-  "../../easyclaw/src/backup/scheduled-task-adapter.js"
+  "../../runtime/src/backup/scheduled-task-adapter.js"
 );
 const { setEasyDbPathForTests, closeEasyDb } = await import(
-  "../../easyclaw/src/easy-db/database.js"
+  "../../runtime/src/easy-db/database.js"
 );
 
 type GatewayApiArg = Parameters<typeof registerBackupGatewayMethods>[0];

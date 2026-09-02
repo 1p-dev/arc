@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { VaultAccessDeniedError } from "../../easyclaw/src/vault/service.js";
+import { VaultAccessDeniedError } from "../../runtime/src/vault/service.js";
 import {
   prepareVaultExecConnection,
   prepareVaultExecImport,
   prepareVaultExecReferenceUse,
   prepareVaultExecUse,
   releaseVaultExecUse,
-} from "../../easyclaw/src/vault/exec-use.js";
+} from "../../runtime/src/vault/exec-use.js";
 
 const binding = {
   id: "binding-1",

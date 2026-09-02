@@ -3,7 +3,7 @@
  * yet converts back losslessly (plugin-migration chunk 09).
  */
 import { describe, expect, it } from "vitest";
-import { toChatReference } from "../../easyclaw/src/sessions/chat-reference.js";
+import { toChatReference } from "../../runtime/src/sessions/chat-reference.js";
 
 describe("toChatReference", () => {
   it("drops the agent prefix and swaps colons for slashes", () => {

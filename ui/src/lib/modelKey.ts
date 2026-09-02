@@ -1,7 +1,7 @@
 /**
  * How a model's routing key is spelled, UI side.
  *
- * This mirrors `modelKey` in `easyclaw/src/agents/model-key.ts`, which is the
+ * This mirrors `modelKey` in `runtime/src/agents/model-key.ts`, which is the
  * gateway's canonical derivation. The UI cannot import from the gateway
  * package, so the rule is duplicated here rather than shared -- and that
  * duplication is the thing to be careful about, because #491 was caused by

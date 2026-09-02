@@ -40,7 +40,7 @@ export default defineConfig({
     fileParallelism: false,
     // Alias the gateway's plugin SDK so unit tests can import plugin code
     // without a published npm dependency (the package is named `easy`; the
-    // directory is easyclaw). Every pattern accepts both package names --
+    // directory is runtime). Every pattern accepts both package names --
     // `easy`, and `openclaw` for one release after the rename (R1 step 4) --
     // and maps them to ONE file, so the two spellings are one module here as
     // they are in the image. Tests that want to stub these out further (e.g.
@@ -52,40 +52,40 @@ export default defineConfig({
     // dist. Fifty entries that merely restated the catch-all were deleted on
     // 2026-08-29: each was a line two lanes had to insert into on the same
     // afternoon, and none of them changed a single resolution.
-    // `easyclaw/test/plugin-sdk-registration-points.test.ts` fails if one comes
+    // `runtime/test/plugin-sdk-registration-points.test.ts` fails if one comes
     // back.
     alias: [
       {
         find: /^(?:easy|openclaw)\/plugin-sdk\/conversation-runtime$/,
-        replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/conversation-runtime.js"),
+        replacement: resolve(__dirname, "../runtime/dist/plugin-sdk/conversation-runtime.js"),
       },
       {
         find: /^(?:easy|openclaw)\/plugin-sdk\/agent-runtime$/,
-        replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/agent-runtime.js"),
+        replacement: resolve(__dirname, "../runtime/dist/plugin-sdk/agent-runtime.js"),
       },
       {
         find: /^(?:easy|openclaw)\/plugin-sdk\/curated-models$/,
-        replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/curated-models.js"),
+        replacement: resolve(__dirname, "../runtime/dist/plugin-sdk/curated-models.js"),
       },
       {
         find: /^(?:easy|openclaw)\/plugin-sdk\/resource-monitor$/,
-        replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/resource-monitor.js"),
+        replacement: resolve(__dirname, "../runtime/dist/plugin-sdk/resource-monitor.js"),
       },
       {
         find: /^(?:easy|openclaw)\/plugin-sdk\/provider-auth$/,
-        replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/provider-auth.js"),
+        replacement: resolve(__dirname, "../runtime/dist/plugin-sdk/provider-auth.js"),
       },
       {
         find: /^(?:easy|openclaw)\/plugin-sdk\/provider-models$/,
-        replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/provider-models.js"),
+        replacement: resolve(__dirname, "../runtime/dist/plugin-sdk/provider-models.js"),
       },
       {
         find: /^(?:easy|openclaw)\/plugin-sdk\/plugin-entry$/,
-        replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/plugin-entry.js"),
+        replacement: resolve(__dirname, "../runtime/dist/plugin-sdk/plugin-entry.js"),
       },
       {
         find: /^(?:easy|openclaw)\/plugin-sdk$/,
-        replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/index.js"),
+        replacement: resolve(__dirname, "../runtime/dist/plugin-sdk/index.js"),
       },
       {
         // LAST RESORT, and it must stay last: every explicit entry above wins, including
@@ -98,13 +98,13 @@ export default defineConfig({
         // core-to-extension edge legal, and the graph guard's "present" rows carry that
         // truth.
         find: /^(?:easy|openclaw)\/plugin-sdk\/(.+)$/,
-        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/$1.ts"),
+        replacement: resolve(__dirname, "../runtime/src/plugin-sdk/$1.ts"),
       },
       // `ws` is a transitive dep of plugin/src (subagentRuntimeFallback) that
       // tests/ does not itself depend on; point it at the gateway's copy so a
       // unit test can import plugin modules whose graph reaches it without a
       // socket ever being opened.
-      { find: /^ws$/, replacement: resolve(__dirname, "../easyclaw/node_modules/ws/index.js") },
+      { find: /^ws$/, replacement: resolve(__dirname, "../runtime/node_modules/ws/index.js") },
       // Vendored flowdown-runtime bare specifiers, so a backbone artifact (e.g. the
       // conductor) can be unit-tested with a mock rt without a vendored node_modules.
       {

@@ -3,13 +3,13 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { DEFAULT_CONFIGS, getDefaultConfig } from "../../easyclaw/src/agents/prompt-config/config.js";
+import { DEFAULT_CONFIGS, getDefaultConfig } from "../../runtime/src/agents/prompt-config/config.js";
 import {
   captureCacheKey,
   getLlmInputCache,
   setLlmInputCapture,
-} from "../../easyclaw/src/agents/prompt-config/capture.js";
-import { promptConfigHandlers } from "../../easyclaw/src/agents/prompt-config/rpc.js";
+} from "../../runtime/src/agents/prompt-config/capture.js";
+import { promptConfigHandlers } from "../../runtime/src/agents/prompt-config/rpc.js";
 
 /**
  * CHUNK 13 PIN -- the nine `prompt-config.*` gateway methods, the surface the

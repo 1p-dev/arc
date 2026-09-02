@@ -12,7 +12,7 @@ import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "n
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { resolveCredentialLayout } from "../../easyclaw/src/config/credential-paths.js";
+import { resolveCredentialLayout } from "../../runtime/src/config/credential-paths.js";
 import {
   credentialsRoot,
   deleteUserPromptCredential,
@@ -22,7 +22,7 @@ import {
   saveUserPromptCredential,
   USER_PROMPT_CREDENTIAL_NAME_RE,
   assertValidUserPromptCredentialName,
-} from "../../easyclaw/src/vault/user-prompt-credentials.js";
+} from "../../runtime/src/vault/user-prompt-credentials.js";
 
 const PLACEHOLDER = "not-a-real-secret-0000";
 

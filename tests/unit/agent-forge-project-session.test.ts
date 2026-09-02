@@ -8,23 +8,23 @@ const mocks = vi.hoisted(() => ({
   assignInitialSessionProject: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/agents/forge/create-agent-from-spec.js", () => ({
+vi.mock("../../runtime/src/agents/forge/create-agent-from-spec.js", () => ({
   createAgentFromSpec: mocks.createAgentFromSpec,
 }));
 
 // Doubles follow the code: these modules moved into the gateway and import
 // their dependencies directly, so a double on the seam is inert.
-vi.mock("../../easyclaw/src/projects/store.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/projects/store.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("easy/plugin-sdk/projects")>()),
   resolveCreationProjectIds: mocks.resolveCreationProjectIds,
 }));
 
-vi.mock("../../easyclaw/src/sessions/session-project-change.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/sessions/session-project-change.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   assignInitialSessionProject: mocks.assignInitialSessionProject,
 }));
 
-import { createAgentForgeTool } from "../../easyclaw/src/agents/tools/agent-forge-tool.js";
+import { createAgentForgeTool } from "../../runtime/src/agents/tools/agent-forge-tool.js";
 
 function success(welcomeMeeting: boolean) {
   return {

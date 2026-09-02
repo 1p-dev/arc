@@ -2,15 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import type { TaggedLogger } from "../../easyclaw/src/logging/tagged-log.js";
-import { checkJob } from "../../easyclaw/src/jobs/orchestrator/orchestrator.js";
-import { resumeTriggerStillApplies } from "../../easyclaw/src/jobs/orchestrator/reconciliation.js";
-import { getJob, saveJob } from "../../easyclaw/src/jobs/store/jobs.js";
-import { listMessages } from "../../easyclaw/src/jobs/store/mailbox.js";
-import { saveRuns } from "../../easyclaw/src/jobs/store/runs.js";
-import { saveTasks } from "../../easyclaw/src/jobs/store/tasks.js";
-import type { Job, Run, Task } from "../../easyclaw/src/orchestration/types.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import type { TaggedLogger } from "../../runtime/src/logging/tagged-log.js";
+import { checkJob } from "../../runtime/src/jobs/orchestrator/orchestrator.js";
+import { resumeTriggerStillApplies } from "../../runtime/src/jobs/orchestrator/reconciliation.js";
+import { getJob, saveJob } from "../../runtime/src/jobs/store/jobs.js";
+import { listMessages } from "../../runtime/src/jobs/store/mailbox.js";
+import { saveRuns } from "../../runtime/src/jobs/store/runs.js";
+import { saveTasks } from "../../runtime/src/jobs/store/tasks.js";
+import type { Job, Run, Task } from "../../runtime/src/orchestration/types.js";
 
 // The coordinator's transcript decides whether the orchestrator believes a
 // session exists (zombie reaper) and whether it is mid-turn (liveness). Both
@@ -25,17 +25,17 @@ const operator = { engaged: false, interrupted: false };
 
 // The orchestrator is gateway code now and binds `transcriptAgeMs` from the
 // module directly, so a double aimed at the seam is inert against it.
-vi.mock("../../easyclaw/src/jobs/model/coordination-context.js", async () => {
+vi.mock("../../runtime/src/jobs/model/coordination-context.js", async () => {
   const actual = await vi.importActual<
-    typeof import("../../easyclaw/src/jobs/model/coordination-context.js")
-  >("../../easyclaw/src/jobs/model/coordination-context.js");
+    typeof import("../../runtime/src/jobs/model/coordination-context.js")
+  >("../../runtime/src/jobs/model/coordination-context.js");
   return { ...actual, transcriptAgeMs: () => transcript.ageMs };
 });
 
-vi.mock("../../easyclaw/src/sessions/operator-engagement.js", async () => {
+vi.mock("../../runtime/src/sessions/operator-engagement.js", async () => {
   const actual = await vi.importActual<
-    typeof import("../../easyclaw/src/sessions/operator-engagement.js")
-  >("../../easyclaw/src/sessions/operator-engagement.js");
+    typeof import("../../runtime/src/sessions/operator-engagement.js")
+  >("../../runtime/src/sessions/operator-engagement.js");
   return {
     ...actual,
     isOperatorEngaged: () => operator.engaged,

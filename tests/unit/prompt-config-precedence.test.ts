@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { SANDBOX_BUILTINS } from "easy/plugin-sdk/tool-policy";
-import { setCatalogue } from "../../easyclaw/src/agents/tools/dynamic/catalogue.js";
+import { setCatalogue } from "../../runtime/src/agents/tools/dynamic/catalogue.js";
 import {
   DEFAULT_CONFIGS,
   DEPRECATED_FORCE_LOADED_SKILLS,
@@ -15,7 +15,7 @@ import {
   getEffectiveToolsConfig,
   resolveEffectiveHintedSkills,
   type PromptConfig,
-} from "../../easyclaw/src/agents/prompt-config/config.js";
+} from "../../runtime/src/agents/prompt-config/config.js";
 
 /**
  * CHUNK 13 PIN -- prompt-config PRECEDENCE, the rules that decide what an agent
@@ -451,7 +451,7 @@ describe("the shipped default configs", () => {
     for (const role of ["main", "coordinator", "worker"] as const) {
       expect(getDefaultConfig(role).basePrompt.mode).toBe("custom");
     }
-    // The sandbox kernel IS the prompt: no EasyClaw base under it.
+    // The sandbox kernel IS the prompt: no Easy base under it.
     expect(getDefaultConfig("sandbox").basePrompt.mode).toBe("minimal");
     expect(getDefaultConfig("sandbox").skills).toEqual({
       forceLoaded: ["sandbox-agent-core", "sandbox-remember"],

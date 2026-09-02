@@ -5,16 +5,16 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const querySearchIndex = vi.hoisted(() => vi.fn());
-vi.mock("../../easyclaw/src/search/search-indexer.js", () => ({
+vi.mock("../../runtime/src/search/search-indexer.js", () => ({
   querySearchIndex,
   getSearchIndexerStatus: vi.fn(),
   triggerSearchIndexerFullReindex: vi.fn(),
 }));
 
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import { createProject, linkEntity } from "easy/plugin-sdk/projects";
-import { searchEventsHandlers } from "../../easyclaw/src/gateway/server-methods/search-events.js";
-import { sessionIndexSetProjectId } from "../../easyclaw/src/chat-catalog/session-index.js";
+import { searchEventsHandlers } from "../../runtime/src/gateway/server-methods/search-events.js";
+import { sessionIndexSetProjectId } from "../../runtime/src/chat-catalog/session-index.js";
 
 let directory: string;
 

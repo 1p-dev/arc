@@ -4,7 +4,7 @@ import * as http from "node:http";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import type { DomainEvent, DomainEventSink } from "../../easyclaw/src/infra/domain-events/types.js";
+import type { DomainEvent, DomainEventSink } from "../../runtime/src/infra/domain-events/types.js";
 
 // The per-file delta (#535). Before this, one changed file in a 2,350-file workspace
 // rebuilt, serialised and posted all 2,350 documents to /ingest/replace, whose
@@ -22,7 +22,7 @@ import type { DomainEvent, DomainEventSink } from "../../easyclaw/src/infra/doma
 
 let workspace: { id: string; localPath: string; name?: string; slug?: string; description?: string } | null = null;
 
-vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({
+vi.mock("../../runtime/src/workspaces/manager.js", () => ({
   workspaceGet: async () => workspace,
   workspaceList: async () => (workspace ? [workspace] : []),
 }));
@@ -30,13 +30,13 @@ vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({
 // One vi.mock per gateway module: the four readers came off ONE seam and now
 // come from four modules, and a single double left on the seam would be inert
 // against a gateway module that imports them directly.
-vi.mock("../../easyclaw/src/jobs/store/jobs.js", () => ({ getJob: async () => null }));
-vi.mock("../../easyclaw/src/jobs/store/activities.js", () => ({ listActivities: async () => [] }));
-vi.mock("../../easyclaw/src/jobs/store/runs.js", () => ({ listRuns: async () => [] }));
-vi.mock("../../easyclaw/src/jobs/store/tasks.js", () => ({ listTasks: async () => [] }));
+vi.mock("../../runtime/src/jobs/store/jobs.js", () => ({ getJob: async () => null }));
+vi.mock("../../runtime/src/jobs/store/activities.js", () => ({ listActivities: async () => [] }));
+vi.mock("../../runtime/src/jobs/store/runs.js", () => ({ listRuns: async () => [] }));
+vi.mock("../../runtime/src/jobs/store/tasks.js", () => ({ listTasks: async () => [] }));
 
-vi.mock("../../easyclaw/src/infra/boot-profiler.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/infra/boot-profiler.js")>()),
+vi.mock("../../runtime/src/infra/boot-profiler.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/infra/boot-profiler.js")>()),
   bootTime: async (_label: string, fn: () => Promise<unknown>) => fn(),
 }));
 
@@ -129,7 +129,7 @@ afterAll(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
 });
 
-const { createSearchIndexerSink } = await import("../../easyclaw/src/search/search-indexer.js");
+const { createSearchIndexerSink } = await import("../../runtime/src/search/search-indexer.js");
 
 const logger = {
   info: (message: string) => { infos.push(message); },
@@ -323,7 +323,7 @@ describe("search indexer workspace per-file delta", () => {
   it("forgets its per-file state when a full reindex is triggered, and re-ships the whole scope", async () => {
     const sink = createSearchIndexerSink(logger)!;
     await settle(sink);
-    const { triggerSearchIndexerFullReindex } = await import("../../easyclaw/src/search/search-indexer.js");
+    const { triggerSearchIndexerFullReindex } = await import("../../runtime/src/search/search-indexer.js");
     // The fake indexer has no /admin/reindex/full; the trigger's own request fails, which is
     // fine -- the generation bump happens before the request and is what we are testing.
     await triggerSearchIndexerFullReindex().catch(() => undefined);

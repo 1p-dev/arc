@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SANDBOX_BUILTINS } from "easy/plugin-sdk/tool-policy";
-import { resolveAgentTools } from "../../easyclaw/src/agents/registry/provision.js";
+import { resolveAgentTools } from "../../runtime/src/agents/registry/provision.js";
 
 /**
  * The floor is a constant; what a real agent gets is MATERIALISED from it by
@@ -39,7 +39,7 @@ describe("a provisioned sandboxed agent gets exactly the jail floor", () => {
   });
 
   it("unions the jail floor into the exclusive top-level allow", () => {
-    // easyclaw INTERSECTS the top-level allow with the jail policy at
+    // runtime INTERSECTS the top-level allow with the jail policy at
     // construction, so a floor name missing from the top level is stripped even
     // though the invoke gate would permit it. That is why `sandbox_search` and
     // friends are unioned up. If this stops holding, jailed agents silently

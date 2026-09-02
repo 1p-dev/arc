@@ -18,23 +18,23 @@ const runtimeMocks = vi.hoisted(() => ({
 // Bare factories, as the seam doubles they replace were: pulling the real
 // exec-runtime in would drag runtime-principals/provision.ts behind it, and
 // that wants an execFile this suite deliberately blanks off node:child_process.
-vi.mock("../../easyclaw/src/infra/agent-runtime-env.js", () => ({
+vi.mock("../../runtime/src/infra/agent-runtime-env.js", () => ({
   buildAgentRuntimeBaseEnv: runtimeMocks.buildAgentRuntimeBaseEnv,
 }));
 
-vi.mock("../../easyclaw/src/infra/exec-runtime.js", () => ({
+vi.mock("../../runtime/src/infra/exec-runtime.js", () => ({
   prepareAgentExecRuntime: runtimeMocks.prepareAgentExecRuntime,
 }));
 
 vi.mock("node:child_process", () => ({ spawn: runtimeMocks.spawn }));
 
-vi.mock("../../easyclaw/src/gateway/local-runtime-capability.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/gateway/local-runtime-capability.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   issueLocalRuntimeGatewayCapability: runtimeMocks.issueCapability,
   revokeLocalRuntimeGatewayCapability: runtimeMocks.revokeCapability,
 }));
 
-import { createCliMirrorTool } from "../../easyclaw/src/agents/tools/cli-mirror.js";
+import { createCliMirrorTool } from "../../runtime/src/agents/tools/cli-mirror.js";
 
 function fakeChild() {
   const child = new EventEmitter() as EventEmitter & {

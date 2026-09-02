@@ -8,24 +8,24 @@ const mocks = vi.hoisted(() => ({
   resolveSessionFile: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/gateway/chat-history-index.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/gateway/chat-history-index.js")>()),
+vi.mock("../../runtime/src/gateway/chat-history-index.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/gateway/chat-history-index.js")>()),
   getSessionTranscriptStats: mocks.getSessionTranscriptStats,
 }));
 
-vi.mock("../../easyclaw/src/chat-catalog/session-index.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/chat-catalog/session-index.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   sessionIndexGet: mocks.sessionIndexGet,
 }));
 
-vi.mock("../../easyclaw/src/sessions/session-files.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/sessions/session-files.js")>()),
+vi.mock("../../runtime/src/sessions/session-files.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/sessions/session-files.js")>()),
   loadSessionMetaPoint: mocks.loadSessionMetaPoint,
   parseAgentIdFromKey: mocks.parseAgentIdFromKey,
   resolveSessionFile: mocks.resolveSessionFile,
 }));
 
-import { createChatInfoTool } from "../../easyclaw/src/agents/tools/chat-info.js";
+import { createChatInfoTool } from "../../runtime/src/agents/tools/chat-info.js";
 
 beforeEach(() => {
   vi.clearAllMocks();

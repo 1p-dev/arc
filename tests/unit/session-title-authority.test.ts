@@ -7,12 +7,12 @@ const mocks = vi.hoisted(() => ({
   refreshTitleCache: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/config/io.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/config/io.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   loadConfig: () => ({}),
 }));
 
-vi.mock("../../easyclaw/src/config/sessions.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/config/sessions.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolveStorePath: (_store: string | undefined, options: { agentId: string }) =>
     `C:/test-state/agents/${options.agentId}/sessions/sessions.json`,
@@ -29,7 +29,7 @@ import {
   refreshAuthoritativeSessionTitleCache,
   seedAuthoritativeSessionTitle,
   setAuthoritativeSessionTitle,
-} from "../../easyclaw/src/sessions/session-title-authority.js";
+} from "../../runtime/src/sessions/session-title-authority.js";
 
 const SESSION_KEY = "agent:main:aa:pristine";
 const STORE_PATH = "C:/test-state/agents/main/sessions/sessions.json";

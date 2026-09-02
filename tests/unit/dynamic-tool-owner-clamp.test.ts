@@ -3,9 +3,9 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { invalidateSandboxCache } from "../../easyclaw/src/agents/sandbox/sandboxed-agents.js";
-import { setCatalogue } from "../../easyclaw/src/agents/tools/dynamic/catalogue.js";
-import type { DynamicToolDefinition } from "../../easyclaw/src/agents/tools/dynamic/schema.js";
+import { invalidateSandboxCache } from "../../runtime/src/agents/sandbox/sandboxed-agents.js";
+import { setCatalogue } from "../../runtime/src/agents/tools/dynamic/catalogue.js";
+import type { DynamicToolDefinition } from "../../runtime/src/agents/tools/dynamic/schema.js";
 import {
   createToolCreateTool,
   createToolListTool,
@@ -17,7 +17,7 @@ import {
   createToolSecretSetTool,
   createToolTestTool,
   createToolUpdateTool,
-} from "../../easyclaw/src/agents/tools/dynamic/tool-create.js";
+} from "../../runtime/src/agents/tools/dynamic/tool-create.js";
 
 /**
  * The main-only clamp on dynamic-tool authoring.

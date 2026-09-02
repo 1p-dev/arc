@@ -30,7 +30,7 @@ import {
   setOrchestrationDbPathForTests as setDbPathForTests,
   closeOrchestrationDb as closeDb,
   getOrchestrationDb,
-} from "../../easyclaw/src/easy-db/orchestration-store.js";
+} from "../../runtime/src/easy-db/orchestration-store.js";
 import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
 import {
   appendRuntimeEvent,
@@ -39,38 +39,38 @@ import {
   getActiveRuns,
   getRun,
   listEvents,
-} from "../../easyclaw/src/flowdown/store/runs.js";
+} from "../../runtime/src/flowdown/store/runs.js";
 import {
   createWait,
   listOpenWaits,
   listWaitsForRun,
   markMatched,
-} from "../../easyclaw/src/flowdown/runtime/run-waits.js";
+} from "../../runtime/src/flowdown/runtime/run-waits.js";
 import {
   createAsk,
   listAsks,
   markCompleted as markAskCompleted,
-} from "../../easyclaw/src/flowdown/runtime/pending-asks.js";
+} from "../../runtime/src/flowdown/runtime/pending-asks.js";
 import {
   assessResumeProgress,
   resumeProgressRecord,
   MAX_NO_PROGRESS_RESUMES,
   NO_PROGRESS_TERMINAL_REASON,
-} from "../../easyclaw/src/flowdown/runtime/resume-progress.js";
+} from "../../runtime/src/flowdown/runtime/resume-progress.js";
 import {
   configureFlowConnectionRuntime,
   resumeArtifactRun,
   setFlowArtifactRuntimeDependenciesForTests,
-} from "../../easyclaw/src/flowdown/runtime/artifact-runner.js";
-import { registerFlowRuntimeGateway } from "../../easyclaw/src/gateway/easy-registrations/flowRuntimeGateway.js";
-import { setState } from "../../easyclaw/src/gateway/easy-registrations/runtime/runState.js";
+} from "../../runtime/src/flowdown/runtime/artifact-runner.js";
+import { registerFlowRuntimeGateway } from "../../runtime/src/gateway/easy-registrations/flowRuntimeGateway.js";
+import { setState } from "../../runtime/src/gateway/easy-registrations/runtime/runState.js";
 import {
   startDispatcher,
   stopDispatcher,
-} from "../../easyclaw/src/gateway/easy-registrations/runtime/dispatcher.js";
-import { getInternalBus, publishEvent } from "../../easyclaw/src/flowdown/runtime/event-bus.js";
+} from "../../runtime/src/gateway/easy-registrations/runtime/dispatcher.js";
+import { getInternalBus, publishEvent } from "../../runtime/src/flowdown/runtime/event-bus.js";
 import { localLinuxFlowRuntimeOverrides } from "../helpers/flow-runtime-linux.js";
-import type { FlowRun } from "../../easyclaw/src/flowdown/lib/types.js";
+import type { FlowRun } from "../../runtime/src/flowdown/lib/types.js";
 
 const DISPATCHER_STARTED = "__dispatcherV4Started";
 

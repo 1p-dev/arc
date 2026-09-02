@@ -10,7 +10,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, getOrchestrationDb as getDb } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, getOrchestrationDb as getDb } from "../../runtime/src/easy-db/orchestration-store.js";
 import {
   askOperator,
   claimOperatorRequestAction,
@@ -35,8 +35,8 @@ import {
   releaseOperatorRequestAction,
   setOpenChatAgentExistsReaderForTests,
   type OperatorConfig,
-} from "../../easyclaw/src/channels/operator/registry.js";
-import { createConversationReplyAdapter } from "../../easyclaw/src/channels/operator/adapters/conversation.js";
+} from "../../runtime/src/channels/operator/registry.js";
+import { createConversationReplyAdapter } from "../../runtime/src/channels/operator/adapters/conversation.js";
 
 let tmpDb: string;
 

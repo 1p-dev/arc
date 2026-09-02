@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { expandToolset, getToolset, listToolsets, searchToolsets } from "../../easyclaw/src/agents/tools/registry/toolsets.js";
+import { expandToolset, getToolset, listToolsets, searchToolsets } from "../../runtime/src/agents/tools/registry/toolsets.js";
 
 /**
  * Chunk 05 characterisation: the toolset catalogue as data, plus the lookup

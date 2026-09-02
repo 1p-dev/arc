@@ -10,9 +10,9 @@ import {
   redactGoogleWorkspaceDriveSecrets,
   resetGoogleWorkspaceDriveRuntimeForTests,
   resolveGoogleWorkspaceDriveFs,
-} from "../../easyclaw/src/workspaces/google-workspace-drive.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { workspaceSyncAll } from "../../easyclaw/src/workspaces/manager.js";
+} from "../../runtime/src/workspaces/google-workspace-drive.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { workspaceSyncAll } from "../../runtime/src/workspaces/manager.js";
 import {
   buildRcloneTransferRequest,
   resetWorkspaceRemoteSizeCacheForTests,
@@ -22,7 +22,7 @@ import {
   workspaceRemoteSize,
   workspaceRemotesDisconnect,
   workspaceRemotesList,
-} from "../../easyclaw/src/workspaces/sync.js";
+} from "../../runtime/src/workspaces/sync.js";
 
 const DRIVE_USER_EMAIL = "drive-user@example.test"; // pii-ok -- reserved placeholder domain
 

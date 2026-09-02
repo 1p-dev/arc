@@ -4,14 +4,14 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { appendMessage } from "../../easyclaw/src/jobs/store/mailbox.js";
-import { insertRun } from "../../easyclaw/src/jobs/store/runs.js";
-import { insertTask } from "../../easyclaw/src/jobs/store/tasks.js";
-import { saveJob } from "../../easyclaw/src/jobs/store/jobs.js";
-import { createJobStatusTool } from "../../easyclaw/src/agents/tools/jobs/job-status.js";
-import type { Job, MailboxMessage, Run, Task } from "../../easyclaw/src/orchestration/types.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { appendMessage } from "../../runtime/src/jobs/store/mailbox.js";
+import { insertRun } from "../../runtime/src/jobs/store/runs.js";
+import { insertTask } from "../../runtime/src/jobs/store/tasks.js";
+import { saveJob } from "../../runtime/src/jobs/store/jobs.js";
+import { createJobStatusTool } from "../../runtime/src/agents/tools/jobs/job-status.js";
+import type { Job, MailboxMessage, Run, Task } from "../../runtime/src/orchestration/types.js";
 
 /**
  * `job_status` answers with a summary, and the bulk is opt-in.

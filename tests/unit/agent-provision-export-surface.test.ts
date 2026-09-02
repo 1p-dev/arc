@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import * as provision from "../../easyclaw/src/agents/registry/provision.js";
+import * as provision from "../../runtime/src/agents/registry/provision.js";
 
 /**
  * CHUNK 13 PIN -- provision.ts's public surface, written immediately BEFORE the

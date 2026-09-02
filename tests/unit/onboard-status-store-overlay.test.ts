@@ -6,10 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("easy/plugin-sdk/provider-auth", async () => {
   const [profiles, store, integrity, credentialState] = await Promise.all([
-    import("../../easyclaw/src/agents/auth-profiles/profiles.js"),
-    import("../../easyclaw/src/agents/auth-profiles/store.js"),
-    import("../../easyclaw/src/agents/auth-profiles/integrity.js"),
-    import("../../easyclaw/src/agents/auth-profiles/credential-state.js"),
+    import("../../runtime/src/agents/auth-profiles/profiles.js"),
+    import("../../runtime/src/agents/auth-profiles/store.js"),
+    import("../../runtime/src/agents/auth-profiles/integrity.js"),
+    import("../../runtime/src/agents/auth-profiles/credential-state.js"),
   ]);
   return {
     deleteAuthProfile: profiles.deleteAuthProfile,
@@ -26,7 +26,7 @@ vi.mock("easy/plugin-sdk/provider-auth", async () => {
   };
 });
 
-import { checkOnboardStatus } from "../../easyclaw/src/agents/auth-profiles/onboard-status.js";
+import { checkOnboardStatus } from "../../runtime/src/agents/auth-profiles/onboard-status.js";
 
 // Issue #94: onboard.status read the raw openclaw.json only, so a provider whose
 // CONNECTION the gateway moved into providers.db (model-system v2) and the plugin

@@ -83,7 +83,7 @@ describe("easy-vault packaging contract", () => {
     const dockerfile = read("Dockerfile");
     const start = read("ops/deploy/start.sh");
     const helper = read("plugin/scripts/runtime-principal.sh");
-    const provision = read("easyclaw/src/runtime-principals/provision.ts");
+    const provision = read("runtime/src/runtime-principals/provision.ts");
     const registryValidator = helper.slice(
       helper.indexOf("validate_registry()"),
       helper.indexOf("allocate_uid()"),
@@ -241,7 +241,7 @@ describe("easy-vault packaging contract", () => {
   it("writes one runtime-principal sudoers stanza that both sudo and sudo-rs parse (#622)", () => {
     const installer = read("scripts/install-easy-vault.sh");
     const dockerfile = read("Dockerfile");
-    const provision = read("easyclaw/src/runtime-principals/provision.ts");
+    const provision = read("runtime/src/runtime-principals/provision.ts");
 
     // sudo-rs (Ubuntu 26.04+) rejects closefrom_override and one invalid file invalidates
     // the whole sudoers set. The setting only permitted `sudo -C`, which the gateway

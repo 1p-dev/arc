@@ -6,8 +6,8 @@ import {
   mapFoldRuntimeWithConcurrency,
   sanitiseFoldRuntimeError,
   type FoldRuntimeUsageItem,
-} from "../../easyclaw/src/knowledge/fold-runtime/service.js";
-import { FoldApiError } from "../../easyclaw/src/knowledge/fold-client.js";
+} from "../../runtime/src/knowledge/fold-runtime/service.js";
+import { FoldApiError } from "../../runtime/src/knowledge/fold-client.js";
 
 function usageItem(
   runtimeId: string,

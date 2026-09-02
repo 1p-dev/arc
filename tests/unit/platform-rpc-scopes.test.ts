@@ -22,8 +22,8 @@ import {
   authorizeOperatorScopesForMethod,
   isGatewayMethodClassified,
   resolveRequiredOperatorScopeForMethod,
-} from "../../easyclaw/src/gateway/method-scopes.js";
-import { listGatewayMethods } from "../../easyclaw/src/gateway/server-methods-list.js";
+} from "../../runtime/src/gateway/method-scopes.js";
+import { listGatewayMethods } from "../../runtime/src/gateway/server-methods-list.js";
 
 /** Every gateway RPC name in chunk 14's scope, with the scope it resolves to today. */
 const CHUNK_14_METHOD_SCOPES = {
@@ -148,7 +148,7 @@ describe("chunk 14 methods in the gateway hello advertisement", () => {
   // `listGatewayMethods()` derives the advertised set from the registered
   // handlers, so a chunk-14 method is in the frame once it is a core handler
   // and stays out while the plugin still registers it. The exact set lives in
-  // `easyclaw/src/gateway/server-methods-list.test.ts`; this only checks the
+  // `runtime/src/gateway/server-methods-list.test.ts`; this only checks the
   // half of it this chunk owns. Chunk 23 moved the last plugin-registered
   // family (the seven platform-status names), so the chunk's whole surface is
   // core and nothing is left with the plugin: chunk 14 is closed.

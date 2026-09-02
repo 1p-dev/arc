@@ -9,7 +9,7 @@ import {
   buildOpenAICodexAccount,
   fetchAnthropicAccount,
   fetchXaiAccount,
-} from "../../easyclaw/src/agents/auth-profiles/account-identity.js";
+} from "../../runtime/src/agents/auth-profiles/account-identity.js";
 
 /** Build a (signature-less, unverified) JWT carrying the given payload. */
 function makeJwt(payload: Record<string, unknown>): string {

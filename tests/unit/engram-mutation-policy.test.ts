@@ -4,15 +4,15 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import type { NativeEngramActiveTarget } from "../../easyclaw/src/engram/active-target.js";
-import { MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY } from "../../easyclaw/src/memory-spaces/provider.js";
-import type { EngramTargetBinding } from "../../easyclaw/src/engram/types.js";
+import type { NativeEngramActiveTarget } from "../../runtime/src/engram/active-target.js";
+import { MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY } from "../../runtime/src/memory-spaces/provider.js";
+import type { EngramTargetBinding } from "../../runtime/src/engram/types.js";
 
 import {
   assertEngramManifestWriteIsMonotonic,
   assertEngramMutationAllowed,
   type EngramMutationRequest,
-} from "../../easyclaw/src/engram/mutation-policy.js";
+} from "../../runtime/src/engram/mutation-policy.js";
 
 function target(
   overrides: Partial<EngramTargetBinding> = {},

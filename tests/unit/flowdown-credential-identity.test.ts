@@ -3,7 +3,7 @@
  * validator refusing a dotted capability before `flowdown_check_capabilities`
  * runs, and `flow_build` (artifact-runner) naming the failing condition.
  * The identity check itself is gateway code now
- * (easyclaw/src/flowdown/credential-identity.test.ts pins it).
+ * (runtime/src/flowdown/credential-identity.test.ts pins it).
  */
 import { describe, expect, it } from "vitest";
 
@@ -22,9 +22,9 @@ describe("#604 credential identity at the plugin's edges", () => {
         // The same validator the gateway runs on every tool call, so this proves
         // what happens to the agent's call, not what a generic validator thinks.
         const { validateToolArguments } =
-          await import("../../easyclaw/node_modules/@earendil-works/pi-ai/dist/utils/validation.js");
+          await import("../../runtime/node_modules/@earendil-works/pi-ai/dist/utils/validation.js");
         const { FlowdownCheckCapabilitiesInput } =
-          await import("../../easyclaw/src/agents/tools/flowdown/flowdown-check-capabilities.js");
+          await import("../../runtime/src/agents/tools/flowdown/flowdown-check-capabilities.js");
         const tool = {
           name: "flowdown_check_capabilities",
           description: "",
@@ -68,7 +68,7 @@ describe("#604 credential identity at the plugin's edges", () => {
   describe("flow_build names the failing condition, not a sentence that covers six", () => {
     it("says the capability format is wrong and how to split it, for the live gmail.readonly case", async () => {
       const { parseFlowVaultBindingDefinitions } =
-        await import("../../easyclaw/src/flowdown/runtime/artifact-runner.js");
+        await import("../../runtime/src/flowdown/runtime/artifact-runner.js");
       const manifest = {
         credentials: [
           {
@@ -105,7 +105,7 @@ describe("#604 credential identity at the plugin's edges", () => {
 
     it("accepts the split form and keeps access", async () => {
       const { parseFlowVaultBindingDefinitions } =
-        await import("../../easyclaw/src/flowdown/runtime/artifact-runner.js");
+        await import("../../runtime/src/flowdown/runtime/artifact-runner.js");
       const [def] = parseFlowVaultBindingDefinitions({
         credentials: [
           {
@@ -130,7 +130,7 @@ describe("#604 credential identity at the plugin's edges", () => {
 
     it("names the stray opaque field when a connectionRef is mixed with a bindingId", async () => {
       const { parseFlowVaultBindingDefinitions } =
-        await import("../../easyclaw/src/flowdown/runtime/artifact-runner.js");
+        await import("../../runtime/src/flowdown/runtime/artifact-runner.js");
       let message = "";
       try {
         parseFlowVaultBindingDefinitions({

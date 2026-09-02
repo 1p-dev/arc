@@ -13,6 +13,6 @@
 // gateway RPC handler (plugin/src/tools/flowdown-lint.ts) keeps using the
 // same TS sources, so there's still one canonical implementation.
 
-export { parseFlow } from "../../../easyclaw/src/flowdown/lib/parser.js";
-export { runPass1 } from "../../../easyclaw/src/flowdown/lib/pass1.js";
-export { formatJSON } from "../../../easyclaw/src/flowdown/lib/format.js";
+export { parseFlow } from "../../../runtime/src/flowdown/lib/parser.js";
+export { runPass1 } from "../../../runtime/src/flowdown/lib/pass1.js";
+export { formatJSON } from "../../../runtime/src/flowdown/lib/format.js";

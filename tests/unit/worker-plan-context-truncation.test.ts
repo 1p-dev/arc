@@ -4,8 +4,8 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { buildTaskWorkerContext } from "../../easyclaw/src/jobs/model/coordination-context.js";
-import type { Job, Task, WorkspaceRef } from "../../easyclaw/src/orchestration/types.js";
+import { buildTaskWorkerContext } from "../../runtime/src/jobs/model/coordination-context.js";
+import type { Job, Task, WorkspaceRef } from "../../runtime/src/orchestration/types.js";
 
 /**
  * A truncated excerpt says it was truncated, and says where the rest is.

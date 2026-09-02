@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { syncPassRanAnyMount, type WorkspaceSyncSummary } from "../../easyclaw/src/workspaces/manager.js";
+import { syncPassRanAnyMount, type WorkspaceSyncSummary } from "../../runtime/src/workspaces/manager.js";
 
 // A scheduled sync pass announces `workspace.updated` / `workspace.files.updated`
 // only when it actually ran a mount. The search-indexer answers those events

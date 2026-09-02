@@ -18,7 +18,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { createContextSearchTool, MAX_SEARCH_SOURCES } from "../../easyclaw/src/search/context-search.js";
+import { createContextSearchTool, MAX_SEARCH_SOURCES } from "../../runtime/src/search/context-search.js";
 
 const tool = createContextSearchTool("main", undefined, "agent:main:aa:surface");
 

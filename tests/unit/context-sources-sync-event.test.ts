@@ -13,14 +13,14 @@ const events = vi.hoisted(() => ({
 // inert double: a different module id, which nothing in this graph imports.
 // importOriginal plus overrides, because the publishers module carries more
 // than this file stubs and a factory naming only these would blank the rest.
-vi.mock("../../easyclaw/src/infra/domain-events/publishers.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/infra/domain-events/publishers.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   ...events,
 }));
 
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { listSources, syncSources } from "../../easyclaw/src/context-sources/service.js";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { listSources, syncSources } from "../../runtime/src/context-sources/service.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 
 let directory: string;
 let projectName: string;

@@ -12,8 +12,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { bundledTemplatesDir } from "../../easyclaw/src/agents/template-registry.js";
-import { resolveEasyBundledTemplatesDir } from "../../easyclaw/src/canon/bundled-templates.js";
+import { bundledTemplatesDir } from "../../runtime/src/agents/template-registry.js";
+import { resolveEasyBundledTemplatesDir } from "../../runtime/src/canon/bundled-templates.js";
 
 let saved: string | undefined;
 let tmpDir: string;

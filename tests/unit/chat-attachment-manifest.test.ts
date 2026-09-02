@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * `workspaceGet` and `transcribeAudioFileWithProvider` are doubled AT THE GATEWAY
  * MODULE so the doubles survive the move; `resolveAgentDir` was doubled at the
  * seam before the move (`agent-runtime` is one of the seven subpaths the tests
- * lane aliases to `easyclaw/dist`, so a source double would not have bitten) and
+ * lane aliases to `runtime/dist`, so a source double would not have bitten) and
  * is re-aimed at `agents/agent-scope.ts` here, which is what the gateway module
  * imports.
  */
@@ -28,16 +28,16 @@ const mocks = vi.hoisted(() => ({
   resolveAgentDir: vi.fn(() => "/agents/ada"),
 }));
 
-vi.mock("../../easyclaw/src/workspaces/manager.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/workspaces/manager.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   workspaceGet: mocks.workspaceGet,
 }));
 
-vi.mock("../../easyclaw/src/media-understanding/runtime.js", () => ({
+vi.mock("../../runtime/src/media-understanding/runtime.js", () => ({
   transcribeAudioFileWithProvider: mocks.transcribeAudioFileWithProvider,
 }));
 
-vi.mock("../../easyclaw/src/agents/agent-scope.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/agent-scope.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolveAgentDir: mocks.resolveAgentDir,
 }));
@@ -48,7 +48,7 @@ import {
   type ChatAttachmentManifestRef,
   extractAttachmentManifestFromText,
   transcribeAudioAttachmentRefs,
-} from "../../easyclaw/src/sessions/chat-attachment-manifest.js";
+} from "../../runtime/src/sessions/chat-attachment-manifest.js";
 
 function ref(overrides: Partial<ChatAttachmentManifestRef> = {}): ChatAttachmentManifestRef {
   return {

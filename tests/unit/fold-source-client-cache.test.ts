@@ -6,26 +6,26 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   createOrPromoteManualFoldSource,
-} from "../../easyclaw/src/context-sources/store.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { StaticVaultKeyProvider } from "../../easyclaw/src/vault/key-provider.js";
+} from "../../runtime/src/context-sources/store.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { StaticVaultKeyProvider } from "../../runtime/src/vault/key-provider.js";
 import {
   closeVaultRuntimeForTests,
   getVaultService,
   setVaultRuntimeOptionsForTests,
-} from "../../easyclaw/src/vault/runtime.js";
+} from "../../runtime/src/vault/runtime.js";
 import {
   clearFoldSourceClientCache,
   getClientForSource,
   getSource,
   listSources,
-} from "../../easyclaw/src/context-sources/service.js";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+} from "../../runtime/src/context-sources/service.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import {
   linkFoldSourceCredential,
   resetFoldSourceCredentialStoreForTests,
-} from "../../easyclaw/src/knowledge/fold-source-credentials.js";
-import { getFoldSourcesService } from "../../easyclaw/src/knowledge/fold-sources/default-service.js";
+} from "../../runtime/src/knowledge/fold-source-credentials.js";
+import { getFoldSourcesService } from "../../runtime/src/knowledge/fold-sources/default-service.js";
 import { createProject } from "easy/plugin-sdk/projects";
 
 let directory: string;

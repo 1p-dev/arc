@@ -2,11 +2,11 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mutateConfigFile } from "../../easyclaw/src/config/mutate.js";
-import { cleanupLegacyModelKeys } from "../../easyclaw/src/catalog/cleanup-legacy-model-keys.js";
-import { reconcileDevFakeProvider } from "../../easyclaw/src/dev-fake/index.js";
-import { checkAndFixModelRouting } from "../../easyclaw/src/catalog/model-routing-check.js";
-import { ensureCoreAgents } from "../../easyclaw/src/agents/registry/provision.js";
+import { mutateConfigFile } from "../../runtime/src/config/mutate.js";
+import { cleanupLegacyModelKeys } from "../../runtime/src/catalog/cleanup-legacy-model-keys.js";
+import { reconcileDevFakeProvider } from "../../runtime/src/dev-fake/index.js";
+import { checkAndFixModelRouting } from "../../runtime/src/catalog/model-routing-check.js";
+import { ensureCoreAgents } from "../../runtime/src/agents/registry/provision.js";
 
 
 
@@ -47,7 +47,7 @@ import { ensureCoreAgents } from "../../easyclaw/src/agents/registry/provision.j
  *    pin it as inert.
  *  - `checkAndFixModelRouting` -- rewrites stale curated pins; the fixture pins
  *    no models at all, so it finds no edits. Gateway-owned since chunk 11
- *    (`easyclaw/src/catalog/model-routing-check.ts`); the boot chain still
+ *    (`runtime/src/catalog/model-routing-check.ts`); the boot chain still
  *    reaches it through the `easy-model-routing-check` seam.
  *  - `ensureCoreAgents` -- the agent provisioning sweep, named here on
  *    2026-08-29. It is the one writer in the chain that is SUPPOSED to write:
@@ -65,7 +65,7 @@ import { ensureCoreAgents } from "../../easyclaw/src/agents/registry/provision.j
  *    returns SKIP_WRITE when they match. The shapes that made it write for ever
  *    -- an Engram key outside the canonical seven, an unknown key on any entry
  *    -- are in `agent-provision-boot-idempotency.test.ts`.
- *  - the `plugin-data-migration` pass (`easyclaw/src/gateway/easy-boot.ts`) -- NOT
+ *  - the `plugin-data-migration` pass (`runtime/src/gateway/easy-boot.ts`) -- NOT
  *    EXERCISABLE IN ISOLATION: it is written inline in the boot body rather than
  *    in a module this test can import, so the list is complete but the run below
  *    is five of six. It is SKIP_WRITE unless `pluginData` exists (it does not
@@ -155,7 +155,7 @@ function makeLogger() {
   return { lines, info: (m: string) => lines.push(m), warn: (m: string) => lines.push(m) };
 }
 
-/** The boot chain's config writers, in boot order (easyclaw/src/gateway/easy-boot.ts).
+/** The boot chain's config writers, in boot order (runtime/src/gateway/easy-boot.ts).
  *  Errors are captured rather than thrown for the same reason boot captures
  *  them -- and asserted on, so a step that blew up cannot read as a no-op. */
 async function runBootConfigWriters(): Promise<{

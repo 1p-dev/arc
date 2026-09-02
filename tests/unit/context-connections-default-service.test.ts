@@ -4,12 +4,12 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../easyclaw/src/gateway/loopback/client.js", () => ({
+vi.mock("../../runtime/src/gateway/loopback/client.js", () => ({
   withLoopbackGateway: vi.fn(),
   connectGatewayClient: vi.fn(),
   LoopbackGatewayClient: class {},
 }));
-vi.mock("../../easyclaw/src/gateway/loopback/subagent-backend.js", () => ({
+vi.mock("../../runtime/src/gateway/loopback/subagent-backend.js", () => ({
   createPluginSubagentBackend: () => ({ run: async () => ({}), close: async () => undefined }),
   createLoopbackGatewaySubagentBackend: async () => ({
     run: async () => ({}),
@@ -25,25 +25,25 @@ vi.mock("../../easyclaw/src/gateway/loopback/subagent-backend.js", () => ({
  * where doubling the seam would go inert the moment the wiring becomes gateway
  * code that imports the publisher directly.
  */
-vi.mock("../../easyclaw/src/infra/domain-events/publishers.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/infra/domain-events/publishers.js")>()),
+vi.mock("../../runtime/src/infra/domain-events/publishers.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/infra/domain-events/publishers.js")>()),
   emitContextConnectionsUpdated: vi.fn(),
 }));
 
-import { clearAgentProfileCache } from "../../easyclaw/src/agents/agent-registry.js";
-import { invalidateSandboxCache } from "../../easyclaw/src/agents/sandbox/sandboxed-agents.js";
-import { emitContextConnectionsUpdated } from "../../easyclaw/src/infra/domain-events/publishers.js";
-import { createManualFoldSource } from "../../easyclaw/src/context-sources/store.js";
-import { DEFAULT_PROJECT_ID, PASSTHROUGH_AGENT_ID } from "../../easyclaw/src/projects/types.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { upsertFoldSource } from "../../easyclaw/src/context-sources/store.js";
+import { clearAgentProfileCache } from "../../runtime/src/agents/agent-registry.js";
+import { invalidateSandboxCache } from "../../runtime/src/agents/sandbox/sandboxed-agents.js";
+import { emitContextConnectionsUpdated } from "../../runtime/src/infra/domain-events/publishers.js";
+import { createManualFoldSource } from "../../runtime/src/context-sources/store.js";
+import { DEFAULT_PROJECT_ID, PASSTHROUGH_AGENT_ID } from "../../runtime/src/projects/types.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { upsertFoldSource } from "../../runtime/src/context-sources/store.js";
 import {
   clearContextConnectionsServiceForTests,
   getContextConnectionsService,
-} from "../../easyclaw/src/context-connections/default-service.js";
-import { listSources } from "../../easyclaw/src/context-sources/service.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { setGlobalMemoryAccess, setProjectMemoryAccess } from "../../easyclaw/src/projects/memory-access.js";
+} from "../../runtime/src/context-connections/default-service.js";
+import { listSources } from "../../runtime/src/context-sources/service.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { setGlobalMemoryAccess, setProjectMemoryAccess } from "../../runtime/src/projects/memory-access.js";
 import {
   createProject,
   getGlobalLink,

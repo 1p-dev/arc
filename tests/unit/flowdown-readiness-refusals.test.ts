@@ -19,17 +19,17 @@ import { join } from "node:path";
 
 const workspaces = vi.hoisted(() => ({ get: vi.fn() }));
 
-vi.mock("../../easyclaw/src/workspaces/manager.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/workspaces/manager.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   workspaceGet: workspaces.get,
 }));
-vi.mock("../../easyclaw/src/workspaces/manager.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/workspaces/manager.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   workspaceGet: workspaces.get,
 }));
 
 const { createFlowdownCheckReadinessTool } = await import(
-  "../../easyclaw/src/agents/tools/flowdown/flowdown-check-readiness.js"
+  "../../runtime/src/agents/tools/flowdown/flowdown-check-readiness.js"
 );
 
 const FLOW = `# Flow: Triage

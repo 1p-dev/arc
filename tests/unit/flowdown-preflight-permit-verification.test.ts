@@ -4,7 +4,7 @@
  * `verifyFlowdownPrebuildReadinessRecord` and `verifyFlowdownJobDispatchPermit`.
  *
  * Chunk 17, lane 17B. Written green against the module in `plugin/src`, then
- * repointed with it at `easyclaw/src/flowdown/builds/operator-preflight.ts`.
+ * repointed with it at `runtime/src/flowdown/builds/operator-preflight.ts`.
  *
  * These three are the admission chain job creation runs before it will dispatch
  * a Flowdown compile: a permit is a claim by the caller, and these functions are
@@ -22,8 +22,8 @@ import {
   verifyFlowdownJobDispatchPermit,
   verifyFlowdownPrebuildReadinessRecord,
   type FlowdownOperatorPreflight,
-} from "../../easyclaw/src/flowdown/builds/operator-preflight.js";
-import type { FlowdownJobDispatchPermit, FlowdownPrebuildReadinessRecord } from "../../easyclaw/src/orchestration/types.js";
+} from "../../runtime/src/flowdown/builds/operator-preflight.js";
+import type { FlowdownJobDispatchPermit, FlowdownPrebuildReadinessRecord } from "../../runtime/src/orchestration/types.js";
 
 const hex = (seed: string) => createHash("sha256").update(seed).digest("hex");
 

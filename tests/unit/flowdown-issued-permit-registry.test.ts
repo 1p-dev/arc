@@ -6,7 +6,7 @@
  * None of the four was named by any test.
  *
  * Chunk 17, lane 17B, series 17B-g. Written green against the plugin modules
- * where they sit, then repointed with them at `easyclaw/src/flowdown/builds/`.
+ * where they sit, then repointed with them at `runtime/src/flowdown/builds/`.
  *
  * 17B-a pinned the STRUCTURAL half of this chain -- is the permit well formed,
  * does it match the current pre-flight. These are the half that asks the harder
@@ -22,20 +22,20 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import {
   deriveIssuedFlowReadinessReportId,
   FLOWDOWN_READINESS_JOB_CREATE_MAX_AGE_MS,
   getIssuedFlowReadinessReport,
   saveIssuedFlowReadinessReport,
   verifyIssuedFlowReadinessReport,
-} from "../../easyclaw/src/flowdown/builds/readiness-registry.js";
+} from "../../runtime/src/flowdown/builds/readiness-registry.js";
 import {
   consumeIssuedFlowdownJobDispatchPermit,
   FLOWDOWN_DISPATCH_JOB_CREATE_MAX_AGE_MS,
   issueFlowdownJobDispatchPermit,
   verifyIssuedFlowdownJobDispatchPermit,
-} from "../../easyclaw/src/flowdown/builds/dispatch-permit-registry.js";
+} from "../../runtime/src/flowdown/builds/dispatch-permit-registry.js";
 
 const hex = (seed: string) => createHash("sha256").update(seed).digest("hex");
 

@@ -49,16 +49,16 @@ const mocks = vi.hoisted(() => ({
   requireChatAttachmentRefsAccess: vi.fn(async () => undefined),
 }));
 
-vi.mock("../../easyclaw/src/sessions/transcript-append.js", () => ({
+vi.mock("../../runtime/src/sessions/transcript-append.js", () => ({
   appendTranscriptMessage: mocks.appendTranscriptMessage,
 }));
 
-vi.mock("../../easyclaw/src/gateway/system-entry.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/gateway/system-entry.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   appendSystemEntryInSessionLane: mocks.appendSystemEntryInSessionLane,
 }));
 
-vi.mock("../../easyclaw/src/sessions/chat-attachment-manifest.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/sessions/chat-attachment-manifest.js", async (importOriginal) => ({
   // importOriginal: the manifest codec is REAL here, because the inline-limit
   // and transcription branches below are decided by what it extracts. Only the
   // three boundary calls are replaced.
@@ -68,27 +68,27 @@ vi.mock("../../easyclaw/src/sessions/chat-attachment-manifest.js", async (import
   requireChatAttachmentRefsAccess: mocks.requireChatAttachmentRefsAccess,
 }));
 
-vi.mock("../../easyclaw/src/chat-catalog/session-index.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/chat-catalog/session-index.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   sessionIndexOnStart: mocks.sessionIndexOnStart,
   sessionIndexOnMessage: mocks.sessionIndexOnMessage,
 }));
 
-vi.mock("../../easyclaw/src/infra/domain-events/publishers.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/infra/domain-events/publishers.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   emitSessionIndexUpdated: mocks.emitSessionIndexUpdated,
 }));
 
-vi.mock("../../easyclaw/src/sessions/surface-presence.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/sessions/surface-presence.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   hasDynamicSurface: mocks.hasDynamicSurface,
 }));
 
-import { chatAppendHandlers } from "../../easyclaw/src/gateway/server-methods/chat-append.js";
+import { chatAppendHandlers } from "../../runtime/src/gateway/server-methods/chat-append.js";
 import {
   clearGatewaySessionInputRuntime,
   setGatewaySessionInputRuntime,
-} from "../../easyclaw/src/plugins/runtime/index.js";
+} from "../../runtime/src/plugins/runtime/index.js";
 
 const SESSION = "agent:ada:main";
 const LIMIT_BYTES = 30 * 1024;

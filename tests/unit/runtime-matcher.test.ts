@@ -9,8 +9,8 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { matchEvent, findWinningChildMatcher } from "../../easyclaw/src/flowdown/runtime/matcher.js";
-import type { EventMatcher, FlowEvent } from "../../easyclaw/src/flowdown/runtime/types.js";
+import { matchEvent, findWinningChildMatcher } from "../../runtime/src/flowdown/runtime/matcher.js";
+import type { EventMatcher, FlowEvent } from "../../runtime/src/flowdown/runtime/types.js";
 
 function evt(overrides: Partial<FlowEvent> & Pick<FlowEvent, "type" | "payload">): FlowEvent {
   return {

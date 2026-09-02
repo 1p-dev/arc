@@ -32,7 +32,7 @@ const MAX_HEADER_BYTES = 64 * 1024;
 const DEFAULT_AGENT_ID = "main";
 const SAFE_AGENT_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 const KNOWN_NON_SESSION_MIGRATION_MARKERS = new Set([".auth-single-store-migrated-v1"]);
-const gatewayRequire = createRequire(new URL("../easyclaw/package.json", import.meta.url));
+const gatewayRequire = createRequire(new URL("../runtime/package.json", import.meta.url));
 
 const FIELD_ALIASES = {
   key: ["sessionKey", "session_key", "entityKey", "entity_key", "key"],

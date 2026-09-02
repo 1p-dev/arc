@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { SYNONYMS, buildIdf, scoreTemplate } from "../../easyclaw/src/agents/forge/template-search.js";
-import type { ForgeTemplateLite } from "../../easyclaw/src/agents/template-registry.js";
+import { SYNONYMS, buildIdf, scoreTemplate } from "../../runtime/src/agents/forge/template-search.js";
+import type { ForgeTemplateLite } from "../../runtime/src/agents/template-registry.js";
 
 /**
  * CHUNK 13 PIN -- the two exports of `forge-templates.ts` that nothing

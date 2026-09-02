@@ -10,7 +10,7 @@ This directory is the fix. `contract.json` is the single description of what the
 
 - **`contract.json`** — for each endpoint: the request form, a `shape` declaration, and a `sample` payload captured from the live gateway.
 - **`check-shape.mjs`** — the checker, imported by both test suites so they cannot disagree about what the contract means.
-- **Producer test** — `easyclaw/src/gateway/session-reader-contract.test.ts` boots the real gateway, fetches all three endpoints with a real `history.read` key, and checks the live responses against `shape`.
+- **Producer test** — `runtime/src/gateway/session-reader-contract.test.ts` boots the real gateway, fetches all three endpoints with a real `history.read` key, and checks the live responses against `shape`.
 - **Consumer test** — `search-indexer/src/__tests__/gateway-reader-contract.test.ts` replays each `sample` through the indexer's real `createGatewayHistoryReader` client.
 
 The coupling is what gives the guard its teeth. Change the gateway's output and the producer test fails, because `shape` no longer describes reality. The only way to make it pass is to edit `contract.json`, which immediately re-points the consumer test at the new payload and tells you whether the indexer's parser survives it. Neither side can move alone.
@@ -41,13 +41,13 @@ Do not relax an `exact` node to `required` to get a green run. That converts the
 ## Running them
 
 ```
-cd easyclaw && pnpm test -- src/gateway/session-reader-contract.test.ts
+cd runtime && pnpm test -- src/gateway/session-reader-contract.test.ts
 cd search-indexer && npm run test:contract
 ```
 
 ## Where this lives, and why
 
-The contract sits inside `services/search-indexer/` rather than at the repo root because it is consumer-driven and because the search-indexer image builds with this package directory as its Docker context. Keeping it here means the image can run the consumer test as a build gate (`npm run test:contract`, wired into the Dockerfile) without widening the build context to the whole repository. The gateway's test reaches in by relative path; the easyclaw image never needs the contract, since `easyclaw/**/*.test.ts` is dockerignored.
+The contract sits inside `services/search-indexer/` rather than at the repo root because it is consumer-driven and because the search-indexer image builds with this package directory as its Docker context. Keeping it here means the image can run the consumer test as a build gate (`npm run test:contract`, wired into the Dockerfile) without widening the build context to the whole repository. The gateway's test reaches in by relative path; the runtime image never needs the contract, since `runtime/**/*.test.ts` is dockerignored.
 
 That build gate is deliberately one file. It replays recorded payloads through the real client, needs no network, database or gateway, and takes about a second. Resist adding the rest of the suite to it: it is a smoke check on the wire contract, and a slow gate is one people delete.
 

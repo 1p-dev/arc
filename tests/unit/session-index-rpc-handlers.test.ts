@@ -22,7 +22,7 @@ import {
 // The rule moved beside `errorShape` on 2026-08-30 so BOTH readers of a
 // refusal could share it without a new module costing seven seams a module
 // each; it was exported from `gateway/client.js` when this pin was written.
-import { resolveGatewayErrorShape } from "../../easyclaw/src/gateway/protocol/schema/error-codes.js";
+import { resolveGatewayErrorShape } from "../../runtime/src/gateway/protocol/schema/error-codes.js";
 
 const events = vi.hoisted(() => ({
   emitSessionIndexUpdated: vi.fn(),
@@ -30,7 +30,7 @@ const events = vi.hoisted(() => ({
   emitSessionIndexReadScope: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/infra/domain-events/publishers.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/infra/domain-events/publishers.js", async (importOriginal) => ({
   // importOriginal plus overrides: the seam carries the whole bus, the
   // publishers and the store, and a factory naming only what this file stubs
   // would blank the rest for every other importer in the graph.
@@ -52,19 +52,19 @@ const sessionStoreMocks = vi.hoisted(() => ({
   setTitle: vi.fn(async () => ({ state: "changed", current: null })),
 }));
 
-vi.mock("../../easyclaw/src/config/io.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/config/io.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   loadConfig: () => ({}),
 }));
 
-vi.mock("../../easyclaw/src/config/sessions.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/config/sessions.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolveStorePath: (_store: string | undefined, options: { agentId: string }) =>
     `C:/test-state/agents/${options.agentId}/sessions/sessions.json`,
   SessionStore: sessionStoreMocks,
 }));
 
-vi.mock("../../easyclaw/src/gateway/session-utils.js", () => ({
+vi.mock("../../runtime/src/gateway/session-utils.js", () => ({
   // The hub reaches the subagent registry and, through it, the channel
   // extensions, which this lane cannot resolve. The trash handlers take their
   // authoritative session group from here; each case injects its own loader.
@@ -80,15 +80,15 @@ const sessionFiles = vi.hoisted(() => ({
   loadSessionMeta: vi.fn(async () => null as Record<string, unknown> | null),
 }));
 
-vi.mock("../../easyclaw/src/sessions/session-files.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/sessions/session-files.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   ...sessionFiles,
 }));
 
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import { createProject, DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
-import { sessionIndexHandlers } from "../../easyclaw/src/gateway/server-methods/session-index.js";
-import { trashHandlers } from "../../easyclaw/src/gateway/server-methods/trash.js";
+import { sessionIndexHandlers } from "../../runtime/src/gateway/server-methods/session-index.js";
+import { trashHandlers } from "../../runtime/src/gateway/server-methods/trash.js";
 
 // The plugin used to register these through api.registerGatewayMethod; they are
 // core handler maps now. This keeps every case's registration-shaped install,
@@ -104,13 +104,13 @@ function registerSessionIndexRpcs(api: {
     api.registerGatewayMethod(name, handler);
   }
 }
-import { sessionIndexGet, sessionIndexList } from "../../easyclaw/src/chat-catalog/session-index.js";
+import { sessionIndexGet, sessionIndexList } from "../../runtime/src/chat-catalog/session-index.js";
 import {
   setTrashProofCaptureForTests,
   trashChatCount,
   trashChatMoveTree,
   type AuthoritativeChatTrashGroupMember,
-} from "../../easyclaw/src/trash/chat-trash.js";
+} from "../../runtime/src/trash/chat-trash.js";
 
 type Response = { ok: boolean; payload: any };
 type Handler = (request: { params: unknown; respond: (ok: boolean, payload: unknown) => void }) => Promise<void>;

@@ -6,26 +6,26 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // The gather (agents/tools/policy/turn-visibility.ts, chunk 22) reads the
 // speak-back mode from the gateway module directly; the seam double it used
 // to carry would be inert against it.
-vi.mock("../../easyclaw/src/voice/conversation-modes.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/voice/conversation-modes.js")>()),
+vi.mock("../../runtime/src/voice/conversation-modes.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/voice/conversation-modes.js")>()),
   shouldUseSpeakBackMode: () => false,
   SPEAK_BACK_TOOL: "speak_back",
 }));
-import { StaticVaultKeyProvider } from "../../easyclaw/src/vault/key-provider.js";
+import { StaticVaultKeyProvider } from "../../runtime/src/vault/key-provider.js";
 import {
   closeVaultRuntimeForTests,
   getVaultService,
   setVaultRuntimeOptionsForTests,
-} from "../../easyclaw/src/vault/runtime.js";
-import { invalidateSandboxCache } from "../../easyclaw/src/agents/sandbox/sandboxed-agents.js";
-import { getEffectiveToolsConfig } from "../../easyclaw/src/agents/prompt-config/config.js";
-import { recordPluginTool } from "../../easyclaw/src/agents/tools/registry/catalog.js";
-import { createOcVaultManageTool } from "../../easyclaw/src/agents/tools/oc-vault-manage-tool.js";
-import { createOcVaultTool } from "../../easyclaw/src/agents/tools/oc-vault-tool.js";
-import type { askOperator } from "../../easyclaw/src/channels/operator/registry.js";
-import { resolveToolVisibility } from "../../easyclaw/src/agents/tools/policy/turn-visibility.js";
-import { createVaultAgentContext, createVaultOperatorContext } from "../../easyclaw/src/vault/access.js";
-import { vaultClear, vaultInvalidate, vaultResolve, vaultStore } from "../../easyclaw/src/vault/secret-transport.js";
+} from "../../runtime/src/vault/runtime.js";
+import { invalidateSandboxCache } from "../../runtime/src/agents/sandbox/sandboxed-agents.js";
+import { getEffectiveToolsConfig } from "../../runtime/src/agents/prompt-config/config.js";
+import { recordPluginTool } from "../../runtime/src/agents/tools/registry/catalog.js";
+import { createOcVaultManageTool } from "../../runtime/src/agents/tools/oc-vault-manage-tool.js";
+import { createOcVaultTool } from "../../runtime/src/agents/tools/oc-vault-tool.js";
+import type { askOperator } from "../../runtime/src/channels/operator/registry.js";
+import { resolveToolVisibility } from "../../runtime/src/agents/tools/policy/turn-visibility.js";
+import { createVaultAgentContext, createVaultOperatorContext } from "../../runtime/src/vault/access.js";
+import { vaultClear, vaultInvalidate, vaultResolve, vaultStore } from "../../runtime/src/vault/secret-transport.js";
 
 type ToolResult = {
   content: Array<{ type: string; text: string }>;

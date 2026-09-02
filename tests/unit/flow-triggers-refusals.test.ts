@@ -21,12 +21,12 @@ const workspaces = vi.hoisted(() => ({ require: vi.fn(), listAccessible: vi.fn()
 const subscriptions = vi.hoisted(() => ({ all: vi.fn() }));
 const fire = vi.hoisted(() => ({ run: vi.fn() }));
 
-vi.mock("../../easyclaw/src/workspaces/access.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/workspaces/access.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   requireWorkspaceAccess: workspaces.require,
   listAccessibleWorkspaces: workspaces.listAccessible,
 }));
-vi.mock("../../easyclaw/src/flowdown/list.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/flowdown/list.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getAllFlowTriggerSubscriptions: subscriptions.all,
 }));
@@ -35,7 +35,7 @@ const {
   createFlowTriggersListTool,
   createFlowTriggersSetStateTool,
   createFlowTriggersTestFireTool,
-} = await import("../../easyclaw/src/agents/tools/flowdown/flow-triggers.js");
+} = await import("../../runtime/src/agents/tools/flowdown/flow-triggers.js");
 
 const SUBSCRIPTION = {
   id: "sub-1",

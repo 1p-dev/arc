@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   buildImportPlan,
   proposeProjectMappings,
-} from "../../easyclaw/src/backup/planner.js";
-import type { MasterManifestV2 } from "../../easyclaw/src/backup/manifest.js";
+} from "../../runtime/src/backup/planner.js";
+import type { MasterManifestV2 } from "../../runtime/src/backup/manifest.js";
 import {
   parseProjectSkillEntityId,
   projectSkillEntityId,
-} from "../../easyclaw/src/plugin-sdk/projects.js";
+} from "../../runtime/src/plugin-sdk/projects.js";
 
 const DEFAULT = "00000000-0000-0000-0000-000000000000";
 const FOLD_PROJECT_ID = "11111111-1111-4111-8111-111111111111";

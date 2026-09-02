@@ -2,11 +2,11 @@ import { describe, it, expect } from "vitest";
 import {
   extractContentText,
   extractLastAssistantText,
-} from "../../easyclaw/src/flowdown/runtime/subagent-messages.js";
+} from "../../runtime/src/flowdown/runtime/subagent-messages.js";
 import {
   parseHealingDecision,
   summariseHealingText,
-} from "../../easyclaw/src/flowdown/runtime/healing.js";
+} from "../../runtime/src/flowdown/runtime/healing.js";
 
 /**
  * Pins for the pure text readers behind every subagent result: agent calls

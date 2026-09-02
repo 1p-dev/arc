@@ -4,10 +4,10 @@ import {
   ALIAS_TARGET_ALLOWLIST,
   aliasTargetRejectionReason,
   isAliasableTarget,
-} from "../../easyclaw/src/agents/tools/dynamic/alias-targets.js";
-import { previewResolvedRequest } from "../../easyclaw/src/agents/tools/dynamic/executor.js";
-import type { DynamicToolDefinition } from "../../easyclaw/src/agents/tools/dynamic/schema.js";
-import { buildAliasArgs, validateDefinition } from "../../easyclaw/src/agents/tools/dynamic/schema.js";
+} from "../../runtime/src/agents/tools/dynamic/alias-targets.js";
+import { previewResolvedRequest } from "../../runtime/src/agents/tools/dynamic/executor.js";
+import type { DynamicToolDefinition } from "../../runtime/src/agents/tools/dynamic/schema.js";
+import { buildAliasArgs, validateDefinition } from "../../runtime/src/agents/tools/dynamic/schema.js";
 
 // Alias-kind dynamic tools: impl wraps an existing platform tool with
 // author-pinned args + an input->parameter map. Pinned ALWAYS wins; unmapped

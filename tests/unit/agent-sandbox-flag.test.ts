@@ -4,7 +4,7 @@
  * context_search scope clamping, workspace_write_file's protected paths, the
  * owner-only edit guard and the UI lock all branch on this one predicate, so a
  * false negative silently un-jails an agent. The 2026-04-18 incident is the
- * shape to keep pinned: `sandbox: {mode: "off"}` is EasyClaw's explicit "not
+ * shape to keep pinned: `sandbox: {mode: "off"}` is Easy's explicit "not
  * sandboxed" marker, and treating any truthy sandbox block as active
  * classified main on host.example.com as sandboxed and stripped exec from it on every
  * provisioning sweep.
@@ -23,7 +23,7 @@ import {
   isActiveSandboxMode,
   isAgentSandboxed,
   listSandboxedAgents,
-} from "../../easyclaw/src/agents/sandbox/sandboxed-agents.js";
+} from "../../runtime/src/agents/sandbox/sandboxed-agents.js";
 
 let directory = "";
 let configPath = "";

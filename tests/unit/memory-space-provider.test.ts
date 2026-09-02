@@ -62,7 +62,7 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("../../easyclaw/src/knowledge/memory-systems.js", () => ({
+vi.mock("../../runtime/src/knowledge/memory-systems.js", () => ({
   getMemorySystem: vi.fn((slug: string) => (slug === mocks.row.slug ? mocks.row : null)),
   listMemorySystems: vi.fn(() => [mocks.row]),
   memorySystemInboxPath: vi.fn(() =>
@@ -112,7 +112,7 @@ vi.mock("../../easyclaw/src/knowledge/memory-systems.js", () => ({
   ),
 }));
 
-vi.mock("../../easyclaw/src/context-sources/service.js", () => ({
+vi.mock("../../runtime/src/context-sources/service.js", () => ({
   resolveMemorySystemFoldSourceId: vi.fn(() => mocks.foldSourceId),
 }));
 
@@ -120,13 +120,13 @@ vi.mock("../../easyclaw/src/context-sources/service.js", () => ({
 // the provider now imports them from two gateway modules. Left as one seam
 // double all four go inert -- which is exactly how this suite failed on the
 // first run after the move, with `projectAssociations` silently empty.
-vi.mock("../../easyclaw/src/projects/memory-connections.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/projects/memory-connections.js")>()),
+vi.mock("../../runtime/src/projects/memory-connections.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/projects/memory-connections.js")>()),
   getGlobalMemoryConnection: vi.fn(() => null),
   listProjectMemoryConnections: vi.fn(() => []),
 }));
-vi.mock("../../easyclaw/src/projects/store.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/projects/store.js")>()),
+vi.mock("../../runtime/src/projects/store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/projects/store.js")>()),
   listProjects: vi.fn(() => []),
   listProjectsForEntity: vi.fn((kind: string) =>
     kind === "agent" ? [{ id: "testing", name: "Testing" }] : [],
@@ -144,25 +144,25 @@ vi.mock("../../easyclaw/src/projects/store.js", async (importOriginal) => ({
  * `importOriginal` rather than a bare factory, because a full replacement would
  * blank that module's surface for every other importer in the graph.
  */
-vi.mock("../../easyclaw/src/agents/skills/sync.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/agents/skills/sync.js")>()),
+vi.mock("../../runtime/src/agents/skills/sync.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/skills/sync.js")>()),
   readCanonicalBundledSkill: mocks.readCanonicalBundledSkill,
 }));
 
-vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({
+vi.mock("../../runtime/src/workspaces/manager.js", () => ({
   workspaceList: vi.fn(async () => [{ id: "workspace-1", localPath: mocks.workspaceRoot }]),
 }));
 
-vi.mock("../../easyclaw/src/search/context-search.js", () => ({
+vi.mock("../../runtime/src/search/context-search.js", () => ({
   handleSearchWithHits: mocks.handleSearchWithHits,
 }));
 
-import { assertEngramManifestWriteIsMonotonic } from "../../easyclaw/src/engram/mutation-policy.js";
-import { targetBindingFromMemorySpaceSnapshot } from "../../easyclaw/src/engram/target-binding.js";
+import { assertEngramManifestWriteIsMonotonic } from "../../runtime/src/engram/mutation-policy.js";
+import { targetBindingFromMemorySpaceSnapshot } from "../../runtime/src/engram/target-binding.js";
 import {
   createMemorySpaceProvider,
   createMemorySpaceProviderService,
-} from "../../easyclaw/src/knowledge/memory-space-provider.js";
+} from "../../runtime/src/knowledge/memory-space-provider.js";
 
 describe("Memory Space provider", () => {
   beforeEach(() => {
@@ -764,8 +764,8 @@ describe("Memory Space provider", () => {
     // "plugin/src" root here would read a file that no longer exists and this
     // suite would fail for the wrong reason.
     const sources = [
-      "easyclaw/src/knowledge/memory-systems.ts",
-      "easyclaw/src/knowledge/memory-space-provider.ts",
+      "runtime/src/knowledge/memory-systems.ts",
+      "runtime/src/knowledge/memory-space-provider.ts",
     ].map((file) => readFileSync(join(import.meta.dirname, "..", "..", file), "utf8"));
     // `throw new Error("token")` / `throw new Error(`token:${detail}`)`. Machine
     // codes are snake_case with no spaces; prose messages are ignored.

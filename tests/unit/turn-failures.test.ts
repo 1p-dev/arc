@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detectToolFailure } from "../../easyclaw/src/agents/memory/turn-failures.js";
+import { detectToolFailure } from "../../runtime/src/agents/memory/turn-failures.js";
 
 describe("detectToolFailure expected guard outcomes", () => {
   it("treats a workspace traversal rejection as non-learnable", () => {

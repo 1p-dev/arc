@@ -6,7 +6,7 @@
  * finds the record at all, and the `stale` / `missing` distinction.
  *
  * Chunk 17, lane 17B. Written green against the module in `plugin/src`, then
- * repointed with it at `easyclaw/src/flowdown/builds/semantic-lint-registry.ts`.
+ * repointed with it at `runtime/src/flowdown/builds/semantic-lint-registry.ts`.
  *
  * Why these three matter: the registry is compile AUTHORITY. `missing` means
  * "lint has not run", `stale` means "it ran against different bytes" -- and a
@@ -21,12 +21,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import {
   completeFlowdownSemanticLint,
   inspectCurrentFlowdownSemanticLint,
   startFlowdownSemanticLint,
-} from "../../easyclaw/src/flowdown/builds/semantic-lint-registry.js";
+} from "../../runtime/src/flowdown/builds/semantic-lint-registry.js";
 
 const SOURCE_HASH = "a".repeat(64);
 const REVIEW_HASH = "b".repeat(64);

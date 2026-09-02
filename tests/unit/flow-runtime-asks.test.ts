@@ -14,20 +14,20 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("../../easyclaw/src/flowdown/runtime/artifact-runner.js", () => ({
+vi.mock("../../runtime/src/flowdown/runtime/artifact-runner.js", () => ({
   startArtifactRun: mocks.startArtifactRun,
 }));
 
-vi.mock("../../easyclaw/src/flowdown/builds/registry.js", () => ({
+vi.mock("../../runtime/src/flowdown/builds/registry.js", () => ({
   getLatestSuccessfulFlowBuild: mocks.getLatestSuccessfulFlowBuild,
 }));
 
-vi.mock("../../easyclaw/src/gateway/easy-registrations/flowRuntimeGateway.js", () => ({
+vi.mock("../../runtime/src/gateway/easy-registrations/flowRuntimeGateway.js", () => ({
   callAgent: vi.fn(),
   validateJsonSchema: mocks.validateJsonSchema,
 }));
 
-vi.mock("../../easyclaw/src/flowdown/runtime/pending-asks.js", () => ({
+vi.mock("../../runtime/src/flowdown/runtime/pending-asks.js", () => ({
   createAsk: mocks.createAsk,
   listAsks: vi.fn(() => []),
   markCompleted: mocks.markCompleted,
@@ -35,23 +35,23 @@ vi.mock("../../easyclaw/src/flowdown/runtime/pending-asks.js", () => ({
   markTimedOut: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/flowdown/runtime/event-bus.js", () => ({
+vi.mock("../../runtime/src/flowdown/runtime/event-bus.js", () => ({
   publishEvent: mocks.publishEvent,
 }));
 
-vi.mock("../../easyclaw/src/gateway/easy-registrations/runtime/registerRuntimeMethod.js", () => ({
+vi.mock("../../runtime/src/gateway/easy-registrations/runtime/registerRuntimeMethod.js", () => ({
   registerRuntimeMethod: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/gateway/easy-registrations/runtime/skills-injection.js", () => ({
+vi.mock("../../runtime/src/gateway/easy-registrations/runtime/skills-injection.js", () => ({
   parseSkillNames: vi.fn(() => []),
 }));
 
-vi.mock("../../easyclaw/src/flowdown/store/runs.js", () => ({
+vi.mock("../../runtime/src/flowdown/store/runs.js", () => ({
   getRun: mocks.getRun,
 }));
 
-vi.mock("../../easyclaw/src/flowdown/runtime/run-waits.js", () => ({
+vi.mock("../../runtime/src/flowdown/runtime/run-waits.js", () => ({
   listOpenWaits: vi.fn(() => mocks.state.waitReady
     ? [{
         waitId: "fixture-wait",
@@ -62,8 +62,8 @@ vi.mock("../../easyclaw/src/flowdown/runtime/run-waits.js", () => ({
     : []),
 }));
 
-import { askFlow } from "../../easyclaw/src/gateway/easy-registrations/runtime/asks.js";
-import { buildAcceptanceAgentFixtureEnvironment } from "../../easyclaw/src/flowdown/builds/acceptance.js";
+import { askFlow } from "../../runtime/src/gateway/easy-registrations/runtime/asks.js";
+import { buildAcceptanceAgentFixtureEnvironment } from "../../runtime/src/flowdown/builds/acceptance.js";
 
 const api = {} as never;
 const resultSchema = {

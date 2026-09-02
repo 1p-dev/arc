@@ -4,16 +4,16 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { importLegacyFoldSourcesOnce } from "../../easyclaw/src/plugin-sdk/context-sources.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { importLegacyFoldSourcesOnce } from "../../runtime/src/plugin-sdk/context-sources.js";
 import {
   cleanupDeletedAgentLegacyContextDefaults,
   deleteSource,
   getProjectSourceIds,
   listSources,
   repairOrphanedLegacyContextSourceImports,
-} from "../../easyclaw/src/context-sources/service.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+} from "../../runtime/src/context-sources/service.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import {
   DEFAULT_PROJECT_ID,
   createProject,

@@ -6,7 +6,7 @@ import {
   ONBOARDING_SESSION_KEY,
   resolveOnboardingKickoffDecision,
   type OnboardingTranscriptEntry,
-} from "../../easyclaw/src/platform/onboarding-kickoff.js";
+} from "../../runtime/src/platform/onboarding-kickoff.js";
 
 function entry(
   id: string,

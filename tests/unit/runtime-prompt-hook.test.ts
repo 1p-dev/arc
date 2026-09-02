@@ -13,9 +13,9 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { createAsk, markCompleted } from "../../easyclaw/src/flowdown/runtime/pending-asks.js";
-import { renderPendingAsksSection } from "../../easyclaw/src/flowdown/runtime/pending-asks-prompt.js";
+import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb } from "../../runtime/src/easy-db/orchestration-store.js";
+import { createAsk, markCompleted } from "../../runtime/src/flowdown/runtime/pending-asks.js";
+import { renderPendingAsksSection } from "../../runtime/src/flowdown/runtime/pending-asks-prompt.js";
 
 let tmpDb: string;
 

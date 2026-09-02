@@ -2,20 +2,20 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, orchestrationDataDir as dataDir, sqlParams } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { configureSkillApplyRoot } from "../../easyclaw/src/backup/apply.js";
-import { startExport } from "../../easyclaw/src/backup/export.js";
+import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, orchestrationDataDir as dataDir, sqlParams } from "../../runtime/src/easy-db/orchestration-store.js";
+import { configureSkillApplyRoot } from "../../runtime/src/backup/apply.js";
+import { startExport } from "../../runtime/src/backup/export.js";
 // The record type is the registry's; export.js imports it without re-exporting.
-import type { ExportRecord } from "../../easyclaw/src/backup/registry.js";
+import type { ExportRecord } from "../../runtime/src/backup/registry.js";
 import {
   applyImport,
   createImportRecord,
   importStagingDir,
   onPartUploaded,
   previewImport,
-} from "../../easyclaw/src/backup/import.js";
-import type { Selection } from "../../easyclaw/src/backup/manifest.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
+} from "../../runtime/src/backup/import.js";
+import type { Selection } from "../../runtime/src/backup/manifest.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
 import { DEFAULT_PROJECT_ID, linkEntity } from "easy/plugin-sdk/projects";
 
 let tmpDir: string;

@@ -4,7 +4,7 @@ import * as nodePath from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { writeWorkspaceFileFromLocalPath } from "../../easyclaw/src/workspaces/files.js";
+import { writeWorkspaceFileFromLocalPath } from "../../runtime/src/workspaces/files.js";
 
 let directory = "";
 let workspacePath = "";

@@ -454,7 +454,7 @@ export type Job = {
  * Job shape returned by the list endpoints: the full {@link Job} minus the
  * fields list/dashboard views never render, so `job.list` stays small even
  * with many jobs. Mirrors the plugin-side `JobSummary` in
- * `easyclaw/src/orchestration/types.ts` (the server projects via `toJobSummary`):
+ * `runtime/src/orchestration/types.ts` (the server projects via `toJobSummary`):
  *
  * - `description` / `plan` — multi-KB free-text blobs, loaded on demand by
  *   {@link useJobDetail} via `job.get`.

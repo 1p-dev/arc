@@ -23,14 +23,14 @@ import { join, resolve } from "node:path";
 const workspaceGet = vi.hoisted(() => vi.fn());
 const requireWorkspacePathAccess = vi.hoisted(() => vi.fn());
 
-vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({ workspaceGet }));
-vi.mock("../../easyclaw/src/workspaces/access.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/workspaces/manager.js", () => ({ workspaceGet }));
+vi.mock("../../runtime/src/workspaces/access.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   requireWorkspacePathAccess,
 }));
 
 const { FlowPathAccessError, resolveAgentFlowPath } =
-  await import("../../easyclaw/src/agents/tools/flowdown/flowdown-lint.js");
+  await import("../../runtime/src/agents/tools/flowdown/flowdown-lint.js");
 type FlowPathRefusal = InstanceType<typeof FlowPathAccessError>;
 
 const WORKSPACE_DIR = resolve("/tmp/agent-home/workspace");

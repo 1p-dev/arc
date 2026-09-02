@@ -12,13 +12,13 @@ const auth = vi.hoisted(() => ({
  * last two -- so this file doubles the gateway modules, not the plugin.
  * `registerOnboardRpcs` no longer exists to register anything.
  */
-vi.mock("../../easyclaw/src/agents/auth-profiles/oauth-callback.js", () => ({
+vi.mock("../../runtime/src/agents/auth-profiles/oauth-callback.js", () => ({
   handleOnboardOAuthCallback: auth.callback,
 }));
-vi.mock("../../easyclaw/src/agents/auth-profiles/auth-remove.js", () => ({
+vi.mock("../../runtime/src/agents/auth-profiles/auth-remove.js", () => ({
   handleOnboardAuthRemove: auth.remove,
 }));
-vi.mock("../../easyclaw/src/agents/auth-profiles/auth-refresh.js", () => ({
+vi.mock("../../runtime/src/agents/auth-profiles/auth-refresh.js", () => ({
   handleOnboardOAuthRefresh: auth.refresh,
 }));
 
@@ -36,7 +36,7 @@ describe("the onboard gateway methods that change credentials", () => {
     // handlers, so `registerOnboardRpcs` registers nothing and no longer
     // exists. Same three methods, same assertion, now against the gateway map.
     const { onboardHandlers } = await import(
-      "../../easyclaw/src/gateway/server-methods/onboard.js"
+      "../../runtime/src/gateway/server-methods/onboard.js"
     );
     auth.callback.mockResolvedValue({ ok: true, profileId: "anthropic:default" });
     auth.remove.mockResolvedValue({ ok: true });
@@ -65,7 +65,7 @@ describe("the onboard gateway methods that change credentials", () => {
     // The guard that keeps a failed removal from telling every UI that auth
     // changed, which would send them all to re-read a store that did not move.
     const { onboardHandlers } = await import(
-      "../../easyclaw/src/gateway/server-methods/onboard.js"
+      "../../runtime/src/gateway/server-methods/onboard.js"
     );
     auth.remove.mockResolvedValue({ ok: false, error: "auth profile storage is unavailable" });
     const broadcast = vi.fn();
@@ -89,7 +89,7 @@ describe("the onboard gateway methods that change credentials", () => {
     // successful connect into a reported failure the operator then retries --
     // retrying an OAuth connect is not free, it burns the pending session.
     const { onboardHandlers } = await import(
-      "../../easyclaw/src/gateway/server-methods/onboard.js"
+      "../../runtime/src/gateway/server-methods/onboard.js"
     );
     auth.callback.mockResolvedValue({ ok: true, profileId: "anthropic:default" });
     const respond = vi.fn();

@@ -6,13 +6,13 @@ import * as nodeOs from "node:os";
 import {
   setOrchestrationDbPathForTests as setDbPathForTests,
   closeOrchestrationDb as closeDb,
-} from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { createFlowBuild } from "../../easyclaw/src/flowdown/builds/registry.js";
-import { assertFlowTriggerActivationReady } from "../../easyclaw/src/flowdown/ingress/trigger-matching.js";
+} from "../../runtime/src/easy-db/orchestration-store.js";
+import { createFlowBuild } from "../../runtime/src/flowdown/builds/registry.js";
+import { assertFlowTriggerActivationReady } from "../../runtime/src/flowdown/ingress/trigger-matching.js";
 import {
   flowTriggerRequiresStagedActivation,
   type FlowTriggerSubscription,
-} from "../../easyclaw/src/flowdown/store/trigger-registry.js";
+} from "../../runtime/src/flowdown/store/trigger-registry.js";
 
 /**
  * Issue #655: an internal event-type trigger cannot activate.

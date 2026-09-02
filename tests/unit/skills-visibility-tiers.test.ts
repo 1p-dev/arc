@@ -2,7 +2,7 @@
  * Pins for chunk 10-skills of the plugin migration.
  *
  * Drives `resolveSkillVisibilityFromInputs` in
- * `easyclaw/src/agents/skills/visibility.ts`, where the decision now lives, and
+ * `runtime/src/agents/skills/visibility.ts`, where the decision now lives, and
  * the plugin's thin caller that feeds it. Every assertion is behaviour the
  * plugin resolver had before the move; nothing here asserts what the code
  * SHOULD do.
@@ -13,7 +13,7 @@
  * pure-function test cannot see.
  *
  * What is deliberately real, not stubbed:
- *  - `easyclaw/src/agents/prompt-config/config.ts`. The role force/hint
+ *  - `runtime/src/agents/prompt-config/config.ts`. The role force/hint
  *    defaults, the nano
  *    baseline, the sandbox kernel set and the retired-name strips are the
  *    policy the caller resolves, and they are pure functions of the agent id.
@@ -74,7 +74,7 @@ const stubs = vi.hoisted(() => ({
   skillFileFor: ((_name: string) => "") as (name: string) => string,
 }));
 
-vi.mock("../../easyclaw/src/agents/skills/resolution.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/skills/resolution.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolveActiveProjectId: () => stubs.activeProjectId,
   resolveSkillWithContext: async (name: string, context: Record<string, unknown>) => {
@@ -90,26 +90,26 @@ vi.mock("../../easyclaw/src/agents/skills/resolution.js", async (importOriginal)
   catalogSkillMeta: async (name: string) => stubs.catalogMeta.get(name) ?? null,
 }));
 
-vi.mock("../../easyclaw/src/sessions/session-skill-state.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/sessions/session-skill-state.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getLoadedSkills: () => stubs.sessionLoaded,
 }));
 
-vi.mock("../../easyclaw/src/projects/skills-store.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/projects/skills-store.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   readProjectSkillsConfig: async () => stubs.projectConfig,
 }));
 
 // Doubles follow the code: the wrapper moved into the gateway and imports
 // these modules directly, so a double on the seam it no longer uses is inert.
-vi.mock("../../easyclaw/src/agents/sandbox/sandboxed-agents.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/sandbox/sandboxed-agents.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   isAgentSandboxed: (agentId: string) => stubs.sandboxed.has(agentId),
 }));
 
 // The wrapper reached these through the plugin's skills-sync, which only
 // RE-EXPORTED them; it now imports the gateway module they live in.
-vi.mock("../../easyclaw/src/agents/skills/sync.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/skills/sync.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getSearchIndex: () => stubs.searchIndex,
   discoverWorkspaceSkills: async (dir: string) => {
@@ -121,32 +121,32 @@ vi.mock("../../easyclaw/src/agents/skills/sync.js", async (importOriginal) => ({
 
 // `easy-voice` was one specifier over TWO gateway modules, so the single
 // double becomes two -- one per module the wrapper now imports from.
-vi.mock("../../easyclaw/src/voice/sessions.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/voice/sessions.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   hasActiveVoiceCall: () => stubs.voiceActive,
 }));
 
-vi.mock("../../easyclaw/src/voice/conversation-modes.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/voice/conversation-modes.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   shouldUseSpeakBackMode: () => stubs.speakBack,
 }));
 
-import { easyConfigHomePath } from "../../easyclaw/src/canon/paths.js";
+import { easyConfigHomePath } from "../../runtime/src/canon/paths.js";
 import {
   resetWorkspaceSkillsCacheForTest,
   resolveSkillVisibilityFromInputs,
   type SkillVisibilityInputs,
-} from "../../easyclaw/src/agents/skills/visibility.js";
-import { SPEAK_BACK_SKILL } from "../../easyclaw/src/voice/conversation-modes.js";
-import { VOICE_SKILL } from "../../easyclaw/src/voice/sessions.js";
+} from "../../runtime/src/agents/skills/visibility.js";
+import { SPEAK_BACK_SKILL } from "../../runtime/src/voice/conversation-modes.js";
+import { VOICE_SKILL } from "../../runtime/src/voice/sessions.js";
 import {
   DEPRECATED_FORCE_LOADED_SKILLS,
   RETIRED_HINTED_SKILLS,
   ROLE_FORCE_DEFAULTS,
   getEffectiveSkillsConfig,
   type PromptConfig,
-} from "../../easyclaw/src/agents/prompt-config/config.js";
-import { resolveSkillVisibility } from "../../easyclaw/src/agents/skills/visibility-resolve.js";
+} from "../../runtime/src/agents/prompt-config/config.js";
+import { resolveSkillVisibility } from "../../runtime/src/agents/skills/visibility-resolve.js";
 
 /** An agent id whose role defaults are empty on BOTH tiers, so a merge test
  *  shows the merge and nothing else. `engram` is that id today. */

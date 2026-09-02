@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
-const skillsDir = path.join(repoRoot, "easyclaw", "assets", "skills");
+const skillsDir = path.join(repoRoot, "runtime", "assets", "skills");
 
 /**
  * Connecting a channel is two halves. The account teaches Easy how to talk to
@@ -61,7 +61,7 @@ describe("channel-connect skills cover routing and Project filing", () => {
 
   it("heal-projects can diagnose a channel agent whose chats went missing", () => {
     const body = readFileSync(
-      path.join(repoRoot, "easyclaw", "assets", "skill-data", "heal-projects", "SKILL.md"),
+      path.join(repoRoot, "runtime", "assets", "skill-data", "heal-projects", "SKILL.md"),
       "utf8",
     );
     // The repair is two-sided: move the stranded chats, and fix the binding

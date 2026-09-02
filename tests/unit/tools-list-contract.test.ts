@@ -5,14 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 
 import { SessionStore, resolveStorePath } from "easy/plugin-sdk/config-runtime";
-import { listToolsets } from "../../easyclaw/src/agents/tools/registry/toolsets.js";
+import { listToolsets } from "../../runtime/src/agents/tools/registry/toolsets.js";
 import {
   getDefaultConfig,
   getEffectiveToolsConfig,
   inferPromptConfigRoleHint,
   writePromptConfig,
-} from "../../easyclaw/src/agents/prompt-config/config.js";
-import { createToolsListTool } from "../../easyclaw/src/agents/tools/tools-list.js";
+} from "../../runtime/src/agents/prompt-config/config.js";
+import { createToolsListTool } from "../../runtime/src/agents/tools/tools-list.js";
 
 /**
  * Chunk 07 stage two characterisation: tools_list, the read-only view of the

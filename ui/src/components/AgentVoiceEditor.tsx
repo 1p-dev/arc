@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import type { VoiceProviderVoiceRecord } from "@/gateway/voiceSettingsApi";
 
 // ---------------------------------------------------------------------------
-// Types (mirrors easyclaw/src/voice/config.ts AgentVoiceConfig)
+// Types (mirrors runtime/src/voice/config.ts AgentVoiceConfig)
 // ---------------------------------------------------------------------------
 
 interface AgentVoiceConfig {

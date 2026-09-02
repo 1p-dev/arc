@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readOAuthErrorCode } from "../../easyclaw/src/agents/auth-profiles/oauth-error-code.js";
+import { readOAuthErrorCode } from "../../runtime/src/agents/auth-profiles/oauth-error-code.js";
 
 describe("readOAuthErrorCode", () => {
   it.each([

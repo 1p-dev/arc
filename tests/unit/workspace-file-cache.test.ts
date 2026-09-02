@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildWorkspaceFileEtag,
   WORKSPACE_FILE_CACHE_CONTROL,
-} from "../../easyclaw/src/workspaces/file-cache.js";
+} from "../../runtime/src/workspaces/file-cache.js";
 
 describe("workspace file HTTP caching", () => {
   it("requires revalidation because workspace files are mutable", () => {

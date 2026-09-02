@@ -4,17 +4,17 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import { createProject, setProjectLink, setSessionProjectId } from "easy/plugin-sdk/projects";
-import { createProvisionedProject } from "../../easyclaw/src/projects/setup.js";
-import { listJobs } from "../../easyclaw/src/jobs/store/jobs.js";
-import { listRuns } from "../../easyclaw/src/jobs/store/runs.js";
+import { createProvisionedProject } from "../../runtime/src/projects/setup.js";
+import { listJobs } from "../../runtime/src/jobs/store/jobs.js";
+import { listRuns } from "../../runtime/src/jobs/store/runs.js";
 import {
   createJobCreateTool,
   resolveJobCreatedBySession,
-} from "../../easyclaw/src/agents/tools/jobs/job-create.js";
-import { workspaceCreate } from "../../easyclaw/src/workspaces/manager.js";
+} from "../../runtime/src/agents/tools/jobs/job-create.js";
+import { workspaceCreate } from "../../runtime/src/workspaces/manager.js";
 
 let directory: string;
 let previousWorkspaceBase: string | undefined;

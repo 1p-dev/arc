@@ -43,7 +43,7 @@ type GatewayManifest = {
 };
 
 function manifest(): GatewayManifest {
-  return JSON.parse(read("easyclaw/package.json")) as GatewayManifest;
+  return JSON.parse(read("runtime/package.json")) as GatewayManifest;
 }
 
 describe("the gateway CLI ships under both names", () => {
@@ -57,7 +57,7 @@ describe("the gateway CLI ships under both names", () => {
     const bin = manifest().bin ?? {};
     const entry = bin.easy;
     expect(entry).toBeDefined();
-    const entryPath = resolve(repoRoot, "easyclaw", entry as string);
+    const entryPath = resolve(repoRoot, "runtime", entry as string);
     expect(existsSync(entryPath)).toBe(true);
     expect(readFileSync(entryPath, "utf8").startsWith("#!")).toBe(true);
     expect(manifest().files ?? []).toContain(entry);
@@ -68,7 +68,7 @@ describe("the gateway CLI ships under both names", () => {
     // binary already answers to. Both images link the gateway CLI as
     // `openclaw`; neither may link it as `easy` without an operator ruling on
     // who owns that name on a tenant's PATH.
-    for (const dockerfile of ["Dockerfile", "easyclaw/Dockerfile"]) {
+    for (const dockerfile of ["Dockerfile", "runtime/Dockerfile"]) {
       const text = read(dockerfile);
       expect(text).toContain("/usr/local/bin/openclaw");
       expect(text).not.toMatch(/openclaw\.mjs\s+\/usr\/local\/bin\/easy\b/u);

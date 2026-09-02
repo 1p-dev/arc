@@ -3,11 +3,11 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { invalidateSandboxCache } from "../../easyclaw/src/agents/sandbox/sandboxed-agents.js";
-import { closeOrchestrationDb as closeDb } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { listCatalogue, setCatalogue } from "../../easyclaw/src/agents/tools/dynamic/catalogue.js";
-import type { DynamicToolDefinition } from "../../easyclaw/src/agents/tools/dynamic/schema.js";
-import { readDefinition, writeDefinition } from "../../easyclaw/src/agents/tools/dynamic/storage.js";
+import { invalidateSandboxCache } from "../../runtime/src/agents/sandbox/sandboxed-agents.js";
+import { closeOrchestrationDb as closeDb } from "../../runtime/src/easy-db/orchestration-store.js";
+import { listCatalogue, setCatalogue } from "../../runtime/src/agents/tools/dynamic/catalogue.js";
+import type { DynamicToolDefinition } from "../../runtime/src/agents/tools/dynamic/schema.js";
+import { readDefinition, writeDefinition } from "../../runtime/src/agents/tools/dynamic/storage.js";
 import {
   createToolCreateTool,
   createToolRetireTool,
@@ -15,7 +15,7 @@ import {
   createToolSecretSetTool,
   createToolTestTool,
   createToolUpdateTool,
-} from "../../easyclaw/src/agents/tools/dynamic/tool-create.js";
+} from "../../runtime/src/agents/tools/dynamic/tool-create.js";
 
 /**
  * The dynamic-tool authoring lifecycle, as the owner drives it.

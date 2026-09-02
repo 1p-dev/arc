@@ -14,9 +14,9 @@ import {
   resolveFlowdownRuntimeJsDir,
   runIsolatedFlowCheck,
   setFlowArtifactRuntimeDependenciesForTests,
-} from "../../easyclaw/src/flowdown/runtime/artifact-runner.js";
+} from "../../runtime/src/flowdown/runtime/artifact-runner.js";
 import { localLinuxFlowRuntimeOverrides } from "../helpers/flow-runtime-linux.js";
-import { flowdownRuntimeJsCandidates } from "../../easyclaw/src/flowdown/runtime/shipped-paths.js";
+import { flowdownRuntimeJsCandidates } from "../../runtime/src/flowdown/runtime/shipped-paths.js";
 
 /**
  * Characterisation pins for the runner exports that had no coverage anywhere
@@ -96,7 +96,7 @@ describe("resolveFlowdownRuntimeJsDir", () => {
 });
 
 describe("the runtime candidate ladder", () => {
-  const ctx = { moduleDir: "/opt/gw/easyclaw/src/flowdown/runtime", home: "/home/op", cwd: "/srv" };
+  const ctx = { moduleDir: "/opt/gw/runtime/src/flowdown/runtime", home: "/home/op", cwd: "/srv" };
 
   /**
    * The rung that answers on mai bare metal, where the plugin is installed as
@@ -125,9 +125,9 @@ describe("the runtime candidate ladder", () => {
 
   it("keeps the four module-relative rungs first, and drops them outside a module graph", () => {
     expect(flowdownRuntimeJsCandidates(ctx).slice(0, 4)).toEqual([
-      "/opt/gw/easyclaw/src/flowdown/runtime/flowdown/runtime/js",
-      "/opt/gw/easyclaw/src/flowdown/flowdown/runtime/js",
-      "/opt/gw/easyclaw/src/flowdown/runtime/js",
+      "/opt/gw/runtime/src/flowdown/runtime/flowdown/runtime/js",
+      "/opt/gw/runtime/src/flowdown/flowdown/runtime/js",
+      "/opt/gw/runtime/src/flowdown/runtime/js",
       "/opt/gw/flowdown/runtime/js",
     ]);
     expect(flowdownRuntimeJsCandidates({ ...ctx, moduleDir: null })[0]).toBe(

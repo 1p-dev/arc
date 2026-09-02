@@ -5,7 +5,7 @@
 # The reclaim decides what to repair by file OWNER, so exercising it needs files
 # owned by root, by a sandbox principal (uid >= 20000) and by the vault broker.
 # Creating those needs root, which CI and a normal dev box do not have, so the
-# vitest guard in easyclaw/src/start-sh-tools-ownership.test.ts can only assert the
+# vitest guard in runtime/src/start-sh-tools-ownership.test.ts can only assert the
 # SHAPE of the script. This harness asserts the BEHAVIOUR. It earned its place
 # immediately: it caught a bug where IFS was left set to newline across the repair
 # loop, which stopped $WRONG_OWNED_UIDS from word-splitting and made find reject the

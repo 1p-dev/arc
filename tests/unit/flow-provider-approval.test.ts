@@ -2,17 +2,17 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
 import {
   discoverFlowProviders,
   upsertChannelAdapterProvider,
   type FlowProvider,
-} from "../../easyclaw/src/flowdown/store/provider-registry.js";
+} from "../../runtime/src/flowdown/store/provider-registry.js";
 import {
   buildProviderApprovalSummary,
   rejectChannelAdapterLifecycle,
-} from "../../easyclaw/src/flowdown/runtime/provider-approval.js";
+} from "../../runtime/src/flowdown/runtime/provider-approval.js";
 
 /**
  * Direct pins for the approval summary, which was private to

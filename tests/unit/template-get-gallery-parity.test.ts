@@ -3,13 +3,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { EASY_HOME_ENV } from "../../easyclaw/src/canon/env-names.js";
+import { EASY_HOME_ENV } from "../../runtime/src/canon/env-names.js";
 
 import {
   getTemplate,
   listSummaries,
   resetTemplateRegistryCacheForTests,
-} from "../../easyclaw/src/agents/template-registry.js";
+} from "../../runtime/src/agents/template-registry.js";
 
 /**
  * `agent.templates.get` must never answer what `agent.templates.list` does not.

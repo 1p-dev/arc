@@ -4,7 +4,7 @@ import {
   applyAgentOp,
   applyConfigOp,
   createSiteAdminTool,
-} from "../../easyclaw/src/agents/tools/site-admin.js";
+} from "../../runtime/src/agents/tools/site-admin.js";
 
 // `applyConfigOp` is the whole decision layer behind `site_admin update_config`
 // (and each `update_config` op inside a `batch`). It had no coverage at all until

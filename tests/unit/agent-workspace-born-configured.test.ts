@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { bootstrapAgentWorkspace } from "../../easyclaw/src/agents/registry/agent-workspace-bootstrap.js";
+import { bootstrapAgentWorkspace } from "../../runtime/src/agents/registry/agent-workspace-bootstrap.js";
 
 // Created agents are BORN CONFIGURED: no self-onboarding gate. The forge/main
 // conducts onboarding up-front and confirms the agent works (create-agent /
@@ -11,7 +11,7 @@ import { bootstrapAgentWorkspace } from "../../easyclaw/src/agents/registry/agen
 // every creation path funnels through (direct agent_create AND
 // createAgentFromSpec -> agent_create), so it must seed
 // `.openclaw/workspace-state.json` with `setupCompletedAt` -- otherwise
-// EasyClaw's per-turn ensureAgentWorkspace state machine sees an un-onboarded
+// Easy's per-turn ensureAgentWorkspace state machine sees an un-onboarded
 // workspace and seeds a BOOTSTRAP.md self-gate into it (which is
 // ALWAYS_LOADED, resurrecting the gate this replaces).
 

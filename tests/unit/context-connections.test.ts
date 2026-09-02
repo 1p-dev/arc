@@ -7,13 +7,13 @@ import {
   type ConnectionWorkspaceRecord,
   type ContextConnectionsService,
   type ContextConnectionsServiceDependencies,
-} from "../../easyclaw/src/context-connections/service.js";
+} from "../../runtime/src/context-connections/service.js";
 import {
   ContextConnectionsError,
   type ContextSourceResolution,
-} from "../../easyclaw/src/context-connections/types.js";
-import { contextConnectionsHandlers } from "../../easyclaw/src/gateway/server-methods/context-connections.js";
-import { createContextConnectionsTool } from "../../easyclaw/src/context-connections/tool.js";
+} from "../../runtime/src/context-connections/types.js";
+import { contextConnectionsHandlers } from "../../runtime/src/gateway/server-methods/context-connections.js";
+import { createContextConnectionsTool } from "../../runtime/src/context-connections/tool.js";
 import { TOOLS_ANY_ACTIVE } from "easy/plugin-sdk/tool-policy";
 import { vi } from "vitest";
 
@@ -22,7 +22,7 @@ import { vi } from "vitest";
 // registrar parameter. The holder is filled by the RPC case below; every
 // other case constructs its service directly.
 const rpcServiceHolder = vi.hoisted(() => ({ current: null as unknown }));
-vi.mock("../../easyclaw/src/context-connections/default-service.js", () => ({
+vi.mock("../../runtime/src/context-connections/default-service.js", () => ({
   getContextConnectionsService: () => rpcServiceHolder.current,
 }));
 

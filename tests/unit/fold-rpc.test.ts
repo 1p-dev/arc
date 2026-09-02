@@ -1,5 +1,5 @@
 /**
- * The `fold.*` gateway handlers (`easyclaw/src/gateway/server-methods/fold.ts`,
+ * The `fold.*` gateway handlers (`runtime/src/gateway/server-methods/fold.ts`,
  * moved from `plugin/src/rpc/fold.ts` by plugin-migration chunk 23).
  *
  * Written in the move series: the handlers had no rpc-level coverage as plugin
@@ -11,12 +11,12 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { foldHandlers } from "../../easyclaw/src/gateway/server-methods/fold.js";
-import { FoldReindexActionError } from "../../easyclaw/src/knowledge/fold-runtime/reindex.js";
+import { foldHandlers } from "../../runtime/src/gateway/server-methods/fold.js";
+import { FoldReindexActionError } from "../../runtime/src/knowledge/fold-runtime/reindex.js";
 import {
   FoldRuntimeServiceError,
   sanitiseFoldRuntimeError,
-} from "../../easyclaw/src/knowledge/fold-runtime/service.js";
+} from "../../runtime/src/knowledge/fold-runtime/service.js";
 
 const holders = vi.hoisted(() => ({
   runtime: null as any,
@@ -34,11 +34,11 @@ const holders = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("../../easyclaw/src/knowledge/fold-manager.js", () => holders.manager);
+vi.mock("../../runtime/src/knowledge/fold-manager.js", () => holders.manager);
 // Keep the error classes and the sanitiser REAL -- the handlers' error mapping
 // is instanceof-driven, so a mocked class would break exactly what this file
 // pins. Only the service accessor is replaced.
-vi.mock("../../easyclaw/src/knowledge/fold-runtime/service.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/knowledge/fold-runtime/service.js", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   getFoldRuntimeService: () => holders.runtime,
 }));

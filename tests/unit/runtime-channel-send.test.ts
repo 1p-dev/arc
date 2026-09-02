@@ -26,7 +26,7 @@ const mocks = vi.hoisted(() => ({ resolveEasyConfigPath: vi.fn() }));
 // config path and the fixtures would read whatever is on it.
 // `importOriginal` keeps the rest of the canon real for anything else in the
 // graph; only the one resolver is replaced.
-vi.mock("../../easyclaw/src/canon/paths.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolveEasyConfigPath: mocks.resolveEasyConfigPath,
 }));
@@ -35,7 +35,7 @@ import {
   deriveEmailSubject,
   resolveDefaultEmailAccountId,
   sendRuntimeChannelMessage,
-} from "../../easyclaw/src/channels/runtime-channel-send.js";
+} from "../../runtime/src/channels/runtime-channel-send.js";
 
 type Api = Parameters<typeof sendRuntimeChannelMessage>[0];
 

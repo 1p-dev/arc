@@ -2,9 +2,9 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, getOrchestrationDb as getDb } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, getOrchestrationDb as getDb } from "../../runtime/src/easy-db/orchestration-store.js";
 import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
-import { createRun, clearRuns, listRuns, listEvents, CLEAR_RUNS_UNSCOPED_MESSAGE } from "../../easyclaw/src/flowdown/store/runs.js";
+import { createRun, clearRuns, listRuns, listEvents, CLEAR_RUNS_UNSCOPED_MESSAGE } from "../../runtime/src/flowdown/store/runs.js";
 
 // #81: clearRuns deletes TERMINAL flow runs (+ their events/waits) only, never
 // non-terminal ones. Single source of truth behind flow.runs.clear + flow_runs_clear.

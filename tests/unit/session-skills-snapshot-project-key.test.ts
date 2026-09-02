@@ -32,21 +32,21 @@ const mocks = vi.hoisted(() => ({
   appendSystemEntry: vi.fn(() => ({ ok: true, messageId: "project-change-notice" })),
 }));
 
-vi.mock("../../easyclaw/src/gateway/system-entry.js", () => ({
+vi.mock("../../runtime/src/gateway/system-entry.js", () => ({
   appendSystemEntry: mocks.appendSystemEntry,
 }));
 
-import { bumpSkillsSnapshotVersion } from "../../easyclaw/src/agents/skills/refresh.js";
-import { ensureSkillSnapshot } from "../../easyclaw/src/auto-reply/reply/session-updates.js";
-import type { EasyConfig } from "../../easyclaw/src/config/config.js";
-import { resolveStorePath, SessionStore } from "../../easyclaw/src/config/sessions.js";
-import type { SessionEntry } from "../../easyclaw/src/config/sessions/types.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
+import { bumpSkillsSnapshotVersion } from "../../runtime/src/agents/skills/refresh.js";
+import { ensureSkillSnapshot } from "../../runtime/src/auto-reply/reply/session-updates.js";
+import type { EasyConfig } from "../../runtime/src/config/config.js";
+import { resolveStorePath, SessionStore } from "../../runtime/src/config/sessions.js";
+import type { SessionEntry } from "../../runtime/src/config/sessions/types.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
 import {
   closeOrchestrationDb,
   setOrchestrationDbPathForTests,
-} from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { changeSessionProject } from "../../easyclaw/src/sessions/session-project-change.js";
+} from "../../runtime/src/easy-db/orchestration-store.js";
+import { changeSessionProject } from "../../runtime/src/sessions/session-project-change.js";
 import { createProject, resolveProjectSkillLibraryRoot } from "easy/plugin-sdk/projects";
 
 const AGENT_ID = "main";

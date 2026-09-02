@@ -49,7 +49,7 @@ describe("FoldClient.listProjects pagination", () => {
       return jsonResponse({ projects: all.slice(offset, offset + limit), total: TOTAL });
     });
 
-    const { FoldClient } = await import("../../easyclaw/src/knowledge/fold-client.js");
+    const { FoldClient } = await import("../../runtime/src/knowledge/fold-client.js");
     const client = new FoldClient(process.env.FOLD_URL!, process.env.FOLD_TOKEN!);
     const res = await client.listProjects();
     expect(res.total).toBe(TOTAL);

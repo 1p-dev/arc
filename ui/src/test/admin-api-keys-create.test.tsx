@@ -24,12 +24,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 /**
  * The gateway's answer to `apikeys.create`: the plaintext token TOP-LEVEL,
  * beside the redacted record. Source of truth:
- * easyclaw/src/gateway/server-methods/api-keys.ts -> `respond(true, { record, token })`,
- * held there by easyclaw/src/gateway/server-methods/api-keys.test.ts
+ * runtime/src/gateway/server-methods/api-keys.ts -> `respond(true, { record, token })`,
+ * held there by runtime/src/gateway/server-methods/api-keys.test.ts
  * ("returns the plaintext token once, a redacted record, and broadcasts").
  * The anchor test at the bottom of this file fails if that moves.
  */
-const GATEWAY_HANDLER = "easyclaw/src/gateway/server-methods/api-keys.ts";
+const GATEWAY_HANDLER = "runtime/src/gateway/server-methods/api-keys.ts";
 const GATEWAY_CREATE_RESPOND = "respond(true, { record, token }, undefined);";
 
 const TOKEN = "ek_live_abc123def456ghi789";

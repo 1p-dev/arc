@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { loadTools } from "../../easyclaw/src/agents/tools/policy/session-loaded-tools.js";
+import { loadTools } from "../../runtime/src/agents/tools/policy/session-loaded-tools.js";
 import {
   clearAutoContinuationPending,
   markAutoContinuationPending,
   peekAutoContinuationPending,
-} from "../../easyclaw/src/agents/announce-suppression/auto-bump.js";
-import { createToolsLoadTool } from "../../easyclaw/src/agents/tools/policy/tools-load.js";
+} from "../../runtime/src/agents/announce-suppression/auto-bump.js";
+import { createToolsLoadTool } from "../../runtime/src/agents/tools/policy/tools-load.js";
 
-vi.mock("../../easyclaw/src/agents/tools/policy/session-loaded-tools.js", () => ({
+vi.mock("../../runtime/src/agents/tools/policy/session-loaded-tools.js", () => ({
   loadTools: vi.fn(),
 }));
 
@@ -16,13 +16,13 @@ vi.mock("../../easyclaw/src/agents/tools/policy/session-loaded-tools.js", () => 
 // Policy reader behavior has its own fail-closed integration coverage.
 // The loader reads its policy from these two modules directly (they are
 // its siblings now, not seam imports), so this is where the doubles go.
-vi.mock("../../easyclaw/src/agents/tools/policy/allowlist.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/agents/tools/policy/allowlist.js")>()),
+vi.mock("../../runtime/src/agents/tools/policy/allowlist.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/tools/policy/allowlist.js")>()),
   readAgentToolAllowlist: () => null,
 }));
 
-vi.mock("../../easyclaw/src/agents/tools/policy/not-found.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/agents/tools/policy/not-found.js")>()),
+vi.mock("../../runtime/src/agents/tools/policy/not-found.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/tools/policy/not-found.js")>()),
   policyDeniedRemedy: () => "Tool policy denied the request.",
 }));
 

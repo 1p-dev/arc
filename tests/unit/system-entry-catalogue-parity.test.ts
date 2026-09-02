@@ -1,7 +1,7 @@
 /**
  * The system-entry catalogue.
  *
- * `easyclaw/src/sessions/system-entry.ts` owns `SYSTEM_ENTRY_TYPE_VALUES`, the
+ * `runtime/src/sessions/system-entry.ts` owns `SYSTEM_ENTRY_TYPE_VALUES`, the
  * catalogue the gateway validates against. This file used to hold the parity
  * guard between it and the plugin's hand-mirrored union in
  * plugin/src/types/openclaw-plugin-sdk.d.ts. The mirror retired with the
@@ -21,7 +21,7 @@ import { fileURLToPath } from "node:url";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
-const GATEWAY_CATALOGUE = path.join(repoRoot, "easyclaw/src/sessions/system-entry.ts");
+const GATEWAY_CATALOGUE = path.join(repoRoot, "runtime/src/sessions/system-entry.ts");
 
 /** The string literals in `export const SYSTEM_ENTRY_TYPE_VALUES = [ ... ]`. */
 function readGatewayTypes(): string[] {

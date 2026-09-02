@@ -4,7 +4,7 @@ import {
   installUnattendedPromiseGuard,
   resetUnattendedPromiseGuardForTests,
   UNBACKED_BACKGROUND_CORRECTION,
-} from "../../easyclaw/src/gateway/easy-registrations/unattended-promise-guard.js";
+} from "../../runtime/src/gateway/easy-registrations/unattended-promise-guard.js";
 
 type Handler = (event: any, ctx: any) => any;
 

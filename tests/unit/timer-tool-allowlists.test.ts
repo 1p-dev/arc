@@ -9,8 +9,8 @@ import {
 } from "easy/plugin-sdk/tool-policy";
 import { resolveTools } from "easy/plugin-sdk/tool-policy";
 import { TOOLS_ANY_ACTIVE } from "easy/plugin-sdk/tool-policy";
-import { getEffectiveToolsConfig, type PromptConfig } from "../../easyclaw/src/agents/prompt-config/config.js";
-import { getTool } from "../../easyclaw/src/agents/tools/registry/catalog.js";
+import { getEffectiveToolsConfig, type PromptConfig } from "../../runtime/src/agents/prompt-config/config.js";
+import { getTool } from "../../runtime/src/agents/tools/registry/catalog.js";
 
 const EMPTY_CONFIG: PromptConfig = {
   version: 2,

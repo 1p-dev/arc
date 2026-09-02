@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ensureSandboxCliCurrent } from "../../easyclaw/src/agents/sandbox/cli-install.js";
+import { ensureSandboxCliCurrent } from "../../runtime/src/agents/sandbox/cli-install.js";
 
 /**
  * CHUNK 13 PIN -- the boot-time sandbox CLI reconcile, which had no test.

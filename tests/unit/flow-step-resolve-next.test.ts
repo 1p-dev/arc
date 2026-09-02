@@ -13,10 +13,10 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { parseFlow } from "../../easyclaw/src/flowdown/lib/parser.js";
-import { buildBranchMap } from "../../easyclaw/src/flowdown/lib/stateMachine.js";
-import { resolveNext } from "../../easyclaw/src/agents/tools/flowdown/flow-step.js";
-import type { ParsedFlow, FlowStep } from "../../easyclaw/src/flowdown/lib/types.js";
+import { parseFlow } from "../../runtime/src/flowdown/lib/parser.js";
+import { buildBranchMap } from "../../runtime/src/flowdown/lib/stateMachine.js";
+import { resolveNext } from "../../runtime/src/agents/tools/flowdown/flow-step.js";
+import type { ParsedFlow, FlowStep } from "../../runtime/src/flowdown/lib/types.js";
 
 function makeRun(flow: ParsedFlow, currentStepIndex: number) {
   return {

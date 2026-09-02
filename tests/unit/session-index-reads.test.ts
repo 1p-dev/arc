@@ -10,7 +10,7 @@ import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 import { getChatCatalogDb } from "easy/plugin-sdk/chat-catalog";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import { createProject, DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
 import {
   sessionIndexCountsByKeys,
@@ -27,7 +27,7 @@ import {
   sessionIndexStats,
   sessionIndexUsage,
   sessionIndexUsageWindows,
-} from "../../easyclaw/src/chat-catalog/session-index.js";
+} from "../../runtime/src/chat-catalog/session-index.js";
 
 let tmpDir: string;
 

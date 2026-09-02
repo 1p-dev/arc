@@ -6,8 +6,8 @@ import {
   authorizeOperatorScopesForMethod,
   isGatewayMethodClassified,
   resolveRequiredOperatorScopeForMethod,
-} from "../../easyclaw/src/gateway/method-scopes.js";
-import { listGatewayMethods } from "../../easyclaw/src/gateway/server-methods-list.js";
+} from "../../runtime/src/gateway/method-scopes.js";
+import { listGatewayMethods } from "../../runtime/src/gateway/server-methods-list.js";
 
 /**
  * U2 pins for the onboard-auth cut: the env->store credential migration behind
@@ -34,7 +34,7 @@ let connectResult: Record<string, unknown> = { profileId: "openai:default" };
 let connectThrows: Error | null = null;
 let onboardProviders: Array<{ provider: string; source: string }> = [];
 
-vi.mock("../../easyclaw/src/gateway/loopback/client.js", () => ({
+vi.mock("../../runtime/src/gateway/loopback/client.js", () => ({
   // The handler is a GATEWAY module since chunk 11 unit 2, so it imports the
   // loopback client directly and a mock of `easy/plugin-sdk/easy-gateway` would
   // be inert. Enumerated, because `importOriginal` on the real client drags the
@@ -51,13 +51,13 @@ vi.mock("../../easyclaw/src/gateway/loopback/client.js", () => ({
     }),
 }));
 
-vi.mock("../../easyclaw/src/agents/auth-profiles/onboard-status.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/auth-profiles/onboard-status.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   checkOnboardStatus: () => ({ providers: onboardProviders }),
 }));
 
 const { handleMigrateProviderFromEnv } = await import(
-  "../../easyclaw/src/agents/auth-profiles/migrate-from-env.js"
+  "../../runtime/src/agents/auth-profiles/migrate-from-env.js"
 );
 
 const METHOD = "providers.migrateFromEnv";

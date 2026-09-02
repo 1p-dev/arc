@@ -26,24 +26,24 @@ const flows = vi.hoisted(() => ({ list: vi.fn() }));
 const resolver = vi.hoisted(() => ({ resolve: vi.fn(), invalidate: vi.fn() }));
 const workspaces = vi.hoisted(() => ({ get: vi.fn() }));
 
-vi.mock("../../easyclaw/src/flowdown/store/runs.js", () => ({
+vi.mock("../../runtime/src/flowdown/store/runs.js", () => ({
   countRuns: runs.count,
   getRun: runs.get,
   getRunTree: runs.tree,
   listEvents: runs.events,
   listRuns: runs.list,
 }));
-vi.mock("../../easyclaw/src/flowdown/runtime/artifact-runner.js", () => ({
+vi.mock("../../runtime/src/flowdown/runtime/artifact-runner.js", () => ({
   stopArtifactRun: runs.stop,
 }));
-vi.mock("../../easyclaw/src/flowdown/list.js", () => ({ listFlows: flows.list }));
-vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({ workspaceGet: workspaces.get }));
-vi.mock("../../easyclaw/src/flowdown/lib/resolver.js", () => ({
+vi.mock("../../runtime/src/flowdown/list.js", () => ({ listFlows: flows.list }));
+vi.mock("../../runtime/src/workspaces/manager.js", () => ({ workspaceGet: workspaces.get }));
+vi.mock("../../runtime/src/flowdown/lib/resolver.js", () => ({
   resolveFlow: resolver.resolve,
   invalidateWorkspaceIndex: resolver.invalidate,
 }));
 
-const { registerFlowdownUiRpcs } = await import("../../easyclaw/src/flowdown/rpc.js");
+const { registerFlowdownUiRpcs } = await import("../../runtime/src/flowdown/rpc.js");
 
 type Answer = { ok: boolean; data: any };
 type Handler = (ctx: { params?: any; respond: (ok: boolean, data: unknown) => void }) => unknown;

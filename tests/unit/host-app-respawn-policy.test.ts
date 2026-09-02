@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { decideRespawn, type RespawnInput } from "../../easyclaw/src/agents/tools/host-app/respawn-policy.js";
-import { DEFAULT_RESPAWN_POLICY } from "../../easyclaw/src/agents/tools/host-app/types.js";
+import { decideRespawn, type RespawnInput } from "../../runtime/src/agents/tools/host-app/respawn-policy.js";
+import { DEFAULT_RESPAWN_POLICY } from "../../runtime/src/agents/tools/host-app/types.js";
 
 // A rapid crash (ran 5s) at the start of a fresh window, no jitter.
 const base: RespawnInput = {

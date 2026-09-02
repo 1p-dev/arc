@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   closeEasyDb,
   setEasyDbPathForTests,
-} from "../../easyclaw/src/easy-db/database.js";
+} from "../../runtime/src/easy-db/database.js";
 import {
   createProjectSkill,
   deleteProjectSkillPermanently,
@@ -24,7 +24,7 @@ import {
   readProjectSkillFile,
   resolveProjectSkillDirectory,
   setProjectSkillVisibility,
-} from "../../easyclaw/src/plugin-sdk/projects.js";
+} from "../../runtime/src/plugin-sdk/projects.js";
 import {
   addProjectFoldSource,
   createManualFoldSource,
@@ -33,19 +33,19 @@ import {
   listProjectFoldSources,
   replaceProjectFoldSources,
   upsertFoldSource,
-} from "../../easyclaw/src/plugin-sdk/context-sources.js";
-import { closeOrchestrationDb as closeDb, orchestrationDataDir as dataDir, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests, sqlParams } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { listSources } from "../../easyclaw/src/context-sources/service.js";
+} from "../../runtime/src/plugin-sdk/context-sources.js";
+import { closeOrchestrationDb as closeDb, orchestrationDataDir as dataDir, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests, sqlParams } from "../../runtime/src/easy-db/orchestration-store.js";
+import { listSources } from "../../runtime/src/context-sources/service.js";
 import { createProject, deleteProject, getProject, linkEntity } from "easy/plugin-sdk/projects";
-import { resolveSelection } from "../../easyclaw/src/backup/deps.js";
+import { resolveSelection } from "../../runtime/src/backup/deps.js";
 import {
   registerMemorySystem,
   writeSettings,
-} from "../../easyclaw/src/knowledge/memory-systems.js";
-import { startExport } from "../../easyclaw/src/backup/export.js";
+} from "../../runtime/src/knowledge/memory-systems.js";
+import { startExport } from "../../runtime/src/backup/export.js";
 // The record type is the registry's; export.js imports it without re-exporting.
-import type { ExportRecord } from "../../easyclaw/src/backup/registry.js";
-import { projectSkillArchiveBase } from "../../easyclaw/src/backup/pack.js";
+import type { ExportRecord } from "../../runtime/src/backup/registry.js";
+import { projectSkillArchiveBase } from "../../runtime/src/backup/pack.js";
 import {
   applyImport,
   createImportRecord,
@@ -53,7 +53,7 @@ import {
   onPartUploaded,
   planImport,
   previewImport,
-} from "../../easyclaw/src/backup/import.js";
+} from "../../runtime/src/backup/import.js";
 
 let directory: string;
 let previousStateDir: string | undefined;

@@ -11,7 +11,7 @@ import {
 // getSessionContextUsage pulls the model/window from loadSessionMeta (which
 // reads the session store). Stub it so the test only exercises the index-row
 // token maths + the over-window guard, with a fixed 1M window.
-vi.mock("../../easyclaw/src/sessions/session-files.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/sessions/session-files.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   loadSessionMeta: vi.fn(async () => ({
     model: "claude-opus-4-8",
@@ -20,13 +20,13 @@ vi.mock("../../easyclaw/src/sessions/session-files.js", async (importOriginal) =
   })),
 }));
 
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import {
   getSessionContextUsage,
   recordSessionCompactionPolicy,
-} from "../../easyclaw/src/sessions/context-usage.js";
-import { derivePromptTokensFromRawUsage } from "../../easyclaw/src/sessions/last-call-usage.js";
-import { loadSessionMeta } from "../../easyclaw/src/sessions/session-files.js";
+} from "../../runtime/src/sessions/context-usage.js";
+import { derivePromptTokensFromRawUsage } from "../../runtime/src/sessions/last-call-usage.js";
+import { loadSessionMeta } from "../../runtime/src/sessions/session-files.js";
 
 let tmpDir: string;
 

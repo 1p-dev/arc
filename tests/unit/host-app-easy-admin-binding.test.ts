@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { EasyAdminClient } from "../../easyclaw/src/platform/easy-admin/client.js";
+import { EasyAdminClient } from "../../runtime/src/platform/easy-admin/client.js";
 import {
   ensureStableBinding,
   releasePublicAllocation,
-} from "../../easyclaw/src/agents/tools/host-app/easy-admin-binding.js";
+} from "../../runtime/src/agents/tools/host-app/easy-admin-binding.js";
 
 const config = { baseUrl: "https://admin.example", instanceToken: "instance-token" };
 

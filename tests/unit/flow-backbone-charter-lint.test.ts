@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseFlow } from "../../easyclaw/src/flowdown/lib/parser.js";
-import { runPass1 } from "../../easyclaw/src/flowdown/lib/pass1.js";
+import { parseFlow } from "../../runtime/src/flowdown/lib/parser.js";
+import { runPass1 } from "../../runtime/src/flowdown/lib/pass1.js";
 
 /**
  * The shipped agent-charter template is held to the charter contract its own
@@ -21,7 +21,7 @@ import { runPass1 } from "../../easyclaw/src/flowdown/lib/pass1.js";
 const root = join(import.meta.dirname, "../..");
 
 function lintBackbone(name: string) {
-  const path = `easyclaw/assets/flow-backbones/${name}/FLOW.md`;
+  const path = `runtime/assets/flow-backbones/${name}/FLOW.md`;
   const src = readFileSync(join(root, path), "utf8");
   expect(src.length).toBeGreaterThan(0);
   const flow = parseFlow(src, `flows/${name}/FLOW.md`) as never;

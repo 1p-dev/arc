@@ -15,7 +15,7 @@
  * matched flow twice.
  *
  * Written against the plugin implementation, and repointed when the registrar
- * became `easyclaw/src/channels/operator/setup.ts` in chunk 16's closing
+ * became `runtime/src/channels/operator/setup.ts` in chunk 16's closing
  * series. `plugin/index.ts` still calls it through the seam.
  */
 
@@ -39,17 +39,17 @@ const mocks = vi.hoisted(() => ({
 // of `easy/plugin-sdk/easy-operator-channel` would be inert against them and
 // the real store would read this machine's operator.json. Mocking the gateway
 // modules covers the plugin registrar too, because the seam re-exports them.
-vi.mock("../../easyclaw/src/flowdown/runtime/provider-events.js", () => ({
+vi.mock("../../runtime/src/flowdown/runtime/provider-events.js", () => ({
   emitProviderEvent: mocks.emitProviderEvent,
 }));
 
-vi.mock("../../easyclaw/src/channels/operator/store.js", () => ({
+vi.mock("../../runtime/src/channels/operator/store.js", () => ({
   readOperatorChannelConfig: mocks.readOperatorChannelConfig,
   writeOperatorChannelConfig: mocks.writeOperatorChannelConfig,
   resolveOperatorChannelConfigPaths: () => ({ canonical: "", legacy: "" }),
 }));
 
-vi.mock("../../easyclaw/src/projects/notification-projects.js", () => ({
+vi.mock("../../runtime/src/projects/notification-projects.js", () => ({
   projectIdForOperatorRequest: mocks.projectIdForOperatorRequest,
   projectIdForJobNotification: vi.fn(),
   projectIdsForJobNotifications: vi.fn(),
@@ -57,17 +57,17 @@ vi.mock("../../easyclaw/src/projects/notification-projects.js", () => ({
 
 // importOriginal: these two modules carry more than the one function each case
 // replaces, and the seam re-exports the rest of them.
-vi.mock("../../easyclaw/src/channels/runtime-channel-send.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/channels/runtime-channel-send.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   sendRuntimeChannelMessage: mocks.sendRuntimeChannelMessage,
 }));
 
-vi.mock("../../easyclaw/src/channels/flow-conversation-locks.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/channels/flow-conversation-locks.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   isConversationLocked: mocks.isConversationLocked,
 }));
 
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import {
   askOperator,
   clearOperatorChannelAdapters,
@@ -75,9 +75,9 @@ import {
   registerOperatorChannelAdapter,
   setOperatorConfigReader,
   setOperatorOutboundSender,
-} from "../../easyclaw/src/channels/operator/registry.js";
-import type { OperatorChannelReturnAdapter } from "../../easyclaw/src/channels/operator/adapters/contract.js";
-import { setupOperatorChannel } from "../../easyclaw/src/channels/operator/setup.js";
+} from "../../runtime/src/channels/operator/registry.js";
+import type { OperatorChannelReturnAdapter } from "../../runtime/src/channels/operator/adapters/contract.js";
+import { setupOperatorChannel } from "../../runtime/src/channels/operator/setup.js";
 
 type HookEntry = { handler: (event: unknown, ctx?: unknown) => unknown; opts?: { priority?: number } };
 

@@ -9,22 +9,22 @@
 import { describe, expect, it } from "vitest";
 
 const SURFACE: Record<string, string[]> = {
-  "../../easyclaw/src/agents/prompt/builder-hook.js": ["installPromptBuilderHook"],
+  "../../runtime/src/agents/prompt/builder-hook.js": ["installPromptBuilderHook"],
   // The split's five pieces (chunk 22, the large-file ruling): each exports
   // its one entry point; the helpers the bodies took stay private.
-  "../../easyclaw/src/agents/prompt/disk-safeguard-section.js": ["DISK_SAFEGUARD_SKILL", "buildDiskSafeguardDirective"],
-  "../../easyclaw/src/agents/prompt/tools-phase.js": ["buildToolsPhaseResult"],
-  "../../easyclaw/src/agents/prompt/skill-injections.js": ["buildSkillSections"],
-  "../../easyclaw/src/agents/prompt/bootstrap-section.js": ["buildBootstrapBlock"],
-  "../../easyclaw/src/agents/prompt/job-context.js": ["buildJobContext"],
-  "../../easyclaw/src/agents/prompt/bootstrap-hook.js": ["installAgentBootstrapHook"],
-  "../../easyclaw/src/sessions/assistant-images-hooks.js": ["installAssistantImagesHook"],
-  "../../easyclaw/src/sessions/assistant-images.js": ["detectAssistantImages", "rewriteImageBlocks", "saveAssistantImages"],
-  "../../easyclaw/src/agents/prompt/skills-sections.js": ["buildCacheOrderedSkillSections", "buildForceLoadedSection", "buildHintedSection"],
-  "../../easyclaw/src/agents/prompt/tools-sections.js": ["buildHintedToolsSection", "buildToolsetsSection"],
-  "../../easyclaw/src/agents/prompt/system-paths.js": ["buildSystemPathPromptSections"],
-  "../../easyclaw/src/agents/prompt/primary-memory.js": ["PRIMARY_MEMORY_READ_NOTE", "buildPrimaryMemoryReadSection"],
-  "../../easyclaw/src/agents/prompt/helpers.js": ["getLatestUserText", "hasSiteContextMarker"],
+  "../../runtime/src/agents/prompt/disk-safeguard-section.js": ["DISK_SAFEGUARD_SKILL", "buildDiskSafeguardDirective"],
+  "../../runtime/src/agents/prompt/tools-phase.js": ["buildToolsPhaseResult"],
+  "../../runtime/src/agents/prompt/skill-injections.js": ["buildSkillSections"],
+  "../../runtime/src/agents/prompt/bootstrap-section.js": ["buildBootstrapBlock"],
+  "../../runtime/src/agents/prompt/job-context.js": ["buildJobContext"],
+  "../../runtime/src/agents/prompt/bootstrap-hook.js": ["installAgentBootstrapHook"],
+  "../../runtime/src/sessions/assistant-images-hooks.js": ["installAssistantImagesHook"],
+  "../../runtime/src/sessions/assistant-images.js": ["detectAssistantImages", "rewriteImageBlocks", "saveAssistantImages"],
+  "../../runtime/src/agents/prompt/skills-sections.js": ["buildCacheOrderedSkillSections", "buildForceLoadedSection", "buildHintedSection"],
+  "../../runtime/src/agents/prompt/tools-sections.js": ["buildHintedToolsSection", "buildToolsetsSection"],
+  "../../runtime/src/agents/prompt/system-paths.js": ["buildSystemPathPromptSections"],
+  "../../runtime/src/agents/prompt/primary-memory.js": ["PRIMARY_MEMORY_READ_NOTE", "buildPrimaryMemoryReadSection"],
+  "../../runtime/src/agents/prompt/helpers.js": ["getLatestUserText", "hasSiteContextMarker"],
 };
 
 describe("the prompt builder's export surface", () => {

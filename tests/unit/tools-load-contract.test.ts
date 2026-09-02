@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { loadTools } from "../../easyclaw/src/agents/tools/policy/session-loaded-tools.js";
-import { readAgentToolAllowlist } from "../../easyclaw/src/agents/tools/policy/allowlist.js";
-import { listToolsets } from "../../easyclaw/src/agents/tools/registry/toolsets.js";
-import { recordPluginTool } from "../../easyclaw/src/agents/tools/registry/catalog.js";
-import { createToolsLoadTool } from "../../easyclaw/src/agents/tools/policy/tools-load.js";
+import { loadTools } from "../../runtime/src/agents/tools/policy/session-loaded-tools.js";
+import { readAgentToolAllowlist } from "../../runtime/src/agents/tools/policy/allowlist.js";
+import { listToolsets } from "../../runtime/src/agents/tools/registry/toolsets.js";
+import { recordPluginTool } from "../../runtime/src/agents/tools/registry/catalog.js";
+import { createToolsLoadTool } from "../../runtime/src/agents/tools/policy/tools-load.js";
 
 /**
  * Chunk 07 stage two characterisation: the tools_load contract the other
@@ -15,19 +15,19 @@ import { createToolsLoadTool } from "../../easyclaw/src/agents/tools/policy/tool
  * every case here must pass unchanged after.
  */
 
-vi.mock("../../easyclaw/src/agents/tools/policy/session-loaded-tools.js", () => ({
+vi.mock("../../runtime/src/agents/tools/policy/session-loaded-tools.js", () => ({
   loadTools: vi.fn(),
 }));
 
 // The loader reads its policy from these two modules directly (they are
 // its siblings now, not seam imports), so this is where the doubles go.
-vi.mock("../../easyclaw/src/agents/tools/policy/allowlist.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/agents/tools/policy/allowlist.js")>()),
+vi.mock("../../runtime/src/agents/tools/policy/allowlist.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/tools/policy/allowlist.js")>()),
   readAgentToolAllowlist: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/agents/tools/policy/not-found.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/agents/tools/policy/not-found.js")>()),
+vi.mock("../../runtime/src/agents/tools/policy/not-found.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/tools/policy/not-found.js")>()),
   policyDeniedRemedy: (label: string) => `ask the operator to add ${label} in Agents > Advanced > Tools`,
 }));
 

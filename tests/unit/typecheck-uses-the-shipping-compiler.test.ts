@@ -1,14 +1,14 @@
 /**
  * Every type-check in this repository must run the compiler that ships.
  *
- * `easyclaw/node_modules` holds TWO TypeScript builds:
+ * `runtime/node_modules` holds TWO TypeScript builds:
  *   - `@typescript/native`         = typescript 7.0.2, what `pnpm tsgo`, CI and
  *     the mai host run, and what the image is built with;
  *   - `@typescript/native-preview` = 7.0.0-dev.20260322.1, pulled in as a peer
  *     of tsdown and reachable as `node_modules/.bin/tsgo`.
  *
  * They disagree. The preview does not report TS6059, so a gateway module
- * importing outside the easyclaw package passed the lane ladder, the merge
+ * importing outside the runtime package passed the lane ladder, the merge
  * finish checks and every local run, and failed the mai gateway build (deploy
  * 40, 2026-08-30). The difference was reproduced on one machine in a fresh
  * clone: same file, same tsconfig, exit 0 from one binary and exit 1 from the
@@ -28,7 +28,7 @@ const REPO = path.resolve(__dirname, "..", "..");
 // plugin/package.json left this list with the flip retirement: no sources,
 // no tsconfig, no typecheck script.
 const SOURCES = [
-  "easyclaw/package.json",
+  "runtime/package.json",
   "tests/package.json",
   "ui/package.json",
   "services/search-indexer/package.json",
@@ -82,7 +82,7 @@ describe("type-checks run typescript 7.0.2, not the tsdown preview", () => {
           scripts?: Record<string, string>;
         }
       ).scripts?.[name];
-    expect(scriptOf("easyclaw/package.json", "tsgo")).toContain("@typescript/native/bin/tsc");
+    expect(scriptOf("runtime/package.json", "tsgo")).toContain("@typescript/native/bin/tsc");
     for (const file of [
       "tests/package.json",
       "ui/package.json",

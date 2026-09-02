@@ -4,11 +4,11 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const voiceSetupSkill = readFileSync(
-  join(__dirname, "../../easyclaw/assets/skills/voice-setup/SKILL.md"),
+  join(__dirname, "../../runtime/assets/skills/voice-setup/SKILL.md"),
   "utf-8",
 );
 const audioRespondSkill = readFileSync(
-  join(__dirname, "../../easyclaw/assets/skills/audio-respond/SKILL.md"),
+  join(__dirname, "../../runtime/assets/skills/audio-respond/SKILL.md"),
   "utf-8",
 );
 

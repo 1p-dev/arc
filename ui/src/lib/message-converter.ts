@@ -91,7 +91,7 @@ export type RawChatMessage = {
    *  Server messages derive this from `__openclaw.id` or `__openclaw.seq`.
    *  Optimistic (client-side) messages use a client-generated UUID. */
   messageId?: string;
-  /** EasyClaw toolResult messages carry these at the message level. */
+  /** Easy toolResult messages carry these at the message level. */
   toolCallId?: string;
   toolName?: string;
   isError?: boolean;
@@ -592,7 +592,7 @@ function parseTeamChatModelText(text: string): { text: string; record: UiTeamCha
  * The wire marker for "this attempt did not finish".
  *
  * Mirrors `isFailedAssistantMessage` in
- * `easyclaw/src/agents/session-transcript-repair.ts`, which is the gateway-side
+ * `runtime/src/agents/session-transcript-repair.ts`, which is the gateway-side
  * owner of the same judgement and the one that keeps these turns out of the
  * provider payload. The two must agree on which turns count as failed: if this
  * side is narrower, a partial the model never sees still reads as an answer
@@ -739,7 +739,7 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
       if (failedAttempt) entry.failedAttempt = failedAttempt;
     }
 
-    // Preserve EasyClaw toolResult metadata for pairing
+    // Preserve Easy toolResult metadata for pairing
     if (role === "toolResult") {
       if (msg.toolCallId) entry.toolCallId = msg.toolCallId as string;
       if (msg.toolName) entry.toolName = msg.toolName as string;
@@ -1276,7 +1276,7 @@ function extractFileUrl(block: ChatContentBlock): string | undefined {
  * Try to extract an image URL from an image content block.
  * Handles four formats:
  *   1. Anthropic nested base64: { source: { type: "base64", media_type, data } }
- *   2. EasyClaw flat:           { data: "base64...", mimeType: "image/jpeg" }
+ *   2. Easy flat:           { data: "base64...", mimeType: "image/jpeg" }
  *   3. URL source (workspace):  { source: { type: "url", url: "https://..." } }
  *   4. Sanitised:               { omitted: true } -- returns undefined
  */
@@ -1292,7 +1292,7 @@ function extractImageDataUrl(block: ChatContentBlock): string | undefined {
   if (source?.type === "url" && typeof source.url === "string" && source.url.length > 0) {
     return source.url;
   }
-  // Format 2: EasyClaw flat (data + mimeType at top level)
+  // Format 2: Easy flat (data + mimeType at top level)
   const data = (block as Record<string, unknown>).data as string | undefined;
   const mimeType = (block as Record<string, unknown>).mimeType as string | undefined;
   if (typeof data === "string" && data.length > 0) {
@@ -2424,7 +2424,7 @@ function mergeAssistantUsage(
  *      assistant: [text, tool_use]
  *      user: [tool_result]            (role=user, content is tool_result blocks)
  *
- * 2. EasyClaw internal format:
+ * 2. Easy internal format:
  *      assistant: [text, toolCall]
  *      toolResult: { toolCallId, toolName, content, isError }  (role=toolResult)
  */
@@ -2434,7 +2434,7 @@ function pairToolResults(messages: RawChatMessage[]): RawChatMessage[] {
   for (let i = 0; i < messages.length; i++) {
     const msg = messages[i];
 
-    // Format 2: EasyClaw toolResult role -- synthesise a tool_result block
+    // Format 2: Easy toolResult role -- synthesise a tool_result block
     // and merge it into the preceding assistant message.
     if (msg.role === "toolResult" && msg.toolCallId) {
       if (result.length > 0) {

@@ -15,7 +15,7 @@ vi.mock("easy/plugin-sdk/provider-auth", async () => {
     "easy/plugin-sdk/provider-auth",
   );
   const credentialState =
-    await import("../../easyclaw/src/agents/auth-profiles/credential-state.js");
+    await import("../../runtime/src/agents/auth-profiles/credential-state.js");
   return {
     ...actual,
     evaluateStoredCredentialEligibility: credentialState.evaluateStoredCredentialEligibility,
@@ -27,22 +27,22 @@ vi.mock("easy/plugin-sdk/provider-oauth-refresh", () => providerRefresh);
 // auth-health moved into the gateway in chunk 11b and imports these directly
 // rather than through the seams above. Doubled only on the seams these spies
 // are never called and the real store read and refresh run.
-vi.mock("../../easyclaw/src/agents/auth-profiles/store.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/auth-profiles/store.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   loadAuthProfileStore: providerAuth.loadAuthProfileStore,
 }));
-vi.mock("../../easyclaw/src/agents/auth-profiles/provider-refresh.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/auth-profiles/provider-refresh.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   refreshProviderOAuthProfile: providerRefresh.refreshProviderOAuthProfile,
 }));
 // The seam exported this under the name `isAuthSingleStoreEnabled`; the module
 // itself calls `isAuthSingleStore`. Same fact, same spy, the name the code uses.
-vi.mock("../../easyclaw/src/agents/auth-profiles/symlinks.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/auth-profiles/symlinks.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   isAuthSingleStore: providerAuth.isAuthSingleStoreEnabled,
 }));
 
-import { __testing } from "../../easyclaw/src/agents/auth-profiles/auth-health.js";
+import { __testing } from "../../runtime/src/agents/auth-profiles/auth-health.js";
 
 describe("auth health OAuth delegation", () => {
   let stateDir: string;

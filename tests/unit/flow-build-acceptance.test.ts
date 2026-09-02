@@ -7,7 +7,7 @@ import {
   resolveAcceptanceRuntimeFixtures,
   resolveAcceptanceSmokeCases,
   summariseAcceptanceResult,
-} from "../../easyclaw/src/flowdown/builds/acceptance.js";
+} from "../../runtime/src/flowdown/builds/acceptance.js";
 
 describe("Flowdown build acceptance cases", () => {
   it("derives the real start input from a webhook trigger fixture", () => {

@@ -17,7 +17,7 @@ import {
   runSessionCompactionReportRepairSliceForTests,
   upsertCompactionReport,
   type CompactionReportRecord,
-} from "../../easyclaw/src/gateway/compaction-reports-store.js";
+} from "../../runtime/src/gateway/compaction-reports-store.js";
 
 vi.mock("easy/plugin-sdk/system-entry", () => ({
   appendSystemEntry: vi.fn(() => ({ ok: true, messageId: "test-system-entry" })),
@@ -26,7 +26,7 @@ vi.mock("easy/plugin-sdk/system-entry", () => ({
 // surface-presence is gateway-owned now and imports the writer directly, so the
 // seam mock above no longer covers it. Without this the real writer loads, and
 // with it the channel extensions, which this lane cannot resolve.
-vi.mock("../../easyclaw/src/gateway/system-entry.js", () => ({
+vi.mock("../../runtime/src/gateway/system-entry.js", () => ({
   appendSystemEntry: vi.fn(() => ({ ok: true, messageId: "test-system-entry" })),
 }));
 
@@ -64,12 +64,12 @@ const sessionStoreMocks = vi.hoisted(() => ({
   }),
 }));
 
-vi.mock("../../easyclaw/src/config/io.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/config/io.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   loadConfig: () => ({}),
 }));
 
-vi.mock("../../easyclaw/src/config/sessions.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/config/sessions.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolveStorePath: (_store: string | undefined, options: { agentId: string }) => (
     `C:/test-state/agents/${options.agentId}/sessions/sessions.json`
@@ -84,7 +84,7 @@ vi.mock("../../easyclaw/src/config/sessions.js", async (importOriginal) => ({
   },
 }));
 
-vi.mock("../../easyclaw/src/gateway/session-utils.js", () => ({
+vi.mock("../../runtime/src/gateway/session-utils.js", () => ({
   // The hub reaches the subagent registry and, through it, the channel
   // extensions, which this lane cannot resolve. The trash handlers take their
   // authoritative session group from here; each case injects its own loader.
@@ -96,7 +96,7 @@ vi.mock("../../easyclaw/src/gateway/session-utils.js", () => ({
   },
 }));
 
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
 import {
   trashChatCount,
@@ -108,15 +108,15 @@ import {
   trashChatRestoreTree,
   setTrashProofCaptureForTests,
   type AuthoritativeChatTrashGroupMember,
-} from "../../easyclaw/src/trash/chat-trash.js";
+} from "../../runtime/src/trash/chat-trash.js";
 import {
   createProject,
   deleteSessionProjectIds,
   getSessionProjectId,
   setSessionProjectIds,
 } from "easy/plugin-sdk/projects";
-import { sessionIndexHandlers } from "../../easyclaw/src/gateway/server-methods/session-index.js";
-import { trashHandlers } from "../../easyclaw/src/gateway/server-methods/trash.js";
+import { sessionIndexHandlers } from "../../runtime/src/gateway/server-methods/session-index.js";
+import { trashHandlers } from "../../runtime/src/gateway/server-methods/trash.js";
 
 // The plugin used to register these through api.registerGatewayMethod; they are
 // core handler maps now. This keeps every case's registration-shaped install,
@@ -132,7 +132,7 @@ function registerSessionIndexRpcs(api: {
     api.registerGatewayMethod(name, handler);
   }
 }
-import { surfaceHandlers } from "../../easyclaw/src/gateway/server-methods/surface.js";
+import { surfaceHandlers } from "../../runtime/src/gateway/server-methods/surface.js";
 import {
   sessionIndexBulkUpsert,
   sessionIndexCount,
@@ -146,13 +146,13 @@ import {
   sessionIndexRestore,
   sessionIndexSearch,
   sessionIndexSetArchived,
-} from "../../easyclaw/src/chat-catalog/session-index.js";
+} from "../../runtime/src/chat-catalog/session-index.js";
 import {
   attachSurface,
   detachSurface,
   getActiveSurfaces,
   hasDynamicSurface,
-} from "../../easyclaw/src/sessions/surface-presence.js";
+} from "../../runtime/src/sessions/surface-presence.js";
 
 let tmpDir: string;
 let authoritativeGroupMembers: AuthoritativeChatTrashGroupMember[] | null = null;

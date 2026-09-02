@@ -6,7 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 const sessionIndex = vi.hoisted(() => ({ get: vi.fn(() => undefined as unknown) }));
 // The moved module imports the session index directly, so a double on the
 // seam it no longer uses would be inert.
-vi.mock("../../easyclaw/src/chat-catalog/session-index.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/chat-catalog/session-index.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   sessionIndexGet: sessionIndex.get,
 }));
@@ -15,13 +15,13 @@ import {
   buildForgeSessionDirective,
   forgeActiveSessions,
   isForgeSession,
-} from "../../easyclaw/src/agents/session-directives/forge.js";
+} from "../../runtime/src/agents/session-directives/forge.js";
 import {
   buildFlowEditorDirective,
   flowEditorSessions,
   getFlowEditorState,
   isFlowEditorSession,
-} from "../../easyclaw/src/agents/session-directives/flow-editor.js";
+} from "../../runtime/src/agents/session-directives/flow-editor.js";
 
 /**
  * CHUNK 13 PIN -- the two session directives, which had no test of their own:

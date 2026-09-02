@@ -2,7 +2,7 @@
  * Chunk 14 (site admin / platform) pin: the `surface.presence` gateway method
  * at its RPC boundary. Written against the plugin implementation
  * (`plugin/src/rpc/surface.ts`) and repointed, unchanged, at the core handler
- * map it became (`easyclaw/src/gateway/server-methods/surface.ts`).
+ * map it became (`runtime/src/gateway/server-methods/surface.ts`).
  *
  * `tests/unit/session-index.test.ts` already drives one case of this method --
  * the mark-read effect against a real chat-catalogue DB. What had no coverage
@@ -26,23 +26,23 @@ const eventMocks = vi.hoisted(() => ({ emitSessionIndexRead: vi.fn() }));
 // rather than the seams it used to reach them through (the 01m/01p lesson: a
 // double of a module the code no longer calls is inert, and the suite then
 // passes for the wrong reason). `importOriginal` keeps the rest real.
-vi.mock("../../easyclaw/src/chat-catalog/session-index.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/chat-catalog/session-index.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   sessionIndexMarkRead: indexMocks.sessionIndexMarkRead,
 }));
 
-vi.mock("../../easyclaw/src/infra/domain-events/publishers.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/infra/domain-events/publishers.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   emitSessionIndexRead: eventMocks.emitSessionIndexRead,
 }));
 
-import { surfaceHandlers } from "../../easyclaw/src/gateway/server-methods/surface.js";
+import { surfaceHandlers } from "../../runtime/src/gateway/server-methods/surface.js";
 import {
   detachSurface,
   getActiveSurfaces,
   hasDynamicSurface,
   RPC_ATTACHABLE_SURFACES,
-} from "../../easyclaw/src/sessions/surface-presence.js";
+} from "../../runtime/src/sessions/surface-presence.js";
 
 type Response = { ok: boolean; payload: unknown; error: unknown };
 

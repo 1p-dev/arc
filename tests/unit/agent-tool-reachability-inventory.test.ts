@@ -7,10 +7,10 @@ import {
   OPERATOR_NOTIFY_TOOL_NAME,
   TEAMMATE_TOOL_NAME,
   TOOLS_LOAD_NAME,
-} from "../../easyclaw/src/agents/required-runtime-tools.js";
+} from "../../runtime/src/agents/required-runtime-tools.js";
 import { resolveTools, type ToolGroup } from "easy/plugin-sdk/tool-policy";
-import { listTools } from "../../easyclaw/src/agents/tools/registry/catalog.js";
-import { listToolsets } from "../../easyclaw/src/agents/tools/registry/toolsets.js";
+import { listTools } from "../../runtime/src/agents/tools/registry/catalog.js";
+import { listToolsets } from "../../runtime/src/agents/tools/registry/toolsets.js";
 
 const testDirectory = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(testDirectory, "../..");
@@ -19,11 +19,11 @@ const repoRoot = path.resolve(testDirectory, "../..");
 // (register-agent-tools became core-tools-install, 1af64c38d) and the flip
 // recorder that carries the former plugin/index.ts registrations.
 const STATIC_REGISTRATION_FILES = [
-  "easyclaw/src/agents/tools/core-tools-install.ts",
-  "easyclaw/src/gateway/easy-registrations/install.ts",
+  "runtime/src/agents/tools/core-tools-install.ts",
+  "runtime/src/gateway/easy-registrations/install.ts",
 ] as const;
 
-const DYNAMIC_REGISTRATION_FILES = ["easyclaw/src/agents/tools/dynamic/registrar.ts"] as const;
+const DYNAMIC_REGISTRATION_FILES = ["runtime/src/agents/tools/dynamic/registrar.ts"] as const;
 
 const ROLE_GROUPS = [
   "main",
@@ -122,14 +122,14 @@ function collectImportBindings(sourceFile: ts.SourceFile): Map<string, ImportBin
 function resolveSourceModule(fromFile: string, moduleSpecifier: string): string | undefined {
   // A migration seam is a real source file, not an external package: the
   // plugin reaches a tool the gateway now owns through
-  // `easy/plugin-sdk/<subpath>`, which is `easyclaw/src/plugin-sdk/<subpath>.ts`.
+  // `easy/plugin-sdk/<subpath>`, which is `runtime/src/plugin-sdk/<subpath>.ts`.
   // Resolving it keeps this inventory deriving tool names from the factory's
   // own source. The alternative -- an EXTERNAL_FACTORY_NAMES entry per tool --
   // would restate the names the guard exists to read, so a rename inside the
   // factory would stop being caught.
   const seam = /^(?:easy|openclaw)\/plugin-sdk\/([\w-]+)$/.exec(moduleSpecifier);
   if (seam) {
-    const seamFile = path.join(repoRoot, "easyclaw", "src", "plugin-sdk", `${seam[1]}.ts`);
+    const seamFile = path.join(repoRoot, "runtime", "src", "plugin-sdk", `${seam[1]}.ts`);
     return fs.existsSync(seamFile) ? seamFile : undefined;
   }
   if (!moduleSpecifier.startsWith(".")) return undefined;
@@ -407,8 +407,8 @@ function staticRegisteredPluginToolNames(): Set<string> {
 // agents/tools (which also contains the dynamic registrar) and the flip
 // recorder under easy-registrations. The retired plugin root has no sources.
 const REGISTRATION_SCAN_ROOTS = [
-  "easyclaw/src/agents/tools",
-  "easyclaw/src/gateway/easy-registrations",
+  "runtime/src/agents/tools",
+  "runtime/src/gateway/easy-registrations",
 ] as const;
 
 function registrationSourceFiles(): string[] {

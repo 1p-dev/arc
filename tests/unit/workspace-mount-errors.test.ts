@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { classifySyncError } from "../../easyclaw/src/workspaces/mounts.js";
+import { classifySyncError } from "../../runtime/src/workspaces/mounts.js";
 
 describe("workspace mount error classification", () => {
   it("explains a Google Drive parent-folder permission failure", () => {

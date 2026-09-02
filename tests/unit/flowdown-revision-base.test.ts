@@ -13,8 +13,8 @@
  *     may still be revised. Its four refusals are the difference between
  *     editing the accepted build and silently overwriting a newer one.
  *
- * Subjects: `easyclaw/src/flowdown/builds/revision.ts` and
- * `easyclaw/src/flowdown/builds/registry.ts`; plugin modules reach both
+ * Subjects: `runtime/src/flowdown/builds/revision.ts` and
+ * `runtime/src/flowdown/builds/registry.ts`; plugin modules reach both
  * through the `easy/plugin-sdk/easy-flowdown` seam.
  */
 
@@ -25,18 +25,18 @@ import * as nodePath from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import type { Job } from "../../easyclaw/src/orchestration/types.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import type { Job } from "../../runtime/src/orchestration/types.js";
 import {
   computeFlowSourceHash,
   createFlowBuild,
   listFlowBuilds,
   type FlowBuild,
-} from "../../easyclaw/src/flowdown/builds/registry.js";
+} from "../../runtime/src/flowdown/builds/registry.js";
 import {
   findFlowdownRevisionResumeTarget,
   verifyFlowdownRevisionBase,
-} from "../../easyclaw/src/flowdown/builds/revision.js";
+} from "../../runtime/src/flowdown/builds/revision.js";
 
 let tmpDir: string;
 

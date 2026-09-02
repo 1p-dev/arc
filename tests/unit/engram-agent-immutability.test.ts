@@ -4,15 +4,15 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import { resolveTools } from "easy/plugin-sdk/tool-policy";
-import { canonicaliseEngramAgentEntry } from "../../easyclaw/src/agents/registry/provision.js";
-import { getAgentProfile } from "../../easyclaw/src/agents/registry/profiles.js";
-import { resolveEasyStateDir as getStateDir } from "../../easyclaw/src/canon/paths.js";
-import { setAgentToolConfig } from "../../easyclaw/src/agents/tools/registry/agent-tool-config.js";
-import { teardownAgentRegistration } from "../../easyclaw/src/agents/registry/delete.js";
-import { promptConfigHandlers } from "../../easyclaw/src/agents/prompt-config/rpc.js";
-import { createAgentCreateTool } from "../../easyclaw/src/agents/registry/create.js";
-import { createAvatarSetTool } from "../../easyclaw/src/agents/tools/avatar-set-tool.js";
-import { setAgentVoiceConfig } from "../../easyclaw/src/voice/config.js";
+import { canonicaliseEngramAgentEntry } from "../../runtime/src/agents/registry/provision.js";
+import { getAgentProfile } from "../../runtime/src/agents/registry/profiles.js";
+import { resolveEasyStateDir as getStateDir } from "../../runtime/src/canon/paths.js";
+import { setAgentToolConfig } from "../../runtime/src/agents/tools/registry/agent-tool-config.js";
+import { teardownAgentRegistration } from "../../runtime/src/agents/registry/delete.js";
+import { promptConfigHandlers } from "../../runtime/src/agents/prompt-config/rpc.js";
+import { createAgentCreateTool } from "../../runtime/src/agents/registry/create.js";
+import { createAvatarSetTool } from "../../runtime/src/agents/tools/avatar-set-tool.js";
+import { setAgentVoiceConfig } from "../../runtime/src/voice/config.js";
 
 describe("reserved Engram agent configuration", () => {
   it("publishes a clear Memory Space maintenance description", () => {

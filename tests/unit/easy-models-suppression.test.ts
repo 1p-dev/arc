@@ -19,14 +19,14 @@ import { CURATED, CURATED_GOOGLE_IDS } from "easy/plugin-sdk/curated-models";
 let authState: "present" | "absent" | "unknown" = "present";
 const authQueries: Array<{ providers: string[]; envVars?: string[] }> = [];
 
-vi.mock("../../easyclaw/extensions/easy-models/auth-state.js", () => ({
+vi.mock("../../runtime/extensions/easy-models/auth-state.js", () => ({
   providerAuthState: (providers: string[], envVars?: string[]) => {
     authQueries.push({ providers, envVars });
     return authState;
   },
 }));
 
-const entry = (await import("../../easyclaw/extensions/easy-models/index.js")).default;
+const entry = (await import("../../runtime/extensions/easy-models/index.js")).default;
 
 type Hook = (ctx: { provider: string; modelId: string }) => { suppress?: boolean } | undefined;
 type Registration = { id: string; label: string; suppressBuiltInModel: Hook };

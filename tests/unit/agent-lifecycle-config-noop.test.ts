@@ -25,43 +25,43 @@ const mocks = vi.hoisted(() => ({
   teardown: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/agents/registry/agent-workspace-bootstrap.js", () => ({
+vi.mock("../../runtime/src/agents/registry/agent-workspace-bootstrap.js", () => ({
   bootstrapAgentWorkspace: vi.fn(async () => ({ filesWritten: [] })),
 }));
-vi.mock("../../easyclaw/src/agents/registry/provision.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/registry/provision.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   WORKER_PLUGIN_TOOLS: [],
 }));
-vi.mock("../../easyclaw/src/agents/agent-registry.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/agent-registry.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   writeAgentProfile: vi.fn(async () => {}),
   clearAgentProfileCache: vi.fn(),
 }));
-vi.mock("../../easyclaw/src/agents/registry/preload-skills.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/registry/preload-skills.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   persistPreloadSkills: vi.fn(async () => {}),
 }));
-vi.mock("../../easyclaw/src/agents/sandbox/ownership.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/sandbox/ownership.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   setAgentOwner: vi.fn(async () => {}),
 }));
-vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({
+vi.mock("../../runtime/src/workspaces/manager.js", () => ({
   workspaceFindByLocalPath: vi.fn(async () => null),
   ensureNamedWorkspaceForLocalPath: vi.fn(async () => ({ id: "ws-noop", isDefault: true })),
 }));
-vi.mock("../../easyclaw/src/easy-db/orchestration-store.js", () => ({
+vi.mock("../../runtime/src/easy-db/orchestration-store.js", () => ({
   getOrchestrationDb: () => ({ prepare: () => ({ run: vi.fn(), all: () => [], get: () => undefined }) }),
 }));
-vi.mock("../../easyclaw/src/projects/store.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/projects/store.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   deleteLinksForEntity: vi.fn(),
   resolveCreationProjectIds: () => [],
 }));
-vi.mock("../../easyclaw/src/projects/entity-links.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/projects/entity-links.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   ensureProjectEntityLinked: vi.fn(),
 }));
-vi.mock("../../easyclaw/src/agents/tools/policy/agent-groups.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/tools/policy/agent-groups.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolveTools: () => ({ profile: "minimal" }),
 }));
@@ -131,7 +131,7 @@ beforeEach(() => {
 });
 
 async function createAgent(id: string) {
-  const { createAgentCreateTool } = await import("../../easyclaw/src/agents/registry/create.js");
+  const { createAgentCreateTool } = await import("../../runtime/src/agents/registry/create.js");
   const result = await createAgentCreateTool().execute("call", {
     agentId: id,
     name: id,
@@ -172,7 +172,7 @@ describe("agent create and delete against an unchanged root document", () => {
     await new Promise((resolve) => setTimeout(resolve, 12));
 
     const { teardownAgentRegistration } = await import(
-      "../../easyclaw/src/agents/registry/delete.js"
+      "../../runtime/src/agents/registry/delete.js"
     );
     await teardownAgentRegistration({
       agentId: "noop-delete",

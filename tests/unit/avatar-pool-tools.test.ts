@@ -8,12 +8,12 @@ const paths = vi.hoisted(() => ({ poolDir: "" }));
 // The pool lives with the PACKAGE, not under HOME, so pointing HOME at a temp
 // dir does not redirect it -- the first draft of this test happily read the
 // real 163-avatar pool and asserted against it.
-vi.mock("../../easyclaw/src/canon/avatar-assets.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/canon/avatar-assets.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolveAvatarPoolDir: () => paths.poolDir,
 }));
 
-type BrowseModule = typeof import("../../easyclaw/src/agents/tools/avatar-browse-tool.js");
+type BrowseModule = typeof import("../../runtime/src/agents/tools/avatar-browse-tool.js");
 
 /**
  * CHUNK 13 PIN -- avatar_browse, which had no test at all.
@@ -60,7 +60,7 @@ async function browse(params: Record<string, unknown> = {}) {
   // `vi.resetModules()` is NOT enough: the pool cache is held on a process-wide
   // singleton, so a fresh module object still sees the previous read.
   const { createAvatarBrowseTool, clearAvatarPoolCacheForTests } = (await import(
-    "../../easyclaw/src/agents/tools/avatar-browse-tool.js"
+    "../../runtime/src/agents/tools/avatar-browse-tool.js"
   )) as BrowseModule;
   clearAvatarPoolCacheForTests();
   const result = await createAvatarBrowseTool().execute("call", params);

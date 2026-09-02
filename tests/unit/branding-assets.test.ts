@@ -1,5 +1,5 @@
 /**
- * Unit tests for the branding asset pipeline (easyclaw/src/branding/).
+ * Unit tests for the branding asset pipeline (runtime/src/branding/).
  *
  * sharp is provided by the gateway image at runtime and is not installed in the
  * tests workspace, so the transcode layer is mocked with a chainable stub. That
@@ -32,8 +32,8 @@ const sharpControl = vi.hoisted(() => ({ fail: false }));
 // are about `materialise` and `reconcile` -- which derivatives get written, and
 // what happens when transcoding fails -- so the transcoder is exactly the right
 // seam to hold still. `sharpControl.fail` keeps its meaning.
-vi.mock("../../easyclaw/src/branding/transcode.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/branding/transcode.js")>()),
+vi.mock("../../runtime/src/branding/transcode.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/branding/transcode.js")>()),
   sharpAvailable: async () => !sharpControl.fail,
   compressMaster: async () => {
     if (sharpControl.fail) throw new Error("sharp test failure");
@@ -49,20 +49,20 @@ vi.mock("../../easyclaw/src/branding/transcode.js", async (importOriginal) => ({
   },
 }));
 
-import { buildWebManifest } from "../../easyclaw/src/branding/manifest.js";
-import { decodeDataUrl, brandSourceFromSettings } from "../../easyclaw/src/branding/source.js";
-import { brandingFile } from "../../easyclaw/src/branding/paths.js";
+import { buildWebManifest } from "../../runtime/src/branding/manifest.js";
+import { decodeDataUrl, brandSourceFromSettings } from "../../runtime/src/branding/source.js";
+import { brandingFile } from "../../runtime/src/branding/paths.js";
 import {
   materialiseBranding,
   readBrandingIndex,
   brandSourceHash,
-} from "../../easyclaw/src/branding/materialise.js";
+} from "../../runtime/src/branding/materialise.js";
 import {
   readSiteSettings,
   toClientSettings,
   writeSiteSettings,
-} from "../../easyclaw/src/platform/site-settings.js";
-import { reconcileBranding } from "../../easyclaw/src/branding/reconcile.js";
+} from "../../runtime/src/platform/site-settings.js";
+import { reconcileBranding } from "../../runtime/src/branding/reconcile.js";
 import {
   ICONS,
   MASTER_FILE,
@@ -70,8 +70,8 @@ import {
   INDEX_FILE,
   ICO_FILE,
   BRANDING_DIRNAME,
-} from "../../easyclaw/src/branding/spec.js";
-import { ogSvg } from "../../easyclaw/src/branding/defaults.js";
+} from "../../runtime/src/branding/spec.js";
+import { ogSvg } from "../../runtime/src/branding/defaults.js";
 
 const PNG_DATA_URL = "data:image/png;base64,iVBORw0KGgo="; // tiny, contents irrelevant (sharp mocked)
 

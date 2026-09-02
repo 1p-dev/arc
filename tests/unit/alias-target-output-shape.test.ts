@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { ALIAS_TARGET_ALLOWLIST } from "../../easyclaw/src/agents/tools/dynamic/alias-targets.js";
+import { ALIAS_TARGET_ALLOWLIST } from "../../runtime/src/agents/tools/dynamic/alias-targets.js";
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
 const read = (rel: string) => readFileSync(path.join(repoRoot, rel), "utf8");
@@ -42,7 +42,7 @@ describe("approved alias targets still return what they were approved for", () =
   });
 
   it("env_info returns exactly the approved instance facts", () => {
-    const keys = returnedKeys(read("easyclaw/src/agents/tools/env-info.ts"), "return ok({", "});");
+    const keys = returnedKeys(read("runtime/src/agents/tools/env-info.ts"), "return ok({", "});");
     expect(keys.toSorted()).toEqual([
       "commit",
       "instanceDomain",

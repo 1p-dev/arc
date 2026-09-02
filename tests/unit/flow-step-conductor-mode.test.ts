@@ -12,11 +12,11 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb } from "../../runtime/src/easy-db/orchestration-store.js";
 import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
-import { createRun } from "../../easyclaw/src/flowdown/store/runs.js";
-import { createAsk, listAsks } from "../../easyclaw/src/flowdown/runtime/pending-asks.js";
-import { createFlowStepTool } from "../../easyclaw/src/agents/tools/flowdown/flow-step.js";
+import { createRun } from "../../runtime/src/flowdown/store/runs.js";
+import { createAsk, listAsks } from "../../runtime/src/flowdown/runtime/pending-asks.js";
+import { createFlowStepTool } from "../../runtime/src/agents/tools/flowdown/flow-step.js";
 
 let tmpDb: string;
 

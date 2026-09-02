@@ -5,15 +5,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 
 import { SessionStore, resolveStorePath } from "easy/plugin-sdk/config-runtime";
-import { listToolsets } from "../../easyclaw/src/agents/tools/registry/toolsets.js";
-import { recordPluginTool } from "../../easyclaw/src/agents/tools/registry/catalog.js";
-import { __clearAllowlistCache } from "../../easyclaw/src/agents/tools/policy/allowlist.js";
+import { listToolsets } from "../../runtime/src/agents/tools/registry/toolsets.js";
+import { recordPluginTool } from "../../runtime/src/agents/tools/registry/catalog.js";
+import { __clearAllowlistCache } from "../../runtime/src/agents/tools/policy/allowlist.js";
 import {
   getDefaultConfig,
   getEffectiveToolsConfig,
   inferPromptConfigRoleHint,
-} from "../../easyclaw/src/agents/prompt-config/config.js";
-import { createToolsSearchTool } from "../../easyclaw/src/agents/tools/tools-search.js";
+} from "../../runtime/src/agents/prompt-config/config.js";
+import { createToolsSearchTool } from "../../runtime/src/agents/tools/tools-search.js";
 
 /**
  * Chunk 07 stage two characterisation: tools_search's discovery contract

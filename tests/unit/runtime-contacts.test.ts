@@ -18,14 +18,14 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
+import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
 import {
   bulkMembership,
   createProject,
   setSessionProjectId,
-} from "../../easyclaw/src/projects/store.js";
-import { createContactListsManageTool } from "../../easyclaw/src/gateway/easy-registrations/runtime/contactsAgentTools.js";
+} from "../../runtime/src/projects/store.js";
+import { createContactListsManageTool } from "../../runtime/src/gateway/easy-registrations/runtime/contactsAgentTools.js";
 import {
   ContactChannelAddressInUseError,
   DEFAULT_CONTACTS_WORKSPACE_ID,
@@ -50,7 +50,7 @@ import {
   updateChannel,
   updateContact,
   updateContactList,
-} from "../../easyclaw/src/flowdown/runtime/contacts.js";
+} from "../../runtime/src/flowdown/runtime/contacts.js";
 
 let tmpDb: string;
 

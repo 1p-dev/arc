@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { NOT_FOUND_THRESHOLD, REPEATED_FAILURE_THRESHOLD, consumeNotFoundWarning, getInlineLoopStop, matchNotFoundTool, recordToolCallOutcome, resetFailureLoop } from "../../easyclaw/src/agents/tools/policy/failure-loop-tracker.js";
+import { NOT_FOUND_THRESHOLD, REPEATED_FAILURE_THRESHOLD, consumeNotFoundWarning, getInlineLoopStop, matchNotFoundTool, recordToolCallOutcome, resetFailureLoop } from "../../runtime/src/agents/tools/policy/failure-loop-tracker.js";
 
 /**
  * Chunk 07 stage two characterisation: the per-session failure-loop tracker

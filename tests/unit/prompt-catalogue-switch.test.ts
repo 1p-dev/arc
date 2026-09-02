@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
 
-import { buildHintedSection } from "../../easyclaw/src/agents/prompt/skills-sections.js";
+import { buildHintedSection } from "../../runtime/src/agents/prompt/skills-sections.js";
 import {
   buildHintedToolsSection,
   buildToolsetsSection,
-} from "../../easyclaw/src/agents/prompt/tools-sections.js";
+} from "../../runtime/src/agents/prompt/tools-sections.js";
 
 const SKILLS = [
   { name: "website-builder", description: "Build a site", path: "/skills/website-builder" },

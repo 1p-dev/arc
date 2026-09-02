@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { requiredRuntimeToolNames } from "../../easyclaw/src/agents/required-runtime-tools.js";
+import { requiredRuntimeToolNames } from "../../runtime/src/agents/required-runtime-tools.js";
 
 /**
  * The floor truth table, pinned as literals.
@@ -10,7 +10,7 @@ import { requiredRuntimeToolNames } from "../../easyclaw/src/agents/required-run
  * visibility predicates, because #339 fell through the gap between two
  * implementations of one rule. Since chunk 07 stage-one step 2 there is
  * nothing left to compare: `requiredRuntimeToolNames` is a READ of the floor
- * predicates in easyclaw/src/agents/tools/policy/visibility.ts, the same
+ * predicates in runtime/src/agents/tools/policy/visibility.ts, the same
  * module the visibility resolver consults. What still needs pinning is the
  * TABLE itself -- the exact names each policy shape retains -- so a future
  * edit to the shared predicates changes an asserted literal here rather than

@@ -16,17 +16,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({ stateDir: "" }));
 
-vi.mock("../../easyclaw/src/canon/paths.js", async (importOriginal) => {
+vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => {
   const p = await import("node:path");
   return {
-    ...(await importOriginal<typeof import("../../easyclaw/src/canon/paths.js")>()),
+    ...(await importOriginal<typeof import("../../runtime/src/canon/paths.js")>()),
     resolveEasyStateDir: () => state.stateDir,
     easyStatePath: (...segments: string[]) => p.join(state.stateDir, ...segments),
   };
 });
 
-import { createActiveRunsTool } from "../../easyclaw/src/agents/tools/active-runs.js";
-import { createSubagentRunsTool } from "../../easyclaw/src/agents/tools/subagent-runs.js";
+import { createActiveRunsTool } from "../../runtime/src/agents/tools/active-runs.js";
+import { createSubagentRunsTool } from "../../runtime/src/agents/tools/subagent-runs.js";
 
 function payload(result: { content: Array<{ type: string; text: string }> }): any {
   expect(result.content).toHaveLength(1);

@@ -12,11 +12,11 @@
 # Populated from a measured run; unmeasured lanes are deliberately absent
 # rather than guessed, so the first run that hits them reports the real count.
 
-tc-easyclaw=0
+tc-runtime=0
 tc-ui=0
 # tc-plugin retired with THE FLIP (chunk 23): no plugin sources or tsconfig.
 # All five lanes run typescript 7.0.2 as of 2026-08-30; every one of them
-# borrows easyclaw's `@typescript/native` binary rather than installing a
+# borrows runtime's `@typescript/native` binary rather than installing a
 # second copy, which is the pattern the plugin lane already used.
 #
 # search-indexer nearly became an exception on a bad measurement: run from a
@@ -35,14 +35,14 @@ tc-searchidx=0
 # reach, not tests going wrong: 967 of the 1,006 new errors were in files
 # OUTSIDE tests/, while the real count inside it moved 383 -> 422.
 #
-# What was wrong with the instrument. easyclaw's package export map points every
+# What was wrong with the instrument. runtime's package export map points every
 # `./plugin-sdk/<name>` at `./dist/plugin-sdk/<name>.d.ts`, and that directory
 # holds 157 .js files and no .d.ts at all, so all 103 subpath imports tsc
 # reached were TS2307 and everything downstream of them became implicit `any`.
 # vitest never saw this because it resolves those specifiers through the alias
 # list in tests/vitest.config.ts. tests/tsconfig.json now mirrors that with
 # `paths`, plus `lib: ES2023` (the suites call toSorted, which Node 22 has and
-# the declared lib did not) and `allowImportingTsExtensions` (easyclaw compiles
+# the declared lib did not) and `allowImportingTsExtensions` (runtime compiles
 # its own sources with it, and this lane follows imports into them).
 #
 # The residual half of that gap was closed on 2026-08-29 (521 -> 244) by three
@@ -56,20 +56,20 @@ tc-searchidx=0
 #     plugin sources this lane reaches was TS18046 -- 227 of the 521. The shim
 #     is deleted; the lane now checks that code against the SDK type it is
 #     actually handed.
-#   * `lib` gained DOM and DOM.Iterable, which easyclaw declares and this lane
+#   * `lib` gained DOM and DOM.Iterable, which runtime declares and this lane
 #     did not, so `document`, `Element`, `RequestInfo` and `BodyInit` in the
 #     browser tooling and fetch wrappers were 33 TS2304/TS2584.
-#   * `useDefineForClassFields: false`, which easyclaw sets, so a class field
+#   * `useDefineForClassFields: false`, which runtime sets, so a class field
 #     that redeclares a base property was 7 TS2612.
 #
 # What the number measures now: 40 real type errors in files under tests/, and
-# 12 raised in ../plugin, ../easyclaw and ../flowdown. Removing that last 12
+# 12 raised in ../plugin, ../runtime and ../flowdown. Removing that last 12
 # would need project references; it is no longer worth it at this size.
 #
 # 2026-08-30: 51 -> 50. One error left when the Flowdown compiler library moved
-# into easyclaw/src/flowdown/lib -- `pass2.ts`'s `import.meta` was TS1470 while
+# into runtime/src/flowdown/lib -- `pass2.ts`'s `import.meta` was TS1470 while
 # the library was compiled under this lane's CommonJS settings, and it is
-# compiled under easyclaw's NodeNext config now. Nothing was suppressed.
+# compiled under runtime's NodeNext config now. Nothing was suppressed.
 #
 # The lane also moved from typescript 5.x to 7.0.2 the same day. That did NOT
 # change the number: both compilers report the same 50, and the error SETS are

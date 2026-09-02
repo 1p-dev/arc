@@ -18,32 +18,32 @@ const testPaths = vi.hoisted(() => ({ customSkillsDir: "" }));
 // overriding the canon covers the plugin modules that still go through the seam
 // AND the gateway resolver, which now imports the canon directly. Overriding
 // only the seam would leave the resolver reading the real custom-skills dir.
-vi.mock("../../easyclaw/src/canon/paths.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolveEasyCustomSkillsDir: () => testPaths.customSkillsDir,
 }));
 import {
   closeEasyDb,
   setEasyDbPathForTests,
-} from "../../easyclaw/src/easy-db/database.js";
+} from "../../runtime/src/easy-db/database.js";
 import {
   createProjectSkill,
   getProjectSkill,
   readProjectSkillFile,
   resolveProjectSkillDirectory,
-} from "../../easyclaw/src/plugin-sdk/projects.js";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+} from "../../runtime/src/plugin-sdk/projects.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 // Spied on directly, not through the `easy/plugin-sdk/projects` re-export: the
 // gateway skill resolver imports the skills store itself, so a spy installed on
 // the seam object no longer intercepts the read it is meant to fail. Spying on
 // the source module covers the seam's consumers as well as the resolver.
-import * as projectSkillsStore from "../../easyclaw/src/projects/skills-store.js";
+import * as projectSkillsStore from "../../runtime/src/projects/skills-store.js";
 import { createProject, setSessionProjectId } from "easy/plugin-sdk/projects";
 import {
   readSkillNoteSources,
   sharedSkillNotesDir,
-} from "../../easyclaw/src/agents/skills/notes.js";
-import { createSaveMemoryTool } from "../../easyclaw/src/agents/memory/save-memory.js";
+} from "../../runtime/src/agents/skills/notes.js";
+import { createSaveMemoryTool } from "../../runtime/src/agents/memory/save-memory.js";
 
 let directory: string;
 let previousStateDir: string | undefined;

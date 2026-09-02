@@ -28,13 +28,13 @@ const mocks = vi.hoisted(() => ({
   writeOperatorChannelConfig: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/channels/operator/store.js", () => ({
+vi.mock("../../runtime/src/channels/operator/store.js", () => ({
   readOperatorChannelConfig: mocks.readOperatorChannelConfig,
   writeOperatorChannelConfig: mocks.writeOperatorChannelConfig,
   resolveOperatorChannelConfigPaths: () => ({ canonical: "", legacy: "" }),
 }));
 
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import {
   clearOperatorChannelAdapters,
   getOperatorRequest,
@@ -42,11 +42,11 @@ import {
   setOpenChatAgentExistsReaderForTests,
   setOperatorConfigReader,
   setOperatorOutboundSender,
-} from "../../easyclaw/src/channels/operator/registry.js";
-import { createOperatorAskTool } from "../../easyclaw/src/agents/tools/operator/ask.js";
-import { createOperatorChannelConfigTool } from "../../easyclaw/src/agents/tools/operator/channel-config.js";
-import { createOperatorNotifyTool } from "../../easyclaw/src/agents/tools/operator/notify.js";
-import { createOperatorOpenChatTool } from "../../easyclaw/src/agents/tools/operator/open-chat.js";
+} from "../../runtime/src/channels/operator/registry.js";
+import { createOperatorAskTool } from "../../runtime/src/agents/tools/operator/ask.js";
+import { createOperatorChannelConfigTool } from "../../runtime/src/agents/tools/operator/channel-config.js";
+import { createOperatorNotifyTool } from "../../runtime/src/agents/tools/operator/notify.js";
+import { createOperatorOpenChatTool } from "../../runtime/src/agents/tools/operator/open-chat.js";
 
 type ToolResult = { content: Array<{ type: "text"; text: string }> };
 

@@ -35,34 +35,34 @@ const runs = vi.hoisted(() => ({ listRuns: vi.fn() }));
 const tasks = vi.hoisted(() => ({ listTasks: vi.fn() }));
 const acts = vi.hoisted(() => ({ listActivities: vi.fn() }));
 
-vi.mock("../../easyclaw/src/sessions/session-files.js", async (o) => ({
+vi.mock("../../runtime/src/sessions/session-files.js", async (o) => ({
   ...(await o<Record<string, unknown>>()),
   ...files,
 }));
-vi.mock("../../easyclaw/src/sessions/transcript-read.js", async (o) => ({
+vi.mock("../../runtime/src/sessions/transcript-read.js", async (o) => ({
   ...(await o<Record<string, unknown>>()),
   ...scripts,
 }));
-vi.mock("../../easyclaw/src/jobs/store/jobs.js", async (o) => ({
+vi.mock("../../runtime/src/jobs/store/jobs.js", async (o) => ({
   ...(await o<Record<string, unknown>>()),
   ...jobs,
 }));
-vi.mock("../../easyclaw/src/jobs/store/runs.js", async (o) => ({
+vi.mock("../../runtime/src/jobs/store/runs.js", async (o) => ({
   ...(await o<Record<string, unknown>>()),
   ...runs,
 }));
-vi.mock("../../easyclaw/src/jobs/store/tasks.js", async (o) => ({
+vi.mock("../../runtime/src/jobs/store/tasks.js", async (o) => ({
   ...(await o<Record<string, unknown>>()),
   ...tasks,
 }));
-vi.mock("../../easyclaw/src/jobs/store/activities.js", async (o) => ({
+vi.mock("../../runtime/src/jobs/store/activities.js", async (o) => ({
   ...(await o<Record<string, unknown>>()),
   ...acts,
 }));
 
-import { createDebugJobTraceTool } from "../../easyclaw/src/agents/tools/debug-job-trace.js";
-import { createDebugSessionListTool } from "../../easyclaw/src/agents/tools/debug-session-list.js";
-import { createDebugSessionReadTool } from "../../easyclaw/src/agents/tools/debug-session-read.js";
+import { createDebugJobTraceTool } from "../../runtime/src/agents/tools/debug-job-trace.js";
+import { createDebugSessionListTool } from "../../runtime/src/agents/tools/debug-session-list.js";
+import { createDebugSessionReadTool } from "../../runtime/src/agents/tools/debug-session-read.js";
 
 function parse(r: { content: Array<{ text?: string }> }): any {
   return JSON.parse(r.content[0]?.text ?? "{}");

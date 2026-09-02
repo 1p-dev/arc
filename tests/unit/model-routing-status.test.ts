@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * modules since chunk 11; this suite moved with them in specifier only.
  *
  * They matter more than their size. `modelRoutingKey` is a second spelling of
- * `easyclaw/src/agents/model-key.ts`'s `modelKey`, which exists as a zero-import
+ * `runtime/src/agents/model-key.ts`'s `modelKey`, which exists as a zero-import
  * leaf precisely so consumers can afford to import it; and
  * `automaticRoutingStatus`'s `manualSelectionAvailable` rule is the one place
  * that says WHICH unavailability an operator can still override by hand. When
@@ -27,7 +27,7 @@ let requestThrows: Error | null = null;
  * the seam here would be inert -- the suite would pass while every case ran
  * against a real connection attempt -- so the mock follows the import.
  */
-vi.mock("../../easyclaw/src/gateway/loopback/client.js", () => ({
+vi.mock("../../runtime/src/gateway/loopback/client.js", () => ({
   // Enumerated rather than spread over `importOriginal`: the real client's
   // graph reaches the session tools and fails at import here.
   connectGatewayClient: vi.fn(),
@@ -50,9 +50,9 @@ const {
   indexRoutingUnavailable,
   modelRoutingKey,
   readRoutingUnavailableModels,
-} = await import("../../easyclaw/src/agents/tools/model-routing-status.js");
+} = await import("../../runtime/src/agents/tools/model-routing-status.js");
 const { getResolvedSessionEffort } = await import(
-  "../../easyclaw/src/agents/tools/session-effort.js"
+  "../../runtime/src/agents/tools/session-effort.js"
 );
 
 beforeEach(() => {

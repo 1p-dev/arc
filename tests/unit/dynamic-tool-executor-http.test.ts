@@ -3,9 +3,9 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { invalidateSandboxCache } from "../../easyclaw/src/agents/sandbox/sandboxed-agents.js";
-import type { DynamicToolDefinition } from "../../easyclaw/src/agents/tools/dynamic/schema.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb } from "../../runtime/src/easy-db/orchestration-store.js";
+import { invalidateSandboxCache } from "../../runtime/src/agents/sandbox/sandboxed-agents.js";
+import type { DynamicToolDefinition } from "../../runtime/src/agents/tools/dynamic/schema.js";
 
 /**
  * The dynamic-tool HTTP executor: the code path a jailed agent's tool call
@@ -24,14 +24,14 @@ import type { DynamicToolDefinition } from "../../easyclaw/src/agents/tools/dyna
 
 let secrets: Record<string, string> = {};
 
-vi.mock("../../easyclaw/src/agents/tools/dynamic/secret-store.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/agents/tools/dynamic/secret-store.js")>()),
+vi.mock("../../runtime/src/agents/tools/dynamic/secret-store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/tools/dynamic/secret-store.js")>()),
   resolveSecrets: async (names: string[]) =>
     Object.fromEntries(names.filter((n) => n in secrets).map((n) => [n, secrets[n]])),
 }));
 
 const { executeDynamicTool, previewResolvedRequest } = await import(
-  "../../easyclaw/src/agents/tools/dynamic/executor.js"
+  "../../runtime/src/agents/tools/dynamic/executor.js"
 );
 
 let dir: string;

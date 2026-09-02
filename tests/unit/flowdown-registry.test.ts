@@ -12,7 +12,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb } from "../../runtime/src/easy-db/orchestration-store.js";
 import {
   createRun,
   countRuns,
@@ -23,9 +23,9 @@ import {
   getActiveRuns,
   getChildRunIds,
   getRunTree,
-} from "../../easyclaw/src/flowdown/store/runs.js";
-import type { PlannedTransition } from "../../easyclaw/src/flowdown/store/runs.js";
-import type { FlowRun } from "../../easyclaw/src/flowdown/lib/types.js";
+} from "../../runtime/src/flowdown/store/runs.js";
+import type { PlannedTransition } from "../../runtime/src/flowdown/store/runs.js";
+import type { FlowRun } from "../../runtime/src/flowdown/lib/types.js";
 
 let tmpDb: string;
 

@@ -20,17 +20,17 @@ const {
 // resolves nothing the code under test binds: the real readers run, find no
 // credentials on the machine, and every case fails as `no_credential` -- which
 // reads as a defect in the tool rather than a mis-aimed double.
-vi.mock("../../easyclaw/src/voice/credentials.js", () => ({
+vi.mock("../../runtime/src/voice/credentials.js", () => ({
   listProviderVoices,
   listVoiceCredentials,
   validateVoiceCredential,
 }));
-vi.mock("../../easyclaw/src/voice/config.js", () => ({
+vi.mock("../../runtime/src/voice/config.js", () => ({
   getAgentVoiceConfig,
   setAgentVoiceConfig,
 }));
 
-import { createVoiceCredentialSaveTool } from "../../easyclaw/src/voice/setup-tool.js";
+import { createVoiceCredentialSaveTool } from "../../runtime/src/voice/setup-tool.js";
 
 type ToolResult = { content: Array<{ type: string; text: string }> };
 const linkCredential = vi.fn();

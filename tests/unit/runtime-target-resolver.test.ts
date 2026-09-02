@@ -36,17 +36,17 @@ const bindingMock = vi.hoisted(() => ({
 
 // The moved resolver imports the bindings module directly (THE FLIP); a
 // seam-specifier mock would be inert against it.
-vi.mock("../../easyclaw/src/bindings/records.js", () => ({
+vi.mock("../../runtime/src/bindings/records.js", () => ({
   resolveConversationBindingRecord: bindingMock.resolveConversationBindingRecord,
 }));
 
-import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb } from "../../runtime/src/easy-db/orchestration-store.js";
 import {
   DEFAULT_CONTACTS_WORKSPACE_ID,
   addChannel,
   createContact,
-} from "../../easyclaw/src/flowdown/runtime/contacts.js";
-import { resolveAskTarget } from "../../easyclaw/src/gateway/easy-registrations/runtime/targetResolver.js";
+} from "../../runtime/src/flowdown/runtime/contacts.js";
+import { resolveAskTarget } from "../../runtime/src/gateway/easy-registrations/runtime/targetResolver.js";
 
 let tmpDb: string;
 

@@ -9,22 +9,22 @@ const contextSourceMocks = vi.hoisted(() => ({
   searchTools: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/context-sources/service.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/context-sources/service.js")>()),
+vi.mock("../../runtime/src/context-sources/service.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/context-sources/service.js")>()),
   getClientForSource: contextSourceMocks.getClientForSource,
 }));
 
-vi.mock("../../easyclaw/src/agents/tools/registry/catalog.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/agents/tools/registry/catalog.js")>()),
+vi.mock("../../runtime/src/agents/tools/registry/catalog.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/tools/registry/catalog.js")>()),
   searchTools: contextSourceMocks.searchTools,
 }));
 
-vi.mock("../../easyclaw/src/gateway/loopback/client.js", () => ({
+vi.mock("../../runtime/src/gateway/loopback/client.js", () => ({
   withLoopbackGateway: vi.fn(),
   connectGatewayClient: vi.fn(),
   LoopbackGatewayClient: class {},
 }));
-vi.mock("../../easyclaw/src/gateway/loopback/subagent-backend.js", () => ({
+vi.mock("../../runtime/src/gateway/loopback/subagent-backend.js", () => ({
   createPluginSubagentBackend: () => ({ run: async () => ({}), close: async () => undefined }),
   createLoopbackGatewaySubagentBackend: async () => ({
     run: async () => ({}),
@@ -37,16 +37,16 @@ import {
   closeEasyDb,
   getEasyDb,
   setEasyDbPathForTests,
-} from "../../easyclaw/src/easy-db/database.js";
-import { createManualFoldSource } from "../../easyclaw/src/plugin-sdk/context-sources.js";
+} from "../../runtime/src/easy-db/database.js";
+import { createManualFoldSource } from "../../runtime/src/plugin-sdk/context-sources.js";
 import {
   getProjectSourceIds,
   listSources,
   upsertSource,
-} from "../../easyclaw/src/context-sources/service.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+} from "../../runtime/src/context-sources/service.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import { createProject, setSessionProjectId } from "easy/plugin-sdk/projects";
-import { setProjectMemoryAccess } from "../../easyclaw/src/projects/memory-access.js";
+import { setProjectMemoryAccess } from "../../runtime/src/projects/memory-access.js";
 import {
   buildContextSearchResourceScope,
   buildProjectContextSearchScope,
@@ -54,7 +54,7 @@ import {
   handleSearch,
   handleSearchWithHits,
   resolveContextSearchSources,
-} from "../../easyclaw/src/search/context-search.js";
+} from "../../runtime/src/search/context-search.js";
 
 let directory: string;
 

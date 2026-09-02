@@ -11,8 +11,8 @@ const sessionStoreState = vi.hoisted(() => ({ sessionFile: "" }));
 // `config/sessions.ts` directly rather than through the config-runtime seam.
 // A double aimed at the seam is inert against it -- the real store answered,
 // and three cases went quietly green for the wrong reason.
-vi.mock("../../easyclaw/src/config/sessions.js", async (importOriginal) => {
-  const original = await importOriginal<typeof import("../../easyclaw/src/config/sessions.js")>();
+vi.mock("../../runtime/src/config/sessions.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../runtime/src/config/sessions.js")>();
   return {
     ...original,
     SessionStore: {
@@ -22,13 +22,13 @@ vi.mock("../../easyclaw/src/config/sessions.js", async (importOriginal) => {
   };
 });
 
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import {
   lastAbortMs,
   lastOperatorMessageMs,
   wasSessionInterruptedByOperator,
-} from "../../easyclaw/src/sessions/operator-engagement.js";
-import { sessionIndexOnStart } from "../../easyclaw/src/chat-catalog/session-index.js";
+} from "../../runtime/src/sessions/operator-engagement.js";
+import { sessionIndexOnStart } from "../../runtime/src/chat-catalog/session-index.js";
 
 let tempDir: string;
 let transcriptPath: string;
@@ -89,13 +89,13 @@ describe("operator engagement index", () => {
     expect(lastOperatorMessageMs(sessionKey)).toBeNull();
   });
 
-  it("keys on reasons that exist in easyclaw's abort vocabulary (#547)", async () => {
-    // The reader hardcodes two strings from easyclaw's AbortReason union, which
+  it("keys on reasons that exist in runtime's abort vocabulary (#547)", async () => {
+    // The reader hardcodes two strings from runtime's AbortReason union, which
     // is a copy across the package boundary. If a rename lands there and not
     // here, this predicate stops recognising a real operator stop and says
     // nothing about it: the orchestrator would simply resume through
     // interruptions. isAbortReason is the vocabulary's own guard.
-    const { isAbortReason } = await import("../../easyclaw/src/agents/abort-reason.js");
+    const { isAbortReason } = await import("../../runtime/src/agents/abort-reason.js");
 
     expect(isAbortReason("user_stop")).toBe(true);
     expect(isAbortReason("stop_command")).toBe(true);

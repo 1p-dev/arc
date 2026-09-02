@@ -20,16 +20,16 @@ import {
   sameResolvedConfig,
   type ToolGroup,
 } from "easy/plugin-sdk/tool-policy";
-import { allowlistFromConfig } from "../../easyclaw/src/agents/tools/policy/allowlist.js";
-import { classifyNotFoundFromAllowlist } from "../../easyclaw/src/agents/tools/policy/not-found.js";
+import { allowlistFromConfig } from "../../runtime/src/agents/tools/policy/allowlist.js";
+import { classifyNotFoundFromAllowlist } from "../../runtime/src/agents/tools/policy/not-found.js";
 import {
   getDefaultForceLoadedTools,
   TOOLS_DISCOVERY_KERNEL,
-} from "../../easyclaw/src/agents/prompt-config/config.js";
+} from "../../runtime/src/agents/prompt-config/config.js";
 import {
   ensureOrdinaryAgentRuntimeTools,
   isRetainedAgentToolPolicy,
-} from "../../easyclaw/src/agents/registry/provision.js";
+} from "../../runtime/src/agents/registry/provision.js";
 
 const COORD_ONLY = ["task_spawn_worker", "task_approve_plan", "task_reject_plan", "job_request_input"];
 

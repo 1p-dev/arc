@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import type { prepareAgentExecRuntime } from "../../easyclaw/src/infra/exec-runtime.js";
+import type { prepareAgentExecRuntime } from "../../runtime/src/infra/exec-runtime.js";
 
 import {
   buildCleanAgentChildEnvironment,
   prepareAgentChildLaunch,
   type AgentChildEnvironmentAugmentContext,
-} from "../../easyclaw/src/agents/child-runtime.js";
+} from "../../runtime/src/agents/child-runtime.js";
 
 describe("agent child runtime boundary", () => {
   it("keeps only allowlisted host values and explicit non-secret values", () => {
@@ -77,7 +77,7 @@ describe("agent child runtime boundary", () => {
       execCommand: input.command,
       workdir: input.workdir,
       // The direct arm carries both, and the real builder fills them from the
-      // same source (easyclaw/src/infra/exec-runtime.ts:194). Without it the
+      // same source (runtime/src/infra/exec-runtime.ts:194). Without it the
       // mock was a runtime no caller can be handed, and the cast below hid it.
       transportEnv: input.env,
       env: input.env,
@@ -119,7 +119,7 @@ describe("agent child runtime boundary", () => {
       execCommand: input.command,
       workdir: input.workdir,
       // The direct arm carries both, and the real builder fills them from the
-      // same source (easyclaw/src/infra/exec-runtime.ts:194). Without it the
+      // same source (runtime/src/infra/exec-runtime.ts:194). Without it the
       // mock was a runtime no caller can be handed, and the cast below hid it.
       transportEnv: input.env,
       env: input.env,
@@ -153,7 +153,7 @@ describe("agent child runtime boundary", () => {
       execCommand: input.command,
       workdir: input.workdir,
       // The direct arm carries both, and the real builder fills them from the
-      // same source (easyclaw/src/infra/exec-runtime.ts:194). Without it the
+      // same source (runtime/src/infra/exec-runtime.ts:194). Without it the
       // mock was a runtime no caller can be handed, and the cast below hid it.
       transportEnv: input.env,
       env: input.env,

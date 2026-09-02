@@ -2,9 +2,9 @@ import type { GatewayClient } from "../gateway/client";
 import { ResourceMonitor } from "./resource-monitor";
 
 // ---------------------------------------------------------------------------
-// Types (mirror the easyclaw wire shapes -- the UI redeclares, no shared
-// package). Canonical source: easyclaw/src/infra/resource-monitor.ts
-// (ResourceSnapshot) and easyclaw/src/gateway/server-methods/system-resources.ts.
+// Types (mirror the runtime wire shapes -- the UI redeclares, no shared
+// package). Canonical source: runtime/src/infra/resource-monitor.ts
+// (ResourceSnapshot) and runtime/src/gateway/server-methods/system-resources.ts.
 // ---------------------------------------------------------------------------
 
 export type PressureState = "ok" | "elevated" | "high" | "critical";
@@ -242,7 +242,7 @@ export interface SystemResourcesStatusPayload {
 }
 
 /** OOM-aware boot state (#138 Phase 4). Canonical shape:
- *  easyclaw/src/infra/resource-safe-mode.ts (SafeModeStatus). A breaker lock
+ *  runtime/src/infra/resource-safe-mode.ts (SafeModeStatus). A breaker lock
  *  (`locked`) persists on disk across restarts and only an operator clear
  *  releases it -- a tenant sat blocked for eleven days on one before the UI
  *  surfaced it, which is why this exists. */

@@ -26,28 +26,28 @@ const mocks = vi.hoisted(() => ({
 // double names the module it imports. The one seam mock that used to cover both
 // transcript-header constants becomes TWO, because the gateway module takes them
 // from two modules -- left as one, both doubles would have gone inert.
-vi.mock("../../easyclaw/src/canon/paths.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolveEasyStateDir: () => state.stateDir,
 }));
-vi.mock("../../easyclaw/src/sessions/session-files.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/sessions/session-files.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   loadSessionMeta: mocks.loadSessionMeta,
   parseAgentIdFromKey: mocks.parseAgentIdFromKey,
   resolveSessionFile: mocks.resolveSessionFile,
 }));
 
-vi.mock("../../easyclaw/src/config/sessions.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/config/sessions.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   SessionStore: { mutate: mocks.mutate },
 }));
 
-vi.mock("../../easyclaw/src/config/sessions/types.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/config/sessions/types.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   CURRENT_EASY_SESSION_VERSION: 1,
 }));
 
-vi.mock("../../easyclaw/src/config/sessions/transcript-header.js", () => ({
+vi.mock("../../runtime/src/config/sessions/transcript-header.js", () => ({
   createEasySessionTranscriptHeader: mocks.createEasySessionTranscriptHeader,
 }));
 
@@ -55,7 +55,7 @@ vi.mock("../../easyclaw/src/config/sessions/transcript-header.js", () => ({
 // runtime are gone with the move: those belong to the attachment half, which is
 // a separate module now, and this suite never reaches it.
 
-import { ensureAppendableSession } from "../../easyclaw/src/sessions/chat-append-session.js";
+import { ensureAppendableSession } from "../../runtime/src/sessions/chat-append-session.js";
 
 beforeEach(async () => {
   state.stateDir = await nodeFs.mkdtemp(nodePath.join(nodeOs.tmpdir(), "append-version-"));

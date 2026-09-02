@@ -1,0 +1,316 @@
+// Gateway methods for UI-side CRUD on contacts + contact lists.
+//
+// The agent-side surface (contacts_manage / contact_lists_manage) is
+// what the LLM uses; this file exposes the same operations to the UI
+// via the gateway RPC layer so the /manage/contacts page can call them
+// directly without going through an agent.
+//
+// Method namespace:
+//   contacts.lists.{list,get,getByName,create,update,delete}
+//   contacts.{list,get,create,update,delete,findByAddress}
+//   contacts.channels.{add,update,delete}
+//
+// Permissions: today these are open to any authenticated UI client
+// (same trust level as other UI-call methods like operator.setConfig).
+// Restrict per workspace/role when multi-tenant lands.
+
+import type { EasyPluginApi } from "../../../plugins/types.js";
+import { addChannel, ContactChannelAddressInUseError, createContact, createContactList, deleteChannel, deleteContact, deleteContactList, findChannelByAddress, getChannel, getContact, getContactList, getContactListByName, listContactLists, listContacts, MAIN_LIST_ID, updateChannel, updateContact, updateContactList } from "../../../flowdown/runtime/contacts.js";
+import type { ContactKind } from "../../../flowdown/runtime/types.js";
+import { listFlowProvidersByManagedBy } from "../../../flowdown/store/provider-registry.js";
+import { resolveCreationProjectIds } from "../../../projects/store.js";
+
+// Easy's gateway-method `respond` is (success: boolean, data: object).
+// All other registered methods (operator.getConfig, backup.*, etc.) follow
+// that pattern; the UI's gw.request unwraps the data object directly.
+type Respond = (ok: boolean, data: Record<string, unknown>) => void;
+type GatewayMethodHandler = (ctx: { params: any; respond: Respond; connection?: any }) => Promise<void> | void;
+
+const ok = (respond: Respond, data: Record<string, unknown> = {}) => respond(true, data);
+const fail = (respond: Respond, error: string, message: string, extra: Record<string, unknown> = {}) =>
+  respond(false, { error, message, ...extra });
+
+export function registerContactsGateway(api: EasyPluginApi): void {
+  const register = (api as unknown as { registerGatewayMethod: (m: string, h: GatewayMethodHandler) => void }).registerGatewayMethod.bind(api);
+
+  // --------------------------- LISTS ---------------------------------
+
+  register("contacts.lists.list", async ({ respond }) => {
+    ok(respond, { lists: listContactLists() });
+  });
+
+  register("contacts.lists.get", async ({ params, respond }) => {
+    const id = stringField(params, "id");
+    if (!id) return fail(respond, "missing_field", "id is required");
+    const list = getContactList(id);
+    if (!list) return fail(respond, "not_found", `Contact list '${id}' not found`);
+    ok(respond, { list });
+  });
+
+  register("contacts.lists.getByName", async ({ params, respond }) => {
+    const name = stringField(params, "name");
+    if (!name) return fail(respond, "missing_field", "name is required");
+    const list = getContactListByName(name);
+    if (!list) return fail(respond, "not_found", `No list named '${name}'`);
+    ok(respond, { list });
+  });
+
+  register("contacts.lists.create", async ({ params, respond }) => {
+    const name = stringField(params, "name");
+    if (!name) return fail(respond, "missing_field", "name is required");
+    try {
+      const list = createContactList({
+        id: stringField(params, "id") || undefined,
+        name,
+        description: stringField(params, "description") || null,
+        projectIds: resolveCreationProjectIds({
+          projectId: params?.projectId,
+          projectIds: Array.isArray(params?.projectIds) ? params.projectIds : undefined,
+        }),
+      });
+      ok(respond, { list });
+    } catch (e) {
+      fail(respond, "create_failed", (e as Error).message);
+    }
+  });
+
+  register("contacts.lists.update", async ({ params, respond }) => {
+    const id = stringField(params, "id");
+    if (!id) return fail(respond, "missing_field", "id is required");
+    try {
+      const patch: Parameters<typeof updateContactList>[1] = {};
+      if (typeof params?.name === "string") patch.name = params.name;
+      if (params?.description !== undefined) patch.description = typeof params.description === "string" ? params.description : null;
+      const list = updateContactList(id, patch);
+      if (!list) return fail(respond, "not_found", `Contact list '${id}' not found`);
+      ok(respond, { list });
+    } catch (e) {
+      fail(respond, "update_failed", (e as Error).message);
+    }
+  });
+
+  register("contacts.lists.delete", async ({ params, respond }) => {
+    const id = stringField(params, "id");
+    if (!id) return fail(respond, "missing_field", "id is required");
+    try {
+      const removed = deleteContactList(id);
+      if (!removed) return fail(respond, "not_found", `Contact list '${id}' not found`);
+      ok(respond, { deletedId: id });
+    } catch (e) {
+      fail(respond, "delete_failed", (e as Error).message);
+    }
+  });
+
+  // --------------------------- CONTACTS ------------------------------
+
+  register("contacts.list", async ({ params, respond }) => {
+    const listId = stringField(params, "listId") || MAIN_LIST_ID;
+    const kindRaw = stringField(params, "kind");
+    const kind = (kindRaw === "operator" || kindRaw === "team" || kindRaw === "customer" || kindRaw === "external")
+      ? (kindRaw as ContactKind)
+      : undefined;
+    const query = stringField(params, "query") || undefined;
+    const limit = typeof params?.limit === "number" ? params.limit : 200;
+    const offset = typeof params?.offset === "number" ? params.offset : 0;
+    const tags = Array.isArray(params?.tags)
+      ? (params.tags as unknown[]).filter((t): t is string => typeof t === "string")
+      : undefined;
+    ok(respond, { contacts: listContacts({ listId, kind, query, tags, limit, offset }) });
+  });
+
+  register("contacts.get", async ({ params, respond }) => {
+    const id = stringField(params, "id");
+    if (!id) return fail(respond, "missing_field", "id is required");
+    const contact = getContact(id);
+    if (!contact) return fail(respond, "not_found", `Contact '${id}' not found`);
+    ok(respond, { contact });
+  });
+
+  register("contacts.create", async ({ params, respond }) => {
+    const displayName = stringField(params, "displayName");
+    const kind = stringField(params, "kind") as ContactKind;
+    const listId = stringField(params, "listId") || MAIN_LIST_ID;
+    if (!displayName) return fail(respond, "missing_field", "displayName is required");
+    if (!kind || !["operator", "team", "customer", "external"].includes(kind)) {
+      return fail(respond, "invalid_kind", "kind must be operator|team|customer|external");
+    }
+    if (!getContactList(listId)) {
+      return fail(respond, "not_found", `Contact list '${listId}' not found`);
+    }
+    try {
+      const tags = Array.isArray(params?.tags)
+        ? (params.tags as unknown[]).filter((t): t is string => typeof t === "string")
+        : [];
+      const contact = createContact({
+        id: stringField(params, "id") || undefined,
+        listId,
+        displayName,
+        kind,
+        isPrimary: params?.isPrimary === true,
+        metadata: isPlainObject(params?.metadata) ? params.metadata : null,
+        tags,
+      });
+      ok(respond, { contact });
+    } catch (e) {
+      fail(respond, "create_failed", (e as Error).message);
+    }
+  });
+
+  register("contacts.update", async ({ params, respond }) => {
+    const id = stringField(params, "id");
+    if (!id) return fail(respond, "missing_field", "id is required");
+    try {
+      const patch: Parameters<typeof updateContact>[1] = {};
+      if (typeof params?.displayName === "string") patch.displayName = params.displayName;
+      if (typeof params?.kind === "string") patch.kind = params.kind as ContactKind;
+      if (typeof params?.isPrimary === "boolean") patch.isPrimary = params.isPrimary;
+      if (typeof params?.listId === "string") patch.listId = params.listId;
+      if (Array.isArray(params?.tags)) {
+        patch.tags = (params.tags as unknown[]).filter((t): t is string => typeof t === "string");
+      }
+      if (params?.metadata !== undefined) {
+        patch.metadata = isPlainObject(params.metadata) ? params.metadata : null;
+      }
+      const contact = updateContact(id, patch);
+      if (!contact) return fail(respond, "not_found", `Contact '${id}' not found`);
+      ok(respond, { contact });
+    } catch (e) {
+      fail(respond, "update_failed", (e as Error).message);
+    }
+  });
+
+  register("contacts.delete", async ({ params, respond }) => {
+    const id = stringField(params, "id");
+    if (!id) return fail(respond, "missing_field", "id is required");
+    const removed = deleteContact(id);
+    if (!removed) return fail(respond, "not_found", `Contact '${id}' not found`);
+    ok(respond, { deletedId: id });
+  });
+
+  register("contacts.findByAddress", async ({ params, respond }) => {
+    const channel = stringField(params, "channel");
+    const address = stringField(params, "address");
+    if (!channel || !address) return fail(respond, "missing_field", "channel + address are required");
+    const listId = stringField(params, "listId") || undefined;
+    const account = stringField(params, "account") || null;
+    const hit = findChannelByAddress({ channel, address, account, listId });
+    ok(respond, { contact: hit?.contact ?? null, channel: hit?.channel ?? null });
+  });
+
+  // Reciprocal of the provider's contactChannelIdHint: given an
+  // address the operator is about to add as a contact_channel, return
+  // any matching channel-message provider (so the UI can suggest
+  // setting `account` to the provider's accountId without making the
+  // operator type it). Hint only — never auto-writes; the form
+  // surfaces a suggestion the operator can accept or skip.
+  register("contacts.findProviderForAddress", async ({ params, respond }) => {
+    const channel = stringField(params, "channel");
+    const address = stringField(params, "address");
+    if (!channel || !address) return fail(respond, "missing_field", "channel + address are required");
+    const lower = address.toLowerCase();
+    const matches = listFlowProvidersByManagedBy("channel-adapter")
+      .filter((p) => {
+        const m = p.manifest as Record<string, unknown> | undefined;
+        if (!m || m.channel !== channel) return false;
+        const md = isPlainObject(m.metadata) ? m.metadata : null;
+        if (!md) return false;
+        // Top-level address (preferred) or inbound.imap.user fallback —
+        // mirrors extractPrimaryAddress in flowdown/ingress/channel-provider-reconciler.ts.
+        const top = typeof md.address === "string" ? md.address.toLowerCase() : null;
+        if (top === lower) return true;
+        const inbound = isPlainObject(md.inbound) ? md.inbound : null;
+        const imap = inbound && isPlainObject(inbound.imap) ? inbound.imap : null;
+        const user = imap && typeof imap.user === "string" ? imap.user.toLowerCase() : null;
+        return user === lower;
+      })
+      .map((p) => {
+        const m = p.manifest as Record<string, unknown>;
+        return {
+          providerId: p.id,
+          providerName: p.name,
+          accountId: typeof m.accountId === "string" ? m.accountId : null,
+          state: p.state,
+        };
+      });
+    ok(respond, { providers: matches });
+  });
+
+  // --------------------------- CHANNELS ------------------------------
+
+  register("contacts.channels.add", async ({ params, respond }) => {
+    const contactId = stringField(params, "contactId");
+    const channel = stringField(params, "channel");
+    const address = stringField(params, "address");
+    if (!contactId || !channel || !address) {
+      return fail(respond, "missing_field", "contactId + channel + address are required");
+    }
+    if (!getContact(contactId)) {
+      return fail(respond, "not_found", `Contact '${contactId}' not found`);
+    }
+    try {
+      const ch = addChannel({
+        contactId,
+        channel,
+        account: stringField(params, "account") || null,
+        address,
+        urgencies: Array.isArray(params?.urgencies)
+          ? (params.urgencies as unknown[]).filter((v): v is string => typeof v === "string")
+          : [],
+        priority: typeof params?.priority === "number" ? params.priority : 0,
+        verified: params?.verified === true,
+        notifyVia: stringField(params, "notifyVia") || null,
+      });
+      ok(respond, { channel: ch });
+    } catch (e) {
+      if (e instanceof ContactChannelAddressInUseError) {
+        return fail(respond, "address_in_use", e.message, { existingContactId: e.existingContactId });
+      }
+      fail(respond, "add_failed", (e as Error).message);
+    }
+  });
+
+  register("contacts.channels.update", async ({ params, respond }) => {
+    const id = stringField(params, "id");
+    if (!id) return fail(respond, "missing_field", "id is required");
+    const current = getChannel(id);
+    if (!current) return fail(respond, "not_found", `Channel row '${id}' not found`);
+    const patch: Parameters<typeof updateChannel>[1] = {};
+    if (typeof params?.account === "string") patch.account = params.account;
+    if (params?.account === null) patch.account = null;
+    if (typeof params?.address === "string") patch.address = params.address;
+    if (Array.isArray(params?.urgencies)) {
+      patch.urgencies = (params.urgencies as unknown[]).filter((v): v is string => typeof v === "string");
+    }
+    if (typeof params?.priority === "number") patch.priority = params.priority;
+    if (typeof params?.verified === "boolean") patch.verified = params.verified;
+    if (params?.notifyVia === null) patch.notifyVia = null;
+    if (typeof params?.notifyVia === "string") patch.notifyVia = params.notifyVia;
+    try {
+      const ch = updateChannel(id, patch);
+      if (!ch) return fail(respond, "not_found", `Channel row '${id}' not found`);
+      ok(respond, { channel: ch });
+    } catch (e) {
+      if (e instanceof ContactChannelAddressInUseError) {
+        return fail(respond, "address_in_use", e.message, { existingContactId: e.existingContactId });
+      }
+      fail(respond, "update_failed", (e as Error).message);
+    }
+  });
+
+  register("contacts.channels.delete", async ({ params, respond }) => {
+    const id = stringField(params, "id");
+    if (!id) return fail(respond, "missing_field", "id is required");
+    const removed = deleteChannel(id);
+    if (!removed) return fail(respond, "not_found", `Channel row '${id}' not found`);
+    ok(respond, { deletedId: id });
+  });
+}
+
+function stringField(params: any, key: string): string {
+  const v = params?.[key];
+  return typeof v === "string" ? v.trim() : "";
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}

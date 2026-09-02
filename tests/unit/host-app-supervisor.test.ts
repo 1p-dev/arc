@@ -3,7 +3,7 @@
 // runtime for pre-vault installs). The clean-environment test below asserts the
 // strict allowlist, so the profile must be pinned: getVaultInstallationProfile
 // reads the process env when no marker file exists. Same pattern as
-// easyclaw/src/agents/mcp-stdio.test.ts.
+// runtime/src/agents/mcp-stdio.test.ts.
 process.env.EASY_VAULT_INSTALLATION_PROFILE = "vault-native";
 
 import { EventEmitter } from "node:events";
@@ -19,8 +19,8 @@ import {
   type AppMountView,
   type SpawnedChild,
   type SupervisorDeps,
-} from "../../easyclaw/src/agents/tools/host-app/supervisor.js";
-import type { AppState } from "../../easyclaw/src/agents/tools/host-app/types.js";
+} from "../../runtime/src/agents/tools/host-app/supervisor.js";
+import type { AppState } from "../../runtime/src/agents/tools/host-app/types.js";
 
 /** A controllable fake child: emit "exit" by hand, or via kill(). */
 class FakeChild extends EventEmitter {

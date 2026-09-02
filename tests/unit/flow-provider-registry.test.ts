@@ -6,8 +6,8 @@
  * string in a fixture list, and nothing else.
  *
  * Chunk 17, lane 17B, series 17B-e. Written green against
- * `easyclaw/src/flowdown/store/provider-registry.ts`, then repointed with it at
- * `easyclaw/src/flowdown/store/provider-registry.ts`.
+ * `runtime/src/flowdown/store/provider-registry.ts`, then repointed with it at
+ * `runtime/src/flowdown/store/provider-registry.ts`.
  *
  * What this module decides, from FLOW-PROVIDER-RUNTIME-SPEC: a provider is
  * `draft` (dry-run, no dispatch), `active` (approved, events reach flows) or
@@ -25,11 +25,11 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 
 const workspaceList = vi.hoisted(() => vi.fn(async () => [] as unknown[]));
-vi.mock("../../easyclaw/src/workspaces/manager.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/workspaces/manager.js")>()),
+vi.mock("../../runtime/src/workspaces/manager.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/workspaces/manager.js")>()),
   workspaceList,
 }));
 
@@ -56,7 +56,7 @@ import {
   updateFlowProviderEventDispatch,
   upsertChannelAdapterProvider,
   type FlowProvider,
-} from "../../easyclaw/src/flowdown/store/provider-registry.js";
+} from "../../runtime/src/flowdown/store/provider-registry.js";
 
 let directory: string;
 
@@ -222,7 +222,7 @@ describe("disabling a provider records why", () => {
     expect(
       readFileSync(
         new URL(
-          "../../easyclaw/src/flowdown/store/provider-registry.js",
+          "../../runtime/src/flowdown/store/provider-registry.js",
           import.meta.url,
         ).pathname.replace(/\.js$/, ".ts"),
         "utf-8",

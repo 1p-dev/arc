@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
   trigger: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/engram/coordinator-bridge.js", () => ({
+vi.mock("../../runtime/src/engram/coordinator-bridge.js", () => ({
   deleteCoordinatedMemory: mocks.deleteCoordinated,
   readCoordinatedMemoryState: mocks.readState,
   readCoordinatedMemoryStates: mocks.readStates,
@@ -20,7 +20,7 @@ vi.mock("../../easyclaw/src/engram/coordinator-bridge.js", () => ({
   writeCoordinatedMemorySettings: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/knowledge/memory-systems.js", () => ({
+vi.mock("../../runtime/src/knowledge/memory-systems.js", () => ({
   countInboxFiles: mocks.countInboxFiles,
   deleteMemorySystem: mocks.deleteMemorySystem,
   getMemorySystem: mocks.getMemorySystem,
@@ -35,7 +35,7 @@ vi.mock("../../easyclaw/src/knowledge/memory-systems.js", () => ({
   updateAccessJson: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/infra/domain-events/publishers.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/infra/domain-events/publishers.js", async (importOriginal) => ({
   // importOriginal plus overrides: the seam carries the whole bus, the
   // publishers and the store, and a factory naming only what this file stubs
   // would blank the rest for every other importer in the graph.
@@ -43,7 +43,7 @@ vi.mock("../../easyclaw/src/infra/domain-events/publishers.js", async (importOri
   emitMemorySystemsUpdated: vi.fn(),
 }));
 
-import { memorySystemsHandlers } from "../../easyclaw/src/gateway/server-methods/memory-systems.js";
+import { memorySystemsHandlers } from "../../runtime/src/gateway/server-methods/memory-systems.js";
 
 describe("Memory sleep RPC coordinator delegation", () => {
   const handlers = new Map<string, (input: any) => Promise<void>>();

@@ -2,31 +2,31 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, getOrchestrationDb as getDb } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { setFlowArtifactRuntimeDependenciesForTests } from "../../easyclaw/src/flowdown/runtime/artifact-runner.js";
+import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, getOrchestrationDb as getDb } from "../../runtime/src/easy-db/orchestration-store.js";
+import { setFlowArtifactRuntimeDependenciesForTests } from "../../runtime/src/flowdown/runtime/artifact-runner.js";
 import { localLinuxFlowRuntimeOverrides } from "../helpers/flow-runtime-linux.js";
-import { createFlowBuild } from "../../easyclaw/src/flowdown/builds/registry.js";
-import { getRun, listRuns } from "../../easyclaw/src/flowdown/store/runs.js";
-import { registerFlowProviderGateway } from "../../easyclaw/src/gateway/easy-registrations/flowProviderRuntime.js";
+import { createFlowBuild } from "../../runtime/src/flowdown/builds/registry.js";
+import { getRun, listRuns } from "../../runtime/src/flowdown/store/runs.js";
+import { registerFlowProviderGateway } from "../../runtime/src/gateway/easy-registrations/flowProviderRuntime.js";
 import {
   setFlowProviderSupervisorRuntimeForTests,
   type FlowProviderSupervisorRuntimeDependencies,
-} from "../../easyclaw/src/flowdown/runtime/provider-supervisor.js";
-import { FLOW_PROVIDER_ALLOWED_METHODS } from "../../easyclaw/src/flowdown/runtime/provider-grants.js";
+} from "../../runtime/src/flowdown/runtime/provider-supervisor.js";
+import { FLOW_PROVIDER_ALLOWED_METHODS } from "../../runtime/src/flowdown/runtime/provider-grants.js";
 import {
   registerFlowRuntimeGateway,
   setFlowRuntimeCredentialExecutor,
-} from "../../easyclaw/src/gateway/easy-registrations/flowRuntimeGateway.js";
+} from "../../runtime/src/gateway/easy-registrations/flowRuntimeGateway.js";
 import {
   clearFlowProviderVaultInvocationsForTests,
   setFlowProviderVaultDependenciesForTests,
-} from "../../easyclaw/src/flowdown/runtime/provider-vault.js";
+} from "../../runtime/src/flowdown/runtime/provider-vault.js";
 import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
 import {
   getAllFlowTriggerSubscriptions,
   registerFlowTriggerGateway,
-} from "../../easyclaw/src/gateway/easy-registrations/flowTriggerRuntime.js";
-import { setFlowTriggerState } from "../../easyclaw/src/flowdown/store/trigger-registry.js";
+} from "../../runtime/src/gateway/easy-registrations/flowTriggerRuntime.js";
+import { setFlowTriggerState } from "../../runtime/src/flowdown/store/trigger-registry.js";
 
 let tmpDir: string;
 let workspaceDir: string;

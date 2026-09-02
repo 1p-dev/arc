@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { resolveTools, type ResolvedToolConfig } from "easy/plugin-sdk/tool-policy";
-import { loadToolConfigCache, setAgentToolConfig } from "../../easyclaw/src/agents/tools/registry/agent-tool-config.js";
+import { loadToolConfigCache, setAgentToolConfig } from "../../runtime/src/agents/tools/registry/agent-tool-config.js";
 import {
   _resetUnknownRoleWarningsForTests,
   canonicaliseEngramAgentEntry,
@@ -12,7 +12,7 @@ import {
   isCoreAgentId,
   isRetainedAgentToolPolicy,
   resolveAgentTools,
-} from "../../easyclaw/src/agents/registry/provision.js";
+} from "../../runtime/src/agents/registry/provision.js";
 
 /**
  * CHUNK 13 PIN -- the provisioning RESOLUTION contract, characterised against
@@ -295,7 +295,7 @@ describe("isCoreAgentId", () => {
     expect(isCoreAgentId("coordinator")).toBe(true);
     expect(isCoreAgentId("passthrough")).toBe(true);
     expect(isCoreAgentId("engram")).toBe(true);
-    // `main` is EasyClaw's own default slot, not a CORE_AGENTS row.
+    // `main` is Easy's own default slot, not a CORE_AGENTS row.
     expect(isCoreAgentId("main")).toBe(false);
     expect(isCoreAgentId("ada")).toBe(false);
   });

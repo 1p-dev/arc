@@ -10,7 +10,7 @@ function readSkill(path: string): string {
 
 describe("Flowdown compiler workflow skills", () => {
   it("uses one coding context for simple flows and one planner only for complex flows", () => {
-    const coordinator = readSkill("easyclaw/assets/skills/flowdown-compile-coordinator/SKILL.md");
+    const coordinator = readSkill("runtime/assets/skills/flowdown-compile-coordinator/SKILL.md");
 
     expect(coordinator).toContain("Simple path: one coding worker");
     expect(coordinator).toContain("Complex path: reasoning planner, then coding worker");
@@ -36,15 +36,15 @@ describe("Flowdown compiler workflow skills", () => {
     expect(coordinator).not.toContain('"whyAfterPreflight"');
     expect(coordinator).not.toContain('"kind": "runtime-discovery"');
 
-    const genericCoordinator = readSkill("easyclaw/assets/skills/job-coordinator/SKILL.md");
+    const genericCoordinator = readSkill("runtime/assets/skills/job-coordinator/SKILL.md");
     expect(genericCoordinator).toContain("Only its active coordinator may escalate");
     expect(genericCoordinator).toContain("returned `activityId` as `emergentEvidence`");
   });
 
   it("keeps planning compact and readiness evidence typed", () => {
-    const plan = readSkill("easyclaw/assets/skill-data/flowdown-compile-plan/SKILL.md");
-    const preflight = readSkill("easyclaw/assets/skill-data/flowdown-compiler-preflight/SKILL.md");
-    const system = readSkill("easyclaw/assets/skills/flowdown-compiler-system/SKILL.md");
+    const plan = readSkill("runtime/assets/skill-data/flowdown-compile-plan/SKILL.md");
+    const preflight = readSkill("runtime/assets/skill-data/flowdown-compiler-preflight/SKILL.md");
+    const system = readSkill("runtime/assets/skills/flowdown-compiler-system/SKILL.md");
 
     expect(plan).toContain("Use exactly these five sections");
     expect(plan).toContain("Do not copy it into the flow directory");
@@ -64,8 +64,8 @@ describe("Flowdown compiler workflow skills", () => {
   });
 
   it("requires independent acceptance cases and rejects the old coverage-table contract", () => {
-    const node = readSkill("easyclaw/assets/skills/flowdown-compiler-node/SKILL.md");
-    const artifact = readSkill("easyclaw/assets/skill-data/flowdown-compiler-artifact/SKILL.md");
+    const node = readSkill("runtime/assets/skills/flowdown-compiler-node/SKILL.md");
+    const artifact = readSkill("runtime/assets/skill-data/flowdown-compiler-artifact/SKILL.md");
 
     expect(node).toContain("separate `manifest.smokeRuns[]` entry");
     expect(node).toContain("Confirm every returned run passed");
@@ -80,7 +80,7 @@ describe("Flowdown compiler workflow skills", () => {
   });
 
   it("keeps the shared job plan at the supplied base path", () => {
-    const planUpdate = readSkill("easyclaw/assets/skills/plan-update/SKILL.md");
+    const planUpdate = readSkill("runtime/assets/skills/plan-update/SKILL.md");
 
     expect(planUpdate).toContain('workspace_read_file(workspaceId, basePath, "plan.md")');
     expect(planUpdate).toContain("never at the shared workspace root");
@@ -88,8 +88,8 @@ describe("Flowdown compiler workflow skills", () => {
   });
 
   it("completes operator questions interactively before creating the job", () => {
-    const entry = readSkill("easyclaw/assets/skills/flowdown-compile/SKILL.md");
-    const buildChat = readSkill("easyclaw/assets/skill-data/flow-build-chat/SKILL.md");
+    const entry = readSkill("runtime/assets/skills/flowdown-compile/SKILL.md");
+    const buildChat = readSkill("runtime/assets/skill-data/flow-build-chat/SKILL.md");
 
     expect(entry).toContain("Complete the operator pre-flight");
     expect(entry).toContain("Do not create a compile job while a foreseeable operator question remains");
@@ -111,15 +111,15 @@ describe("Flowdown compiler workflow skills", () => {
     expect(buildChat).toContain("Await the accepted build");
     expect(buildChat).toContain("Coordinator and compiler progress remains in job tasks");
 
-    const whatsapp = readSkill("easyclaw/assets/skills/whatsapp-connect/SKILL.md");
+    const whatsapp = readSkill("runtime/assets/skills/whatsapp-connect/SKILL.md");
     expect(whatsapp).toContain("WhatsApp contact accounts are channel-specific");
     expect(whatsapp).toContain("never copy an account such as `main` from Telegram");
     expect(whatsapp).toContain("must use the stored WhatsApp address and the same `accountId`");
   });
 
   it("keeps trigger diagnostics neutral until bounded evidence identifies a mechanism", () => {
-    const entry = readSkill("easyclaw/assets/skills/flowdown-compile/SKILL.md");
-    const preflight = readSkill("easyclaw/assets/skill-data/flowdown-compiler-preflight/SKILL.md");
+    const entry = readSkill("runtime/assets/skills/flowdown-compile/SKILL.md");
+    const preflight = readSkill("runtime/assets/skill-data/flowdown-compiler-preflight/SKILL.md");
 
     expect(entry).toContain("recorded execution-process error: <stable code or none>; gateway diagnostics: pass | block | unknown");
     expect(entry).toContain("say it *might* be a platform issue");

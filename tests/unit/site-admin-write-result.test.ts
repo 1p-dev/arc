@@ -23,7 +23,7 @@ const runtime = vi.hoisted(() => ({
 // writer through dynamic imports of `config/io.js`. Doubles of the old
 // `easy-config` and `config-runtime` seams are inert against it, and the suite
 // would pass or fail for reasons unrelated to what it is testing.
-vi.mock("../../easyclaw/src/config/mutate.js", async (importOriginal) => {
+vi.mock("../../runtime/src/config/mutate.js", async (importOriginal) => {
   const original = await importOriginal<Record<string, unknown>>();
   return {
     ...original,
@@ -31,7 +31,7 @@ vi.mock("../../easyclaw/src/config/mutate.js", async (importOriginal) => {
   };
 });
 
-vi.mock("../../easyclaw/src/config/io.js", async (importOriginal) => {
+vi.mock("../../runtime/src/config/io.js", async (importOriginal) => {
   const original = await importOriginal<Record<string, unknown>>();
   return {
     ...original,
@@ -45,7 +45,7 @@ vi.mock("../../easyclaw/src/config/io.js", async (importOriginal) => {
   };
 });
 
-import { createSiteAdminTool } from "../../easyclaw/src/agents/tools/site-admin.js";
+import { createSiteAdminTool } from "../../runtime/src/agents/tools/site-admin.js";
 
 let tempDir: string;
 const savedEnv: Record<string, string | undefined> = {};

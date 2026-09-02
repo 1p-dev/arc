@@ -56,7 +56,7 @@ describe("docker setup config concurrency", () => {
       }),
       "utf8",
     );
-    const seamSource = path.join(repoRoot, "easyclaw", "src", "plugin-sdk", "easy-filesystem-migrations.ts");
+    const seamSource = path.join(repoRoot, "runtime", "src", "plugin-sdk", "easy-filesystem-migrations.ts");
     fs.writeFileSync(
       path.join(shimPkg, "plugin-sdk", "easy-filesystem-migrations.mjs"),
       `export * from ${JSON.stringify(String(new URL(`file://${seamSource}`)))};\n`,
@@ -67,7 +67,7 @@ describe("docker setup config concurrency", () => {
     for (const f of ["docker-setup.mjs", "pin-bundled-plugins.mjs"]) {
       fs.copyFileSync(path.join(repoRoot, "plugin", "scripts", f), path.join(scriptDir, f));
     }
-    const tsxBin = path.join(repoRoot, "easyclaw", "node_modules", ".bin", "tsx");
+    const tsxBin = path.join(repoRoot, "runtime", "node_modules", ".bin", "tsx");
     const scriptPath = path.join(scriptDir, "docker-setup.mjs");
     const result = spawnSync(tsxBin, [scriptPath], {
       cwd: repoRoot,

@@ -6,26 +6,26 @@ const jobs = vi.hoisted(() => ({
   tasks: [] as Array<Record<string, unknown>>,
 }));
 
-vi.mock("../../easyclaw/src/jobs/store/jobs.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/jobs/store/jobs.js")>()),
+vi.mock("../../runtime/src/jobs/store/jobs.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/jobs/store/jobs.js")>()),
   getJob: async () => jobs.job,
 }));
 
-vi.mock("../../easyclaw/src/jobs/store/runs.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/jobs/store/runs.js")>()),
+vi.mock("../../runtime/src/jobs/store/runs.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/jobs/store/runs.js")>()),
   listRuns: async () => jobs.runs,
 }));
 
-vi.mock("../../easyclaw/src/jobs/store/tasks.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/jobs/store/tasks.js")>()),
+vi.mock("../../runtime/src/jobs/store/tasks.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/jobs/store/tasks.js")>()),
   listTasks: async () => jobs.tasks,
 }));
 
 const { formatTeammatePost, resolveJobAgentSession } = await import(
-  "../../easyclaw/src/agents/team-chat/teammate-post.js"
+  "../../runtime/src/agents/team-chat/teammate-post.js"
 );
 const { bindTeammatePost, bindTeammateSend } = await import(
-  "../../easyclaw/src/agents/team-chat/teammate-runtime-bindings.js"
+  "../../runtime/src/agents/team-chat/teammate-runtime-bindings.js"
 );
 
 /**

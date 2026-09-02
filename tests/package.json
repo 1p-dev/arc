@@ -11,7 +11,7 @@
     "test:agent": "vitest run --dir agent",
     "test:e2e": "vitest run --dir legacy/e2e",
     "test:watch": "vitest",
-    "typecheck": "node ../easyclaw/node_modules/@typescript/native/bin/tsc -p tsconfig.json"
+    "typecheck": "node ../runtime/node_modules/@typescript/native/bin/tsc -p tsconfig.json"
   },
   "dependencies": {
     "openclaw-test": "file:openclaw-test"

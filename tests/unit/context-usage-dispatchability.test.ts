@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { resolveTools } from "easy/plugin-sdk/tool-policy";
-import { getDefaultForceLoadedTools } from "../../easyclaw/src/agents/prompt-config/config.js";
+import { getDefaultForceLoadedTools } from "../../runtime/src/agents/prompt-config/config.js";
 
 describe("oc_context_usage dispatchability", () => {
   it("keeps the tool loadable for every ordinary active role policy", () => {
@@ -30,7 +30,7 @@ describe("oc_context_usage dispatchability", () => {
 
     expect(resolveTools("support").sandbox?.tools?.allow).toContain("oc_context_usage");
     expect(getDefaultForceLoadedTools("engram")).not.toContain("oc_context_usage");
-    // Engram's group is `allow: []` -- EasyClaw owns and clamps its native
+    // Engram's group is `allow: []` -- Easy owns and clamps its native
     // surface, so resolveTools emits no allowlist at all for it.
     expect(resolveTools("engram").allow ?? []).not.toContain("oc_context_usage");
     expect(getDefaultForceLoadedTools("passthrough")).toEqual([]);

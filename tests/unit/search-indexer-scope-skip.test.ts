@@ -4,7 +4,7 @@ import * as http from "node:http";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import type { DomainEvent, DomainEventSink } from "../../easyclaw/src/infra/domain-events/types.js";
+import type { DomainEvent, DomainEventSink } from "../../runtime/src/infra/domain-events/types.js";
 
 // End-to-end cover for the skip wiring: the sink must post a workspace scope
 // when it changed, stay silent when it did not, and -- the part worth an
@@ -19,7 +19,7 @@ import type { DomainEvent, DomainEventSink } from "../../easyclaw/src/infra/doma
 
 let workspace: { id: string; localPath: string; name?: string; slug?: string; description?: string } | null = null;
 
-vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({
+vi.mock("../../runtime/src/workspaces/manager.js", () => ({
   workspaceGet: async () => workspace,
   workspaceList: async () => (workspace ? [workspace] : []),
 }));
@@ -27,13 +27,13 @@ vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({
 // One vi.mock per gateway module: the four readers came off ONE seam and now
 // come from four modules, and a single double left on the seam would be inert
 // against a gateway module that imports them directly.
-vi.mock("../../easyclaw/src/jobs/store/jobs.js", () => ({ getJob: async () => null }));
-vi.mock("../../easyclaw/src/jobs/store/activities.js", () => ({ listActivities: async () => [] }));
-vi.mock("../../easyclaw/src/jobs/store/runs.js", () => ({ listRuns: async () => [] }));
-vi.mock("../../easyclaw/src/jobs/store/tasks.js", () => ({ listTasks: async () => [] }));
+vi.mock("../../runtime/src/jobs/store/jobs.js", () => ({ getJob: async () => null }));
+vi.mock("../../runtime/src/jobs/store/activities.js", () => ({ listActivities: async () => [] }));
+vi.mock("../../runtime/src/jobs/store/runs.js", () => ({ listRuns: async () => [] }));
+vi.mock("../../runtime/src/jobs/store/tasks.js", () => ({ listTasks: async () => [] }));
 
-vi.mock("../../easyclaw/src/infra/boot-profiler.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/infra/boot-profiler.js")>()),
+vi.mock("../../runtime/src/infra/boot-profiler.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/infra/boot-profiler.js")>()),
   bootTime: async (_label: string, fn: () => Promise<unknown>) => fn(),
 }));
 
@@ -79,7 +79,7 @@ afterAll(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
 });
 
-const { createSearchIndexerSink } = await import("../../easyclaw/src/search/search-indexer.js");
+const { createSearchIndexerSink } = await import("../../runtime/src/search/search-indexer.js");
 
 function writeFile(relative: string, contents: string, mtimeMs = 1_700_000_000_000): void {
   const abs = path.join(root, relative);

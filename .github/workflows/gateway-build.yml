@@ -36,7 +36,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # The merged gateway build (easyclaw compiled from source) needs more
+      # The merged gateway build (runtime compiled from source) needs more
       # disk than the standard runner's ~14 GB free. Drop preinstalled
       # toolchains we never use (~30 GB reclaimed).
       - name: Free runner disk space

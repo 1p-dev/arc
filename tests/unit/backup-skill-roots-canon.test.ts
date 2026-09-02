@@ -15,7 +15,7 @@
 // it and the import reports the entity applied.
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { EASY_HOME_ENV, EASY_STATE_DIR_ENV } from "../../easyclaw/src/canon/env-names.js";
+import { EASY_HOME_ENV, EASY_STATE_DIR_ENV } from "../../runtime/src/canon/env-names.js";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
@@ -24,13 +24,13 @@ import {
   backupSystemSkillRoots,
   clearBackupSkillRootOverridesForTests,
   configureSkillRoots,
-} from "../../easyclaw/src/backup/pack.js";
+} from "../../runtime/src/backup/pack.js";
 import {
   backupSkillApplyRoot,
   backupSystemNoteApplyRoots,
   clearBackupApplyRootOverridesForTests,
   configureSkillApplyRoot,
-} from "../../easyclaw/src/backup/apply.js";
+} from "../../runtime/src/backup/apply.js";
 
 let tmpDir: string;
 const saved: Record<string, string | undefined> = {};

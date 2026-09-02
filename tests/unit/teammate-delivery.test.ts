@@ -7,24 +7,24 @@ const mocks = vi.hoisted(() => ({
   resolveJobAgentSession: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/jobs/store/mailbox.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/jobs/store/mailbox.js")>()),
+vi.mock("../../runtime/src/jobs/store/mailbox.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/jobs/store/mailbox.js")>()),
   appendMessage: mocks.appendMessage,
 }));
 
-vi.mock("../../easyclaw/src/jobs/store/jobs.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/jobs/store/jobs.js")>()),
+vi.mock("../../runtime/src/jobs/store/jobs.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/jobs/store/jobs.js")>()),
   getJob: mocks.getJob,
 }));
 
-vi.mock("../../easyclaw/src/jobs/store/tasks.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/jobs/store/tasks.js")>()),
+vi.mock("../../runtime/src/jobs/store/tasks.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/jobs/store/tasks.js")>()),
   listTasks: mocks.listTasks,
 }));
 
-vi.mock("../../easyclaw/src/agents/team-chat/teammate-post.js", async () => {
-  const actual = await vi.importActual<typeof import("../../easyclaw/src/agents/team-chat/teammate-post.js")>(
-    "../../easyclaw/src/agents/team-chat/teammate-post.js",
+vi.mock("../../runtime/src/agents/team-chat/teammate-post.js", async () => {
+  const actual = await vi.importActual<typeof import("../../runtime/src/agents/team-chat/teammate-post.js")>(
+    "../../runtime/src/agents/team-chat/teammate-post.js",
   );
   return {
     ...actual,
@@ -32,8 +32,8 @@ vi.mock("../../easyclaw/src/agents/team-chat/teammate-post.js", async () => {
   };
 });
 
-import { createTeammateBroadcastTool } from "../../easyclaw/src/agents/team-chat/tools/teammate-broadcast.js";
-import { createTeammateMessageTool } from "../../easyclaw/src/agents/team-chat/tools/teammate-message.js";
+import { createTeammateBroadcastTool } from "../../runtime/src/agents/team-chat/tools/teammate-broadcast.js";
+import { createTeammateMessageTool } from "../../runtime/src/agents/team-chat/tools/teammate-message.js";
 
 const job = {
   id: "job-1",

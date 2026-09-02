@@ -18,7 +18,7 @@
 #       [--admin]                      grant this agent admin rights to run
 #                                      sandbox-agent (for Mai / coordinator)
 #       [--no-register]                accepted legacy no-op; registration is
-#                                      always owned by EasyClaw's transaction
+#                                      always owned by Easy's transaction
 #   agent delete <id>                  reverse OS sandbox resources only
 #       [--no-unregister]              accepted legacy no-op
 #   agent list
@@ -337,7 +337,7 @@ info = json.loads(sys.argv[1])
 info["admin"] = sys.argv[2] == "1"
 info["configStatus"] = sys.argv[3]
 print(json.dumps(info, indent=2))
-' "$info" "$make_admin" "owned-by-easyclaw"
+' "$info" "$make_admin" "owned-by-runtime"
 }
 
 cmd_agent_create() {
@@ -458,7 +458,7 @@ cmd_agent_delete() {
   while [ $# -gt 0 ]; do
     case "$1" in
       --no-unregister) shift ;;
-      --config)        warn "--config is ignored; agent registration is owned by EasyClaw"
+      --config)        warn "--config is ignored; agent registration is owned by Easy"
                        shift 2 ;;
       *) die "unknown flag: $1" ;;
     esac
@@ -488,7 +488,7 @@ cmd_agent_delete() {
   sudo rm -f "$HOME/.openclaw/sandbox-keys/$agent_id" "$HOME/.openclaw/sandbox-keys/$agent_id.pub" 2>/dev/null || true
 
   printf '{"agentId":"%s","user":"%s","deleted":true,"configStatus":"%s"}\n' \
-    "$agent_id" "$user" "owned-by-easyclaw"
+    "$agent_id" "$user" "owned-by-runtime"
 }
 
 cmd_agent_list() {

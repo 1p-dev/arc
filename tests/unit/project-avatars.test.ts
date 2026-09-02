@@ -9,11 +9,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   closeEasyDb,
   setEasyDbPathForTests,
-} from "../../easyclaw/src/easy-db/database.js";
+} from "../../runtime/src/easy-db/database.js";
 import {
   createProject,
   getProject,
-} from "../../easyclaw/src/projects/store.js";
+} from "../../runtime/src/projects/store.js";
 import {
   configureProjectAvatarStorage,
   handleProjectAvatarHttpRequest,
@@ -21,7 +21,7 @@ import {
   projectAvatarImagePath,
   searchProjectIcons,
   setProjectAvatar,
-} from "../../easyclaw/src/projects/avatars.js";
+} from "../../runtime/src/projects/avatars.js";
 
 const WEBP = Buffer.from("RIFF\x04\x00\x00\x00WEBP", "binary");
 

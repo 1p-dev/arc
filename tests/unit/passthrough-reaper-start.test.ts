@@ -9,7 +9,7 @@ import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 
-vi.mock("../../easyclaw/src/config/io.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/config/io.js", async (importOriginal) => ({
   // importOriginal plus one override: the reaper's default dependencies read
   // the config for the session store location; a test must never read the
   // developer's config file.
@@ -17,7 +17,7 @@ vi.mock("../../easyclaw/src/config/io.js", async (importOriginal) => ({
   loadConfig: () => ({}),
 }));
 
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 
 const REAPER_STATE = Symbol.for("easy.sessions.passthrough-reaper");
 
@@ -45,7 +45,7 @@ afterEach(() => {
 });
 
 async function loadReaper() {
-  return import("../../easyclaw/src/sessions/passthrough-reaper.js");
+  return import("../../runtime/src/sessions/passthrough-reaper.js");
 }
 
 describe("startPassthroughReaper", () => {

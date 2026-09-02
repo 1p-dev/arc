@@ -19,8 +19,8 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { createContact, addChannel } from "../../easyclaw/src/flowdown/runtime/contacts.js";
+import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb } from "../../runtime/src/easy-db/orchestration-store.js";
+import { createContact, addChannel } from "../../runtime/src/flowdown/runtime/contacts.js";
 import {
   validateRecipientShapes,
   validateRecipientResolution,
@@ -29,7 +29,7 @@ import {
   readEntryPointFromManifest,
   collectRecipientWarnings,
   collectGroundingWarnings,
-} from "../../easyclaw/src/flowdown/runtime/recipient-gate.js";
+} from "../../runtime/src/flowdown/runtime/recipient-gate.js";
 
 let dir: string;
 let tmpDb: string;

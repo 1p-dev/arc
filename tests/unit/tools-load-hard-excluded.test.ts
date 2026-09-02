@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { loadTools } from "../../easyclaw/src/agents/tools/policy/session-loaded-tools.js";
-import { recordPluginTool } from "../../easyclaw/src/agents/tools/registry/catalog.js";
-import { createToolsLoadTool } from "../../easyclaw/src/agents/tools/policy/tools-load.js";
+import { loadTools } from "../../runtime/src/agents/tools/policy/session-loaded-tools.js";
+import { recordPluginTool } from "../../runtime/src/agents/tools/registry/catalog.js";
+import { createToolsLoadTool } from "../../runtime/src/agents/tools/policy/tools-load.js";
 
-vi.mock("../../easyclaw/src/agents/tools/policy/session-loaded-tools.js", () => ({
+vi.mock("../../runtime/src/agents/tools/policy/session-loaded-tools.js", () => ({
   loadTools: vi.fn(),
 }));
 
@@ -12,13 +12,13 @@ vi.mock("../../easyclaw/src/agents/tools/policy/session-loaded-tools.js", () => 
 // configuration in which the hard exclusion used to be invisible.
 // The loader reads its policy from these two modules directly (they are
 // its siblings now, not seam imports), so this is where the doubles go.
-vi.mock("../../easyclaw/src/agents/tools/policy/allowlist.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/agents/tools/policy/allowlist.js")>()),
+vi.mock("../../runtime/src/agents/tools/policy/allowlist.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/tools/policy/allowlist.js")>()),
   readAgentToolAllowlist: () => null,
 }));
 
-vi.mock("../../easyclaw/src/agents/tools/policy/not-found.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/agents/tools/policy/not-found.js")>()),
+vi.mock("../../runtime/src/agents/tools/policy/not-found.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/tools/policy/not-found.js")>()),
   policyDeniedRemedy: () => "ask the operator to add it to your role's tool policy.",
 }));
 

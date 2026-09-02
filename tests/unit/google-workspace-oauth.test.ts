@@ -3,7 +3,7 @@ import {
   GOOGLE_WORKSPACE_BROKER_CONSUMER,
   GoogleWorkspaceAccessTokenProjector,
   serializeGoogleWorkspaceOAuthBundle,
-} from "../../easyclaw/src/connections/google-workspace-oauth.js";
+} from "../../runtime/src/connections/google-workspace-oauth.js";
 
 function projectionInput(material: Buffer, itemVersion = 1) {
   return {

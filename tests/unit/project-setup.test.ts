@@ -16,8 +16,8 @@ import {
   closeEasyDb,
   getEasyDb,
   setEasyDbPathForTests,
-} from "../../easyclaw/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+} from "../../runtime/src/easy-db/database.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import {
   DEFAULT_PROJECT_ID,
   createProject,
@@ -35,16 +35,16 @@ import {
   registerProjectDefaultWorkspaceReconciler,
   resolveProjectDefaultWorkspace,
   setManagedProjectDefaultWorkspace,
-} from "../../easyclaw/src/projects/setup.js";
-import { projectSetupHandlers } from "../../easyclaw/src/gateway/server-methods/project-setup.js";
-import { buildProjectContextSearchScope } from "../../easyclaw/src/search/context-search.js";
+} from "../../runtime/src/projects/setup.js";
+import { projectSetupHandlers } from "../../runtime/src/gateway/server-methods/project-setup.js";
+import { buildProjectContextSearchScope } from "../../runtime/src/search/context-search.js";
 import {
   ensureDefaultWorkspace,
   workspaceCreate,
   workspaceDelete,
   workspaceFindByLocalPath,
   workspaceGet,
-} from "../../easyclaw/src/workspaces/manager.js";
+} from "../../runtime/src/workspaces/manager.js";
 
 let directory: string;
 let previousWorkspaceBase: string | undefined;

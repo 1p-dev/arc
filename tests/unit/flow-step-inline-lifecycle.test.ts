@@ -6,8 +6,8 @@
  * fail, retry, return, stop, whereami and the briefing itself -- was unpinned.
  *
  * Chunk 17, lane 17B. Written green against the module in `plugin/src`, then repointed with it at
- * `easyclaw/src/agents/tools/flowdown/flow-step.ts`,
- * then repointed with it at `easyclaw/src/agents/tools/flowdown/flow-step.ts`.
+ * `runtime/src/agents/tools/flowdown/flow-step.ts`,
+ * then repointed with it at `runtime/src/agents/tools/flowdown/flow-step.ts`.
  *
  * What these pin is the CONDUCTOR CONTRACT: the harness owns control flow and
  * the LLM never picks the next step. Every field below is text an agent reads
@@ -26,17 +26,17 @@ const workspaceFindByLocalPath = vi.hoisted(() => vi.fn());
 const workspaceGet = vi.hoisted(() => vi.fn());
 const requireWorkspaceAccess = vi.hoisted(() => vi.fn());
 
-vi.mock("../../easyclaw/src/workspaces/manager.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/workspaces/manager.js")>()),
+vi.mock("../../runtime/src/workspaces/manager.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/workspaces/manager.js")>()),
   workspaceFindByLocalPath,
   workspaceGet,
 }));
-vi.mock("../../easyclaw/src/workspaces/access.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/workspaces/access.js")>()),
+vi.mock("../../runtime/src/workspaces/access.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/workspaces/access.js")>()),
   requireWorkspaceAccess,
 }));
 
-import { createFlowStepTool } from "../../easyclaw/src/agents/tools/flowdown/flow-step.js";
+import { createFlowStepTool } from "../../runtime/src/agents/tools/flowdown/flow-step.js";
 
 let workspaceDir: string;
 

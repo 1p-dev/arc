@@ -14,8 +14,8 @@ import {
   closeEasyDb,
   getEasyDb,
   setEasyDbPathForTests,
-} from "../../easyclaw/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+} from "../../runtime/src/easy-db/database.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import {
   createProject,
   DEFAULT_PROJECT_ID,
@@ -36,7 +36,7 @@ import {
   splitWorkspaceRefusal,
   workspaceCallerContext,
   type WorkspaceCallerContext,
-} from "../../easyclaw/src/workspaces/access.js";
+} from "../../runtime/src/workspaces/access.js";
 import {
   createWorkspaceGetTool,
   createWorkspaceDeleteTool,
@@ -47,20 +47,20 @@ import {
   createWorkspaceReadFileTool,
   createWorkspaceMoveFileTool,
   createWorkspaceWriteFileTool,
-} from "../../easyclaw/src/workspaces/tools.js";
-import { createWorkspaceCreateTool } from "../../easyclaw/src/workspaces/create-tool.js";
+} from "../../runtime/src/workspaces/tools.js";
+import { createWorkspaceCreateTool } from "../../runtime/src/workspaces/create-tool.js";
 import {
   workspaceCreate,
   workspaceDelete,
   workspaceList,
   workspaceSetDefault,
   workspaceUpdate,
-} from "../../easyclaw/src/workspaces/manager.js";
-import { createFlowdownLintTool } from "../../easyclaw/src/agents/tools/flowdown/flowdown-lint.js";
-import { createFlowCompilationNotesTool } from "../../easyclaw/src/agents/tools/flowdown/flow-compilation-notes.js";
-import { createSaveMemoryTool } from "../../easyclaw/src/agents/memory/save-memory.js";
-import { setProjectMemoryAccess } from "../../easyclaw/src/projects/memory-access.js";
-import type { Workspace } from "../../easyclaw/src/orchestration/types.js";
+} from "../../runtime/src/workspaces/manager.js";
+import { createFlowdownLintTool } from "../../runtime/src/agents/tools/flowdown/flowdown-lint.js";
+import { createFlowCompilationNotesTool } from "../../runtime/src/agents/tools/flowdown/flow-compilation-notes.js";
+import { createSaveMemoryTool } from "../../runtime/src/agents/memory/save-memory.js";
+import { setProjectMemoryAccess } from "../../runtime/src/projects/memory-access.js";
+import type { Workspace } from "../../runtime/src/orchestration/types.js";
 
 let directory: string;
 let previousWorkspaceBase: string | undefined;

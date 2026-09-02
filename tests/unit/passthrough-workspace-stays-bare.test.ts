@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { ensureAgentWorkspace } from "../../easyclaw/src/agents/workspace.js";
+import { ensureAgentWorkspace } from "../../runtime/src/agents/workspace.js";
 
 /**
  * CHUNK 13 PIN -- the passthrough workspace stays bare across a turn, with no

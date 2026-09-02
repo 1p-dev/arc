@@ -17,12 +17,12 @@ import {
   registerSubscriptionCallback,
   unregisterCallbacksWithPrefix,
   type Consumer,
-} from "../../easyclaw/src/flowdown/ingress/subscription-consumers.js";
+} from "../../runtime/src/flowdown/ingress/subscription-consumers.js";
 
 // publishEvent is called by the "event" consumer kind. Mock it so we
 // can assert it was called without needing the real event bus.
 const publishEventMock = vi.fn();
-vi.mock("../../easyclaw/src/flowdown/runtime/event-bus.js", () => ({
+vi.mock("../../runtime/src/flowdown/runtime/event-bus.js", () => ({
   publishEvent: (...args: unknown[]) => publishEventMock(...args),
 }));
 

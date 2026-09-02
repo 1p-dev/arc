@@ -3,9 +3,9 @@ import os from "node:os";
 import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { EASY_CONFIG_PATH_ENV } from "../../easyclaw/src/canon/env-names.js";
+import { EASY_CONFIG_PATH_ENV } from "../../runtime/src/canon/env-names.js";
 
-import { resetFoldClientStateForTests } from "../../easyclaw/src/knowledge/fold-client.js";
+import { resetFoldClientStateForTests } from "../../runtime/src/knowledge/fold-client.js";
 
 /**
  * How the Fold client decides WHICH endpoint it is talking to, pinned before it
@@ -35,7 +35,7 @@ import { resetFoldClientStateForTests } from "../../easyclaw/src/knowledge/fold-
  * `resetFoldClientStateForTests()` as well.
  */
 
-type FoldClientModule = typeof import("../../easyclaw/src/knowledge/fold-client.js");
+type FoldClientModule = typeof import("../../runtime/src/knowledge/fold-client.js");
 
 let stateDir: string;
 let configPath: string;
@@ -61,7 +61,7 @@ afterEach(async () => {
   }
   resetFoldClientStateForTests();
   vi.resetModules();
-  vi.doUnmock("../../easyclaw/src/knowledge/fold-endpoint-credentials.js");
+  vi.doUnmock("../../runtime/src/knowledge/fold-endpoint-credentials.js");
   await rm(stateDir, { recursive: true, force: true });
 });
 
@@ -74,7 +74,7 @@ async function writeConfig(contents: unknown): Promise<void> {
 }
 
 async function loadClientModule(): Promise<FoldClientModule> {
-  return (await import("../../easyclaw/src/knowledge/fold-client.js")) as FoldClientModule;
+  return (await import("../../runtime/src/knowledge/fold-client.js")) as FoldClientModule;
 }
 
 describe("resolving the Fold endpoint URL", () => {
@@ -183,7 +183,7 @@ describe("the cached Fold client", () => {
   async function loadWithCredential(
     resolve: () => Promise<{ url: string; credentialId: string; token: string } | null>,
   ): Promise<FoldClientModule> {
-    vi.doMock("../../easyclaw/src/knowledge/fold-endpoint-credentials.js", () => ({
+    vi.doMock("../../runtime/src/knowledge/fold-endpoint-credentials.js", () => ({
       resolveDefaultFoldEndpointCredential: resolve,
     }));
     return await loadClientModule();

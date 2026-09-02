@@ -33,11 +33,11 @@ import * as nodeOs from "node:os";
 import {
   setOrchestrationDbPathForTests as setDbPathForTests,
   closeOrchestrationDb as closeDb,
-} from "../../easyclaw/src/easy-db/orchestration-store.js";
+} from "../../runtime/src/easy-db/orchestration-store.js";
 import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
-import { createRun, applyTransition, getRun, listEvents } from "../../easyclaw/src/flowdown/store/runs.js";
-import { createWait, getWait, markMatched, markTimedOut, listOpenWaits } from "../../easyclaw/src/flowdown/runtime/run-waits.js";
-import { createAsk, markCompleted as markAskCompleted } from "../../easyclaw/src/flowdown/runtime/pending-asks.js";
+import { createRun, applyTransition, getRun, listEvents } from "../../runtime/src/flowdown/store/runs.js";
+import { createWait, getWait, markMatched, markTimedOut, listOpenWaits } from "../../runtime/src/flowdown/runtime/run-waits.js";
+import { createAsk, markCompleted as markAskCompleted } from "../../runtime/src/flowdown/runtime/pending-asks.js";
 import {
   classifyRunOnBoot,
   rehydrateFlowRunsOnBoot,
@@ -46,7 +46,7 @@ import {
   processStartIso,
   priorRehydrationFailures,
   MAX_REHYDRATION_ATTEMPTS,
-} from "../../easyclaw/src/flowdown/runtime/run-rehydration.js";
+} from "../../runtime/src/flowdown/runtime/run-rehydration.js";
 
 let tmpDb: string;
 
@@ -282,7 +282,7 @@ describe("rehydrateFlowRunsOnBoot", () => {
     // compares the row it reloads under the run's lock against the one that was
     // classified.
     const { getOrchestrationDb } = await import(
-      "../../easyclaw/src/easy-db/orchestration-store.js"
+      "../../runtime/src/easy-db/orchestration-store.js"
     );
     const moved = newRun("moved");
     const still = newRun("still");
@@ -370,7 +370,7 @@ describe("scheduleFlowRunRehydrationAfterBoot", () => {
     // one line inside the guarded block a test can make fail; the pin is on
     // what the catch does, which is the same whatever threw.
     const { getStartupDegradedState, clearStartupDegraded } = await import(
-      "../../easyclaw/src/infra/startup-degraded.js"
+      "../../runtime/src/infra/startup-degraded.js"
     );
     clearStartupDegraded();
     const run = newRun("degrade");
@@ -511,7 +511,7 @@ describe("a poisoned run cannot loop the platform", () => {
 
   it("the scheduler resolves and marks the boot degraded when it quarantines", async () => {
     const { getStartupDegradedState, clearStartupDegraded } = await import(
-      "../../easyclaw/src/infra/startup-degraded.js"
+      "../../runtime/src/infra/startup-degraded.js"
     );
     clearStartupDegraded();
     const poisoned = newRun("degrade-quarantine");

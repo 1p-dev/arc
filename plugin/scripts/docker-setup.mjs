@@ -59,7 +59,7 @@ const TEMPLATES_DIR = "/app/deploy/templates";
 const WORKSPACE_DIR = path.join(HOME, ".openclaw/workspaces/main");
 // File-credential coding-harness homes we keep durable across pod rolls (~/.<name> ->
 // PVC). claude=Claude Code, codex=Codex CLI -- bridged from the gateway's canonical
-// OAuth (see easyclaw claude-cli-provision.ts). gemini is NOT here: it authenticates
+// OAuth (see runtime claude-cli-provision.ts). gemini is NOT here: it authenticates
 // via the GEMINI_API_KEY spawn-env path (no on-disk login to persist).
 const DURABLE_CLI_HOMES = [".claude", ".codex"];
 
@@ -263,7 +263,7 @@ function seedTemplates() {
 //
 // Extensions ship in the image at /app/extensions/<name>/ but need
 // node_modules installed at /data/state/extensions/<name>/ (persistent
-// volume). EasyClaw reconciles plugin paths and allow/entry records under the
+// volume). Easy reconciles plugin paths and allow/entry records under the
 // shared config transaction before plugin discovery.
 
 import { execSync } from "child_process";
@@ -904,7 +904,7 @@ async function main() {
     fs.writeFileSync(SETUP_MARKER, new Date().toISOString());
     console.log("Pre-flight setup complete.");
   } else {
-    // Config recovery and mutation are EasyClaw-owned. This preflight only
+    // Config recovery and mutation are Easy-owned. This preflight only
     // re-asserts filesystem state and quarantines image-plugin shadows.
     centraliseAuth();
     ensureClaudeDirDurable();

@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createEasyAdminCompatibilityHandler,
   registerEasyAdminCompatibilityRoute,
-} from "../../easyclaw/src/platform/easy-admin/compat-http.js";
+} from "../../runtime/src/platform/easy-admin/compat-http.js";
 
 const ENV: NodeJS.ProcessEnv = {
   EASY_ADMIN_API_URL: "https://admin.example",

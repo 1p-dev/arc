@@ -1,7 +1,7 @@
 {
   "version": 1,
   "title": "Gateway session-reader HTTP contract",
-  "producer": "easyclaw/src/gateway/sessions-history-http.ts",
+  "producer": "runtime/src/gateway/sessions-history-http.ts",
   "consumer": "search-indexer/src/gateway-client.ts",
   "readme": "./README.md",
   "endpoints": {

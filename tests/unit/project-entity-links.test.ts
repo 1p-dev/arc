@@ -13,15 +13,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import {
   DEFAULT_PROJECT_ID,
   clearProjectEntityPresenceChecks,
 } from "easy/plugin-sdk/projects";
 import { bulkMembership, createProject, linkEntity } from "easy/plugin-sdk/projects";
-import { ensureProjectEntityLinked, reconcileProjectEntityLinks, registerOrchestrationEntityPresenceChecks } from "../../easyclaw/src/projects/entity-links.js";
-import { reconcileAgentProjectLinks } from "../../easyclaw/src/projects/entity-links.js";
+import { ensureProjectEntityLinked, reconcileProjectEntityLinks, registerOrchestrationEntityPresenceChecks } from "../../runtime/src/projects/entity-links.js";
+import { reconcileAgentProjectLinks } from "../../runtime/src/projects/entity-links.js";
 
 let directory: string;
 

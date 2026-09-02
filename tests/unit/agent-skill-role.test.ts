@@ -16,11 +16,11 @@ import os from "node:os";
 import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { invalidateSandboxCache } from "../../easyclaw/src/agents/sandbox/sandboxed-agents.js";
+import { invalidateSandboxCache } from "../../runtime/src/agents/sandbox/sandboxed-agents.js";
 import {
   invalidateAgentRoleCache,
   resolveAgentSkillRole,
-} from "../../easyclaw/src/agents/skills/agent-skill-role.js";
+} from "../../runtime/src/agents/skills/agent-skill-role.js";
 
 let directory = "";
 let configPath = "";

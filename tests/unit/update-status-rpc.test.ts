@@ -6,9 +6,9 @@ import * as path from "node:path";
 import {
   resetUpdateGateTargetForTest,
   setUpdateGateTarget,
-} from "../../easyclaw/src/infra/boot-state.js";
-import { platformStatusHandlers } from "../../easyclaw/src/gateway/server-methods/platform-status.js";
-import { updateDbPath } from "../../easyclaw/src/update-gate/index.js";
+} from "../../runtime/src/infra/boot-state.js";
+import { platformStatusHandlers } from "../../runtime/src/gateway/server-methods/platform-status.js";
+import { updateDbPath } from "../../runtime/src/update-gate/index.js";
 
 const originalDevFakeProvider = process.env.EASY_DEV_FAKE_PROVIDER;
 

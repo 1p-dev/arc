@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const gateway = vi.hoisted(() => ({ request: vi.fn() }));
 const catalogue = vi.hoisted(() => ({ getTrashItem: vi.fn() }));
 
-vi.mock("../../easyclaw/src/gateway/loopback/client.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/gateway/loopback/client.js", async (importOriginal) => ({
   // importOriginal plus one override: the recovery tools reach the gateway
   // through the loopback client, and there is no gateway in a unit test.
   ...(await importOriginal<Record<string, unknown>>()),
@@ -11,7 +11,7 @@ vi.mock("../../easyclaw/src/gateway/loopback/client.js", async (importOriginal) 
     run({ request: gateway.request }),
 }));
 
-vi.mock("../../easyclaw/src/config/sessions.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/config/sessions.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   SessionStore: {
     get: vi.fn(),
@@ -20,7 +20,7 @@ vi.mock("../../easyclaw/src/config/sessions.js", async (importOriginal) => ({
   },
 }));
 
-vi.mock("../../easyclaw/src/trash/store.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/trash/store.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getTrashItem: catalogue.getTrashItem,
 }));
@@ -29,7 +29,7 @@ import {
   createSessionsDeleteTool,
   createSessionsRestoreFromArchiveTool,
   createSessionsRestoreFromTrashTool,
-} from "../../easyclaw/src/agents/tools/sessions/session-recovery.js";
+} from "../../runtime/src/agents/tools/sessions/session-recovery.js";
 
 describe("oc_sessions_delete Trash modes", () => {
   beforeEach(() => {

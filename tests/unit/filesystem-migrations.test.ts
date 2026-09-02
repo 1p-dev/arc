@@ -46,7 +46,7 @@ import {
   recoverMissingFilesystemEntries,
   replacePathWithSymlink,
   runOneTimeFilesystemRecovery,
-} from "../../easyclaw/src/migrations/filesystem-migrations.js";
+} from "../../runtime/src/migrations/filesystem-migrations.js";
 
 const temporaryRoots: string[] = [];
 
@@ -281,7 +281,7 @@ describe("auth profile store migration", () => {
       );
 
       // The boot sequence, in the order auth-profiles-link.ts runs it
-      // (`easyclaw/src/agents/auth-profiles/symlinks.ts`, which imports these
+      // (`runtime/src/agents/auth-profiles/symlinks.ts`, which imports these
       // directly -- both it and this module are gateway-owned since chunk 11).
       centraliseAuthProfileFile(sourcePath, canonicalPath);
       reconcileCanonicalAuthProfileStore(canonicalPath);
@@ -1332,7 +1332,7 @@ describe("orchestration database path recovery", () => {
     } finally {
       sourceCheck.close();
     }
-    const { resolveOrchestrationDbPath } = await import("../../easyclaw/src/easy-db/orchestration-store.js");
+    const { resolveOrchestrationDbPath } = await import("../../runtime/src/easy-db/orchestration-store.js");
     expect(resolveOrchestrationDbPath({ stateDir })).toBe(target);
   });
 
@@ -1358,7 +1358,7 @@ describe("orchestration database path recovery", () => {
     expect(fs.readFileSync(source, "utf8")).toBe("not a database");
     expect(fs.existsSync(target)).toBe(false);
     expect(JSON.parse(fs.readFileSync(marker, "utf8"))).toMatchObject({ failed: 1 });
-    const { resolveOrchestrationDbPath } = await import("../../easyclaw/src/easy-db/orchestration-store.js");
+    const { resolveOrchestrationDbPath } = await import("../../runtime/src/easy-db/orchestration-store.js");
     expect(resolveOrchestrationDbPath({ stateDir })).toBe(target);
   });
 
@@ -1371,7 +1371,7 @@ describe("orchestration database path recovery", () => {
     fs.mkdirSync(path.dirname(legacy), { recursive: true });
     fs.writeFileSync(legacy, "legacy", "utf8");
 
-    const { resolveOrchestrationDbPath } = await import("../../easyclaw/src/easy-db/orchestration-store.js");
+    const { resolveOrchestrationDbPath } = await import("../../runtime/src/easy-db/orchestration-store.js");
     expect(resolveOrchestrationDbPath({ stateDir })).toBe(canonical);
 
     fs.mkdirSync(path.dirname(canonical), { recursive: true });

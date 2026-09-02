@@ -4,7 +4,7 @@
  *
  * Chunk 17, lane 17B, series 17B-f. Written green against
  * `plugin/src/tools/flow-admin.ts`, then repointed with it at
- * `easyclaw/src/agents/tools/flowdown/flow-admin.ts`.
+ * `runtime/src/agents/tools/flowdown/flow-admin.ts`.
  *
  * It is read-only, so the thing worth pinning is the ACCESS BOUNDARY: the tool
  * lists flows across every workspace, and the only thing stopping an agent
@@ -19,12 +19,12 @@ const listFlows = vi.hoisted(() => vi.fn());
 const requireWorkspaceAccess = vi.hoisted(() => vi.fn());
 const listAccessibleWorkspaces = vi.hoisted(() => vi.fn());
 
-vi.mock("../../easyclaw/src/flowdown/list.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/flowdown/list.js")>()),
+vi.mock("../../runtime/src/flowdown/list.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/flowdown/list.js")>()),
   listFlows,
 }));
-vi.mock("../../easyclaw/src/workspaces/access.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/workspaces/access.js")>()),
+vi.mock("../../runtime/src/workspaces/access.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/workspaces/access.js")>()),
   requireWorkspaceAccess,
   listAccessibleWorkspaces,
 }));
@@ -32,7 +32,7 @@ vi.mock("../../easyclaw/src/workspaces/access.js", async (importOriginal) => ({
 import {
   createListFlowsTool,
   ListFlowsInput,
-} from "../../easyclaw/src/agents/tools/flowdown/flow-admin.js";
+} from "../../runtime/src/agents/tools/flowdown/flow-admin.js";
 
 const flow = (name: string, workspaceId: string) => ({
   name,

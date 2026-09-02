@@ -18,7 +18,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { createGatewayHistoryReader } from "../gateway-client.js";
-// Shared with easyclaw/src/gateway/session-reader-contract.test.ts so the two
+// Shared with runtime/src/gateway/session-reader-contract.test.ts so the two
 // services cannot drift in how they read the contract.
 import { checkShape } from "../../contracts/gateway-session-reader/check-shape.mjs";
 

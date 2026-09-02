@@ -3,18 +3,18 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { closeOrchestrationDb as closeDb } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { invalidateSandboxCache } from "../../easyclaw/src/agents/sandbox/sandboxed-agents.js";
-import { listCatalogue, setCatalogue } from "../../easyclaw/src/agents/tools/dynamic/catalogue.js";
+import { closeOrchestrationDb as closeDb } from "../../runtime/src/easy-db/orchestration-store.js";
+import { invalidateSandboxCache } from "../../runtime/src/agents/sandbox/sandboxed-agents.js";
+import { listCatalogue, setCatalogue } from "../../runtime/src/agents/tools/dynamic/catalogue.js";
 import {
   refreshOne,
   registerAllOnBoot,
   registerOne,
   snapshotCatalogue,
   unregisterOne,
-} from "../../easyclaw/src/agents/tools/dynamic/registrar.js";
-import type { DynamicToolDefinition } from "../../easyclaw/src/agents/tools/dynamic/schema.js";
-import { retireDefinition, writeDefinition } from "../../easyclaw/src/agents/tools/dynamic/storage.js";
+} from "../../runtime/src/agents/tools/dynamic/registrar.js";
+import type { DynamicToolDefinition } from "../../runtime/src/agents/tools/dynamic/schema.js";
+import { retireDefinition, writeDefinition } from "../../runtime/src/agents/tools/dynamic/storage.js";
 
 /**
  * The registrar: the bridge between definitions on disk and the tools the

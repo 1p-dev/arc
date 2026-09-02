@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const workspaceMocks = vi.hoisted(() => ({ list: vi.fn(), resolve: vi.fn() }));
 const pathMocks = vi.hoisted(() => ({ resolveEasyWorkspacesDir: vi.fn() }));
 
-vi.mock("../../easyclaw/src/agents/registry/agent-workspace.js", () => ({
+vi.mock("../../runtime/src/agents/registry/agent-workspace.js", () => ({
   listConfiguredAgentWorkspaces: workspaceMocks.list,
   resolveAgentWorkspaceDir: workspaceMocks.resolve,
 }));
@@ -30,12 +30,12 @@ vi.mock("../../easyclaw/src/agents/registry/agent-workspace.js", () => ({
 // resolver directly, so the double follows it: left on the old seam it would
 // now be the inert one, and the fallback case below would pass for the wrong
 // reason against the real filesystem.
-vi.mock("../../easyclaw/src/canon/paths.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolveEasyWorkspacesDir: pathMocks.resolveEasyWorkspacesDir,
 }));
 
-import { observeHandlers } from "../../easyclaw/src/gateway/server-methods/observe.js";
+import { observeHandlers } from "../../runtime/src/gateway/server-methods/observe.js";
 
 type RpcHandler = (req: { params?: Record<string, unknown>; respond: Function }) => Promise<void>;
 

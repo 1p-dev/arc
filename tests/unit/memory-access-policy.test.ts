@@ -4,16 +4,16 @@ import * as path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { registerMemorySystem } from "../../easyclaw/src/knowledge/memory-systems.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { registerMemorySystem } from "../../runtime/src/knowledge/memory-systems.js";
 import {
   getGlobalMemoryAccess,
   listGlobalMemoryAccesses,
   removeProjectMemoryAccess,
   setGlobalMemoryAccess,
   setProjectMemoryAccess,
-} from "../../easyclaw/src/projects/memory-access.js";
+} from "../../runtime/src/projects/memory-access.js";
 import { createProject } from "easy/plugin-sdk/projects";
 
 /**

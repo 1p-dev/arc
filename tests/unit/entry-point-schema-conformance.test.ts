@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { validateInputAgainstSchema } from "../../easyclaw/src/gateway/easy-registrations/runtime/flowRunsTool.js";
+import { validateInputAgainstSchema } from "../../runtime/src/gateway/easy-registrations/runtime/flowRunsTool.js";
 import { validateEntryPointInput } from "../../flowdown/runtime/js/helpers.mjs";
 import { checkEntryPointInput } from "../../flowdown/runtime/js/entry-point-schema.mjs";
 import { readFileSync } from "node:fs";
@@ -21,7 +21,7 @@ import { join } from "node:path";
  *
  * THE FLIP (chunk 23) added a second physical copy after all: the gateway
  * package cannot climb out of itself (the image ships it compiled, and the
- * no-escape ratchet models exactly that), so easyclaw carries
+ * no-escape ratchet models exactly that), so runtime carries
  * `src/flowdown/entry-point-schema.mjs` and this suite pins it BYTE-IDENTICAL
  * to the runtime's copy -- drift fails here before it can become #584 again.
  */
@@ -61,7 +61,7 @@ const CASES: Case[] = [
 describe("the gateway copy of the Entry Point rule", () => {
   it("is byte-identical to the runtime's", () => {
     const runtime = readFileSync(join(__dirname, "../../flowdown/runtime/js/entry-point-schema.mjs"), "utf8");
-    const gateway = readFileSync(join(__dirname, "../../easyclaw/src/flowdown/entry-point-schema.mjs"), "utf8");
+    const gateway = readFileSync(join(__dirname, "../../runtime/src/flowdown/entry-point-schema.mjs"), "utf8");
     expect(gateway).toBe(runtime);
   });
 });

@@ -11,10 +11,10 @@ import { resolve } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { parseSkillNames } from "../../easyclaw/src/gateway/easy-registrations/runtime/skills-injection.js";
-import { resolveSkillWithContext } from "../../easyclaw/src/agents/skills/resolution.js";
-import { readCanonicalBundledSkill as readCanonicalBundledSkillWithRoots } from "../../easyclaw/src/agents/skills/sync.js";
-import { resolveEasyBundledContentDir } from "../../easyclaw/src/canon/bundled-content-dir.js";
+import { parseSkillNames } from "../../runtime/src/gateway/easy-registrations/runtime/skills-injection.js";
+import { resolveSkillWithContext } from "../../runtime/src/agents/skills/resolution.js";
+import { readCanonicalBundledSkill as readCanonicalBundledSkillWithRoots } from "../../runtime/src/agents/skills/sync.js";
+import { resolveEasyBundledContentDir } from "../../runtime/src/canon/bundled-content-dir.js";
 
 // The plugin's skills-sync shim retired with boot/init.ts (chunk 23); the
 // canon answers the bundled root the shim used to carry.
@@ -58,12 +58,12 @@ afterEach(() => {
 describe("legacy memory-style child skills", () => {
   it("keeps compatibility files loadable by exact name but out of the universal skill catalogue", async () => {
     const index = JSON.parse(
-      readFileSync(resolve(process.cwd(), "../easyclaw/assets/skills-index.json"), "utf8"),
+      readFileSync(resolve(process.cwd(), "../runtime/assets/skills-index.json"), "utf8"),
     ) as { skills: Array<{ name: string; kind: string }> };
 
     for (const name of NAMES) {
-      expect(existsSync(resolve(process.cwd(), `../easyclaw/assets/skills/${name}/SKILL.md`))).toBe(false);
-      expect(existsSync(resolve(process.cwd(), `../easyclaw/assets/skill-data/${name}/SKILL.md`))).toBe(true);
+      expect(existsSync(resolve(process.cwd(), `../runtime/assets/skills/${name}/SKILL.md`))).toBe(false);
+      expect(existsSync(resolve(process.cwd(), `../runtime/assets/skill-data/${name}/SKILL.md`))).toBe(true);
       expect(index.skills).toContainEqual(expect.objectContaining({ name, kind: "child" }));
       await expect(readCanonicalBundledSkill(name)).resolves.toBeNull();
     }
@@ -84,7 +84,7 @@ describe("legacy memory-style child skills", () => {
     mkdirSync(childDir, { recursive: true });
     writeFileSync(
       resolve(childDir, "SKILL.md"),
-      readFileSync(resolve(process.cwd(), `../easyclaw/assets/skill-data/${name}/SKILL.md`), "utf8"),
+      readFileSync(resolve(process.cwd(), `../runtime/assets/skill-data/${name}/SKILL.md`), "utf8"),
       "utf8",
     );
 

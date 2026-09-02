@@ -12,7 +12,7 @@ import {
   getEffectiveToolsConfig,
   inferPromptConfigRoleHint,
   inferSkillsRoleHint,
-} from "../../easyclaw/src/agents/prompt-config/config.js";
+} from "../../runtime/src/agents/prompt-config/config.js";
 
 describe("prompt-config role inference", () => {
   it("maps blank Forge frontend roles to coder defaults", () => {

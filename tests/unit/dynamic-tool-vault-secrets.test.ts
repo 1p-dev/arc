@@ -2,13 +2,13 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { StaticVaultKeyProvider } from "../../easyclaw/src/vault/key-provider.js";
+import { StaticVaultKeyProvider } from "../../runtime/src/vault/key-provider.js";
 import {
   closeVaultRuntimeForTests,
   getVaultService,
   setVaultRuntimeOptionsForTests,
-} from "../../easyclaw/src/vault/runtime.js";
-import type { VaultAuthorizationContext } from "../../easyclaw/src/vault/types.js";
+} from "../../runtime/src/vault/runtime.js";
+import type { VaultAuthorizationContext } from "../../runtime/src/vault/types.js";
 import {
   deleteSecret,
   hasSecret,
@@ -16,7 +16,7 @@ import {
   resetDynamicToolSecretStoreForTests,
   resolveSecrets,
   setSecretFromVaultRef,
-} from "../../easyclaw/src/agents/tools/dynamic/secret-store.js";
+} from "../../runtime/src/agents/tools/dynamic/secret-store.js";
 
 describe("dynamic-tool vault secrets", () => {
   let root: string;

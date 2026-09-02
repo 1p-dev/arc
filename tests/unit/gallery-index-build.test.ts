@@ -4,13 +4,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { EASY_HOME_ENV } from "../../easyclaw/src/canon/env-names.js";
+import { EASY_HOME_ENV } from "../../runtime/src/canon/env-names.js";
 
 /**
  * The shipped gallery index must be built from BUNDLED templates only, whatever
  * is in the config home of the machine that builds it.
  *
- * `easyclaw/scripts/build-gallery-index.mjs` (a gateway build step since
+ * `runtime/scripts/build-gallery-index.mjs` (a gateway build step since
  * chunk 23) bundles the template registry with
  * esbuild and runs its real loader to produce `templates/packs/_gallery-index.json`,
  * which ships inside the plugin. The registry loads four sources and a USER
@@ -67,7 +67,7 @@ afterEach(() => {
 describe("the gallery index build", () => {
   it("carries every bundled template and none of the builder's own", () => {
     execFileSync(process.execPath, ["scripts/build-gallery-index.mjs"], {
-      cwd: path.join(repoRoot, "easyclaw"),
+      cwd: path.join(repoRoot, "runtime"),
       env: {
         ...process.env,
         EASY_HOME: home,
@@ -109,7 +109,7 @@ describe("the gallery index build", () => {
     // the neighbouring assertion in truncate-for-model.test.ts, which pins the
     // opposite decision for the truncation helper.
     const script = readFileSync(
-      path.join(repoRoot, "easyclaw/scripts/build-gallery-index.mjs"),
+      path.join(repoRoot, "runtime/scripts/build-gallery-index.mjs"),
       "utf8",
     );
 

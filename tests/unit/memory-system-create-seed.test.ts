@@ -24,12 +24,12 @@ beforeAll(async () => {
   delete process.env.FOLD_URL;
   delete process.env.FOLD_TOKEN;
 
-  const { setOrchestrationDbPathForTests: setDbPathForTests } = await import("../../easyclaw/src/easy-db/orchestration-store.js");
+  const { setOrchestrationDbPathForTests: setDbPathForTests } = await import("../../runtime/src/easy-db/orchestration-store.js");
   setDbPathForTests(path.join(stateDir, "orchestration.db"));
 });
 
 afterAll(async () => {
-  const { closeOrchestrationDb: closeDb, setOrchestrationDbPathForTests: setDbPathForTests } = await import("../../easyclaw/src/easy-db/orchestration-store.js");
+  const { closeOrchestrationDb: closeDb, setOrchestrationDbPathForTests: setDbPathForTests } = await import("../../runtime/src/easy-db/orchestration-store.js");
   closeDb();
   setDbPathForTests(null);
   for (const [key, value] of Object.entries(savedEnv)) {
@@ -51,8 +51,8 @@ function seedAgentWorkspace(db: DatabaseSync, agentId: string, localPath: string
 
 describe("memory_system_create seed_files", () => {
   it("writes seeds into memory/inbox at create time for another agent's primary", async () => {
-    const { getOrchestrationDb: getDb } = await import("../../easyclaw/src/easy-db/orchestration-store.js");
-    const { createMemorySystemCreateTool } = await import("../../easyclaw/src/knowledge/memory-system-create.js");
+    const { getOrchestrationDb: getDb } = await import("../../runtime/src/easy-db/orchestration-store.js");
+    const { createMemorySystemCreateTool } = await import("../../runtime/src/knowledge/memory-system-create.js");
 
     const workspace = path.join(stateDir, "agent-sandy");
     seedAgentWorkspace(getDb(), "sandy", workspace);
@@ -77,8 +77,8 @@ describe("memory_system_create seed_files", () => {
   });
 
   it("rejects path-shaped and oversized seed names, and reports refresh skips", async () => {
-    const { getOrchestrationDb: getDb } = await import("../../easyclaw/src/easy-db/orchestration-store.js");
-    const { createMemorySystemCreateTool } = await import("../../easyclaw/src/knowledge/memory-system-create.js");
+    const { getOrchestrationDb: getDb } = await import("../../runtime/src/easy-db/orchestration-store.js");
+    const { createMemorySystemCreateTool } = await import("../../runtime/src/knowledge/memory-system-create.js");
     const tool = createMemorySystemCreateTool();
 
     seedAgentWorkspace(getDb(), "reject", path.join(stateDir, "agent-reject"));
@@ -116,8 +116,8 @@ describe("rebuilding under a deleted agent's leftovers", () => {
   // primary Memory Space at all until the leftover is cleared. Neither the
   // seeds nor the readme get a chance to matter.
   it("refuses to create the new primary while the old folder is still there", async () => {
-    const { getOrchestrationDb: getDb } = await import("../../easyclaw/src/easy-db/orchestration-store.js");
-    const { createMemorySystemCreateTool } = await import("../../easyclaw/src/knowledge/memory-system-create.js");
+    const { getOrchestrationDb: getDb } = await import("../../runtime/src/easy-db/orchestration-store.js");
+    const { createMemorySystemCreateTool } = await import("../../runtime/src/knowledge/memory-system-create.js");
 
     const workspace = path.join(stateDir, "agent-ghost");
     const root = path.join(workspace, "memory");
@@ -146,8 +146,8 @@ describe("rebuilding under a deleted agent's leftovers", () => {
   });
 
   it("succeeds once the leftover folder is cleared", async () => {
-    const { getOrchestrationDb: getDb } = await import("../../easyclaw/src/easy-db/orchestration-store.js");
-    const { createMemorySystemCreateTool } = await import("../../easyclaw/src/knowledge/memory-system-create.js");
+    const { getOrchestrationDb: getDb } = await import("../../runtime/src/easy-db/orchestration-store.js");
+    const { createMemorySystemCreateTool } = await import("../../runtime/src/knowledge/memory-system-create.js");
 
     const workspace = path.join(stateDir, "agent-phoenix");
     const root = path.join(workspace, "memory");

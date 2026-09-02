@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("easy/plugin-sdk/engram", () => ({}));
 
-vi.mock("../../easyclaw/src/knowledge/memory-systems.js", () => ({
+vi.mock("../../runtime/src/knowledge/memory-systems.js", () => ({
   applySettingsToRow: mocks.applySettings,
   getMemorySystem: vi.fn((slug: string) => slug === "main-memory"
     ? { slug, system_root: "Z:/memory/main" }
@@ -35,7 +35,7 @@ import {
   readCoordinatedMemoryStates,
   triggerCoordinatedSleep,
   writeCoordinatedMemorySettings,
-} from "../../easyclaw/src/engram/coordinator-bridge.js";
+} from "../../runtime/src/engram/coordinator-bridge.js";
 
 /**
  * Shared by both describes: a clean set of doubles with a client already

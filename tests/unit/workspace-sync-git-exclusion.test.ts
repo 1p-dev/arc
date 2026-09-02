@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildRcloneTransferRequest } from "../../easyclaw/src/workspaces/sync.js";
+import { buildRcloneTransferRequest } from "../../runtime/src/workspaces/sync.js";
 
 /**
  * Repository metadata must never cross a workspace sync (issue #292).

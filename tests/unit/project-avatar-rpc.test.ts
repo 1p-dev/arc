@@ -1,6 +1,6 @@
 /**
  * The `project.avatar.*` gateway handlers
- * (`easyclaw/src/gateway/server-methods/project-avatars.ts`, moved from the
+ * (`runtime/src/gateway/server-methods/project-avatars.ts`, moved from the
  * registrar in `projects/avatars.ts` by plugin-migration chunk 23).
  *
  * Written in the move series: the registrar had no rpc-level coverage. Pinned:
@@ -19,14 +19,14 @@ const doubles = vi.hoisted(() => ({
   configureProjectAvatarStorage: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/projects/avatars.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/projects/avatars.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   setProjectAvatar: doubles.setProjectAvatar,
   searchProjectIcons: doubles.searchProjectIcons,
   configureProjectAvatarStorage: doubles.configureProjectAvatarStorage,
 }));
 
-import { projectAvatarHandlers } from "../../easyclaw/src/gateway/server-methods/project-avatars.js";
+import { projectAvatarHandlers } from "../../runtime/src/gateway/server-methods/project-avatars.js";
 
 type Call = { ok: boolean; payload?: unknown; error?: { code: string; message: string } };
 

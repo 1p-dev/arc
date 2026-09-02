@@ -8,7 +8,7 @@ vi.mock("easy/plugin-sdk/provider-auth", async () => {
     "easy/plugin-sdk/provider-auth",
   );
   const credentialState = await import(
-    "../../easyclaw/src/agents/auth-profiles/credential-state.js"
+    "../../runtime/src/agents/auth-profiles/credential-state.js"
   );
   return {
     ...actual,
@@ -16,7 +16,7 @@ vi.mock("easy/plugin-sdk/provider-auth", async () => {
   };
 });
 
-import { providerAuthState } from "../../easyclaw/extensions/easy-models/auth-state.js";
+import { providerAuthState } from "../../runtime/extensions/easy-models/auth-state.js";
 
 describe("easy-models provider auth state", () => {
   let homeDir: string;

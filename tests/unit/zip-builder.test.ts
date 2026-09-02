@@ -6,7 +6,7 @@ import * as zlib from "node:zlib";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { buildZipFromDir, summarizeDirForZip } from "../../easyclaw/src/workspaces/zip-builder.js";
+import { buildZipFromDir, summarizeDirForZip } from "../../runtime/src/workspaces/zip-builder.js";
 
 /**
  * The workspace directory download, pinned before it moves.

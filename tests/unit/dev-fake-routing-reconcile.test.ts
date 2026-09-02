@@ -26,7 +26,7 @@ let failuresRemaining = 0;
  * `importOriginal`, because the real client's graph reaches the session tools
  * and fails at import in a unit suite.
  */
-vi.mock("../../easyclaw/src/gateway/loopback/client.js", () => ({
+vi.mock("../../runtime/src/gateway/loopback/client.js", () => ({
   connectGatewayClient: vi.fn(),
   LoopbackGatewayClient: class {},
   withLoopbackGateway: async (fn: (client: unknown) => Promise<unknown>) =>
@@ -44,10 +44,10 @@ vi.mock("../../easyclaw/src/gateway/loopback/client.js", () => ({
 }));
 
 const { reconcileDevFakeRouting } = await import(
-  "../../easyclaw/src/dev-fake/routing.js"
+  "../../runtime/src/dev-fake/routing.js"
 );
 const { applyDevFakeRoutingMutations } = await import(
-  "../../easyclaw/src/dev-fake/routing-table.js"
+  "../../runtime/src/dev-fake/routing-table.js"
 );
 
 function makeLogger() {

@@ -4,7 +4,7 @@ import {
   EasyAdminApiError,
   EasyAdminClient,
   getEasyAdminConfig,
-} from "../../easyclaw/src/platform/easy-admin/client.js";
+} from "../../runtime/src/platform/easy-admin/client.js";
 
 interface FetchCall {
   method: string;

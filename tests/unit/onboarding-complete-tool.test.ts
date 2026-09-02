@@ -21,8 +21,8 @@ const siteAdmin = vi.hoisted(() => ({
   changed: [] as string[],
 }));
 
-vi.mock("../../easyclaw/src/agents/tools/site-admin.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/agents/tools/site-admin.js")>()),
+vi.mock("../../runtime/src/agents/tools/site-admin.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/tools/site-admin.js")>()),
   updateAgentFieldsSafely: async (agentId: string, updates: Record<string, unknown>) => {
     siteAdmin.calls.push([agentId, structuredClone(updates)]);
     if (siteAdmin.fail) throw new Error(siteAdmin.fail);
@@ -30,7 +30,7 @@ vi.mock("../../easyclaw/src/agents/tools/site-admin.js", async (importOriginal) 
   },
 }));
 
-import { createOnboardingCompleteTool } from "../../easyclaw/src/agents/tools/onboarding-complete.js";
+import { createOnboardingCompleteTool } from "../../runtime/src/agents/tools/onboarding-complete.js";
 
 let ws: string;
 

@@ -40,8 +40,8 @@ export EASY_ADMIN_INSTANCE_TOKEN="${EASY_ADMIN_INSTANCE_TOKEN:-${Sidecar__Instan
 # the canon resolver reads the three PATH pairs itself, and a name mapped here
 # differently from the way the canon reads it would be a split brain.
 #
-# The pair list is owned by easyclaw/src/canon/env-names.ts and this copy is
-# pinned to it by easyclaw/src/canon/start-sh-env-mapping.test.ts; the
+# The pair list is owned by runtime/src/canon/env-names.ts and this copy is
+# pinned to it by runtime/src/canon/start-sh-env-mapping.test.ts; the
 # behaviour is proven by ops/deploy/start-sh-env-mapping-harness.sh. An absent
 # name stays absent, and an empty value is not a value: nothing here ever
 # exports an empty string.

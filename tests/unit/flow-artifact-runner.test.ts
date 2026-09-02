@@ -1,11 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { requireEasyEnvAlias } from "../../easyclaw/src/canon/env-names.js";
+import { requireEasyEnvAlias } from "../../runtime/src/canon/env-names.js";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { applyTransition, createRun, getRun, listEvents } from "../../easyclaw/src/flowdown/store/runs.js";
-import { registerFlowRuntimeGateway } from "../../easyclaw/src/gateway/easy-registrations/flowRuntimeGateway.js";
+import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb } from "../../runtime/src/easy-db/orchestration-store.js";
+import { applyTransition, createRun, getRun, listEvents } from "../../runtime/src/flowdown/store/runs.js";
+import { registerFlowRuntimeGateway } from "../../runtime/src/gateway/easy-registrations/flowRuntimeGateway.js";
 import {
   FLOWDOWN_ACCEPTANCE_ATTEMPT_ENV,
   cleanupFlowdownAcceptanceAppData,
@@ -18,14 +18,14 @@ import {
   serialiseFlowVaultChildMetadata,
   setFlowArtifactRuntimeDependenciesForTests,
   startArtifactRun,
-} from "../../easyclaw/src/flowdown/runtime/artifact-runner.js";
-import { createWait, markMatched, getWait } from "../../easyclaw/src/flowdown/runtime/run-waits.js";
+} from "../../runtime/src/flowdown/runtime/artifact-runner.js";
+import { createWait, markMatched, getWait } from "../../runtime/src/flowdown/runtime/run-waits.js";
 import { localLinuxFlowRuntimeOverrides } from "../helpers/flow-runtime-linux.js";
 import {
   removeFlowBuildArtifactDirectory,
   setFlowBuildArtifactRootForTests,
   stageFlowBuildArtifact,
-} from "../../easyclaw/src/flowdown/builds/artifacts.js";
+} from "../../runtime/src/flowdown/builds/artifacts.js";
 
 let tmpDir: string;
 let tmpDb: string;
@@ -479,7 +479,7 @@ describe("flow artifact runner", () => {
     );
 
     const runnerSource = nodeFs.readFileSync(
-      new URL("../../easyclaw/src/flowdown/runtime/artifact-runner.ts", import.meta.url),
+      new URL("../../runtime/src/flowdown/runtime/artifact-runner.ts", import.meta.url),
       "utf8",
     );
     expect(runnerSource).not.toMatch(

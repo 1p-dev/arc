@@ -10,7 +10,7 @@ const state = vi.hoisted(() => ({
 
 // Doubles follow the code: the moved module imports the gateway modules
 // directly, so a double on the seam it no longer uses would be inert.
-vi.mock("../../easyclaw/src/config/mutate.js", async (importOriginal) => {
+vi.mock("../../runtime/src/config/mutate.js", async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
   return {
     ...actual,
@@ -22,9 +22,9 @@ vi.mock("../../easyclaw/src/config/mutate.js", async (importOriginal) => {
 });
 
 import { resolveTools, sameResolvedConfig } from "easy/plugin-sdk/tool-policy";
-import { getAgentToolConfig, loadToolConfigCache } from "../../easyclaw/src/agents/tools/registry/agent-tool-config.js";
-import { isRetainedAgentToolPolicy, resolveAgentTools } from "../../easyclaw/src/agents/registry/provision.js";
-import { registerAgentToolsRpc } from "../../easyclaw/src/agents/tools/rpc.js";
+import { getAgentToolConfig, loadToolConfigCache } from "../../runtime/src/agents/tools/registry/agent-tool-config.js";
+import { isRetainedAgentToolPolicy, resolveAgentTools } from "../../runtime/src/agents/registry/provision.js";
+import { registerAgentToolsRpc } from "../../runtime/src/agents/tools/rpc.js";
 
 /**
  * Chunk 07 stage two: the precedence between a stored operator override

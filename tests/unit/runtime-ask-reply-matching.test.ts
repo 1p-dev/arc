@@ -9,7 +9,7 @@
  * branch below exists because two asks can be outstanding to the same person
  * at once.
  *
- * The subject is `easyclaw/src/flowdown/runtime/pending-asks.ts`; plugin
+ * The subject is `runtime/src/flowdown/runtime/pending-asks.ts`; plugin
  * modules reach it through the `easy/plugin-sdk/easy-flowdown` seam.
  */
 
@@ -19,13 +19,13 @@ import * as nodePath from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import {
   createAsk,
   findOpenAskAwaitingInboundFrom,
   markCompleted,
   setStatus,
-} from "../../easyclaw/src/flowdown/runtime/pending-asks.js";
+} from "../../runtime/src/flowdown/runtime/pending-asks.js";
 
 let tmpDb: string;
 

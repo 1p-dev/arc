@@ -4,14 +4,14 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The seam died with the flip; the spy targets the module the subject imports.
-import * as configModule from "../../easyclaw/src/config/mutate.js";
-import { SKIP_WRITE, mutateConfigFile } from "../../easyclaw/src/config/mutate.js";
-import { loadToolConfigCache } from "../../easyclaw/src/agents/tools/registry/agent-tool-config.js";
+import * as configModule from "../../runtime/src/config/mutate.js";
+import { SKIP_WRITE, mutateConfigFile } from "../../runtime/src/config/mutate.js";
+import { loadToolConfigCache } from "../../runtime/src/agents/tools/registry/agent-tool-config.js";
 // Through the canon, never a literal: the fixture's workspaces live wherever
 // `resolveEasyConfigHome` puts them, and hardcoding `<state>/workspaces` here
 // would pass on one layout and silently skip on another.
-import { easyWorkspaceDir } from "../../easyclaw/src/canon/paths.js";
-import { ensureCoreAgents } from "../../easyclaw/src/agents/registry/provision.js";
+import { easyWorkspaceDir } from "../../runtime/src/canon/paths.js";
+import { ensureCoreAgents } from "../../runtime/src/agents/registry/provision.js";
 
 
 
@@ -104,7 +104,7 @@ describe("ensureCoreAgents over a state dir it has already provisioned", () => {
     const config = JSON.parse(fs.readFileSync(configPath, "utf-8"));
     const ids = (config.agents?.list ?? []).map((a: { id: string }) => a.id).sort();
     // The provisioning view is `BUILTIN_PROFILES` filtered to rows carrying an
-    // avatarAsset; `main` is EasyClaw's own default slot and is absent by design.
+    // avatarAsset; `main` is Easy's own default slot and is absent by design.
     expect(ids).toContain("coordinator");
     expect(ids).toContain("passthrough");
     expect(ids).toContain("engram");

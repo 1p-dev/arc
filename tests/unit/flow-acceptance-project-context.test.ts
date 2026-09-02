@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
   cleanupFlowdownAcceptanceAppData: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/flowdown/runtime/artifact-runner.js", () => ({
+vi.mock("../../runtime/src/flowdown/runtime/artifact-runner.js", () => ({
   FLOWDOWN_ACCEPTANCE_ATTEMPT_ENV: "FLOWDOWN_ACCEPTANCE_ATTEMPT_ID",
   FLOWDOWN_VAULT_BINDINGS_ENV: "FLOWDOWN_VAULT_BINDINGS_JSON",
   cleanupFlowdownAcceptanceAppData: mocks.cleanupFlowdownAcceptanceAppData,
@@ -29,7 +29,7 @@ vi.mock("../../easyclaw/src/flowdown/runtime/artifact-runner.js", () => ({
   },
 }));
 
-vi.mock("../../easyclaw/src/flowdown/store/runs.js", () => ({
+vi.mock("../../runtime/src/flowdown/store/runs.js", () => ({
   appendRuntimeEvent: vi.fn(),
   clearRuns: vi.fn(),
   countRuns: vi.fn(),
@@ -40,22 +40,22 @@ vi.mock("../../easyclaw/src/flowdown/store/runs.js", () => ({
   saveRunResult: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/gateway/loopback/client.js", () => ({
+vi.mock("../../runtime/src/gateway/loopback/client.js", () => ({
   withLoopbackGateway: vi.fn(),
   connectGatewayClient: vi.fn(),
   LoopbackGatewayClient: class {},
 }));
-vi.mock("../../easyclaw/src/gateway/loopback/subagent-backend.js", () => ({
+vi.mock("../../runtime/src/gateway/loopback/subagent-backend.js", () => ({
   createLoopbackGatewaySubagentBackend: vi.fn(),
   createPluginSubagentBackend: vi.fn(),
   shouldFallbackToLoopbackSubagent: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/flowdown/runtime/run-waits.js", () => ({
+vi.mock("../../runtime/src/flowdown/runtime/run-waits.js", () => ({
   listOpenWaits: mocks.listOpenWaits,
 }));
 
-vi.mock("../../easyclaw/src/flowdown/runtime/pending-asks.js", () => ({
+vi.mock("../../runtime/src/flowdown/runtime/pending-asks.js", () => ({
   listAsks: mocks.listAsks,
 }));
 
@@ -65,14 +65,14 @@ import {
   getProjectLink,
   linkEntity,
 } from "easy/plugin-sdk/projects";
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { createFlowBuild } from "../../easyclaw/src/flowdown/builds/registry.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { createFlowBuild } from "../../runtime/src/flowdown/builds/registry.js";
 import {
   removeFlowBuildArtifactDirectory,
   setFlowBuildArtifactRootForTests,
   stageFlowBuildArtifact,
-} from "../../easyclaw/src/flowdown/builds/artifacts.js";
+} from "../../runtime/src/flowdown/builds/artifacts.js";
 import {
   createFlowdownCompilerBuildAdmission,
   runAcceptanceSmoke,
@@ -80,7 +80,7 @@ import {
   runFlowBuild,
   runFlowInstantiate,
   runFlowPatchConfig,
-} from "../../easyclaw/src/gateway/easy-registrations/flowRuntimeGateway.js";
+} from "../../runtime/src/gateway/easy-registrations/flowRuntimeGateway.js";
 
 let artifactRoot: string;
 

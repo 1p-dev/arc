@@ -8,7 +8,7 @@ import {
   isArchivePath,
   maybeRecordUpload,
   renderLargeUploadSection,
-} from "../../easyclaw/src/workspaces/large-upload-tracker.js";
+} from "../../runtime/src/workspaces/large-upload-tracker.js";
 
 /**
  * The bridge between an upload that arrives in the gateway and the agent that

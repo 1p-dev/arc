@@ -53,7 +53,7 @@ describe("resolveAgentDisplayModel spells an entry the way the router dispatches
 
 describe("qualifyRoutingModel mirrors parseModelRef's default-provider rule", () => {
   it("the default provider is the router's, not a UI invention", () => {
-    // Pins the mirror. If easyclaw/src/agents/defaults.ts changes, this is the
+    // Pins the mirror. If runtime/src/agents/defaults.ts changes, this is the
     // test that says the UI has fallen out of step.
     expect(ROUTING_DEFAULT_PROVIDER).toBe("anthropic");
   });

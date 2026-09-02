@@ -22,7 +22,7 @@ The hook is a single gate that runs two steps in order:
    credentialed URL, or email address. It only looks at the lines you are
    adding, so the existing codebase never trips it and there is no baseline to
    maintain.
-2. **Lint + format** by delegating to `easyclaw/git-hooks/pre-commit`. This step
+2. **Lint + format** by delegating to `runtime/git-hooks/pre-commit`. This step
    runs only once its helper scripts (`scripts/pre-commit/*`) are present, so a
    half-landed setup never blocks commits; it activates automatically when those
    land.

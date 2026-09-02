@@ -2,9 +2,9 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, getOrchestrationDb as getDb } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { createFlowBuild } from "../../easyclaw/src/flowdown/builds/registry.js";
+import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, getOrchestrationDb as getDb } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { createFlowBuild } from "../../runtime/src/flowdown/builds/registry.js";
 import {
   NO_BUILD_TRIGGER_ERROR,
   UNRECOGNISED_TRIGGER_ROW_ERROR,
@@ -16,40 +16,40 @@ import {
   recordFlowTriggerFire,
   registerFlowTriggerStatesForFlow,
   setFlowTriggerState,
-} from "../../easyclaw/src/flowdown/store/trigger-registry.js";
-import { runFlowCronTick } from "../../easyclaw/src/gateway/easy-registrations/flowCronScheduler.js";
-import { setFlowArtifactRuntimeDependenciesForTests } from "../../easyclaw/src/flowdown/runtime/artifact-runner.js";
+} from "../../runtime/src/flowdown/store/trigger-registry.js";
+import { runFlowCronTick } from "../../runtime/src/gateway/easy-registrations/flowCronScheduler.js";
+import { setFlowArtifactRuntimeDependenciesForTests } from "../../runtime/src/flowdown/runtime/artifact-runner.js";
 import { localLinuxFlowRuntimeOverrides } from "../helpers/flow-runtime-linux.js";
 import {
   removeFlowBuildArtifactDirectory,
   setFlowBuildArtifactRootForTests,
   stageFlowBuildArtifact,
-} from "../../easyclaw/src/flowdown/builds/artifacts.js";
-import { digestFlowdownIngressContract } from "../../easyclaw/src/flowdown/ingress/contract.js";
+} from "../../runtime/src/flowdown/builds/artifacts.js";
+import { digestFlowdownIngressContract } from "../../runtime/src/flowdown/ingress/contract.js";
 import {
   deriveIssuedFlowReadinessReportId,
   saveIssuedFlowReadinessReport,
-} from "../../easyclaw/src/flowdown/builds/readiness-registry.js";
-import { listFlows } from "../../easyclaw/src/flowdown/list.js";
-import { getRun, listEvents, listRuns } from "../../easyclaw/src/flowdown/store/runs.js";
+} from "../../runtime/src/flowdown/builds/readiness-registry.js";
+import { listFlows } from "../../runtime/src/flowdown/list.js";
+import { getRun, listEvents, listRuns } from "../../runtime/src/flowdown/store/runs.js";
 import {
   createFlowdownCompilerBuildAdmission,
   registerFlowRuntimeGateway,
   resolveAcceptedBuildTriggerState,
   runFlowBuild,
-} from "../../easyclaw/src/gateway/easy-registrations/flowRuntimeGateway.js";
-import { commitAcceptedFlowBuild } from "../../easyclaw/src/flowdown/builds/commit.js";
-import { fireCompiledTrigger } from "../../easyclaw/src/flowdown/runtime/trigger-fire.js";
-import { registerFlowTriggerGateway } from "../../easyclaw/src/gateway/easy-registrations/flowTriggerRuntime.js";
+} from "../../runtime/src/gateway/easy-registrations/flowRuntimeGateway.js";
+import { commitAcceptedFlowBuild } from "../../runtime/src/flowdown/builds/commit.js";
+import { fireCompiledTrigger } from "../../runtime/src/flowdown/runtime/trigger-fire.js";
+import { registerFlowTriggerGateway } from "../../runtime/src/gateway/easy-registrations/flowTriggerRuntime.js";
 import {
   channelEventMatches,
   normaliseMessageReceivedEvent,
-} from "../../easyclaw/src/flowdown/ingress/trigger-matching.js";
+} from "../../runtime/src/flowdown/ingress/trigger-matching.js";
 import {
   bindFlowTriggerFire,
   createFlowTriggersSetStateTool,
   createFlowTriggersTestFireTool,
-} from "../../easyclaw/src/agents/tools/flowdown/flow-triggers.js";
+} from "../../runtime/src/agents/tools/flowdown/flow-triggers.js";
 import { createProject, flowProjectEntityId, setEntityProjects } from "easy/plugin-sdk/projects";
 
 let tmpDir: string;

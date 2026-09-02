@@ -11,8 +11,8 @@ const configRuntime = vi.hoisted(() => ({
 // The gateway module the credential migration now calls directly. Mocking the
 // `easy/plugin-sdk/config-runtime` subpath here would be an inert double: it is
 // a different module id, and nothing in this graph imports it any more.
-vi.mock("../../easyclaw/src/config/io.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/config/io.js")>()),
+vi.mock("../../runtime/src/config/io.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/config/io.js")>()),
   ...configRuntime,
 }));
 
@@ -23,13 +23,13 @@ import {
   resetFoldEndpointCredentialsForTests,
   resolveDefaultFoldEndpointCredential,
   resolveFoldEndpointCredential,
-} from "../../easyclaw/src/knowledge/fold-endpoint-credentials.js";
-import { resetFoldSourceCredentialStoreForTests } from "../../easyclaw/src/knowledge/fold-source-credentials.js";
-import { StaticVaultKeyProvider } from "../../easyclaw/src/vault/key-provider.js";
+} from "../../runtime/src/knowledge/fold-endpoint-credentials.js";
+import { resetFoldSourceCredentialStoreForTests } from "../../runtime/src/knowledge/fold-source-credentials.js";
+import { StaticVaultKeyProvider } from "../../runtime/src/vault/key-provider.js";
 import {
   closeVaultRuntimeForTests,
   setVaultRuntimeOptionsForTests,
-} from "../../easyclaw/src/vault/runtime.js";
+} from "../../runtime/src/vault/runtime.js";
 
 /**
  * The identity and the precedence of a Fold ENDPOINT credential, pinned before

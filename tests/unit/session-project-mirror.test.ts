@@ -7,15 +7,15 @@ import {
   closeEasyDb,
   getEasyDb,
   setEasyDbPathForTests,
-} from "../../easyclaw/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+} from "../../runtime/src/easy-db/database.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import {
   createProject,
   DEFAULT_PROJECT_ID,
   getSessionProjectIds,
   setSessionProjectId,
 } from "easy/plugin-sdk/projects";
-import { sessionIndexReconcileProjectMirror } from "../../easyclaw/src/chat-catalog/session-index.js";
+import { sessionIndexReconcileProjectMirror } from "../../runtime/src/chat-catalog/session-index.js";
 
 let directory: string;
 

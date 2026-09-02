@@ -2,8 +2,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { configureEngramCoordinatorClient } from "../../easyclaw/src/engram/coordinator-bridge.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb } from "../../runtime/src/easy-db/orchestration-store.js";
+import { configureEngramCoordinatorClient } from "../../runtime/src/engram/coordinator-bridge.js";
 
 // agent_delete — the safe, CONFIRM-LOCKED delete path (there was none: the
 // admin TOOL surface had create/update/inspect only, and hand-editing
@@ -36,9 +36,9 @@ const configRuntime = vi.hoisted(() => ({
 // registry directly since chunk 08 moved it -- and a double on the seam is
 // inert for the second. It was: the `memory_space_registrations` step went on
 // succeeding while the test claimed the database could not open.
-vi.mock("../../easyclaw/src/easy-db/orchestration-store.js", async (importOriginal) => {
+vi.mock("../../runtime/src/easy-db/orchestration-store.js", async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import("../../easyclaw/src/easy-db/orchestration-store.js")>();
+    await importOriginal<typeof import("../../runtime/src/easy-db/orchestration-store.js")>();
   return {
     ...actual,
     getOrchestrationDb: (...args: Parameters<typeof actual.getOrchestrationDb>) => {
@@ -49,18 +49,18 @@ vi.mock("../../easyclaw/src/easy-db/orchestration-store.js", async (importOrigin
 });
 
 // The delete's config write goes through the gateway's transaction
-// (easy/plugin-sdk/easy-config -> easyclaw/src/config/mutate.ts), which
+// (easy/plugin-sdk/easy-config -> runtime/src/config/mutate.ts), which
 // imports writeConfigFile from the gateway's io module directly. The double
 // therefore sits on that module: a factory on the plugin-sdk config-runtime
 // namespace would be inert here (nothing on this path reads it), and the
 // fail-close cases below would pass a delete they claim to refuse.
-vi.mock("../../easyclaw/src/config/io.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/config/io.js")>()),
+vi.mock("../../runtime/src/config/io.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/config/io.js")>()),
   writeConfigFile: configRuntime.writeConfigFile,
 }));
 
-vi.mock("../../easyclaw/src/agents/registry/create.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/agents/registry/create.js")>()),
+vi.mock("../../runtime/src/agents/registry/create.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/registry/create.js")>()),
   deprovisionSandboxUser: sandboxRuntime.deprovisionSandboxUser,
 }));
 
@@ -181,7 +181,7 @@ async function seedFailedDeleteFixture(id: string) {
     path.join(memoryRoot, "system", "access.json"),
     JSON.stringify({ audience: "internal", owners: [], agents: { "*": { r: true, w: true } } }),
   );
-  const { registerMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
+  const { registerMemorySystem } = await import("../../runtime/src/knowledge/memory-systems.js");
   registerMemorySystem({
     slug: `${id}-engram`,
     workspace_path: workspace,
@@ -203,7 +203,7 @@ async function seedFailedDeleteFixture(id: string) {
 
 describe("agent_delete confirm lock", () => {
   it("is a no-change preview without confirm", async () => {
-    const { createAgentDeleteTool } = await import("../../easyclaw/src/agents/tools/agent-delete-tool.js");
+    const { createAgentDeleteTool } = await import("../../runtime/src/agents/tools/agent-delete-tool.js");
     const file = writeAgentFile("scratch-a");
     const res = parse(await createAgentDeleteTool().execute("t", { agentId: "scratch-a" }));
     expect(res.deleted).toBe(false);
@@ -212,7 +212,7 @@ describe("agent_delete confirm lock", () => {
   });
 
   it("a WRONG confirm string is still a preview", async () => {
-    const { createAgentDeleteTool } = await import("../../easyclaw/src/agents/tools/agent-delete-tool.js");
+    const { createAgentDeleteTool } = await import("../../runtime/src/agents/tools/agent-delete-tool.js");
     const file = writeAgentFile("scratch-b");
     for (const bad of ["scratch", "SCRATCH-B", "scratch-b ", "yes", true]) {
       const res = parse(
@@ -225,7 +225,7 @@ describe("agent_delete confirm lock", () => {
   });
 
   it("preview enumerates channel bindings and cron jobs that will break", async () => {
-    const { createAgentDeleteTool } = await import("../../easyclaw/src/agents/tools/agent-delete-tool.js");
+    const { createAgentDeleteTool } = await import("../../runtime/src/agents/tools/agent-delete-tool.js");
     writeAgentFile("scratch-impact");
     fs.writeFileSync(
       path.join(stateDir, "openclaw.json"),
@@ -313,7 +313,7 @@ describe("agent_delete confirm lock", () => {
       ),
     );
 
-    const { createAgentDeleteTool } = await import("../../easyclaw/src/agents/tools/agent-delete-tool.js");
+    const { createAgentDeleteTool } = await import("../../runtime/src/agents/tools/agent-delete-tool.js");
     const res = parse(
       await createAgentDeleteTool().execute("t", { agentId: "rebuilt", confirm: "rebuilt" }),
     );
@@ -346,7 +346,7 @@ describe("agent_delete confirm lock", () => {
   });
 
   it("deletes registration (entry + file + tombstone + profile) when confirm matches exactly", async () => {
-    const { createAgentDeleteTool } = await import("../../easyclaw/src/agents/tools/agent-delete-tool.js");
+    const { createAgentDeleteTool } = await import("../../runtime/src/agents/tools/agent-delete-tool.js");
     const file = writeAgentFile("scratch-c");
     const profile = path.join(stateDir, "agents", "scratch-c", "profile.json");
     fs.writeFileSync(profile, JSON.stringify({ agentId: "scratch-c" }));
@@ -407,8 +407,8 @@ describe("agent_delete confirm lock", () => {
     ],
     ["central write failure", Object.assign(new Error("replace failed"), { code: "EIO" })],
   ])("keeps every registration and teardown surface unchanged on %s", async (_label, failure) => {
-    const { createAgentDeleteTool } = await import("../../easyclaw/src/agents/tools/agent-delete-tool.js");
-    const { getMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
+    const { createAgentDeleteTool } = await import("../../runtime/src/agents/tools/agent-delete-tool.js");
+    const { getMemorySystem } = await import("../../runtime/src/knowledge/memory-systems.js");
     const id = failure.code === "EIO" ? "scratch-write-fail" : "scratch-conflict";
     const fixture = await seedFailedDeleteFixture(id);
     configRuntime.writeError = failure;
@@ -427,7 +427,7 @@ describe("agent_delete confirm lock", () => {
   });
 
   it("keeps the canonical tombstone while the UI/RPC trash path removes agent data", async () => {
-    const { teardownAgentRegistration } = await import("../../easyclaw/src/agents/registry/delete.js");
+    const { teardownAgentRegistration } = await import("../../runtime/src/agents/registry/delete.js");
     const id = "scratch-ui-trash";
     const agentFile = writeAgentFile(id);
     const agentDir = path.dirname(agentFile);
@@ -468,8 +468,8 @@ describe("agent_delete confirm lock", () => {
   });
 
   it("continues independent post-commit cleanup when the plugin database cannot open", async () => {
-    const { teardownAgentRegistration } = await import("../../easyclaw/src/agents/registry/delete.js");
-    const { getMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
+    const { teardownAgentRegistration } = await import("../../runtime/src/agents/registry/delete.js");
+    const { getMemorySystem } = await import("../../runtime/src/knowledge/memory-systems.js");
     const id = "scratch-db-unavailable";
     const fixture = await seedFailedDeleteFixture(id);
     const pluginStatePath = path.join(
@@ -522,7 +522,7 @@ describe("agent_delete confirm lock", () => {
   });
 
   it("refuses a stale delete when the fresh locked entry became protected", async () => {
-    const { teardownAgentRegistration } = await import("../../easyclaw/src/agents/registry/delete.js");
+    const { teardownAgentRegistration } = await import("../../runtime/src/agents/registry/delete.js");
     const id = "scratch-stale-protected";
     const oldWorkspace = path.join(stateDir, "ws", `${id}-old`);
     const freshWorkspace = path.join(stateDir, "ws", `${id}-fresh`);
@@ -565,7 +565,7 @@ describe("agent_delete confirm lock", () => {
   });
 
   it("uses the exact fresh predecessor for cleanup after a non-protected concurrent update", async () => {
-    const { teardownAgentRegistration } = await import("../../easyclaw/src/agents/registry/delete.js");
+    const { teardownAgentRegistration } = await import("../../runtime/src/agents/registry/delete.js");
     const id = "scratch-stale-updated";
     const oldWorkspace = path.join(stateDir, "ws", `${id}-old`);
     const freshWorkspace = path.join(stateDir, "ws", `${id}-fresh`);
@@ -611,7 +611,7 @@ describe("agent_delete confirm lock", () => {
     // as ACTIVE -- was skipped, leaving the jail's OS user behind. Issue #649
     // routed every reader through the one classifier. The `{mode: "off"}` and
     // `{mode: "all"}` cases above are the controls: both pass unchanged.
-    const { teardownAgentRegistration } = await import("../../easyclaw/src/agents/registry/delete.js");
+    const { teardownAgentRegistration } = await import("../../runtime/src/agents/registry/delete.js");
     const id = "scratch-legacy-block";
     const workspace = path.join(stateDir, "ws", id);
     const entry = { id, name: id, workspace, sandbox: {}, default: false };
@@ -632,9 +632,9 @@ describe("agent_delete confirm lock", () => {
   });
 
   it("unregisters Memory Spaces owned by or living inside the deleted agent's workspace", async () => {
-    const { createAgentDeleteTool } = await import("../../easyclaw/src/agents/tools/agent-delete-tool.js");
+    const { createAgentDeleteTool } = await import("../../runtime/src/agents/tools/agent-delete-tool.js");
     const { registerMemorySystem, getMemorySystem } =
-      await import("../../easyclaw/src/knowledge/memory-systems.js");
+      await import("../../runtime/src/knowledge/memory-systems.js");
     writeAgentFile("scratch-mem");
     const ws = path.join(stateDir, "ws", "scratch-mem");
     const owned = path.join(ws, "fold");
@@ -697,7 +697,7 @@ describe("agent_delete confirm lock", () => {
   });
 
   it("refuses main, core agents, and the default agent even with confirm", async () => {
-    const { createAgentDeleteTool } = await import("../../easyclaw/src/agents/tools/agent-delete-tool.js");
+    const { createAgentDeleteTool } = await import("../../runtime/src/agents/tools/agent-delete-tool.js");
     const tool = createAgentDeleteTool();
 
     const main = parse(await tool.execute("t", { agentId: "main", confirm: "main" }));
@@ -715,7 +715,7 @@ describe("agent_delete confirm lock", () => {
   });
 
   it("returns not_found for unknown agents", async () => {
-    const { createAgentDeleteTool } = await import("../../easyclaw/src/agents/tools/agent-delete-tool.js");
+    const { createAgentDeleteTool } = await import("../../runtime/src/agents/tools/agent-delete-tool.js");
     const res = parse(
       await createAgentDeleteTool().execute("t", {
         agentId: "no-such-agent",

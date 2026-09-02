@@ -3,7 +3,7 @@ import type { ModelEffortSpec } from "@/monitors/hooks";
 /**
  * UI helpers for the per-model effort surface (catalogue EffortSpec mirror).
  * The clamp mirrors the gateway's canonical clampEffortLevel
- * (easyclaw/src/catalog/curated-models.ts) so passive hints match what the
+ * (runtime/src/catalog/curated-models.ts) so passive hints match what the
  * server would actually apply — the server remains the authority (every
  * sessions.patch response carries the clamped truth).
  */

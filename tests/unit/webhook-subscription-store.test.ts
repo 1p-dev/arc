@@ -8,7 +8,7 @@
  * (what counts as "the same subscription") decides whether re-registering on
  * every boot accumulates duplicates and fires a consumer N times.
  *
- * The subject is `easyclaw/src/flowdown/ingress/subscriptions.ts`; plugin
+ * The subject is `runtime/src/flowdown/ingress/subscriptions.ts`; plugin
  * modules reach it through the `easy/plugin-sdk/easy-flowdown` seam.
  */
 
@@ -18,14 +18,14 @@ import * as nodePath from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import {
   listSubscriptions,
   recordSubscriptionFire,
   registerSubscription,
   unregisterSubscription,
   unregisterSubscriptionsByOwnerTag,
-} from "../../easyclaw/src/flowdown/ingress/subscriptions.js";
+} from "../../runtime/src/flowdown/ingress/subscriptions.js";
 
 let tmpDb: string;
 

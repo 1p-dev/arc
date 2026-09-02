@@ -5,7 +5,7 @@ const dockerfile = readFileSync(new URL("../../Dockerfile", import.meta.url), "u
 // The shipped image is the final stage plus everything it inherits. Slicing
 // from the last FROM only sees that stage's own delta, so it missed packages
 // installed in the base it derives from once final-runtime was added.
-const runtimeStage = dockerfile.slice(dockerfile.indexOf("\nFROM ${EASYCLAW_NODE_IMAGE} AS document-runtime"));
+const runtimeStage = dockerfile.slice(dockerfile.indexOf("\nFROM ${RUNTIME_NODE_IMAGE} AS document-runtime"));
 
 describe("hosted image Python commands", () => {
   it("provides the conventional python command as Python 3", () => {

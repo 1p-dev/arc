@@ -14,7 +14,7 @@ import {
   sessionIndexGetUsage,
   sessionIndexOnCompaction,
   sessionIndexOnStart,
-} from "../../easyclaw/src/chat-catalog/session-index.js";
+} from "../../runtime/src/chat-catalog/session-index.js";
 
 let tmpDir: string;
 

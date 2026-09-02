@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { partitionBindingsForDeletedAgent } from "../../easyclaw/src/config/bindings.js";
+import { partitionBindingsForDeletedAgent } from "../../runtime/src/config/bindings.js";
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
 const read = (rel: string) => readFileSync(path.join(repoRoot, rel), "utf8");
@@ -22,7 +22,7 @@ describe("both delete paths share one binding rule", () => {
     // Moved into the gateway in plugin-migration chunk 13. The guard follows
     // the code, and reads it from disk -- so the path is load-bearing: point it
     // at a file that no longer exists and this passes for the wrong reason.
-    const core = read("easyclaw/src/agents/registry/delete.ts");
+    const core = read("runtime/src/agents/registry/delete.ts");
     expect(
       core.includes("partitionBindingsForDeletedAgent"),
       "the teardown must clear bindings through the shared rule, not its own filter",
@@ -35,7 +35,7 @@ describe("both delete paths share one binding rule", () => {
   });
 
   it("the CLI prune calls the same shared partition", () => {
-    const cli = read("easyclaw/src/commands/agents.config.ts");
+    const cli = read("runtime/src/commands/agents.config.ts");
     expect(cli).toContain("partitionBindingsForDeletedAgent");
     // The old inline filter must be gone, or the two can drift again.
     expect(cli).not.toContain("isDeliveryBinding(binding)");
@@ -44,12 +44,12 @@ describe("both delete paths share one binding rule", () => {
   it("is exported through the SDK seam", () => {
     // The plugin's hand-written d.ts mirror retired with the plugin; the seam
     // module itself is the only declaration left to keep honest.
-    const sdk = read("easyclaw/src/plugin-sdk/config-runtime.ts");
+    const sdk = read("runtime/src/plugin-sdk/config-runtime.ts");
     expect(sdk).toContain("partitionBindingsForDeletedAgent");
   });
 
   it("the tool's preview names real routes instead of the string 'binding'", () => {
-    const tool = read("easyclaw/src/agents/tools/agent-delete-tool.ts");
+    const tool = read("runtime/src/agents/tools/agent-delete-tool.ts");
     expect(tool).toContain("partitionBindingsForDeletedAgent");
     // The old shape read b.channel / b.scope against {agentId, match:{...}},
     // so every field was undefined and it printed the literal fallback.
@@ -58,7 +58,7 @@ describe("both delete paths share one binding rule", () => {
   });
 
   it("counts the kinds separately so a total cannot hide one", () => {
-    const cli = read("easyclaw/src/commands/agents.config.ts");
+    const cli = read("runtime/src/commands/agents.config.ts");
     expect(cli).toContain("removedPins");
     // Not derived from a length difference, which is what merged them before.
     expect(cli).not.toContain("bindings.length - filteredBindings.length");

@@ -2,14 +2,14 @@ import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { createRun, listEvents } from "../../easyclaw/src/flowdown/store/runs.js";
-import { createAsk, getAskByCorrelationId } from "../../easyclaw/src/flowdown/runtime/pending-asks.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { createRun, listEvents } from "../../runtime/src/flowdown/store/runs.js";
+import { createAsk, getAskByCorrelationId } from "../../runtime/src/flowdown/runtime/pending-asks.js";
 import {
   clearFlowRuntimeAskReplyHostForTests,
   registerFlowRuntimeAskReplyHost,
-} from "../../easyclaw/src/flowdown/runtime/ask-reply-host.js";
-import { completeAskWithReply } from "../../easyclaw/src/flowdown/runtime/ask-reply.js";
+} from "../../runtime/src/flowdown/runtime/ask-reply-host.js";
+import { completeAskWithReply } from "../../runtime/src/flowdown/runtime/ask-reply.js";
 
 /**
  * Completing a human ask needs one plugin capability -- turning a prose reply

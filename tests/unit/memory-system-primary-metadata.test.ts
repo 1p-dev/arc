@@ -17,12 +17,12 @@ beforeAll(async () => {
   delete process.env.FOLD_URL;
   delete process.env.FOLD_TOKEN;
 
-  const { setOrchestrationDbPathForTests: setDbPathForTests } = await import("../../easyclaw/src/easy-db/orchestration-store.js");
+  const { setOrchestrationDbPathForTests: setDbPathForTests } = await import("../../runtime/src/easy-db/orchestration-store.js");
   setDbPathForTests(path.join(stateDir, "orchestration.db"));
 });
 
 afterAll(async () => {
-  const { closeOrchestrationDb: closeDb, setOrchestrationDbPathForTests: setDbPathForTests } = await import("../../easyclaw/src/easy-db/orchestration-store.js");
+  const { closeOrchestrationDb: closeDb, setOrchestrationDbPathForTests: setDbPathForTests } = await import("../../runtime/src/easy-db/orchestration-store.js");
   closeDb();
   setDbPathForTests(null);
   for (const [key, value] of Object.entries(savedEnv)) {
@@ -67,7 +67,7 @@ function seedContracts(systemRoot: string, owner: string): void {
 
 describe("primary-agent Memory Space metadata", () => {
   it("backfills only exact roots and one unambiguous core alias", async () => {
-    const { getOrchestrationDb: getDb } = await import("../../easyclaw/src/easy-db/orchestration-store.js");
+    const { getOrchestrationDb: getDb } = await import("../../runtime/src/easy-db/orchestration-store.js");
     const {
       backfillPrimaryAgentMemoryMetadata,
       getMemorySystem,
@@ -76,7 +76,7 @@ describe("primary-agent Memory Space metadata", () => {
       readSettings,
       registerMemorySystem,
       writeSettings,
-    } = await import("../../easyclaw/src/knowledge/memory-systems.js");
+    } = await import("../../runtime/src/knowledge/memory-systems.js");
     const db = getDb();
 
     const alphaWorkspace = path.join(stateDir, "agent-alpha");
@@ -174,10 +174,10 @@ describe("primary-agent Memory Space metadata", () => {
   });
 
   it("marks only the first owner-agent memory as primary during creation", async () => {
-    const { getOrchestrationDb: getDb } = await import("../../easyclaw/src/easy-db/orchestration-store.js");
-    const { getMemorySystem, readSettings } = await import("../../easyclaw/src/knowledge/memory-systems.js");
+    const { getOrchestrationDb: getDb } = await import("../../runtime/src/easy-db/orchestration-store.js");
+    const { getMemorySystem, readSettings } = await import("../../runtime/src/knowledge/memory-systems.js");
     const { getGlobalMemoryConnection, listProjectsForEntity } = await import("easy/plugin-sdk/projects");
-    const { createMemorySystemCreateTool } = await import("../../easyclaw/src/knowledge/memory-system-create.js");
+    const { createMemorySystemCreateTool } = await import("../../runtime/src/knowledge/memory-system-create.js");
 
     const betaWorkspace = path.join(stateDir, "agent-beta");
     seedAgentWorkspace(getDb(), "beta", betaWorkspace);

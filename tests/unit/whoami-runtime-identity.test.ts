@@ -11,24 +11,24 @@ const { getSessionContextUsageMock, getResolvedSessionEffortMock, ROUTING_UNAVAI
 
 // Doubles follow the code: whoami moved into the gateway and imports these
 // modules directly, so a double on the seam it no longer uses is inert.
-vi.mock("../../easyclaw/src/sessions/context-usage.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/sessions/context-usage.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getSessionContextUsage: getSessionContextUsageMock,
 }));
 
-vi.mock("../../easyclaw/src/agents/tools/session-effort.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/tools/session-effort.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getResolvedSessionEffort: getResolvedSessionEffortMock,
 }));
 
-vi.mock("../../easyclaw/src/agents/providers/provider-display.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/providers/provider-display.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolveProviderDisplay: () => ({ name: "ChatGPT", vendor: "OpenAI" }),
 }));
 
 // `easy-model-tool-support` was one seam over three gateway modules; the
 // routing readers land here.
-vi.mock("../../easyclaw/src/agents/tools/model-routing-status.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/tools/model-routing-status.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   // The same rows this file's loopback mock serves for `routing.get`. The
   // reader lives behind the seam now and imports the gateway's loopback client
@@ -40,17 +40,17 @@ vi.mock("../../easyclaw/src/agents/tools/model-routing-status.js", async (import
 // The backfill moved to the gateway in chunk 11 unit 3 and `whoami` reaches it
 // through the seam, so the double has to name the seam. Doubled against the old
 // module specifier it is inert, and the real backfill runs.
-vi.mock("../../easyclaw/src/agents/auth-profiles/account-identity.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/auth-profiles/account-identity.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   backfillAccountProfiles: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/canon/paths.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolveEasyStateDir: () => "<state-dir>",
 }));
 
-vi.mock("../../easyclaw/src/gateway/loopback/client.js", () => ({
+vi.mock("../../runtime/src/gateway/loopback/client.js", () => ({
   connectGatewayClient: vi.fn(),
   LoopbackGatewayClient: class {},
   withLoopbackGateway: async (fn: (client: unknown) => Promise<unknown>) =>
@@ -59,13 +59,13 @@ vi.mock("../../easyclaw/src/gateway/loopback/client.js", () => ({
         method === "routing.get" ? { unavailable: ROUTING_UNAVAILABLE } : {},
     }),
 }));
-vi.mock("../../easyclaw/src/gateway/loopback/subagent-backend.js", () => ({
+vi.mock("../../runtime/src/gateway/loopback/subagent-backend.js", () => ({
   createPluginSubagentBackend: vi.fn(),
   shouldFallbackToLoopbackSubagent: vi.fn(() => false),
   createLoopbackGatewaySubagentBackend: vi.fn(),
 }));
 
-import { createWhoamiTool } from "../../easyclaw/src/agents/tools/whoami-tool.js";
+import { createWhoamiTool } from "../../runtime/src/agents/tools/whoami-tool.js";
 
 const staleSessionUsage = {
   model: "grok-4.5",

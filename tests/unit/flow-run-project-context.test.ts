@@ -3,10 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { resolveRunProjectId } from "../../easyclaw/src/flowdown/runtime/artifact-runner.js";
-import { createRun, getRun } from "../../easyclaw/src/flowdown/store/runs.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { resolveRunProjectId } from "../../runtime/src/flowdown/runtime/artifact-runner.js";
+import { createRun, getRun } from "../../runtime/src/flowdown/store/runs.js";
 import {
   DEFAULT_PROJECT_ID,
   createProject,

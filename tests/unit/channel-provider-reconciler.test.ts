@@ -4,7 +4,7 @@
  *
  * Chunk 17, lane 17B, series 17B-g. Written green against
  * `plugin/src/channelProviderReconciler.ts`, then repointed with it at
- * `easyclaw/src/flowdown/ingress/channel-provider-reconciler.ts`.
+ * `runtime/src/flowdown/ingress/channel-provider-reconciler.ts`.
  *
  * It is the bridge between openclaw.json's channel adapters and the
  * flow_providers rows a flow's `channel:` capability is substantiated from
@@ -14,25 +14,25 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { EASY_CONFIG_PATH_ENV } from "../../easyclaw/src/canon/env-names.js";
+import { EASY_CONFIG_PATH_ENV } from "../../runtime/src/canon/env-names.js";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { closeOrchestrationDb as closeDb, getOrchestrationDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import {
   parseChannelAdapterProviderId,
   reconcileChannelProvidersOnce,
   startChannelProviderReconciler,
   stopChannelProviderReconciler,
-} from "../../easyclaw/src/flowdown/ingress/channel-provider-reconciler.js";
+} from "../../runtime/src/flowdown/ingress/channel-provider-reconciler.js";
 import {
   getFlowProvider,
   listFlowProvidersByManagedBy,
   upsertChannelAdapterProvider,
   type FlowProvider,
-} from "../../easyclaw/src/flowdown/store/provider-registry.js";
-import { addChannel, createContact } from "../../easyclaw/src/flowdown/runtime/contacts.js";
+} from "../../runtime/src/flowdown/store/provider-registry.js";
+import { addChannel, createContact } from "../../runtime/src/flowdown/runtime/contacts.js";
 
 let directory: string;
 let configPath: string;

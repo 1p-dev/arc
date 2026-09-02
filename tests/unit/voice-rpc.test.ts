@@ -1,9 +1,9 @@
 /**
- * The gateway's voice runtime install (`easyclaw/src/voice/gateway-install.ts`,
+ * The gateway's voice runtime install (`runtime/src/voice/gateway-install.ts`,
  * moved from the plugin's registrar by plugin-migration chunk 23).
  *
  * The thirteen `voice.*` handlers are core and their contract is pinned
- * beside them in `easyclaw/src/gateway/server-methods/voice.rpc.test.ts`. This
+ * beside them in `runtime/src/gateway/server-methods/voice.rpc.test.ts`. This
  * file covers the invisible prime RUNNER, which reads the gateway subagent
  * slot through its getter now, and the tunnel call. The runner's three
  * outcomes are the ones a caller sees as "the call would not start", so each
@@ -17,20 +17,20 @@ const { configureVoicePrimeRuntime, ensureVoiceTunnel, subagentHolder } = vi.hoi
   subagentHolder: { current: undefined as unknown },
 }));
 
-vi.mock("../../easyclaw/src/voice/sessions.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/voice/sessions.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   configureVoicePrimeRuntime,
 }));
-vi.mock("../../easyclaw/src/voice/tunnel-runtime.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/voice/tunnel-runtime.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   ensureVoiceTunnel,
 }));
-vi.mock("../../easyclaw/src/plugins/runtime/index.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/plugins/runtime/index.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getGatewaySubagentRuntime: () => subagentHolder.current,
 }));
 
-import { installGatewayVoiceRuntime } from "../../easyclaw/src/voice/gateway-install.js";
+import { installGatewayVoiceRuntime } from "../../runtime/src/voice/gateway-install.js";
 
 const logger = { debug: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() };
 

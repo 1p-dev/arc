@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 // fully-nested object under channels.email.accounts.
 
 const skill = readFileSync(
-  join(__dirname, "../../easyclaw/assets/skills/email-connect/SKILL.md"),
+  join(__dirname, "../../runtime/assets/skills/email-connect/SKILL.md"),
   "utf-8",
 );
 

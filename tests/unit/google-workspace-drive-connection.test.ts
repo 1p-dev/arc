@@ -6,18 +6,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createGoogleWorkspaceConnectionAdapter,
   type GoogleWorkspaceConnectionAdapterDependencies,
-} from "../../easyclaw/src/connections/google-workspace.js";
-import { ensureGoogleRuntimeGrant } from "../../easyclaw/src/connections/google-workspace-config.js";
+} from "../../runtime/src/connections/google-workspace.js";
+import { ensureGoogleRuntimeGrant } from "../../runtime/src/connections/google-workspace-config.js";
 import {
   GOOGLE_WORKSPACE_BROKER_CONSUMER,
   serializeGoogleWorkspaceOAuthBundle,
-} from "../../easyclaw/src/connections/google-workspace-oauth.js";
-import { StaticVaultKeyProvider } from "../../easyclaw/src/vault/key-provider.js";
+} from "../../runtime/src/connections/google-workspace-oauth.js";
+import { StaticVaultKeyProvider } from "../../runtime/src/vault/key-provider.js";
 import {
   closeVaultRuntimeForTests,
   getVaultService,
   setVaultRuntimeOptionsForTests,
-} from "../../easyclaw/src/vault/runtime.js";
+} from "../../runtime/src/vault/runtime.js";
 
 const PROJECT_ID = "drive-project";
 const SESSION_KEY = "agent:main:aa:drive-setup";

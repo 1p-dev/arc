@@ -4,10 +4,10 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
-const updatePath = path.join(repoRoot, "easyclaw", "assets", "version-updates", "2026", "0.3.145.md");
+const updatePath = path.join(repoRoot, "runtime", "assets", "version-updates", "2026", "0.3.145.md");
 const helperPath = path.join(
   repoRoot,
-  "easyclaw",
+  "runtime",
   "assets",
   "version-updates",
   "2026",

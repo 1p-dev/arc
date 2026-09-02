@@ -6,7 +6,7 @@ import {
   detectToolFailure,
   isDirectSkillSave,
   recordToolFailure,
-} from "../../easyclaw/src/agents/memory/turn-failures.js";
+} from "../../runtime/src/agents/memory/turn-failures.js";
 
 describe("detectToolFailure — structured details envelope", () => {
   it("treats a RETURNED {status:'error'} (isError false) as a failure", () => {
@@ -89,7 +89,7 @@ describe("detectToolFailure — structured details envelope", () => {
     ).toBeNull();
   });
 
-  it("a bare {status:'failed'} with no errorContext falls through (matches easyclaw: only error/timeout)", () => {
+  it("a bare {status:'failed'} with no errorContext falls through (matches runtime: only error/timeout)", () => {
     // exec timeout / process-inspection results are status:"failed" with no
     // errorContext and benign bodies — they must NOT arm the save-the-lesson
     // ceremony via the envelope. (They fall through to the text scan, which a

@@ -8,7 +8,7 @@ import {
   pathRelation,
   remoteContainerName,
   type MountPathInfo,
-} from "../../easyclaw/src/workspaces/mounts.js";
+} from "../../runtime/src/workspaces/mounts.js";
 
 /**
  * Overlap detection is what stops two shares syncing the same files through two

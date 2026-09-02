@@ -7,16 +7,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("easy/plugin-sdk/system-entry", () => ({
   appendSystemEntry: vi.fn(),
 }));
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
 import {
   createProjectSkill,
   setProjectSkillVisibility,
-} from "../../easyclaw/src/plugin-sdk/projects.js";
+} from "../../runtime/src/plugin-sdk/projects.js";
 import { createProject, setSessionProjectId } from "easy/plugin-sdk/projects";
-import { resolveSkillWithContext } from "../../easyclaw/src/agents/skills/resolution.js";
-import { searchSkills } from "../../easyclaw/src/agents/skills/sync.js";
-import { resolveSkillVisibility } from "../../easyclaw/src/agents/skills/visibility-resolve.js";
-import type { PromptConfig } from "../../easyclaw/src/agents/prompt-config/config.js";
+import { resolveSkillWithContext } from "../../runtime/src/agents/skills/resolution.js";
+import { searchSkills } from "../../runtime/src/agents/skills/sync.js";
+import { resolveSkillVisibility } from "../../runtime/src/agents/skills/visibility-resolve.js";
+import type { PromptConfig } from "../../runtime/src/agents/prompt-config/config.js";
 
 let directory: string;
 let previousStateDir: string | undefined;

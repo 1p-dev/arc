@@ -4,10 +4,10 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { buildJobResumePrompt, buildJobSystemPrompt } from "../../easyclaw/src/jobs/model/prompt.js";
-import type { Job, Run, Task } from "../../easyclaw/src/orchestration/types.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { buildJobResumePrompt, buildJobSystemPrompt } from "../../runtime/src/jobs/model/prompt.js";
+import type { Job, Run, Task } from "../../runtime/src/orchestration/types.js";
 
 /**
  * The resume prompt is injected on EVERY coordinator wake, so whatever it

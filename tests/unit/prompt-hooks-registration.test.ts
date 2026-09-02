@@ -6,7 +6,7 @@
  * sequence and each installer registers a fixed set of hook names with fixed
  * options. The gateway runs same-named hooks in registration order, so both
  * the set and the order are contracts. Since chunk 22 the three prompt hooks
- * register from core (easyclaw/src/plugins/core-registrations.ts); each
+ * register from core (runtime/src/plugins/core-registrations.ts); each
  * installer's own set stays what it was, and the runner appends the core
  * registrations after the plugin's.
  */
@@ -14,9 +14,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
-import { installAgentBootstrapHook } from "../../easyclaw/src/agents/prompt/bootstrap-hook.js";
-import { installAssistantImagesHook } from "../../easyclaw/src/sessions/assistant-images-hooks.js";
-import { installPromptBuilderHook } from "../../easyclaw/src/agents/prompt/builder-hook.js";
+import { installAgentBootstrapHook } from "../../runtime/src/agents/prompt/bootstrap-hook.js";
+import { installAssistantImagesHook } from "../../runtime/src/sessions/assistant-images-hooks.js";
+import { installPromptBuilderHook } from "../../runtime/src/agents/prompt/builder-hook.js";
 
 type Call = { kind: "on" | "registerHook"; name: string; options?: unknown };
 
@@ -93,11 +93,11 @@ describe("the install order in the flip recorder", () => {
   // once, in the old order, and the three core-registered hooks not from here.
   it("keeps the flip-registered installers in their places, and does not install the three core-registered hooks", () => {
     const source = readFileSync(
-      join(process.cwd(), "..", "easyclaw", "src", "gateway", "easy-registrations", "install.ts"),
+      join(process.cwd(), "..", "runtime", "src", "gateway", "easy-registrations", "install.ts"),
       "utf8",
     );
     const body = source;
-    // The three moved to core (easyclaw/src/plugins/core-registrations.ts) and
+    // The three moved to core (runtime/src/plugins/core-registrations.ts) and
     // are appended after these by the runner; core-registrations.test.ts pins
     // that the per-event order reads as it did when they were installed here.
     for (const gone of ["installAgentBootstrapHook", "installAssistantImagesHook", "installPromptBuilderHook"]) {

@@ -12,7 +12,7 @@ const requests: Array<{ method: string; params: Record<string, unknown> }> = [];
  * Enumerated rather than spread over `importOriginal`: the real client's graph
  * reaches the session tools and fails at import inside a unit suite.
  */
-vi.mock("../../easyclaw/src/gateway/loopback/client.js", () => ({
+vi.mock("../../runtime/src/gateway/loopback/client.js", () => ({
   connectGatewayClient: vi.fn(),
   LoopbackGatewayClient: class {},
   withLoopbackGateway: async (fn: (c: unknown) => Promise<unknown>) =>
@@ -68,7 +68,7 @@ vi.mock("../../easyclaw/src/gateway/loopback/client.js", () => ({
     }),
 }));
 
-import { createProvidersTool } from "../../easyclaw/src/agents/tools/providers.js";
+import { createProvidersTool } from "../../runtime/src/agents/tools/providers.js";
 
 type Result = Record<string, unknown>;
 // Invoke through the REAL runtime call shape: execute(toolCallId, params, ...).

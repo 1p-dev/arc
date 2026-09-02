@@ -4,7 +4,7 @@ import {
   VAULT_GENERATE_FORMATS,
   generateVaultSecretValue,
   parseVaultGenerateSpec,
-} from "../../easyclaw/src/vault/generate.js";
+} from "../../runtime/src/vault/generate.js";
 
 const CHARSET_PATTERNS = {
   hex: /^[0-9a-f]+$/,

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { classifyNotFoundFromAllowlist } from "../../easyclaw/src/agents/tools/policy/not-found.js";
-import { NOT_FOUND_THRESHOLD, getInlineLoopStop, recordToolCallOutcome, resetFailureLoop } from "../../easyclaw/src/agents/tools/policy/failure-loop-tracker.js";
+import { classifyNotFoundFromAllowlist } from "../../runtime/src/agents/tools/policy/not-found.js";
+import { NOT_FOUND_THRESHOLD, getInlineLoopStop, recordToolCallOutcome, resetFailureLoop } from "../../runtime/src/agents/tools/policy/failure-loop-tracker.js";
 
 type NotFoundCase = "unknown" | "not_loaded" | "policy_denied";
 

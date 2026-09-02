@@ -1,5 +1,5 @@
 /**
- * The silent update channel (`easyclaw/src/update-gate/agent-updates.ts`,
+ * The silent update channel (`runtime/src/update-gate/agent-updates.ts`,
  * moved from `plugin/src/updates.ts` by plugin-migration chunk 23).
  *
  * Written in the move series rather than before it: the plugin module found
@@ -20,12 +20,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import {
   consumeUpdatesForAgent,
   hasPendingUpdates,
   initUpdates,
-} from "../../easyclaw/src/update-gate/agent-updates.js";
+} from "../../runtime/src/update-gate/agent-updates.js";
 
 const log = { info: vi.fn(), warn: vi.fn() };
 

@@ -2,11 +2,11 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { markSyncBaselinesAuthoritative } from "../../easyclaw/src/easy-db/orchestration-schema.js";
-import { recordSyncBaseline } from "../../easyclaw/src/workspaces/sync-baselines.js";
-import { pruneSyncOperations } from "../../easyclaw/src/infra/db-maintenance/sync-operations-retention.js";
-import { refreshSyncOperation, workspaceMountHasSuccessfulSync, workspaceSync } from "../../easyclaw/src/workspaces/sync.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { markSyncBaselinesAuthoritative } from "../../runtime/src/easy-db/orchestration-schema.js";
+import { recordSyncBaseline } from "../../runtime/src/workspaces/sync-baselines.js";
+import { pruneSyncOperations } from "../../runtime/src/infra/db-maintenance/sync-operations-retention.js";
+import { refreshSyncOperation, workspaceMountHasSuccessfulSync, workspaceSync } from "../../runtime/src/workspaces/sync.js";
 
 // #467 phase 2. `sync_baselines` is now THE answer to "has this pair
 // baselined?", and `sync_operations` is a log that may lose any row.

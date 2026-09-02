@@ -10,7 +10,7 @@ function readSkill(path: string): string {
 
 describe("channel pairing skill guidance", () => {
   it("loads and uses the native tool before an agent-run CLI fallback", () => {
-    const slack = readSkill("easyclaw/assets/skills/slack-connect/SKILL.md");
+    const slack = readSkill("runtime/assets/skills/slack-connect/SKILL.md");
     const loadTool = 'tools_load({ tools: ["channel_pairing"] })';
     const listPairing = 'channel_pairing(action="list", channel="slack")';
     const approvePairing = 'channel_pairing(action="approve", channel="slack"';
@@ -27,8 +27,8 @@ describe("channel pairing skill guidance", () => {
   });
 
   it("keeps agent CLI use available without handing terminal work to the operator", () => {
-    const nano = readSkill("easyclaw/assets/skill-data/nano-tool-naming/SKILL.md");
-    const slack = readSkill("easyclaw/assets/skills/slack-connect/SKILL.md");
+    const nano = readSkill("runtime/assets/skill-data/nano-tool-naming/SKILL.md");
+    const slack = readSkill("runtime/assets/skills/slack-connect/SKILL.md");
 
     expect(nano).not.toContain("Never run Easy's own `openclaw` CLI");
     expect(nano).not.toContain("give the operator a clearly labelled terminal command");

@@ -25,7 +25,7 @@ import {
   writePromptConfig,
   writePromptConfigIfMissing,
   type PromptConfig,
-} from "../../easyclaw/src/agents/prompt-config/config.js";
+} from "../../runtime/src/agents/prompt-config/config.js";
 
 /**
  * CHUNK 13 PIN -- the prompt-config STORE half: the on-disk file, the boot

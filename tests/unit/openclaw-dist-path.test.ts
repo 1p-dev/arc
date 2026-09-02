@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveEasyDistDir } from "../../easyclaw/src/platform/dist-path.js";
+import { resolveEasyDistDir } from "../../runtime/src/platform/dist-path.js";
 
 describe("resolveEasyDistDir package name", () => {
   /** Records which specifiers were asked for, in order. */

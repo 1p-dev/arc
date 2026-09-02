@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { __clearAllowlistCache, readAgentToolAllowlistSync } from "../../easyclaw/src/agents/tools/policy/allowlist.js";
+import { __clearAllowlistCache, readAgentToolAllowlistSync } from "../../runtime/src/agents/tools/policy/allowlist.js";
 
 /**
  * Chunk 07 stage two characterisation: the sync allowlist reader's mtime

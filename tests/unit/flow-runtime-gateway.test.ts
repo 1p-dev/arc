@@ -2,31 +2,31 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, getOrchestrationDb as getDb } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
+import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, getOrchestrationDb as getDb } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
 import { createProject, linkEntity } from "easy/plugin-sdk/projects";
-import { createRun, getRun, listEvents, listRuns } from "../../easyclaw/src/flowdown/store/runs.js";
+import { createRun, getRun, listEvents, listRuns } from "../../runtime/src/flowdown/store/runs.js";
 import {
   clearFlowRuntimeHealingHostForTests,
   registerFlowRuntimeHealingHost,
-} from "../../easyclaw/src/flowdown/runtime/healing-host.js";
-import { createPluginSubagentBackend } from "../../easyclaw/src/gateway/loopback/subagent-backend.js";
+} from "../../runtime/src/flowdown/runtime/healing-host.js";
+import { createPluginSubagentBackend } from "../../runtime/src/gateway/loopback/subagent-backend.js";
 import {
   collectFlowArtifactSecurityFindings,
   registerFlowRuntimeGateway,
   resolveAcceptedBuildTriggerState,
   setFlowRuntimeCredentialExecutor,
   validateJsonSchema,
-} from "../../easyclaw/src/gateway/easy-registrations/flowRuntimeGateway.js";
-import { createFlowRuntimeGrant } from "../../easyclaw/src/flowdown/runtime/grants.js";
-import { getFlowRuntimeLocalBridgeHandlerForTests } from "../../easyclaw/src/flowdown/runtime/local-bridge.js";
-import { buildAcceptanceAgentFixtureEnvironment } from "../../easyclaw/src/flowdown/builds/acceptance.js";
-import { registerCoreVerbs } from "../../easyclaw/src/gateway/easy-registrations/runtime/verbs.js";
-import { setFlowBuildArtifactRootForTests } from "../../easyclaw/src/flowdown/builds/artifacts.js";
+} from "../../runtime/src/gateway/easy-registrations/flowRuntimeGateway.js";
+import { createFlowRuntimeGrant } from "../../runtime/src/flowdown/runtime/grants.js";
+import { getFlowRuntimeLocalBridgeHandlerForTests } from "../../runtime/src/flowdown/runtime/local-bridge.js";
+import { buildAcceptanceAgentFixtureEnvironment } from "../../runtime/src/flowdown/builds/acceptance.js";
+import { registerCoreVerbs } from "../../runtime/src/gateway/easy-registrations/runtime/verbs.js";
+import { setFlowBuildArtifactRootForTests } from "../../runtime/src/flowdown/builds/artifacts.js";
 import {
   clearFlowVaultInvocationsForTests,
   registerFlowVaultInvocationForTests,
-} from "../../easyclaw/src/flowdown/runtime/artifact-runner.js";
+} from "../../runtime/src/flowdown/runtime/artifact-runner.js";
 
 describe("accepted build trigger staging", () => {
   const externalReport = {

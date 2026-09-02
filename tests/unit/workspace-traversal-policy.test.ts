@@ -8,7 +8,7 @@ import {
   inspectWorkspaceTree,
   listWorkspaceDirectory,
   searchWorkspace,
-} from "../../easyclaw/src/workspaces/files.js";
+} from "../../runtime/src/workspaces/files.js";
 
 const roots: string[] = [];
 

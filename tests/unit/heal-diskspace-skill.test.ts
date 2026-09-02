@@ -3,11 +3,11 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const skill = readFileSync(
-  join(__dirname, "../../easyclaw/assets/skill-data/heal-diskspace/SKILL.md"),
+  join(__dirname, "../../runtime/assets/skill-data/heal-diskspace/SKILL.md"),
   "utf-8",
 );
 const resourceGuard = readFileSync(
-  join(__dirname, "../../easyclaw/assets/skills/resource-guard/SKILL.md"),
+  join(__dirname, "../../runtime/assets/skills/resource-guard/SKILL.md"),
   "utf-8",
 );
 

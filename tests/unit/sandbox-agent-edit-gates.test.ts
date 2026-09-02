@@ -11,39 +11,39 @@ const gates = vi.hoisted(() => ({
   isKnownGroup: vi.fn(() => true),
 }));
 
-vi.mock("../../easyclaw/src/agents/registry/agent-workspace.js", () => ({
+vi.mock("../../runtime/src/agents/registry/agent-workspace.js", () => ({
   resolveAgentWorkspaceDir: gates.resolveWorkspace,
 }));
 // `easy-agents` was one seam over two gateway modules; the doubles follow
 // the code to each. A double left on the seam would be inert.
-vi.mock("../../easyclaw/src/agents/sandbox/ownership.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/sandbox/ownership.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   assertOwnerOrThrow: gates.assertOwner,
 }));
-vi.mock("../../easyclaw/src/agents/sandbox/sandboxed-agents.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/sandbox/sandboxed-agents.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   isAgentSandboxed: gates.isSandboxed,
 }));
-vi.mock("../../easyclaw/src/agents/tools/registry/agent-tool-config.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/tools/registry/agent-tool-config.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   deleteAgentToolConfig: vi.fn(),
   setAgentToolConfig: gates.setToolConfig,
 }));
-vi.mock("../../easyclaw/src/agents/tools/policy/agent-groups.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/tools/policy/agent-groups.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   isKnownGroup: gates.isKnownGroup,
 }));
-vi.mock("../../easyclaw/src/workspaces/sandbox.js", () => ({
+vi.mock("../../runtime/src/workspaces/sandbox.js", () => ({
   deleteShare: vi.fn(),
   getShare: vi.fn(),
   insertShare: vi.fn(),
   listSharesForAgent: () => [],
 }));
-vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({
+vi.mock("../../runtime/src/workspaces/manager.js", () => ({
   workspaceGet: vi.fn(),
 }));
 
-import { createSandboxAgentEditTool } from "../../easyclaw/src/agents/sandbox/tools/agent-edit.js";
+import { createSandboxAgentEditTool } from "../../runtime/src/agents/sandbox/tools/agent-edit.js";
 
 /**
  * CHUNK 13 PIN -- sandbox_agent_edit's refusals.

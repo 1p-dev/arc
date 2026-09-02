@@ -31,7 +31,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  */
 const vendor = vi.hoisted(() => ({ unavailable: false }));
 
-vi.mock("../../easyclaw/src/flowdown/runtime/artifact-runner.js", async (importOriginal) => {
+vi.mock("../../runtime/src/flowdown/runtime/artifact-runner.js", async (importOriginal) => {
   const actual = await importOriginal<Record<string, any>>();
   return {
     ...actual,
@@ -41,7 +41,7 @@ vi.mock("../../easyclaw/src/flowdown/runtime/artifact-runner.js", async (importO
 });
 
 const { createFlowdownPrepareLocalTestsTool } = await import(
-  "../../easyclaw/src/agents/tools/flowdown/flowdown-prepare-local-tests.js"
+  "../../runtime/src/agents/tools/flowdown/flowdown-prepare-local-tests.js"
 );
 
 /** Every result is one JSON text part. */

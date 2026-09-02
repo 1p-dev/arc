@@ -7,14 +7,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("easy/plugin-sdk/system-entry", () => ({
   appendSystemEntry: vi.fn(),
 }));
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { createProjectSkill } from "../../easyclaw/src/plugin-sdk/projects.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { createProjectSkill } from "../../runtime/src/plugin-sdk/projects.js";
 import { createProject, setSessionProjectId } from "easy/plugin-sdk/projects";
-import { buildSkillsHandlers } from "../../easyclaw/src/agents/skills/rpc.js";
-import { createProjectSkillsTool } from "../../easyclaw/src/agents/tools/project-skills.js";
-import { createProjectSkillsAdminTool } from "../../easyclaw/src/agents/tools/project-skills-admin.js";
-import { createSkillsLoadTool } from "../../easyclaw/src/agents/skills/tools/load-tool.js";
-import { createSkillsSearchTool } from "../../easyclaw/src/agents/skills/tools/search-tool.js";
+import { buildSkillsHandlers } from "../../runtime/src/agents/skills/rpc.js";
+import { createProjectSkillsTool } from "../../runtime/src/agents/tools/project-skills.js";
+import { createProjectSkillsAdminTool } from "../../runtime/src/agents/tools/project-skills-admin.js";
+import { createSkillsLoadTool } from "../../runtime/src/agents/skills/tools/load-tool.js";
+import { createSkillsSearchTool } from "../../runtime/src/agents/skills/tools/search-tool.js";
 
 // `bundledRoots` is the required first argument since chunk 13 moved this
 // tool to the gateway: only the plugin can locate its own bundled skill

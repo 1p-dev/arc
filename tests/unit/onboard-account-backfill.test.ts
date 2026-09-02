@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AccountProfile, OnboardStatus } from "../../easyclaw/src/agents/auth-profiles/onboard-status.js";
+import type { AccountProfile, OnboardStatus } from "../../runtime/src/agents/auth-profiles/onboard-status.js";
 
 const coreAuth = vi.hoisted(() => ({
   reconcileAuthProfileStoreReferences: vi.fn(() => false),
@@ -15,15 +15,15 @@ const coreAuth = vi.hoisted(() => ({
 // The gateway module imports these from the auth-profile modules DIRECTLY, not
 // through `easy/plugin-sdk/provider-auth`. Doubled against the seam this would
 // be inert and the real store writers would run.
-vi.mock("../../easyclaw/src/agents/auth-profiles/integrity.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/auth-profiles/integrity.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   reconcileAuthProfileStoreReferences: coreAuth.reconcileAuthProfileStoreReferences,
 }));
-vi.mock("../../easyclaw/src/agents/auth-profiles/store.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/auth-profiles/store.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   repairAuthProfileStoreReferences: coreAuth.repairAuthProfileStoreReferences,
 }));
-vi.mock("../../easyclaw/src/agents/auth-profiles/profiles.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/auth-profiles/profiles.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolveOAuthProfileCredential: coreAuth.resolveOAuthProfileCredential,
   upsertAuthProfileAccount: coreAuth.upsertAuthProfileAccount,
@@ -89,7 +89,7 @@ function profileResponse(rateTier = "default_claude_max_20x"): Response {
 describe("backfillAccountProfiles", () => {
   let root: string;
   let previousEnv: Record<string, string | undefined>;
-  let backfillAccountProfiles: typeof import("../../easyclaw/src/agents/auth-profiles/account-identity.js").backfillAccountProfiles;
+  let backfillAccountProfiles: typeof import("../../runtime/src/agents/auth-profiles/account-identity.js").backfillAccountProfiles;
 
   beforeEach(async () => {
     vi.resetModules();
@@ -139,7 +139,7 @@ describe("backfillAccountProfiles", () => {
         accounts: { [input.profileId]: input.account },
       }),
     );
-    ({ backfillAccountProfiles } = await import("../../easyclaw/src/agents/auth-profiles/account-identity.js"));
+    ({ backfillAccountProfiles } = await import("../../runtime/src/agents/auth-profiles/account-identity.js"));
   });
 
   afterEach(() => {

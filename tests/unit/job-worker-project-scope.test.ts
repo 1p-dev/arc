@@ -4,18 +4,18 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { clearAgentProfileCache } from "../../easyclaw/src/agents/agent-registry.js";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { buildJobSystemPrompt } from "../../easyclaw/src/jobs/model/prompt.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { clearAgentProfileCache } from "../../runtime/src/agents/agent-registry.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { buildJobSystemPrompt } from "../../runtime/src/jobs/model/prompt.js";
 import { createProject, linkEntity } from "easy/plugin-sdk/projects";
-import { getJob, saveJob } from "../../easyclaw/src/jobs/store/jobs.js";
-import { getTask, insertTask } from "../../easyclaw/src/jobs/store/tasks.js";
-import { insertRun } from "../../easyclaw/src/jobs/store/runs.js";
-import { claimTaskInternal } from "../../easyclaw/src/agents/tools/jobs/task-claim.js";
-import { createTaskSpawnWorkerTool } from "../../easyclaw/src/agents/tools/jobs/task-spawn-worker.js";
-import type { AgentProfile } from "../../easyclaw/src/agents/registry/builtin-profiles.js";
-import type { Job, Run, Task } from "../../easyclaw/src/orchestration/types.js";
+import { getJob, saveJob } from "../../runtime/src/jobs/store/jobs.js";
+import { getTask, insertTask } from "../../runtime/src/jobs/store/tasks.js";
+import { insertRun } from "../../runtime/src/jobs/store/runs.js";
+import { claimTaskInternal } from "../../runtime/src/agents/tools/jobs/task-claim.js";
+import { createTaskSpawnWorkerTool } from "../../runtime/src/agents/tools/jobs/task-spawn-worker.js";
+import type { AgentProfile } from "../../runtime/src/agents/registry/builtin-profiles.js";
+import type { Job, Run, Task } from "../../runtime/src/orchestration/types.js";
 
 const PROJECT_AGENT = "project-agent";
 const OTHER_PROJECT_AGENT = "other-project-agent";

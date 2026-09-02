@@ -16,7 +16,7 @@
  * way to read it. Nothing asserted that before this suite.
  *
  * The subject is `plugin/src/flowRegistry.ts`, pinned where it sits before it
- * moves to `easyclaw/src/flowdown/store/runs.ts`.
+ * moves to `runtime/src/flowdown/store/runs.ts`.
  */
 
 import * as nodeFs from "node:fs";
@@ -25,7 +25,7 @@ import * as nodePath from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
 import {
   CLEAR_RUNS_SCOPES,
@@ -39,7 +39,7 @@ import {
   listEvents,
   newRunCode,
   newRunKey,
-} from "../../easyclaw/src/flowdown/store/runs.js";
+} from "../../runtime/src/flowdown/store/runs.js";
 
 let tmpDir: string;
 let seq = 0;

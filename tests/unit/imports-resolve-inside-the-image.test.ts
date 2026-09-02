@@ -73,7 +73,7 @@ function imagePaths(repoRel: string, cs: Copy[]): string[] {
  *
  * Being under the destination is NOT enough, and assuming it was is how the
  * first version of this test passed against the broken gateway Dockerfile:
- * `COPY easyclaw/ ./` with WORKDIR /app makes every `/app/...` path look
+ * `COPY runtime/ ./` with WORKDIR /app makes every `/app/...` path look
  * served, including `/app/flowdown/runtime/...` which nothing creates. So map
  * the image path back through the COPY to a repo path and require THAT to
  * exist.
@@ -165,7 +165,7 @@ const TARGETS = [
   // The plugin target retired with THE FLIP (chunk 23): plugin/ ships
   // CONTENT only -- there are no sources left to climb out of anything.
   {
-    pkg: "easyclaw",
+    pkg: "runtime",
     dockerfile: "Dockerfile",
     includeTests: false,
   },

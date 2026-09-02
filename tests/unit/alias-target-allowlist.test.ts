@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   ALIAS_TARGET_ALLOWLIST,
   aliasTargetRejectionReason,
-} from "../../easyclaw/src/agents/tools/dynamic/alias-targets.js";
+} from "../../runtime/src/agents/tools/dynamic/alias-targets.js";
 
 /**
  * An alias runs OWNER-side through the gateway loopback and returns its result
@@ -44,7 +44,7 @@ describe("alias target allowlist", () => {
     for (const name of ["read", "exec", "whoami", "some_future_tool", "sandbox_x", ""]) {
       const message = aliasTargetRejectionReason(name) ?? "";
       expect(message, `${name} reason must not carry a source path`).not.toMatch(
-        /(^|[\s(])(plugin|easyclaw|src)\/|\.ts\b/,
+        /(^|[\s(])(plugin|runtime|src)\/|\.ts\b/,
       );
     }
   });

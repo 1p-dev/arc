@@ -3,8 +3,8 @@
  * no suite in any lane named the tool, the factory or the module.
  *
  * Chunk 17, lane 17B. Written green against the module in `plugin/src`, then repointed with it at
- * `easyclaw/src/agents/tools/flowdown/flowdown-scan-scripts.ts`,
- * then repointed with it at `easyclaw/src/agents/tools/flowdown/flowdown-scan-scripts.ts`.
+ * `runtime/src/agents/tools/flowdown/flowdown-scan-scripts.ts`,
+ * then repointed with it at `runtime/src/agents/tools/flowdown/flowdown-scan-scripts.ts`.
  *
  * The tool is a compile gate: the compiler skill tells the worker it MUST run
  * this before `flow_build` and refuse the build on any error-severity finding.
@@ -27,7 +27,7 @@ import { join } from "node:path";
 import {
   FlowdownScanScriptsInput,
   createFlowdownScanScriptsTool,
-} from "../../easyclaw/src/agents/tools/flowdown/flowdown-scan-scripts.js";
+} from "../../runtime/src/agents/tools/flowdown/flowdown-scan-scripts.js";
 
 type Finding = {
   script: string;

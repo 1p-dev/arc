@@ -15,11 +15,11 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb } from "../../runtime/src/easy-db/orchestration-store.js";
 import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
-import { createRun, getRunKey } from "../../easyclaw/src/flowdown/store/runs.js";
-import { createAsk, getAskByCorrelationId } from "../../easyclaw/src/flowdown/runtime/pending-asks.js";
-import { createFlowResponseTool } from "../../easyclaw/src/gateway/easy-registrations/runtime/flowResponseTool.js";
+import { createRun, getRunKey } from "../../runtime/src/flowdown/store/runs.js";
+import { createAsk, getAskByCorrelationId } from "../../runtime/src/flowdown/runtime/pending-asks.js";
+import { createFlowResponseTool } from "../../runtime/src/gateway/easy-registrations/runtime/flowResponseTool.js";
 
 let tmpDb: string;
 

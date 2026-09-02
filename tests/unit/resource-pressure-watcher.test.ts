@@ -12,21 +12,21 @@ const mocks = vi.hoisted(() => ({
 // The watcher is gateway code now and binds these from the registry directly,
 // so a double aimed at the operator-channel seam is inert against it -- the
 // real open-chat notifier ran and refused an unregistered agent id.
-vi.mock("../../easyclaw/src/channels/operator/registry.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/channels/operator/registry.js")>()),
+vi.mock("../../runtime/src/channels/operator/registry.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/channels/operator/registry.js")>()),
   askOperator: mocks.askOperator,
   cancelOperatorRequest: mocks.cancelOperatorRequest,
   notifyOpenChat: mocks.notifyOpenChat,
 }));
 
-vi.mock("../../easyclaw/src/gateway/loopback/subagent-backend.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/gateway/loopback/subagent-backend.js")>()),
+vi.mock("../../runtime/src/gateway/loopback/subagent-backend.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/gateway/loopback/subagent-backend.js")>()),
   createPluginSubagentBackend: mocks.createPluginBackend,
   createLoopbackGatewaySubagentBackend: mocks.createLoopbackBackend,
   shouldFallbackToLoopbackSubagent: mocks.shouldFallback,
 }));
 
-vi.mock("../../easyclaw/src/jobs/resource/disk-safeguard-orchestration.js", () => ({
+vi.mock("../../runtime/src/jobs/resource/disk-safeguard-orchestration.js", () => ({
   startDiskSafeguardOrchestrationHandler: vi.fn(),
 }));
 
@@ -34,7 +34,7 @@ import {
   diskRecoveryPrompt,
   handleAlert,
   handleDiskAlert,
-} from "../../easyclaw/src/jobs/resource/pressure-watcher.js";
+} from "../../runtime/src/jobs/resource/pressure-watcher.js";
 
 const api = {
   config: {

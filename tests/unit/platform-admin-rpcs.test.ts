@@ -13,7 +13,7 @@
  * strings, the shapes, and the fact that `agent-tags.set` answers with the tags
  * the STORE canonicalised rather than the ones the caller sent.
  *
- * The tag store is driven for real (`easyclaw/src/agents/tags/store.ts`, chunk
+ * The tag store is driven for real (`runtime/src/agents/tags/store.ts`, chunk
  * 04's, which arrived with no tests of its own) on a temp orchestration DB, so
  * the reserved-System rules are exercised through the RPC that fronts them.
  * Only `mutateConfigFile` is doubled: the restart's whole observable effect is
@@ -29,18 +29,18 @@ const configMocks = vi.hoisted(() => ({ mutateConfigFile: vi.fn() }));
 // The handler imports the writer directly now, so the double names the module
 // rather than the seam it used to reach it through: a double of a module the
 // code no longer calls is inert, and the suite then passes for the wrong reason.
-vi.mock("../../easyclaw/src/config/mutate.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/config/mutate.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   mutateConfigFile: configMocks.mutateConfigFile,
 }));
 
-import { agentTagsHandlers } from "../../easyclaw/src/gateway/server-methods/agent-tags.js";
-import { systemHandlers } from "../../easyclaw/src/gateway/server-methods/system.js";
+import { agentTagsHandlers } from "../../runtime/src/gateway/server-methods/agent-tags.js";
+import { systemHandlers } from "../../runtime/src/gateway/server-methods/system.js";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
-} from "../../easyclaw/src/easy-db/orchestration-store.js";
+} from "../../runtime/src/easy-db/orchestration-store.js";
 
 type Response = { ok: boolean; payload: unknown };
 

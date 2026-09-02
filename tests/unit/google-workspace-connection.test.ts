@@ -6,24 +6,24 @@ import {
   getEasyDb,
   closeEasyDb,
   setEasyDbPathForTests,
-} from "../../easyclaw/src/easy-db/database.js";
-import { ConnectionOAuthIntentStore } from "../../easyclaw/src/connections/store.js";
+} from "../../runtime/src/easy-db/database.js";
+import { ConnectionOAuthIntentStore } from "../../runtime/src/connections/store.js";
 import {
   createGoogleWorkspaceConnectionAdapter,
   type GoogleWorkspaceConnectionAdapterDependencies,
-} from "../../easyclaw/src/connections/google-workspace.js";
-import { getGoogleWorkspaceConnectionRequirements } from "../../easyclaw/src/connections/google-workspace-config.js";
+} from "../../runtime/src/connections/google-workspace.js";
+import { getGoogleWorkspaceConnectionRequirements } from "../../runtime/src/connections/google-workspace-config.js";
 import {
   GOOGLE_WORKSPACE_BROKER_CONSUMER,
   parseGoogleWorkspaceOAuthBundle,
-} from "../../easyclaw/src/connections/google-workspace-oauth.js";
-import { StaticVaultKeyProvider } from "../../easyclaw/src/vault/key-provider.js";
+} from "../../runtime/src/connections/google-workspace-oauth.js";
+import { StaticVaultKeyProvider } from "../../runtime/src/vault/key-provider.js";
 import {
   closeVaultRuntimeForTests,
   getVaultService,
   setVaultRuntimeOptionsForTests,
-} from "../../easyclaw/src/vault/runtime.js";
-import { VaultAccessDeniedError } from "../../easyclaw/src/vault/service.js";
+} from "../../runtime/src/vault/runtime.js";
+import { VaultAccessDeniedError } from "../../runtime/src/vault/service.js";
 
 const CALLBACK_URL = "https://tenant.example.test/oauth/google-workspace/callback";
 const PROJECT_ID = "project-current";

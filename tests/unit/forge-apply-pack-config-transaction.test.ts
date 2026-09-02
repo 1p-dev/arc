@@ -8,14 +8,14 @@ import {
   clearConfigSnapshotCache,
   clearRuntimeConfigSnapshot,
   setRuntimeConfigSnapshotRefreshHandler,
-} from "../../easyclaw/src/config/io.js";
-import { resetFileLockStateForTest } from "../../easyclaw/src/plugin-sdk/file-lock.js";
+} from "../../runtime/src/config/io.js";
+import { resetFileLockStateForTest } from "../../runtime/src/plugin-sdk/file-lock.js";
 
 const interleave = vi.hoisted(() => ({
   configPath: "",
   actualMutateConfigFile: undefined as
     | undefined
-    | typeof import("../../easyclaw/src/config/mutate.js").mutateConfigFile,
+    | typeof import("../../runtime/src/config/mutate.js").mutateConfigFile,
   onPackMutation: undefined as undefined | (() => void),
   onRawConfigWrite: undefined as undefined | (() => void),
 }));
@@ -46,8 +46,8 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 
 // Doubles follow the code: these modules moved into the gateway and import
 // their dependencies directly, so a double on the seam is inert.
-vi.mock("../../easyclaw/src/config/mutate.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../easyclaw/src/config/mutate.js")>();
+vi.mock("../../runtime/src/config/mutate.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../runtime/src/config/mutate.js")>();
   interleave.actualMutateConfigFile = actual.mutateConfigFile;
   const mutateConfigFile: typeof actual.mutateConfigFile = async (mutator, options) => {
     interleave.onPackMutation?.();
@@ -56,12 +56,12 @@ vi.mock("../../easyclaw/src/config/mutate.js", async (importOriginal) => {
   return { ...actual, mutateConfigFile };
 });
 
-vi.mock("../../easyclaw/src/agents/tags/store.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/agents/tags/store.js")>()),
+vi.mock("../../runtime/src/agents/tags/store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/tags/store.js")>()),
   setAgentTags: vi.fn(),
 }));
 
-import { applyPackToAgent } from "../../easyclaw/src/agents/forge/apply-pack.js";
+import { applyPackToAgent } from "../../runtime/src/agents/forge/apply-pack.js";
 
 type Deferred = { promise: Promise<void>; resolve: () => void };
 
@@ -108,7 +108,7 @@ beforeEach(async () => {
   resetConfigRuntime();
   interleave.onPackMutation = undefined;
   interleave.onRawConfigWrite = undefined;
-  await import("../../easyclaw/src/config/mutate.js");
+  await import("../../runtime/src/config/mutate.js");
 });
 
 afterEach(async () => {

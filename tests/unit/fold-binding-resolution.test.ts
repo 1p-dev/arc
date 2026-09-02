@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import type { FoldClient, FoldProject } from "../../easyclaw/src/knowledge/fold-client.js";
+import type { FoldClient, FoldProject } from "../../runtime/src/knowledge/fold-client.js";
 
-import { resolveCandidateProject } from "../../easyclaw/src/knowledge/fold-runtime/resolve-candidate.js";
+import { resolveCandidateProject } from "../../runtime/src/knowledge/fold-runtime/resolve-candidate.js";
 
 /**
  * A Fold binding stores an immutable project UUID and, alongside it, the slug the

@@ -16,15 +16,15 @@ const packs = vi.hoisted(() => ({
   skillsDir: null as string | null,
 }));
 
-vi.mock("../../easyclaw/src/agents/forge/pack-source.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/agents/forge/pack-source.js")>()),
+vi.mock("../../runtime/src/agents/forge/pack-source.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/forge/pack-source.js")>()),
   materialisePack: async (spec: unknown) => {
     packs.calls.push(structuredClone(spec));
     return packs.skillsDir;
   },
 }));
 
-import { createForgePackOpenTool } from "../../easyclaw/src/agents/tools/forge-pack-open.js";
+import { createForgePackOpenTool } from "../../runtime/src/agents/tools/forge-pack-open.js";
 
 let dir: string;
 

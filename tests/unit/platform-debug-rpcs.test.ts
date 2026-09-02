@@ -30,24 +30,24 @@ const transcripts = vi.hoisted(() => ({
 const index = vi.hoisted(() => ({ sessionIndexUsageWindows: vi.fn() }));
 const forge = vi.hoisted(() => ({ searchForgeTemplates: vi.fn() }));
 
-vi.mock("../../easyclaw/src/sessions/session-files.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/sessions/session-files.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   ...files,
 }));
-vi.mock("../../easyclaw/src/sessions/transcript-read.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/sessions/transcript-read.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   ...transcripts,
 }));
-vi.mock("../../easyclaw/src/chat-catalog/session-index.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/chat-catalog/session-index.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   ...index,
 }));
-vi.mock("../../easyclaw/src/agents/forge/template-search.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/forge/template-search.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   ...forge,
 }));
 
-import { debugHandlers } from "../../easyclaw/src/gateway/server-methods/debug.js";
+import { debugHandlers } from "../../runtime/src/gateway/server-methods/debug.js";
 
 type Handler = (req: unknown) => Promise<void>;
 let methods: Map<string, Handler>;

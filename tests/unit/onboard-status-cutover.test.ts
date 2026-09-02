@@ -6,9 +6,9 @@ import {
   authorizeOperatorScopesForMethod,
   isGatewayMethodClassified,
   resolveRequiredOperatorScopeForMethod,
-} from "../../easyclaw/src/gateway/method-scopes.js";
-import { listGatewayMethods } from "../../easyclaw/src/gateway/server-methods-list.js";
-import { checkOnboardStatus } from "../../easyclaw/src/agents/auth-profiles/onboard-status.js";
+} from "../../runtime/src/gateway/method-scopes.js";
+import { listGatewayMethods } from "../../runtime/src/gateway/server-methods-list.js";
+import { checkOnboardStatus } from "../../runtime/src/agents/auth-profiles/onboard-status.js";
 
 /**
  * U1 pins for the onboard-auth cut: the status reader and `onboard.status`.
@@ -148,7 +148,7 @@ describe("a status read must not write (ruling 1)", () => {
         import.meta.dirname,
         "..",
         "..",
-        "easyclaw",
+        "runtime",
         "src",
         "agents",
         "auth-profiles",

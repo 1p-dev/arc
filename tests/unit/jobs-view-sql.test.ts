@@ -9,14 +9,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import { createProject, linkEntity } from "easy/plugin-sdk/projects";
-import { clearJobs, getJob, listJobs, saveJob } from "../../easyclaw/src/jobs/store/jobs.js";
-import { jobInView, listJobsView } from "../../easyclaw/src/jobs/store/job-views.js";
-import type { JobView } from "../../easyclaw/src/jobs/store/job-views.js";
-import { saveRuns } from "../../easyclaw/src/jobs/store/runs.js";
-import { saveTasks } from "../../easyclaw/src/jobs/store/tasks.js";
-import type { Job, Run, Task } from "../../easyclaw/src/orchestration/types.js";
+import { clearJobs, getJob, listJobs, saveJob } from "../../runtime/src/jobs/store/jobs.js";
+import { jobInView, listJobsView } from "../../runtime/src/jobs/store/job-views.js";
+import type { JobView } from "../../runtime/src/jobs/store/job-views.js";
+import { saveRuns } from "../../runtime/src/jobs/store/runs.js";
+import { saveTasks } from "../../runtime/src/jobs/store/tasks.js";
+import type { Job, Run, Task } from "../../runtime/src/orchestration/types.js";
 
 const VIEWS: JobView[] = [
   "all", "active", "working", "needs_input", "paused",

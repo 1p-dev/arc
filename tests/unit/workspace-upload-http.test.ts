@@ -16,23 +16,23 @@ const mocks = vi.hoisted(() => ({
   writeWorkspaceFileFromLocalPath: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/infra/managed-temp.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/infra/managed-temp.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolveManagedEasyTmpDir: () => state.managedRoot,
 }));
 
-vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({
+vi.mock("../../runtime/src/workspaces/manager.js", () => ({
   workspaceGet: mocks.workspaceGet,
 }));
 
-vi.mock("../../easyclaw/src/workspaces/files.js", () => ({
+vi.mock("../../runtime/src/workspaces/files.js", () => ({
   writeWorkspaceFileFromLocalPath: mocks.writeWorkspaceFileFromLocalPath,
 }));
 
 // One canon mock where two seam mocks used to sit (the second silently
 // replaced the first, so the old getStateDir double was dead; the moved
 // handler's alias now genuinely resolves the managed root).
-vi.mock("../../easyclaw/src/canon/paths.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolveEasyStateDir: () => state.managedRoot,
   resolveEasyConfigPath: () => nodePath.join(state.managedRoot, "openclaw.json"),
@@ -41,7 +41,7 @@ vi.mock("../../easyclaw/src/canon/paths.js", async (importOriginal) => ({
 
 // The seam double split into the four gateway modules the moved handler
 // imports directly (chunk 23).
-vi.mock("../../easyclaw/src/voice/sessions.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/voice/sessions.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   endVoiceSession: vi.fn(),
   getVoiceSession: vi.fn(),
@@ -49,85 +49,85 @@ vi.mock("../../easyclaw/src/voice/sessions.js", async (importOriginal) => ({
   primeVoiceCall: vi.fn(),
   startVoiceSession: vi.fn(),
 }));
-vi.mock("../../easyclaw/src/voice/credentials.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/voice/credentials.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   listVoiceCredentials: vi.fn(),
   removeVoiceCredential: vi.fn(),
   resolveVoiceCredentials: vi.fn(),
 }));
-vi.mock("../../easyclaw/src/voice/config.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/voice/config.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   setAgentVoiceConfig: vi.fn(),
   getVoiceBotPublicUrl: vi.fn(),
   hasVoiceBotUrl: vi.fn(() => false),
 }));
-vi.mock("../../easyclaw/src/voice/setup-tool.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/voice/setup-tool.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   linkVoiceCredentialRef: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/workspaces/pptx-preview.js", () => ({
+vi.mock("../../runtime/src/workspaces/pptx-preview.js", () => ({
   isPowerPointPath: vi.fn(),
   renderPowerPointPreviewPdf: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/vault/secret-transport.js", () => ({
+vi.mock("../../runtime/src/vault/secret-transport.js", () => ({
   ttlForAgent: vi.fn(),
   vaultInvalidate: vi.fn(),
   vaultStore: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/vault/user-prompt-vault.js", () => ({
+vi.mock("../../runtime/src/vault/user-prompt-vault.js", () => ({
   InvalidCredentialNameError: class InvalidCredentialNameError extends Error {},
   saveAgentImportedVaultCredential: vi.fn(),
   saveUserPromptVaultCredential: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/agents/tools/oc-vault-manage-tool.js", () => ({
+vi.mock("../../runtime/src/agents/tools/oc-vault-manage-tool.js", () => ({
   createOcVaultManageTool: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/vault/access.js", () => ({
+vi.mock("../../runtime/src/vault/access.js", () => ({
   resolveDefaultAgentId: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/platform/site-settings.js", () => ({
+vi.mock("../../runtime/src/platform/site-settings.js", () => ({
   readSiteSettings: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/branding/materialise.js", () => ({
+vi.mock("../../runtime/src/branding/materialise.js", () => ({
   readBrandingIndex: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/workspaces/file-cache.js", () => ({
+vi.mock("../../runtime/src/workspaces/file-cache.js", () => ({
   buildWorkspaceFileEtag: vi.fn(),
   WORKSPACE_FILE_CACHE_CONTROL: "no-store",
 }));
 
-vi.mock("../../easyclaw/src/infra/device-bootstrap.js", () => ({
+vi.mock("../../runtime/src/infra/device-bootstrap.js", () => ({
   issueDeviceBootstrapToken: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/vault/runtime.js", () => ({
+vi.mock("../../runtime/src/vault/runtime.js", () => ({
   getVaultService: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/vault/capture.js", () => ({
+vi.mock("../../runtime/src/vault/capture.js", () => ({
   VAULT_CAPTURE_MAX_BYTES: 1024,
   vaultAgentImportStore: vi.fn(),
   vaultCaptureStore: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/vault/cors.js", () => ({
+vi.mock("../../runtime/src/vault/cors.js", () => ({
   vaultCorsHeaders: vi.fn(),
   vaultRequestOrigin: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/vault/import-http.js", () => ({
+vi.mock("../../runtime/src/vault/import-http.js", () => ({
   isDirectLoopbackVaultImport: vi.fn(),
 }));
 
-import { jobsHttpHandler } from "../../easyclaw/src/gateway/easy-http/handler.js";
+import { jobsHttpHandler } from "../../runtime/src/gateway/easy-http/handler.js";
 
 const TOKEN = "workspace-upload-test-token"; // secret-scan-ok: test fixture
 const FILE_PATH = "uploads/voice-note.webm";

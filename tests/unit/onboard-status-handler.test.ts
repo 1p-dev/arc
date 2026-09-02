@@ -3,8 +3,8 @@ import {
   authorizeOperatorScopesForMethod,
   isGatewayMethodClassified,
   resolveRequiredOperatorScopeForMethod,
-} from "../../easyclaw/src/gateway/method-scopes.js";
-import { listGatewayMethods } from "../../easyclaw/src/gateway/server-methods-list.js";
+} from "../../runtime/src/gateway/method-scopes.js";
+import { listGatewayMethods } from "../../runtime/src/gateway/server-methods-list.js";
 
 /**
  * U3 pins: the `onboard.status` HANDLER, as distinct from the projection it
@@ -26,7 +26,7 @@ const status = { hasCredentials: true, providers: [{ provider: "anthropic" }], s
 let checkThrows: Error | null = null;
 let backfillCalls: Array<{ stateDir: string; status: unknown }> = [];
 
-vi.mock("../../easyclaw/src/agents/auth-profiles/onboard-status.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/auth-profiles/onboard-status.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   checkOnboardStatus: (stateDir: string) => {
     if (checkThrows) throw checkThrows;
@@ -34,14 +34,14 @@ vi.mock("../../easyclaw/src/agents/auth-profiles/onboard-status.js", async (impo
   },
 }));
 
-vi.mock("../../easyclaw/src/agents/auth-profiles/account-identity.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/auth-profiles/account-identity.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   backfillAccountProfiles: async (stateDir: string, s: unknown) => {
     backfillCalls.push({ stateDir, status: s });
   },
 }));
 
-const { onboardHandlers } = await import("../../easyclaw/src/gateway/server-methods/onboard.js");
+const { onboardHandlers } = await import("../../runtime/src/gateway/server-methods/onboard.js");
 
 type Responder = (ok: boolean, data?: unknown, err?: unknown) => void;
 

@@ -1,18 +1,18 @@
 /**
- * Every `easyclaw/assets/<dir>` a build step reads must survive the
+ * Every `runtime/assets/<dir>` a build step reads must survive the
  * dockerignores (verify-61 item 1, plugin-migration chunk 23).
  *
- * `.dockerignore:` `easyclaw/assets/*` (root) and `assets/` (easyclaw/) starve
+ * `.dockerignore:` `runtime/assets/*` (root) and `assets/` (runtime/) starve
  * the build context unless each consumed tree carries an explicit re-include;
- * the failure mode is `--target easyclaw-build` dying at `pnpm build:docker`
+ * the failure mode is `--target runtime-build` dying at `pnpm build:docker`
  * with ENOENT on a file the copy step wants (`assets/jobs/coordinator-system.md`
  * was the live case) -- or, for the avatars, the media excludes
- * (`easyclaw/**\/*.png`) silently dropping the images even with the directory
+ * (`runtime/**\/*.png`) silently dropping the images even with the directory
  * re-included, because in a dockerignore the LAST matching rule wins.
  *
  * The consumer set is derived, not hand-listed: the copy scripts named by
- * easyclaw's `build:docker` pipeline are read for `assets/<dir>` references,
- * and the Dockerfile's COPY lines for `easyclaw/assets/<dir>`. For each
+ * runtime's `build:docker` pipeline are read for `assets/<dir>` references,
+ * and the Dockerfile's COPY lines for `runtime/assets/<dir>`. For each
  * consumed dir the guard walks the REAL asset tree and asserts every file
  * survives both ignore files -- real files, so extension-specific excludes hit
  * exactly what they would hit in a build.
@@ -22,7 +22,7 @@ import * as path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const repoRoot = path.resolve(__dirname, "..", "..");
-const easyclawRoot = path.join(repoRoot, "easyclaw");
+const runtimePackageRoot = path.join(repoRoot, "runtime");
 
 // ── A dockerignore matcher: ordered rules, last match wins ────────────
 
@@ -85,13 +85,13 @@ function isIgnored(rules: IgnoreRule[], relPath: string): { ignored: boolean; ru
 // ── The consumer census ───────────────────────────────────────────────
 
 function buildDockerScriptFiles(): string[] {
-  const pkg = JSON.parse(fs.readFileSync(path.join(easyclawRoot, "package.json"), "utf-8")) as {
+  const pkg = JSON.parse(fs.readFileSync(path.join(runtimePackageRoot, "package.json"), "utf-8")) as {
     scripts?: Record<string, string>;
   };
   const line = pkg.scripts?.["build:docker"] ?? "";
-  expect(line, "easyclaw build:docker script vanished").not.toBe("");
+  expect(line, "runtime build:docker script vanished").not.toBe("");
   return [...line.matchAll(/scripts\/([\w-]+\.(?:ts|mjs))/g)].map((m) =>
-    path.join(easyclawRoot, "scripts", m[1]),
+    path.join(runtimePackageRoot, "scripts", m[1]),
   );
 }
 
@@ -109,13 +109,13 @@ function consumedAssetDirs(): Map<string, string> {
     }
   }
   const dockerfile = fs.readFileSync(path.join(repoRoot, "Dockerfile"), "utf-8");
-  for (const m of dockerfile.matchAll(/COPY[^\n]*easyclaw\/assets\/([\w-]+)/g)) {
+  for (const m of dockerfile.matchAll(/COPY[^\n]*runtime\/assets\/([\w-]+)/g)) {
     consumers.set(m[1], "Dockerfile");
   }
   // Only dirs that actually exist count; a stale string in a script is not a
   // consumer of anything.
   for (const dir of [...consumers.keys()]) {
-    if (!fs.existsSync(path.join(easyclawRoot, "assets", dir))) consumers.delete(dir);
+    if (!fs.existsSync(path.join(runtimePackageRoot, "assets", dir))) consumers.delete(dir);
   }
   return consumers;
 }
@@ -136,7 +136,7 @@ function walkFiles(dir: string, limit = 500): string[] {
 
 describe("the dockerignores keep every build-consumed assets tree", () => {
   const rootRules = parseDockerignore(path.join(repoRoot, ".dockerignore"));
-  const easyclawRules = parseDockerignore(path.join(easyclawRoot, ".dockerignore"));
+  const runtimeRules = parseDockerignore(path.join(runtimePackageRoot, ".dockerignore"));
 
   it("finds the consumers it exists to protect (vacuity guard)", () => {
     const consumers = consumedAssetDirs();
@@ -146,33 +146,33 @@ describe("the dockerignores keep every build-consumed assets tree", () => {
   });
 
   it("matches dockerignore semantics on known cases (matcher control)", () => {
-    // Excluded by `easyclaw/apps/`.
-    expect(isIgnored(rootRules, "easyclaw/apps/macos/thing.swift").ignored).toBe(true);
+    // Excluded by `runtime/apps/`.
+    expect(isIgnored(rootRules, "runtime/apps/macos/thing.swift").ignored).toBe(true);
     // A media file OUTSIDE the re-included trees stays excluded.
-    expect(isIgnored(rootRules, "easyclaw/assets/dmg-background.png").ignored).toBe(true);
+    expect(isIgnored(rootRules, "runtime/assets/dmg-background.png").ignored).toBe(true);
     // Sources are included.
-    expect(isIgnored(rootRules, "easyclaw/src/gateway/server-methods.ts").ignored).toBe(false);
+    expect(isIgnored(rootRules, "runtime/src/gateway/server-methods.ts").ignored).toBe(false);
     // node_modules always loses.
-    expect(isIgnored(rootRules, "easyclaw/assets/jobs/node_modules/x.js").ignored).toBe(true);
+    expect(isIgnored(rootRules, "runtime/assets/jobs/node_modules/x.js").ignored).toBe(true);
   });
 
   it("keeps every real file of every consumed assets dir in both build contexts", () => {
     for (const [dir, consumer] of consumedAssetDirs()) {
-      const files = walkFiles(path.join(easyclawRoot, "assets", dir));
+      const files = walkFiles(path.join(runtimePackageRoot, "assets", dir));
       expect(files.length, `assets/${dir} is empty; the consumer ${consumer} would fail`)
         .toBeGreaterThan(0);
       for (const file of files) {
         const fromRepo = path.relative(repoRoot, file).split(path.sep).join("/");
-        const fromEasyclaw = path.relative(easyclawRoot, file).split(path.sep).join("/");
+        const fromRuntime = path.relative(runtimePackageRoot, file).split(path.sep).join("/");
         const root = isIgnored(rootRules, fromRepo);
         expect(
           root.ignored,
           `${fromRepo} (consumed by ${consumer}) is excluded by .dockerignore rule '${root.rule}'`,
         ).toBe(false);
-        const sub = isIgnored(easyclawRules, fromEasyclaw);
+        const sub = isIgnored(runtimeRules, fromRuntime);
         expect(
           sub.ignored,
-          `${fromEasyclaw} (consumed by ${consumer}) is excluded by easyclaw/.dockerignore rule '${sub.rule}'`,
+          `${fromRuntime} (consumed by ${consumer}) is excluded by runtime/.dockerignore rule '${sub.rule}'`,
         ).toBe(false);
       }
     }

@@ -4,12 +4,12 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../easyclaw/src/gateway/loopback/client.js", () => ({
+vi.mock("../../runtime/src/gateway/loopback/client.js", () => ({
   withLoopbackGateway: vi.fn(),
   connectGatewayClient: vi.fn(),
   LoopbackGatewayClient: class {},
 }));
-vi.mock("../../easyclaw/src/gateway/loopback/subagent-backend.js", () => ({
+vi.mock("../../runtime/src/gateway/loopback/subagent-backend.js", () => ({
   createPluginSubagentBackend: () => ({ run: async () => ({}), close: async () => undefined }),
   createLoopbackGatewaySubagentBackend: async () => ({
     run: async () => ({}),
@@ -21,23 +21,23 @@ import {
   closeEasyDb,
   getEasyDb,
   setEasyDbPathForTests,
-} from "../../easyclaw/src/easy-db/database.js";
-import { upsertFoldSource } from "../../easyclaw/src/context-sources/store.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+} from "../../runtime/src/easy-db/database.js";
+import { upsertFoldSource } from "../../runtime/src/context-sources/store.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import {
   getContextSourceResourceBindings,
   getAgentMemorySystemSourceIds,
   listSources,
   setProjectSources,
   upsertSource,
-} from "../../easyclaw/src/context-sources/service.js";
+} from "../../runtime/src/context-sources/service.js";
 import { createProject, listLinksForProject, setProjectLink } from "easy/plugin-sdk/projects";
-import { setProjectMemoryAccess } from "../../easyclaw/src/projects/memory-access.js";
+import { setProjectMemoryAccess } from "../../runtime/src/projects/memory-access.js";
 import {
   buildProjectContextSearchScope,
   resolveContextSearchSources,
-} from "../../easyclaw/src/search/context-search.js";
-import { resolveEffectiveContextSources } from "../../easyclaw/src/knowledge/context-source-resolver.js";
+} from "../../runtime/src/search/context-search.js";
+import { resolveEffectiveContextSources } from "../../runtime/src/knowledge/context-source-resolver.js";
 
 let directory: string;
 

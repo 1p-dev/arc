@@ -4,7 +4,7 @@ const bridge = vi.hoisted(() => ({
   trigger: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/engram/coordinator-bridge.js", () => ({
+vi.mock("../../runtime/src/engram/coordinator-bridge.js", () => ({
   readCoordinatedMemoryState: vi.fn(),
   readCoordinatedMemoryStates: vi.fn(),
   readCoordinatedMemorySettings: vi.fn(),
@@ -12,7 +12,7 @@ vi.mock("../../easyclaw/src/engram/coordinator-bridge.js", () => ({
   writeCoordinatedMemorySettings: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/knowledge/memory-systems.js", () => ({
+vi.mock("../../runtime/src/knowledge/memory-systems.js", () => ({
   contractFilesPresent: vi.fn(() => true),
   countInboxFiles: vi.fn(() => 2),
   deleteMemorySystem: vi.fn(),
@@ -25,7 +25,7 @@ vi.mock("../../easyclaw/src/knowledge/memory-systems.js", () => ({
   updateAccessJson: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/infra/domain-events/publishers.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/infra/domain-events/publishers.js", async (importOriginal) => ({
   // importOriginal plus overrides: the seam carries the whole bus, the
   // publishers and the store, and a factory naming only what this file stubs
   // would blank the rest for every other importer in the graph.
@@ -33,7 +33,7 @@ vi.mock("../../easyclaw/src/infra/domain-events/publishers.js", async (importOri
   emitMemorySystemsUpdated: vi.fn(),
 }));
 
-import { createMemorySystemSleepTriggerTool } from "../../easyclaw/src/knowledge/memory-system-manage.js";
+import { createMemorySystemSleepTriggerTool } from "../../runtime/src/knowledge/memory-system-manage.js";
 
 describe("memory_system_sleep_trigger coordinator delegation", () => {
   beforeEach(() => {

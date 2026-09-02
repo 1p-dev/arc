@@ -6,8 +6,8 @@ import {
   summariseConfigDiff,
   unpersistedAgentIds,
   withoutGeneratedConfigMeta,
-} from "../../easyclaw/src/agents/tools/config-diff.js";
-import { stripAgentsListForDisk } from "../../easyclaw/src/config/agent-files.js";
+} from "../../runtime/src/agents/tools/config-diff.js";
+import { stripAgentsListForDisk } from "../../runtime/src/config/agent-files.js";
 
 // #73: the config writer reports back what changed (the diff alert) on every
 // write, including a size-drop signal that flags likely data loss.

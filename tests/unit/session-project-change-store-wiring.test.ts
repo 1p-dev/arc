@@ -22,20 +22,20 @@ const mocks = vi.hoisted(() => ({
   appendSystemEntry: vi.fn(() => ({ ok: true, messageId: "project-change-notice" })),
 }));
 
-vi.mock("../../easyclaw/src/gateway/system-entry.js", () => ({
+vi.mock("../../runtime/src/gateway/system-entry.js", () => ({
   appendSystemEntry: mocks.appendSystemEntry,
 }));
 
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
 import {
   closeOrchestrationDb,
   setOrchestrationDbPathForTests,
-} from "../../easyclaw/src/easy-db/orchestration-store.js";
+} from "../../runtime/src/easy-db/orchestration-store.js";
 import { createProject, getSessionProjectId } from "easy/plugin-sdk/projects";
-import { resolveStorePath, SessionStore } from "../../easyclaw/src/config/sessions.js";
-import type { SessionEntry } from "../../easyclaw/src/config/sessions/types.js";
-import { changeSessionProject } from "../../easyclaw/src/sessions/session-project-change.js";
-import { getLoadedSkills } from "../../easyclaw/src/sessions/session-skill-state.js";
+import { resolveStorePath, SessionStore } from "../../runtime/src/config/sessions.js";
+import type { SessionEntry } from "../../runtime/src/config/sessions/types.js";
+import { changeSessionProject } from "../../runtime/src/sessions/session-project-change.js";
+import { getLoadedSkills } from "../../runtime/src/sessions/session-skill-state.js";
 
 let directory: string;
 let previousStateDir: string | undefined;

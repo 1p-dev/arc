@@ -80,7 +80,7 @@ function BrandIcon({ id, enabled }: { id: string; enabled: boolean }) {
 // ---------------------------------------------------------------------------
 // Channel catalogue -- what we know about each supported channel, with the
 // fields to collect and a human label. Keys match channel plugin ids in
-// EasyClaw and the `operator.channels.<id>` config shape.
+// Easy and the `operator.channels.<id>` config shape.
 // ---------------------------------------------------------------------------
 
 type ChannelSpec = {
@@ -92,7 +92,7 @@ type ChannelSpec = {
   fields: Array<{ key: string; label: string; placeholder: string; optional?: boolean }>;
 };
 
-// Channels listed here are supported by the EasyClaw plugin runtime shipped
+// Channels listed here are supported by the Easy plugin runtime shipped
 // with this gateway build. To add a new channel, verify the runtime exposes
 // `api.runtime.channel.<id>.sendMessage<Channel>(to, text, opts?)` and add
 // both here and to CHANNEL_SEND_FN in plugin/index.ts.

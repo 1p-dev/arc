@@ -18,7 +18,7 @@
  * agent-tool-groups.ts.
  */
 import { describe, it, expect } from "vitest";
-import { ENGRAM_NATIVE_TOOL_NAMES } from "../../easyclaw/src/engram/runtime-policy.js";
+import { ENGRAM_NATIVE_TOOL_NAMES } from "../../runtime/src/engram/runtime-policy.js";
 import { resolveTools } from "easy/plugin-sdk/tool-policy";
 import {
   MAIN_EXTRA_TOOLS,
@@ -45,8 +45,8 @@ import {
   TOOLS_FLOW_RUN_INSPECT,
   TOOLS_DYNAMIC_AUTHORING,
 } from "easy/plugin-sdk/tool-policy";
-import { getTool } from "../../easyclaw/src/agents/tools/registry/catalog.js";
-import { getToolset } from "../../easyclaw/src/agents/tools/registry/toolsets.js";
+import { getTool } from "../../runtime/src/agents/tools/registry/catalog.js";
+import { getToolset } from "../../runtime/src/agents/tools/registry/toolsets.js";
 
 // The four verbs that must live only in TOOLS_COORDINATOR_ONLY and
 // flow only into COORDINATOR_TOOLS. Listed here so the test is
@@ -474,7 +474,7 @@ describe("agent tool allowlists", () => {
 
     it("HAS worker-side task verbs (the worker's own lane)", () => {
       // task_add stays on workers despite being coord-typical: the lane
-      // guard in easyclaw/src/jobs/model/task-authorise.ts refuses cross-lane
+      // guard in runtime/src/jobs/model/task-authorise.ts refuses cross-lane
       // adds server-side, and within-lane no worker skill calls task_add.
       for (const t of ["task_complete", "task_fail", "task_drop", "task_link_session"]) {
         expect(WORKER_TOOLS).toContain(t);

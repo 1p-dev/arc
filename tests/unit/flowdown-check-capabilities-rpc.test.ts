@@ -32,11 +32,11 @@ const inventory = vi.hoisted(() => ({ calls: [] as any[] }));
  * resolver did not, so two doubles were needed and a single one left them
  * disagreeing about which Workspaces exist.
  */
-vi.mock("../../easyclaw/src/workspaces/manager.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/workspaces/manager.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   workspaceGet: workspaces.get,
 }));
-vi.mock("../../easyclaw/src/flowdown/capability-inventory.js", async (importOriginal) => {
+vi.mock("../../runtime/src/flowdown/capability-inventory.js", async (importOriginal) => {
   const actual = await importOriginal<Record<string, any>>();
   return {
     ...actual,
@@ -48,7 +48,7 @@ vi.mock("../../easyclaw/src/flowdown/capability-inventory.js", async (importOrig
 });
 
 const { handleFlowdownCheckCapabilities } = await import(
-  "../../easyclaw/src/agents/tools/flowdown/flowdown-check-capabilities.js"
+  "../../runtime/src/agents/tools/flowdown/flowdown-check-capabilities.js"
 );
 
 const FLOW = `# Flow: Triage

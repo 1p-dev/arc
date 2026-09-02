@@ -2,16 +2,16 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { createRun, listEvents } from "../../easyclaw/src/flowdown/store/runs.js";
-import { requestFlowRunHealing } from "../../easyclaw/src/flowdown/runtime/healing.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { createRun, listEvents } from "../../runtime/src/flowdown/store/runs.js";
+import { requestFlowRunHealing } from "../../runtime/src/flowdown/runtime/healing.js";
 import {
   clearFlowRuntimeHealingHostForTests,
   getFlowRuntimeHealingHost,
   registerFlowRuntimeHealingHost,
-} from "../../easyclaw/src/flowdown/runtime/healing-host.js";
-import { createPluginSubagentBackend } from "../../easyclaw/src/gateway/loopback/subagent-backend.js";
+} from "../../runtime/src/flowdown/runtime/healing-host.js";
+import { createPluginSubagentBackend } from "../../runtime/src/gateway/loopback/subagent-backend.js";
 
 // #479: a flow run's trail recorded that healing was REQUESTED and never what it
 // DID. Two live runs with opposite outcomes (one healed in 25s, one died 228ms

@@ -3,28 +3,28 @@ import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
 import { createHash } from "node:crypto";
-import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, getOrchestrationDb as getDb } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, getOrchestrationDb as getDb } from "../../runtime/src/easy-db/orchestration-store.js";
 import {
   createFlowBuild,
   getFlowBuild,
   getLatestSuccessfulFlowBuild,
   markFlowBuildArtifactCleaned,
-} from "../../easyclaw/src/flowdown/builds/registry.js";
+} from "../../runtime/src/flowdown/builds/registry.js";
 // Artifact cleanup stayed in the plugin: it deletes directories through
 // flowBuildArtifacts.ts, which has not moved.
-import { cleanupFlowBuildArtifacts } from "../../easyclaw/src/flowdown/builds/artifact-cleanup.js";
-import { createRun } from "../../easyclaw/src/flowdown/store/runs.js";
+import { cleanupFlowBuildArtifacts } from "../../runtime/src/flowdown/builds/artifact-cleanup.js";
+import { createRun } from "../../runtime/src/flowdown/store/runs.js";
 import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
 import {
   getFlowTriggerState,
   registerFlowTriggerStatesForFlow,
   setFlowTriggerState,
   unregisterFlowTriggerStatesForFlow,
-} from "../../easyclaw/src/flowdown/store/trigger-registry.js";
+} from "../../runtime/src/flowdown/store/trigger-registry.js";
 import {
   commitAcceptedFlowBuild,
   commitFlowBuildAndTriggerState,
-} from "../../easyclaw/src/flowdown/builds/commit.js";
+} from "../../runtime/src/flowdown/builds/commit.js";
 
 let tmpDir: string;
 let buildsRoot: string;

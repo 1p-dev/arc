@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { resolveProjectResourceAccess } from "../../easyclaw/src/projects/resource-access.js";
+import { resolveProjectResourceAccess } from "../../runtime/src/projects/resource-access.js";
 
 describe("effective project resource access", () => {
   it("gives a canonical owner full access without a materialised link", () => {

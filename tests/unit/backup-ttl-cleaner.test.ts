@@ -10,8 +10,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, orchestrationDataDir as dataDir } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { listAudit } from "../../easyclaw/src/backup/audit.js";
+import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, orchestrationDataDir as dataDir } from "../../runtime/src/easy-db/orchestration-store.js";
+import { listAudit } from "../../runtime/src/backup/audit.js";
 import {
   addExportPart,
   createExport,
@@ -19,12 +19,12 @@ import {
   listExportParts,
   markExportReady,
   type ExportRecord,
-} from "../../easyclaw/src/backup/registry.js";
-import type { ExportFlags } from "../../easyclaw/src/backup/manifest.js";
+} from "../../runtime/src/backup/registry.js";
+import type { ExportFlags } from "../../runtime/src/backup/manifest.js";
 import {
   startBackupTtlCleaner,
   stopBackupTtlCleaner,
-} from "../../easyclaw/src/backup/ttl-cleaner.js";
+} from "../../runtime/src/backup/ttl-cleaner.js";
 
 let tmpDir: string;
 

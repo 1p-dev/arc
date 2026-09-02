@@ -50,7 +50,7 @@ export type SessionHistoryPage = {
 };
 
 /**
- * Mirror of the gateway's CompactionReportRecord (easyclaw
+ * Mirror of the gateway's CompactionReportRecord (runtime
  * compaction-reports-store.ts). Reports are derived from native Pi
  * `type:"compaction"` transcript entries, so there is no separate report
  * entry id and every covered-range field is nullable (a detail-less

@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { AgentCreateInput, AgentForgeInput, JobCreateInput } from "../../easyclaw/src/agents/tools/registry/tool-schemas.js";
-import { createContactListsManageTool } from "../../easyclaw/src/gateway/easy-registrations/runtime/contactsAgentTools.js";
-import { createFlowBuildTool } from "../../easyclaw/src/gateway/easy-registrations/runtime/flowBuildTool.js";
-import { createMemorySystemCreateTool } from "../../easyclaw/src/knowledge/memory-system-create.js";
-import { createWorkspaceCreateTool } from "../../easyclaw/src/workspaces/create-tool.js";
+import { AgentCreateInput, AgentForgeInput, JobCreateInput } from "../../runtime/src/agents/tools/registry/tool-schemas.js";
+import { createContactListsManageTool } from "../../runtime/src/gateway/easy-registrations/runtime/contactsAgentTools.js";
+import { createFlowBuildTool } from "../../runtime/src/gateway/easy-registrations/runtime/flowBuildTool.js";
+import { createMemorySystemCreateTool } from "../../runtime/src/knowledge/memory-system-create.js";
+import { createWorkspaceCreateTool } from "../../runtime/src/workspaces/create-tool.js";
 
 /**
  * Everything an agent creates lands in the calling chat's Project, and no
@@ -21,7 +21,7 @@ import { createWorkspaceCreateTool } from "../../easyclaw/src/workspaces/create-
  * Note what the removal does and does not do. These schemas do not set
  * `additionalProperties`, and the gateway's normaliser leaves the key absent for
  * a schema that already has `type` + `properties`
- * (`easyclaw/src/agents/pi-tools.schema.ts`), so JSON Schema's permissive
+ * (`runtime/src/agents/pi-tools.schema.ts`), so JSON Schema's permissive
  * default applies: a model that still emits `project_id` gets **no error**. It
  * simply has no effect. This file guards the property's absence; the per-tool
  * suites guard that a stray one cannot move the created object.

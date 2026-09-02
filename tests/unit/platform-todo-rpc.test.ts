@@ -19,11 +19,11 @@ import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { EASY_STATE_DIR_ENV } from "../../easyclaw/src/canon/env-names.js";
+import { EASY_STATE_DIR_ENV } from "../../runtime/src/canon/env-names.js";
 
-import { resolveStorePath, SessionStore } from "../../easyclaw/src/config/sessions.js";
-import { todoHandlers } from "../../easyclaw/src/gateway/server-methods/todo.js";
-import { todoService } from "../../easyclaw/src/sessions/todos.js";
+import { resolveStorePath, SessionStore } from "../../runtime/src/config/sessions.js";
+import { todoHandlers } from "../../runtime/src/gateway/server-methods/todo.js";
+import { todoService } from "../../runtime/src/sessions/todos.js";
 
 type Response = { ok: boolean; payload: unknown };
 

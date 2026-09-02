@@ -2,19 +2,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { createRun, listEvents } from "../../easyclaw/src/flowdown/store/runs.js";
-import { requestFlowRunHealing } from "../../easyclaw/src/flowdown/runtime/healing.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { createRun, listEvents } from "../../runtime/src/flowdown/store/runs.js";
+import { requestFlowRunHealing } from "../../runtime/src/flowdown/runtime/healing.js";
 import {
   clearFlowRuntimeHealingFallbackForTests,
   clearFlowRuntimeHealingHostForTests,
   getFlowRuntimeHealingFallbackBackend,
   getFlowRuntimeHealingHost,
   registerFlowRuntimeHealingHost,
-} from "../../easyclaw/src/flowdown/runtime/healing-host.js";
-import { installFlowRuntimeHealingLoopbackFallback } from "../../easyclaw/src/gateway/loopback/healing-fallback-install.js";
-import { createPluginSubagentBackend } from "../../easyclaw/src/gateway/loopback/subagent-backend.js";
+} from "../../runtime/src/flowdown/runtime/healing-host.js";
+import { installFlowRuntimeHealingLoopbackFallback } from "../../runtime/src/gateway/loopback/healing-fallback-install.js";
+import { createPluginSubagentBackend } from "../../runtime/src/gateway/loopback/subagent-backend.js";
 
 /**
  * The healing pass has two subagent backends. The in-process one is the plugin
@@ -25,7 +25,7 @@ import { createPluginSubagentBackend } from "../../easyclaw/src/gateway/loopback
  *
  * That second path was invisible in the suites: every healing test drove the
  * in-process backend, and the only loopback coverage was of the backend factory
- * in isolation (`easyclaw/src/gateway/loopback/loopback.test.ts`), never of
+ * in isolation (`runtime/src/gateway/loopback/loopback.test.ts`), never of
  * healing choosing it. These pins fix WHEN it engages, WHAT it does with the
  * request, and what happens when it is not there -- written against the static
  * import, so the same file proves the registered fallback behaves identically.
@@ -45,9 +45,9 @@ const loopback = vi.hoisted(() => ({
   respond: (_method: string) => ({}) as unknown,
 }));
 
-vi.mock("../../easyclaw/src/gateway/loopback/client.js", async (importOriginal) => {
+vi.mock("../../runtime/src/gateway/loopback/client.js", async (importOriginal) => {
   const actual = await importOriginal<
-    typeof import("../../easyclaw/src/gateway/loopback/client.js")
+    typeof import("../../runtime/src/gateway/loopback/client.js")
   >();
   return {
     ...actual,
@@ -217,7 +217,7 @@ describe("healing falls back to the loopback gateway when it has no request scop
     expect(submitted?.params).toMatchObject({
       sessionKey: `flow-healing:${run.id}`,
       // deliver:false survives the swap: the healing session key is synthetic
-      // and EasyClaw's outbound resolver throws on a multi-channel install.
+      // and Easy's outbound resolver throws on a multi-channel install.
       deliver: false,
     });
     expect(String(submitted?.params.message)).toContain("Flowdown runtime healing analysis requested.");

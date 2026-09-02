@@ -6,21 +6,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // The gather (agents/tools/policy/turn-visibility.ts, chunk 22) reads the
 // speak-back mode from the gateway module directly; the seam double it used
 // to carry would be inert against it.
-vi.mock("../../easyclaw/src/voice/conversation-modes.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/voice/conversation-modes.js")>()),
+vi.mock("../../runtime/src/voice/conversation-modes.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/voice/conversation-modes.js")>()),
   shouldUseSpeakBackMode: () => false,
   SPEAK_BACK_TOOL: "speak_back",
 }));
 
-import { __clearAllowlistCache, readAgentToolAllowlist, readAgentToolAllowlistSync, readAgentToolPolicySync } from "../../easyclaw/src/agents/tools/policy/allowlist.js";
-import { getDefaultConfig } from "../../easyclaw/src/agents/prompt-config/config.js";
-import { recordPluginTool } from "../../easyclaw/src/agents/tools/registry/catalog.js";
+import { __clearAllowlistCache, readAgentToolAllowlist, readAgentToolAllowlistSync, readAgentToolPolicySync } from "../../runtime/src/agents/tools/policy/allowlist.js";
+import { getDefaultConfig } from "../../runtime/src/agents/prompt-config/config.js";
+import { recordPluginTool } from "../../runtime/src/agents/tools/registry/catalog.js";
 import {
   requiresOperatorNotifyTool,
   requiresTeammateTool,
   requiresToolLoader,
-} from "../../easyclaw/src/agents/tools/policy/visibility.js";
-import { resolveToolVisibility } from "../../easyclaw/src/agents/tools/policy/turn-visibility.js";
+} from "../../runtime/src/agents/tools/policy/visibility.js";
+import { resolveToolVisibility } from "../../runtime/src/agents/tools/policy/turn-visibility.js";
 
 describe("ordinary runtime-tool visibility floor", () => {
   let directory: string;

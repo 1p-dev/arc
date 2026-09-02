@@ -2,12 +2,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { createJobStatusTool } from "../../easyclaw/src/agents/tools/jobs/job-status.js";
-import { saveJob } from "../../easyclaw/src/jobs/store/jobs.js";
-import { saveRuns } from "../../easyclaw/src/jobs/store/runs.js";
-import { saveTasks } from "../../easyclaw/src/jobs/store/tasks.js";
-import type { Job, OrchestratorState } from "../../easyclaw/src/orchestration/types.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { createJobStatusTool } from "../../runtime/src/agents/tools/jobs/job-status.js";
+import { saveJob } from "../../runtime/src/jobs/store/jobs.js";
+import { saveRuns } from "../../runtime/src/jobs/store/runs.js";
+import { saveTasks } from "../../runtime/src/jobs/store/tasks.js";
+import type { Job, OrchestratorState } from "../../runtime/src/orchestration/types.js";
 
 const JOB_ID = "job-status-provider-wait";
 

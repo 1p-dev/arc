@@ -16,7 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   dryOpenFlowVaultBindings,
   setFlowArtifactRuntimeDependenciesForTests,
-} from "../../easyclaw/src/flowdown/runtime/artifact-runner.js";
+} from "../../runtime/src/flowdown/runtime/artifact-runner.js";
 
 const WS = "8175bfe5-516b-44ca-89cb-751c32e70859";
 const FLOW = "inbox-day-count-proof";
@@ -140,7 +140,7 @@ describe("#606 credential acceptance opens what it certifies", () => {
     // policy refusal -- the STEP is the discriminator: the operator can grant
     // a connection; nothing re-homes a wrong-principal binding.
     arrange(async () => { throw new Error("should not reach openUseSession"); });
-    const { configureFlowConnectionRuntime } = await import("../../easyclaw/src/flowdown/runtime/artifact-runner.js");
+    const { configureFlowConnectionRuntime } = await import("../../runtime/src/flowdown/runtime/artifact-runner.js");
     configureFlowConnectionRuntime({
       prepareUse: async () => { throw denial("policy_denied"); },
     } as any);

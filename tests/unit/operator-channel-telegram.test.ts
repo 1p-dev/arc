@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import {
   askOperator,
   clearOperatorChannelAdapters,
@@ -13,8 +13,8 @@ import {
   setOperatorConfigReader,
   setOperatorOutboundSender,
   type OperatorConfig,
-} from "../../easyclaw/src/channels/operator/registry.js";
-import { createTelegramAdapter } from "../../easyclaw/src/channels/operator/adapters/telegram.js";
+} from "../../runtime/src/channels/operator/registry.js";
+import { createTelegramAdapter } from "../../runtime/src/channels/operator/adapters/telegram.js";
 
 let tmpDb: string;
 let nextMessageId: number;

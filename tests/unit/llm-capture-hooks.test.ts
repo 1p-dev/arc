@@ -35,11 +35,11 @@ const mocks = vi.hoisted(() => ({
   recordLlmOutput: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({
+vi.mock("../../runtime/src/workspaces/manager.js", () => ({
   workspaceList: mocks.workspaceList,
 }));
 
-vi.mock("../../easyclaw/src/infra/domain-events/publishers.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/infra/domain-events/publishers.js", async (importOriginal) => ({
   // importOriginal plus one override: the publishers module carries the whole
   // event surface and a bare factory would blank it for every other importer in
   // this file's graph.
@@ -47,7 +47,7 @@ vi.mock("../../easyclaw/src/infra/domain-events/publishers.js", async (importOri
   emitWorkspaceFilesUpdated: mocks.emitWorkspaceFilesUpdated,
 }));
 
-vi.mock("../../easyclaw/src/agents/pi-embedded-runner/turn-timing-hooks.js", async (
+vi.mock("../../runtime/src/agents/pi-embedded-runner/turn-timing-hooks.js", async (
   importOriginal,
 ) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -59,12 +59,12 @@ import {
   captureCacheKey,
   getLlmInputCache,
   loadCaptureFromDisk,
-} from "../../easyclaw/src/agents/prompt-config/capture.js";
+} from "../../runtime/src/agents/prompt-config/capture.js";
 import {
   clearFailures,
   getRecentFailures,
-} from "../../easyclaw/src/agents/memory/turn-failures.js";
-import { installLlmCaptureHooks } from "../../easyclaw/src/sessions/llm-capture-hooks.js";
+} from "../../runtime/src/agents/memory/turn-failures.js";
+import { installLlmCaptureHooks } from "../../runtime/src/sessions/llm-capture-hooks.js";
 
 const AGENT = "ada";
 const SESSION = "agent:ada:main";

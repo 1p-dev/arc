@@ -15,7 +15,7 @@
  * indexer configured, a sink with one.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { EASY_CONFIG_PATH_ENV } from "../../easyclaw/src/canon/env-names.js";
+import { EASY_CONFIG_PATH_ENV } from "../../runtime/src/canon/env-names.js";
 
 const bus = vi.hoisted(() => ({
   initializeDomainEventBus: vi.fn(),
@@ -31,24 +31,24 @@ const watcher = vi.hoisted(() => ({
   startWorkspaceWatcher: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/infra/domain-events/bus.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/infra/domain-events/bus.js")>()),
+vi.mock("../../runtime/src/infra/domain-events/bus.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/infra/domain-events/bus.js")>()),
   initializeDomainEventBus: bus.initializeDomainEventBus,
   registerDomainEventSink: bus.registerDomainEventSink,
 }));
-vi.mock("../../easyclaw/src/infra/domain-events/publishers.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/infra/domain-events/publishers.js")>()),
+vi.mock("../../runtime/src/infra/domain-events/publishers.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/infra/domain-events/publishers.js")>()),
   emitAgentsUpdated: publishers.emitAgentsUpdated,
   emitSkillsUpdated: publishers.emitSkillsUpdated,
 }));
-vi.mock("../../easyclaw/src/infra/domain-events/store.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/infra/domain-events/store.js")>()),
+vi.mock("../../runtime/src/infra/domain-events/store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/infra/domain-events/store.js")>()),
   createDomainEventStoreSink: () => ({ name: "store-sink" }),
 }));
-vi.mock("../../easyclaw/src/events/workspace-watcher.js", () => ({
+vi.mock("../../runtime/src/events/workspace-watcher.js", () => ({
   startWorkspaceWatcher: watcher.startWorkspaceWatcher,
 }));
-vi.mock("../../easyclaw/src/events/workspace-sync.js", () => ({
+vi.mock("../../runtime/src/events/workspace-sync.js", () => ({
   createWorkspaceSyncSink: () => ({ name: "workspace-sync-sink" }),
 }));
 
@@ -69,7 +69,7 @@ const ENV_KEYS = ["SEARCH_INDEXER_URL", EASY_CONFIG_PATH_ENV.easy, EASY_CONFIG_P
  *  an already-initialised wiring and assert nothing. */
 async function freshInit() {
   vi.resetModules();
-  const mod = await import("../../easyclaw/src/events/init.js");
+  const mod = await import("../../runtime/src/events/init.js");
   mod.resetPluginEventsForTests();
   return mod;
 }

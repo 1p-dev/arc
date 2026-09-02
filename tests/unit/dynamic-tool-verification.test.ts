@@ -3,11 +3,11 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { invalidateSandboxCache } from "../../easyclaw/src/agents/sandbox/sandboxed-agents.js";
-import { closeOrchestrationDb as closeDb } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { listToolsForAgent, listToolsForGroup, setCatalogue } from "../../easyclaw/src/agents/tools/dynamic/catalogue.js";
-import { executeDynamicTool } from "../../easyclaw/src/agents/tools/dynamic/executor.js";
-import type { DynamicToolDefinition } from "../../easyclaw/src/agents/tools/dynamic/schema.js";
+import { invalidateSandboxCache } from "../../runtime/src/agents/sandbox/sandboxed-agents.js";
+import { closeOrchestrationDb as closeDb } from "../../runtime/src/easy-db/orchestration-store.js";
+import { listToolsForAgent, listToolsForGroup, setCatalogue } from "../../runtime/src/agents/tools/dynamic/catalogue.js";
+import { executeDynamicTool } from "../../runtime/src/agents/tools/dynamic/executor.js";
+import type { DynamicToolDefinition } from "../../runtime/src/agents/tools/dynamic/schema.js";
 
 // Mandatory-test lifecycle: a dynamic tool created for a jailed agent is
 // `verification: pending` -- excluded from every targeting query (so it

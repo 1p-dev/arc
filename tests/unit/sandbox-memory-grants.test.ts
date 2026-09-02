@@ -4,9 +4,9 @@ import * as path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { registerMemorySystem } from "../../easyclaw/src/knowledge/memory-systems.js";
-import { grantedMemorySystems } from "../../easyclaw/src/knowledge/sandbox-memory-search.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { registerMemorySystem } from "../../runtime/src/knowledge/memory-systems.js";
+import { grantedMemorySystems } from "../../runtime/src/knowledge/sandbox-memory-search.js";
 
 /**
  * `grantedMemorySystems` is the fan-out that applies the jail read check to
@@ -96,7 +96,7 @@ describe("grantedMemorySystems", () => {
     // Control first: this agent really does have a grant here.
     expect(grantedMemorySystems("worker-a")).toHaveLength(1);
 
-    const registry = await import("../../easyclaw/src/knowledge/memory-systems.js");
+    const registry = await import("../../runtime/src/knowledge/memory-systems.js");
     vi.spyOn(registry, "listMemorySystems").mockImplementation(() => {
       throw new Error("registry unavailable");
     });

@@ -8,11 +8,11 @@ vi.mock("easy/plugin-sdk/system-entry", () => ({
   appendSystemEntry: vi.fn(),
 }));
 
-import type { ResolvedSkill } from "../../easyclaw/src/agents/skills/resolution.js";
+import type { ResolvedSkill } from "../../runtime/src/agents/skills/resolution.js";
 import {
   classifySkillChangeRoute,
   createSkillsLoadTool,
-} from "../../easyclaw/src/agents/skills/tools/load-tool.js";
+} from "../../runtime/src/agents/skills/tools/load-tool.js";
 
 // `bundledRoots` is the required first argument since chunk 13 moved this
 // tool to the gateway: only the plugin can locate its own bundled skill

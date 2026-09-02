@@ -31,34 +31,34 @@ const engram = vi.hoisted(() => ({
 }));
 const foldRuntime = vi.hoisted(() => ({ runtimeForMemory: vi.fn(), pause: vi.fn(), usage: vi.fn(), reindex: vi.fn() }));
 
-vi.mock("../../easyclaw/src/knowledge/memory-systems.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/knowledge/memory-systems.js")>()),
+vi.mock("../../runtime/src/knowledge/memory-systems.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/knowledge/memory-systems.js")>()),
   ...store,
 }));
-vi.mock("../../easyclaw/src/infra/domain-events/publishers.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/infra/domain-events/publishers.js")>()),
+vi.mock("../../runtime/src/infra/domain-events/publishers.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/infra/domain-events/publishers.js")>()),
   emitMemorySystemsUpdated,
 }));
-vi.mock("../../easyclaw/src/engram/coordinator-bridge.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/engram/coordinator-bridge.js")>()),
+vi.mock("../../runtime/src/engram/coordinator-bridge.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/engram/coordinator-bridge.js")>()),
   ...engram,
 }));
-vi.mock("../../easyclaw/src/knowledge/fold-runtime/service.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/knowledge/fold-runtime/service.js")>()),
+vi.mock("../../runtime/src/knowledge/fold-runtime/service.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/knowledge/fold-runtime/service.js")>()),
   getFoldRuntimeService: () => foldRuntime,
 }));
-vi.mock("../../easyclaw/src/gateway/loopback/client.js", () => ({
+vi.mock("../../runtime/src/gateway/loopback/client.js", () => ({
   withLoopbackGateway: vi.fn(),
   connectGatewayClient: vi.fn(),
   LoopbackGatewayClient: class {},
 }));
-vi.mock("../../easyclaw/src/gateway/loopback/subagent-backend.js", () => ({
+vi.mock("../../runtime/src/gateway/loopback/subagent-backend.js", () => ({
   createPluginSubagentBackend: () => ({ run: async () => ({}), close: async () => undefined }),
   createLoopbackGatewaySubagentBackend: async () => ({ run: async () => ({}), close: async () => undefined }),
   shouldFallbackToLoopbackSubagent: () => false,
 }));
 
-import { memorySystemsHandlers } from "../../easyclaw/src/gateway/server-methods/memory-systems.js";
+import { memorySystemsHandlers } from "../../runtime/src/gateway/server-methods/memory-systems.js";
 
 const ALL_METHODS = [
   "memory_systems.attach_fold",

@@ -23,13 +23,13 @@ beforeEach(async () => {
   delete process.env.FOLD_URL;
   delete process.env.FOLD_TOKEN;
 
-  const { closeOrchestrationDb: closeDb, setOrchestrationDbPathForTests: setDbPathForTests } = await import("../../easyclaw/src/easy-db/orchestration-store.js");
+  const { closeOrchestrationDb: closeDb, setOrchestrationDbPathForTests: setDbPathForTests } = await import("../../runtime/src/easy-db/orchestration-store.js");
   closeDb();
   setDbPathForTests(dbPath);
 });
 
 afterEach(async () => {
-  const { closeOrchestrationDb: closeDb, setOrchestrationDbPathForTests: setDbPathForTests } = await import("../../easyclaw/src/easy-db/orchestration-store.js");
+  const { closeOrchestrationDb: closeDb, setOrchestrationDbPathForTests: setDbPathForTests } = await import("../../runtime/src/easy-db/orchestration-store.js");
   closeDb();
   setDbPathForTests(null);
   fs.rmSync(stateDir, { recursive: true, force: true });
@@ -74,7 +74,7 @@ function createDirectoryAlias(target: string, alias: string): boolean {
 
 describe("memory-system registry identity", () => {
   it("rejects unsafe slugs at the central registry boundary", async () => {
-    const { registerMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
+    const { registerMemorySystem } = await import("../../runtime/src/knowledge/memory-systems.js");
     const workspacePath = path.join(stateDir, "workspace-unsafe");
     const systemRoot = path.join(workspacePath, "memory");
     seedContracts(systemRoot);
@@ -89,7 +89,7 @@ describe("memory-system registry identity", () => {
   });
 
   it("creates one UUID and preserves it and its version on an ordinary re-register", async () => {
-    const { registerMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
+    const { registerMemorySystem } = await import("../../runtime/src/knowledge/memory-systems.js");
     const workspacePath = path.join(stateDir, "workspace-a");
     const systemRoot = path.join(workspacePath, "memory");
     seedContracts(systemRoot);
@@ -112,7 +112,7 @@ describe("memory-system registry identity", () => {
   });
 
   it("increments the binding version once for each path-binding change", async () => {
-    const { registerMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
+    const { registerMemorySystem } = await import("../../runtime/src/knowledge/memory-systems.js");
     const workspaceA = path.join(stateDir, "workspace-a");
     const rootA = path.join(workspaceA, "memory");
     seedContracts(rootA);
@@ -152,7 +152,7 @@ describe("memory-system registry identity", () => {
   });
 
   it("assigns a new identity after deletion and recreation", async () => {
-    const { deleteMemorySystem, registerMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
+    const { deleteMemorySystem, registerMemorySystem } = await import("../../runtime/src/knowledge/memory-systems.js");
     const workspacePath = path.join(stateDir, "workspace");
     const systemRoot = path.join(workspacePath, "memory");
     seedContracts(systemRoot);
@@ -177,14 +177,14 @@ describe("memory-system registry identity", () => {
   it("rejects physical-root aliases and fails target binding closed for existing ambiguity", async ({
     skip,
   }) => {
-    const { getOrchestrationDb: getDb } = await import("../../easyclaw/src/easy-db/orchestration-store.js");
+    const { getOrchestrationDb: getDb } = await import("../../runtime/src/easy-db/orchestration-store.js");
     const { getMemorySystem, registerMemorySystem } = await import(
-      "../../easyclaw/src/knowledge/memory-systems.js"
+      "../../runtime/src/knowledge/memory-systems.js"
     );
     const { createMemorySpaceProvider } = await import(
-      "../../easyclaw/src/knowledge/memory-space-provider.js"
+      "../../runtime/src/knowledge/memory-space-provider.js"
     );
-    const { workspaceCreate } = await import("../../easyclaw/src/workspaces/manager.js");
+    const { workspaceCreate } = await import("../../runtime/src/workspaces/manager.js");
     const workspacePath = path.join(stateDir, "workspace-alias");
     const physicalRoot = path.join(workspacePath, "physical-memory");
     const aliasRoot = path.join(workspacePath, "alias-memory");
@@ -239,15 +239,15 @@ describe("memory-system registry identity", () => {
   it("freezes every physically nested Memory Space and detects alias retargeting", async ({
     skip,
   }) => {
-    const { registerMemorySystem } = await import("../../easyclaw/src/knowledge/memory-systems.js");
+    const { registerMemorySystem } = await import("../../runtime/src/knowledge/memory-systems.js");
     const { createMemorySpaceProvider } = await import(
-      "../../easyclaw/src/knowledge/memory-space-provider.js"
+      "../../runtime/src/knowledge/memory-space-provider.js"
     );
     const {
       sameEngramTargetBinding,
       targetBindingFromMemorySpaceSnapshot,
-    } = await import("../../easyclaw/src/engram/target-binding.js");
-    const { workspaceCreate } = await import("../../easyclaw/src/workspaces/manager.js");
+    } = await import("../../runtime/src/engram/target-binding.js");
+    const { workspaceCreate } = await import("../../runtime/src/workspaces/manager.js");
     const workspacePath = path.join(stateDir, "workspace-nested");
     const parentRoot = path.join(workspacePath, "parent");
     const childA = path.join(parentRoot, "memory", "child-a");
@@ -264,7 +264,7 @@ describe("memory-system registry identity", () => {
     // A snapshot needs a resolvable Fold source, otherwise it faults with
     // memory_fold_source_missing before it gets anywhere near the nested-root
     // freezing this test is about.
-    const { upsertSource } = await import("../../easyclaw/src/context-sources/service.js");
+    const { upsertSource } = await import("../../runtime/src/context-sources/service.js");
     upsertSource({
       id: "fold:parent-memory",
       type: "fold",
@@ -340,7 +340,7 @@ describe("memory-system registry identity", () => {
     insert.run("legacy-b", "workspace-b", "root-b", timestamp, timestamp);
     legacyDb.close();
 
-    const { closeOrchestrationDb: closeDb, getOrchestrationDb: getDb } = await import("../../easyclaw/src/easy-db/orchestration-store.js");
+    const { closeOrchestrationDb: closeDb, getOrchestrationDb: getDb } = await import("../../runtime/src/easy-db/orchestration-store.js");
     const db = getDb();
     const firstRead = db.prepare(
       "SELECT slug, memory_id, binding_version FROM memory_systems ORDER BY slug",

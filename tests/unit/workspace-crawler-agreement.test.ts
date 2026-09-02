@@ -21,7 +21,7 @@ import * as path from "node:path";
 
 let workspace: { id: string; localPath: string; name?: string; slug?: string; description?: string } | null = null;
 
-vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({
+vi.mock("../../runtime/src/workspaces/manager.js", () => ({
   workspaceGet: async () => workspace,
   workspaceList: async () => (workspace ? [workspace] : []),
 }));
@@ -29,12 +29,12 @@ vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({
 // One vi.mock per gateway module: the four readers came off ONE seam and now
 // come from four modules, and a single double left on the seam would be inert
 // against a gateway module that imports them directly.
-vi.mock("../../easyclaw/src/jobs/store/jobs.js", () => ({ getJob: async () => null }));
-vi.mock("../../easyclaw/src/jobs/store/activities.js", () => ({ listActivities: async () => [] }));
-vi.mock("../../easyclaw/src/jobs/store/runs.js", () => ({ listRuns: async () => [] }));
-vi.mock("../../easyclaw/src/jobs/store/tasks.js", () => ({ listTasks: async () => [] }));
+vi.mock("../../runtime/src/jobs/store/jobs.js", () => ({ getJob: async () => null }));
+vi.mock("../../runtime/src/jobs/store/activities.js", () => ({ listActivities: async () => [] }));
+vi.mock("../../runtime/src/jobs/store/runs.js", () => ({ listRuns: async () => [] }));
+vi.mock("../../runtime/src/jobs/store/tasks.js", () => ({ listTasks: async () => [] }));
 
-const { buildWorkspaceFileSearchScope } = await import("../../easyclaw/src/search/search-documents.js");
+const { buildWorkspaceFileSearchScope } = await import("../../runtime/src/search/search-documents.js");
 const { iterateWorkspaceScopes } = await import("../../services/search-indexer/src/sources/plugin-db.js");
 
 let root = "";

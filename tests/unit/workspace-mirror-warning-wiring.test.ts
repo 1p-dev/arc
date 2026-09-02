@@ -2,9 +2,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { workspaceMountList } from "../../easyclaw/src/workspaces/manager.js";
-import { workspaceSyncMount } from "../../easyclaw/src/workspaces/sync.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { workspaceMountList } from "../../runtime/src/workspaces/manager.js";
+import { workspaceSyncMount } from "../../runtime/src/workspaces/sync.js";
 
 // #492, the wiring half: the mount list is what every surface reads (the UI
 // panel, the workspace.mount.* RPCs and the agent's workspace_cloud_status), so

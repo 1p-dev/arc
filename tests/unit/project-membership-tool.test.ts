@@ -17,9 +17,9 @@ import {
   closeEasyDb,
   getEasyDb,
   setEasyDbPathForTests,
-} from "../../easyclaw/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { getAgentTags } from "../../easyclaw/src/agents/tags/store.js";
+} from "../../runtime/src/easy-db/database.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { getAgentTags } from "../../runtime/src/agents/tags/store.js";
 import {
   DEFAULT_PROJECT_ID,
   bulkMembership,
@@ -28,16 +28,16 @@ import {
   setSessionProjectId,
   setSystemAgentIds,
 } from "easy/plugin-sdk/projects";
-import { createProjectMembershipTool } from "../../easyclaw/src/agents/tools/project-membership.js";
-import { createProjectSessionsTool } from "../../easyclaw/src/agents/tools/project-sessions.js";
-import { createProjectGetTool } from "../../easyclaw/src/agents/tools/project-get.js";
-import { createProjectCurrentTool } from "../../easyclaw/src/agents/tools/project-current.js";
-import { createProjectAdminTool } from "../../easyclaw/src/agents/tools/project-admin.js";
-import { workspaceCreate } from "../../easyclaw/src/workspaces/manager.js";
+import { createProjectMembershipTool } from "../../runtime/src/agents/tools/project-membership.js";
+import { createProjectSessionsTool } from "../../runtime/src/agents/tools/project-sessions.js";
+import { createProjectGetTool } from "../../runtime/src/agents/tools/project-get.js";
+import { createProjectCurrentTool } from "../../runtime/src/agents/tools/project-current.js";
+import { createProjectAdminTool } from "../../runtime/src/agents/tools/project-admin.js";
+import { workspaceCreate } from "../../runtime/src/workspaces/manager.js";
 import {
   sessionIndexGetProjectId,
   sessionIndexSetProjectId,
-} from "../../easyclaw/src/chat-catalog/session-index.js";
+} from "../../runtime/src/chat-catalog/session-index.js";
 
 let directory: string;
 let previousWorkspaceBase: string | undefined;

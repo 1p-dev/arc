@@ -6,8 +6,8 @@ const root = join(import.meta.dirname, "../..");
 
 describe("nano common router", () => {
   it("separates connecting credentials from using existing Vault items", () => {
-    const nano = readFileSync(join(root, "easyclaw/assets/skill-data/nano-common-router/SKILL.md"), "utf8");
-    const vault = readFileSync(join(root, "easyclaw/assets/skills/vault-router/SKILL.md"), "utf8");
+    const nano = readFileSync(join(root, "runtime/assets/skill-data/nano-common-router/SKILL.md"), "utf8");
+    const vault = readFileSync(join(root, "runtime/assets/skills/vault-router/SKILL.md"), "utf8");
 
     expect(nano).toContain(
       "Connect / hook up / authenticate an account, or store an API key / secret → `connect-credentials-router`.",

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const skill = readFileSync(
-  join(__dirname, "../../easyclaw/assets/skills/delete-project/SKILL.md"),
+  join(__dirname, "../../runtime/assets/skills/delete-project/SKILL.md"),
   "utf-8",
 );
 

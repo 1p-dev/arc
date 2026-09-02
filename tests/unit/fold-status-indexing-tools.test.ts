@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { FoldRuntimeServiceError } from "../../easyclaw/src/knowledge/fold-runtime/service.js";
-import { createFoldIndexingTool } from "../../easyclaw/src/knowledge/fold-runtime/indexing-tool.js";
-import { createFoldStatusTool } from "../../easyclaw/src/knowledge/fold-runtime/status-tool.js";
+import { FoldRuntimeServiceError } from "../../runtime/src/knowledge/fold-runtime/service.js";
+import { createFoldIndexingTool } from "../../runtime/src/knowledge/fold-runtime/indexing-tool.js";
+import { createFoldStatusTool } from "../../runtime/src/knowledge/fold-runtime/status-tool.js";
 
 /**
  * The two Fold runtime tools that had no test naming them, pinned before they

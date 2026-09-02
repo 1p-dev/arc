@@ -7,11 +7,11 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { parseFlow } from "../../easyclaw/src/flowdown/lib/parser.js";
-import { buildBranchMap as gwBuildBranchMap } from "../../easyclaw/src/flowdown/lib/stateMachine.js";
-import { resolveNextIndex as gwResolveNextIndex, escalationFor as gwEscalationFor } from "../../easyclaw/src/flowdown/lib/stepper.js";
+import { parseFlow } from "../../runtime/src/flowdown/lib/parser.js";
+import { buildBranchMap as gwBuildBranchMap } from "../../runtime/src/flowdown/lib/stateMachine.js";
+import { resolveNextIndex as gwResolveNextIndex, escalationFor as gwEscalationFor } from "../../runtime/src/flowdown/lib/stepper.js";
 import { buildBranchMap as vBuildBranchMap, resolveNextIndex as vResolveNextIndex, escalationFor as vEscalationFor } from "../../flowdown/runtime/js/lib/stepper.mjs";
-import type { ParsedFlow } from "../../easyclaw/src/flowdown/lib/types.js";
+import type { ParsedFlow } from "../../runtime/src/flowdown/lib/types.js";
 
 function flow(body: string): ParsedFlow {
   return parseFlow(

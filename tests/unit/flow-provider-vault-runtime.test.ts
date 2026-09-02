@@ -2,16 +2,16 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { createProject, linkEntity } from "../../easyclaw/src/projects/store.js";
-import { DEFAULT_PROJECT_ID } from "../../easyclaw/src/projects/types.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { createProject, linkEntity } from "../../runtime/src/projects/store.js";
+import { DEFAULT_PROJECT_ID } from "../../runtime/src/projects/types.js";
 import {
   flowProviderRuntimePrincipalId,
   getFlowProviderVaultBinding,
   releaseFlowProviderVaultBinding,
   resolveFlowProviderProjectId,
-} from "../../easyclaw/src/flowdown/runtime/provider-vault.js";
-import type { FlowProvider } from "../../easyclaw/src/flowdown/store/provider-registry.js";
+} from "../../runtime/src/flowdown/runtime/provider-vault.js";
+import type { FlowProvider } from "../../runtime/src/flowdown/store/provider-registry.js";
 
 /**
  * Characterisation pins for the provider vault runtime, which had no direct

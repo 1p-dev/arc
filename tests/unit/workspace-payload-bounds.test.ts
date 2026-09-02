@@ -16,12 +16,12 @@ import { createHash } from "crypto";
  */
 
 let tmpRoot: string;
-let workspace: typeof import("../../easyclaw/src/workspaces/files.js");
+let workspace: typeof import("../../runtime/src/workspaces/files.js");
 
 beforeAll(async () => {
   tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), "ws-bounds-"));
   process.env.WORKSPACE_BASE_PATH = tmpRoot;
-  workspace = await import("../../easyclaw/src/workspaces/files.js");
+  workspace = await import("../../runtime/src/workspaces/files.js");
 });
 
 afterAll(async () => {

@@ -8,13 +8,13 @@ const repoRoot = path.resolve(import.meta.dirname, "../..");
 describe("nano skill ownership", () => {
   it("separates active checkpoints from durable connection context", async () => {
     const [loop, todo, memory, saving, skillLearning, mainRouter, workerResponsibilities] = await Promise.all([
-      readFile(path.join(repoRoot, "easyclaw", "assets", "skill-data", "nano-loop", "SKILL.md"), "utf8"),
-      readFile(path.join(repoRoot, "easyclaw", "assets", "skill-data", "nano-todo", "SKILL.md"), "utf8"),
-      readFile(path.join(repoRoot, "easyclaw", "assets", "skills", "agent-memory", "SKILL.md"), "utf8"),
-      readFile(path.join(repoRoot, "easyclaw", "assets", "skill-data", "nano-saving-memory", "SKILL.md"), "utf8"),
-      readFile(path.join(repoRoot, "easyclaw", "assets", "skill-data", "skill-learning", "SKILL.md"), "utf8"),
-      readFile(path.join(repoRoot, "easyclaw", "assets", "skills-agent", "main", "nano-main-router", "SKILL.md"), "utf8"),
-      readFile(path.join(repoRoot, "easyclaw", "assets", "skills-agent", "worker", "nano-worker-responsibilities", "SKILL.md"), "utf8"),
+      readFile(path.join(repoRoot, "runtime", "assets", "skill-data", "nano-loop", "SKILL.md"), "utf8"),
+      readFile(path.join(repoRoot, "runtime", "assets", "skill-data", "nano-todo", "SKILL.md"), "utf8"),
+      readFile(path.join(repoRoot, "runtime", "assets", "skills", "agent-memory", "SKILL.md"), "utf8"),
+      readFile(path.join(repoRoot, "runtime", "assets", "skill-data", "nano-saving-memory", "SKILL.md"), "utf8"),
+      readFile(path.join(repoRoot, "runtime", "assets", "skill-data", "skill-learning", "SKILL.md"), "utf8"),
+      readFile(path.join(repoRoot, "runtime", "assets", "skills-agent", "main", "nano-main-router", "SKILL.md"), "utf8"),
+      readFile(path.join(repoRoot, "runtime", "assets", "skills-agent", "worker", "nano-worker-responsibilities", "SKILL.md"), "utf8"),
     ]);
 
     expect(todo).toContain("Before a workflow pauses");

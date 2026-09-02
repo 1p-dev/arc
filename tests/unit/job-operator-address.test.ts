@@ -12,16 +12,16 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import {
   buildJobCancellationTurn,
   buildJobCompletionTurn,
-} from "../../easyclaw/src/jobs/orchestrator/completion-turn.js";
-import { resolveJobOperatorSession } from "../../easyclaw/src/jobs/model/operator-address.js";
-import { getJob, saveJob } from "../../easyclaw/src/jobs/store/jobs.js";
-import { createJobProvideInputTool, createJobRequestInputTool } from "../../easyclaw/src/agents/tools/jobs/job-operator-input.js";
-import { createJobResumeTool } from "../../easyclaw/src/agents/tools/jobs/job-resume.js";
-import type { Job } from "../../easyclaw/src/orchestration/types.js";
+} from "../../runtime/src/jobs/orchestrator/completion-turn.js";
+import { resolveJobOperatorSession } from "../../runtime/src/jobs/model/operator-address.js";
+import { getJob, saveJob } from "../../runtime/src/jobs/store/jobs.js";
+import { createJobProvideInputTool, createJobRequestInputTool } from "../../runtime/src/agents/tools/jobs/job-operator-input.js";
+import { createJobResumeTool } from "../../runtime/src/agents/tools/jobs/job-resume.js";
+import type { Job } from "../../runtime/src/orchestration/types.js";
 
 const JOB_ID = "job-525";
 const OLD_CHAT = "agent:main:aa:chat-that-created-it";

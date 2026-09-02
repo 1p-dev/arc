@@ -4,8 +4,8 @@ import {
   profileSlugFromOAuthAccount as profileSlugFromAccount,
   sameOAuthAccount as sameAccount,
   type OAuthAccountIdentity as AccountIdentity,
-} from "../../easyclaw/src/agents/auth-profiles/accounts.js";
-import type { AuthProfileStore } from "../../easyclaw/src/agents/auth-profiles/types.js";
+} from "../../runtime/src/agents/auth-profiles/accounts.js";
+import type { AuthProfileStore } from "../../runtime/src/agents/auth-profiles/types.js";
 
 function chooseOAuthProfileId(
   provider: string,

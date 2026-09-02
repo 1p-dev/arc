@@ -84,18 +84,18 @@ const withFakeGateway = async (fn: (client: unknown) => Promise<unknown>) =>
     },
   });
 
-vi.mock("../../easyclaw/src/gateway/loopback/client.js", () => ({
+vi.mock("../../runtime/src/gateway/loopback/client.js", () => ({
   connectGatewayClient: vi.fn(),
   LoopbackGatewayClient: class {},
   withLoopbackGateway: (fn: (client: unknown) => Promise<unknown>) => withFakeGateway(fn),
 }));
-vi.mock("../../easyclaw/src/gateway/loopback/subagent-backend.js", () => ({
+vi.mock("../../runtime/src/gateway/loopback/subagent-backend.js", () => ({
   createPluginSubagentBackend: vi.fn(),
   shouldFallbackToLoopbackSubagent: vi.fn(() => false),
   createLoopbackGatewaySubagentBackend: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/gateway/loopback/client.js", () => ({
+vi.mock("../../runtime/src/gateway/loopback/client.js", () => ({
   // Enumerated, not `importOriginal`: the real client's graph reaches the
   // session tools and fails at import in a unit suite.
   connectGatewayClient: vi.fn(),
@@ -103,11 +103,11 @@ vi.mock("../../easyclaw/src/gateway/loopback/client.js", () => ({
   withLoopbackGateway: (fn: (client: unknown) => Promise<unknown>) => withFakeGateway(fn),
 }));
 
-vi.mock("../../easyclaw/src/agents/auth-profiles/onboard-status.js", () => ({
+vi.mock("../../runtime/src/agents/auth-profiles/onboard-status.js", () => ({
   checkOnboardStatus: () => ({ providers: [{ provider: "anthropic" }, { provider: "zai" }] }),
 }));
 
-vi.mock("../../easyclaw/src/canon/paths.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolveEasyStateDir: () => "/tmp/state",
 }));
@@ -117,28 +117,28 @@ vi.mock("../../easyclaw/src/canon/paths.js", async (importOriginal) => ({
  * imports these four directly and a mock of the `easy-model-tool-support` seam
  * would be INERT. Each mock follows its import.
  */
-vi.mock("../../easyclaw/src/agents/providers/provider-display.js", () => ({
+vi.mock("../../runtime/src/agents/providers/provider-display.js", () => ({
   resolveProviderDisplay: (provider: string) => ({ name: provider, vendor: null }),
 }));
-vi.mock("../../easyclaw/src/agents/tools/model-billing.js", () => ({
+vi.mock("../../runtime/src/agents/tools/model-billing.js", () => ({
   isSubscriptionServed: (pid: string) => pid === "anthropic",
 }));
-vi.mock("../../easyclaw/src/agents/tools/session-effort.js", () => ({
+vi.mock("../../runtime/src/agents/tools/session-effort.js", () => ({
   getResolvedSessionEffort: async () => null,
 }));
 // The routing reader opens a loopback connection; this suite drives no routing
 // data, so it is stubbed empty rather than left to dial out.
-vi.mock("../../easyclaw/src/agents/tools/model-routing-status.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/tools/model-routing-status.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   readRoutingUnavailableModels: async () => [],
 }));
 
-vi.mock("../../easyclaw/src/sessions/context-usage.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/sessions/context-usage.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getSessionContextUsage: async () => null,
 }));
 
-import { createModelsTool } from "../../easyclaw/src/agents/tools/models.js";
+import { createModelsTool } from "../../runtime/src/agents/tools/models.js";
 
 type ListResult = {
   status: string;

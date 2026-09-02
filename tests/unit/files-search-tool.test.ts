@@ -19,14 +19,14 @@ const searchFlows = vi.hoisted(() => vi.fn());
 const workspaceIds = vi.hoisted(() => ({ value: null as string | null }));
 const defaultWorkspace = vi.hoisted(() => ({ value: null as { localPath?: string } | null }));
 
-vi.mock("../../easyclaw/src/search/search-indexer.js", () => ({ querySearchIndex }));
-vi.mock("../../easyclaw/src/flowdown/search.js", () => ({ searchFlows }));
-vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({
+vi.mock("../../runtime/src/search/search-indexer.js", () => ({ querySearchIndex }));
+vi.mock("../../runtime/src/flowdown/search.js", () => ({ searchFlows }));
+vi.mock("../../runtime/src/workspaces/manager.js", () => ({
   getAgentWorkspaceIdSync: () => workspaceIds.value,
   workspaceGetDefault: async () => defaultWorkspace.value,
 }));
 
-import { createFilesSearchTool } from "../../easyclaw/src/agents/tools/files-search.js";
+import { createFilesSearchTool } from "../../runtime/src/agents/tools/files-search.js";
 
 function text(result: unknown): string {
   if (typeof result === "string") return result;

@@ -6,7 +6,7 @@
  *
  * Chunk 17, lane 17B, series 17B-f. Written green against
  * `plugin/src/tools/flowdown-lint.ts`, then repointed with it at
- * `easyclaw/src/agents/tools/flowdown/flowdown-lint.ts`.
+ * `runtime/src/agents/tools/flowdown/flowdown-lint.ts`.
  *
  * `listInstalledSkillNames` is the set lint rule R2 validates every
  * `RUN SKILL:` target against. Too small and the linter refuses a flow that
@@ -27,7 +27,7 @@ import {
   listInstalledSkillNames,
   resolveAgentFlowPath,
   resolveFlowPath,
-} from "../../easyclaw/src/agents/tools/flowdown/flowdown-lint.js";
+} from "../../runtime/src/agents/tools/flowdown/flowdown-lint.js";
 
 let home: string;
 let configHome: string;

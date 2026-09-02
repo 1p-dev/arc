@@ -3,13 +3,13 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { invalidateSandboxCache } from "../../easyclaw/src/agents/sandbox/sandboxed-agents.js";
+import { invalidateSandboxCache } from "../../runtime/src/agents/sandbox/sandboxed-agents.js";
 import {
   reprovisionSandboxAgentTools,
   reprovisionSandboxTargets,
-} from "../../easyclaw/src/agents/tools/dynamic/reprovision.js";
-import { setCatalogue } from "../../easyclaw/src/agents/tools/dynamic/catalogue.js";
-import type { DynamicToolDefinition } from "../../easyclaw/src/agents/tools/dynamic/schema.js";
+} from "../../runtime/src/agents/tools/dynamic/reprovision.js";
+import { setCatalogue } from "../../runtime/src/agents/tools/dynamic/catalogue.js";
+import type { DynamicToolDefinition } from "../../runtime/src/agents/tools/dynamic/schema.js";
 
 /**
  * Live re-provisioning of a jailed agent's tool config.

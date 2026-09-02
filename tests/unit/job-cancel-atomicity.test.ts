@@ -27,8 +27,8 @@ const activity = vi.hoisted(() => ({ shouldThrow: false }));
 // module directly, so a double aimed at the `easy-jobs` seam is inert against
 // it -- the audit line would have been written for real and the throw never
 // reached the tool.
-vi.mock("../../easyclaw/src/jobs/store/activities.js", async (importOriginal) => {
-  const real = await importOriginal<typeof import("../../easyclaw/src/jobs/store/activities.js")>();
+vi.mock("../../runtime/src/jobs/store/activities.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../runtime/src/jobs/store/activities.js")>();
   return {
     ...real,
     appendActivity: async (...args: Parameters<typeof real.appendActivity>) => {
@@ -41,13 +41,13 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { getJob, saveJob } from "../../easyclaw/src/jobs/store/jobs.js";
-import { listRuns, saveRuns } from "../../easyclaw/src/jobs/store/runs.js";
-import { listTasks, saveTasks } from "../../easyclaw/src/jobs/store/tasks.js";
-import { listWorkerRuns, recordWorkerSpawn } from "../../easyclaw/src/jobs/store/worker-ledger.js";
-import { createJobCancelTool } from "../../easyclaw/src/agents/tools/jobs/job-cancel.js";
-import type { Job, Run, Task } from "../../easyclaw/src/orchestration/types.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { getJob, saveJob } from "../../runtime/src/jobs/store/jobs.js";
+import { listRuns, saveRuns } from "../../runtime/src/jobs/store/runs.js";
+import { listTasks, saveTasks } from "../../runtime/src/jobs/store/tasks.js";
+import { listWorkerRuns, recordWorkerSpawn } from "../../runtime/src/jobs/store/worker-ledger.js";
+import { createJobCancelTool } from "../../runtime/src/agents/tools/jobs/job-cancel.js";
+import type { Job, Run, Task } from "../../runtime/src/orchestration/types.js";
 
 const JOB_ID = "job-cancel-atomicity";
 const RUN_ID = "run-a";

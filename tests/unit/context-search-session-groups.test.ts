@@ -6,18 +6,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const querySearchIndex = vi.hoisted(() => vi.fn());
 
-vi.mock("../../easyclaw/src/search/search-indexer.js", () => ({
+vi.mock("../../runtime/src/search/search-indexer.js", () => ({
   querySearchIndex,
   getSearchIndexerStatus: vi.fn(),
   triggerSearchIndexerFullReindex: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/gateway/loopback/client.js", () => ({
+vi.mock("../../runtime/src/gateway/loopback/client.js", () => ({
   withLoopbackGateway: vi.fn(),
   connectGatewayClient: vi.fn(),
   LoopbackGatewayClient: class {},
 }));
-vi.mock("../../easyclaw/src/gateway/loopback/subagent-backend.js", () => ({
+vi.mock("../../runtime/src/gateway/loopback/subagent-backend.js", () => ({
   createPluginSubagentBackend: () => ({ run: async () => ({}), close: async () => undefined }),
   createLoopbackGatewaySubagentBackend: async () => ({
     run: async () => ({}),
@@ -26,9 +26,9 @@ vi.mock("../../easyclaw/src/gateway/loopback/subagent-backend.js", () => ({
   shouldFallbackToLoopbackSubagent: () => false,
 }));
 
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { handleSearchWithHits } from "../../easyclaw/src/search/context-search.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { handleSearchWithHits } from "../../runtime/src/search/context-search.js";
 
 let directory: string;
 

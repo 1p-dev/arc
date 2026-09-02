@@ -3,14 +3,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
 import {
   addProjectFoldSource,
   createManualFoldSource,
-} from "../../easyclaw/src/plugin-sdk/context-sources.js";
-import { createProject } from "../../easyclaw/src/plugin-sdk/projects.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { listSources } from "../../easyclaw/src/context-sources/service.js";
+} from "../../runtime/src/plugin-sdk/context-sources.js";
+import { createProject } from "../../runtime/src/plugin-sdk/projects.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { listSources } from "../../runtime/src/context-sources/service.js";
 
 import {
   captureExportProjectGraph,
@@ -19,7 +19,7 @@ import {
   validateExportScope,
   validateSelectionAgainstProjectGraph,
   type ExportProjectGraph,
-} from "../../easyclaw/src/backup/scope.js";
+} from "../../runtime/src/backup/scope.js";
 
 const graph: ExportProjectGraph = {
   projects: [

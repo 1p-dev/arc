@@ -14,7 +14,7 @@ const cliProjection = vi.hoisted(() => ({ provisionCliFromCanonical: vi.fn() }))
 
 vi.mock("easy/plugin-sdk/provider-auth", () => coreAuth);
 vi.mock("easy/plugin-sdk/claude-cli", () => cliProjection);
-vi.mock("../../easyclaw/src/canon/paths.js", () => ({
+vi.mock("../../runtime/src/canon/paths.js", () => ({
   getCanonicalAuthDir: () => paths.canonicalDir,
   getConfigPath: () => `${paths.stateDir}/openclaw.json`,
   getStateDir: () => paths.stateDir,
@@ -22,16 +22,16 @@ vi.mock("../../easyclaw/src/canon/paths.js", () => ({
 }));
 // The consumer imports the seam now (chunk 11 moved the module to the
 // gateway), so mocking the old plugin path would be INERT.
-vi.mock("../../easyclaw/src/agents/auth-profiles/symlinks.js", () => ({
+vi.mock("../../runtime/src/agents/auth-profiles/symlinks.js", () => ({
   ensureAuthProfileSymlinks: vi.fn(),
   isAuthSingleStore: () => true,
 }));
-vi.mock("../../easyclaw/src/config/mutate.js", () => ({
+vi.mock("../../runtime/src/config/mutate.js", () => ({
   composeAgentsIntoConfig: (config: unknown) => config,
   mutateConfigFile: vi.fn(async () => true),
   SKIP_WRITE: Symbol("skip-write"),
 }));
-vi.mock("../../easyclaw/src/config/legacy-config-copy.js", () => ({
+vi.mock("../../runtime/src/config/legacy-config-copy.js", () => ({
   writeConfigAtomicSync: vi.fn(),
 }));
 // Chunk 11 unit 5 moved the OAuth callbacks into the gateway, and gateway code
@@ -39,38 +39,38 @@ vi.mock("../../easyclaw/src/config/legacy-config-copy.js", () => ({
 // store and the config writers directly. Every double below is the same double
 // as the seam ones above, re-aimed at the module the code now calls -- without
 // them the seam doubles are inert and the real writers run against the fixture.
-vi.mock("../../easyclaw/src/canon/paths.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolveEasyStateDir: () => paths.stateDir,
   resolveEasyConfigPath: () => `${paths.stateDir}/openclaw.json`,
   resolveEasyCanonicalAuthDir: () => paths.canonicalDir,
 }));
-vi.mock("../../easyclaw/src/agents/claude-cli-provision.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/claude-cli-provision.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   provisionCliFromCanonical: cliProjection.provisionCliFromCanonical,
 }));
-vi.mock("../../easyclaw/src/config/mutate.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/config/mutate.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   mutateConfigFile: vi.fn(async () => true),
 }));
-vi.mock("../../easyclaw/src/config/legacy-config-copy.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/config/legacy-config-copy.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   writeLegacyConfigCopySync: vi.fn(),
 }));
-vi.mock("../../easyclaw/src/agents/auth-profiles/profiles.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/auth-profiles/profiles.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   upsertOAuthAccountProfileVaultBacked: coreAuth.upsertOAuthAccountProfileVaultBacked,
 }));
-vi.mock("../../easyclaw/src/agents/auth-profiles/store.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/auth-profiles/store.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   loadAuthProfileStore: coreAuth.loadAuthProfileStore,
 }));
-vi.mock("../../easyclaw/src/gateway/loopback/client.js", () => ({
+vi.mock("../../runtime/src/gateway/loopback/client.js", () => ({
   connectGatewayClient: vi.fn(),
   LoopbackGatewayClient: class {},
   withLoopbackGateway: vi.fn(),
 }));
-vi.mock("../../easyclaw/src/gateway/loopback/subagent-backend.js", () => ({
+vi.mock("../../runtime/src/gateway/loopback/subagent-backend.js", () => ({
   createPluginSubagentBackend: vi.fn(),
   shouldFallbackToLoopbackSubagent: vi.fn(() => false),
   createLoopbackGatewaySubagentBackend: vi.fn(),
@@ -144,9 +144,9 @@ describe("OpenAI OAuth connect CLI projection", () => {
     );
     vi.stubGlobal("fetch", fetchMock);
     const { handleOnboardOAuthCallback } = await import(
-      "../../easyclaw/src/agents/auth-profiles/oauth-callback.js"
+      "../../runtime/src/agents/auth-profiles/oauth-callback.js"
     );
-    const { handleOnboardOAuthStart } = await import("../../easyclaw/src/agents/auth-profiles/oauth-start.js");
+    const { handleOnboardOAuthStart } = await import("../../runtime/src/agents/auth-profiles/oauth-start.js");
     const started = await handleOnboardOAuthStart({ provider: "openai-codex" });
     expect(started.ok).toBe(true);
     if (!started.ok) return;

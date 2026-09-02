@@ -7,7 +7,7 @@ const repoRoot = path.resolve(import.meta.dirname, "../..");
 describe("main update terminal policy", () => {
   it("releases the reduced site for partial and operator-deferred outcomes", () => {
     const skill = fs.readFileSync(
-      path.join(repoRoot, "easyclaw", "assets", "skills-agent", "main", "main-update", "SKILL.md"),
+      path.join(repoRoot, "runtime", "assets", "skills-agent", "main", "main-update", "SKILL.md"),
       "utf8",
     );
 

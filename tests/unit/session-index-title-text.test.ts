@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deriveTitleFromText, titleTextFromMessage } from "../../easyclaw/src/chat-catalog/session-index.js";
+import { deriveTitleFromText, titleTextFromMessage } from "../../runtime/src/chat-catalog/session-index.js";
 
 const MANIFEST = '<chat-attachments>[{"workspaceId":"e8151e04","path":"attachments/2026/aug/11/image.png","fileName":"image.png","mimeType":"image/png","size":24848}]</chat-attachments>';
 

@@ -4,7 +4,7 @@
     // The suites call `toSorted`, which is ES2023. Node 22 has it; only the
     // declared lib did not, so 210 errors were the compiler describing its own
     // configuration rather than the code. DOM and DOM.Iterable are here for the
-    // same reason one step out: this lane follows imports into easyclaw and its
+    // same reason one step out: this lane follows imports into runtime and its
     // extensions, whose own lib list is `["DOM", "DOM.Iterable", "ES2023",
     // "ScriptHost"]` and whose browser tooling and fetch wrappers name
     // `document`, `Element`, `RequestInfo` and `BodyInit`. Without them the
@@ -17,12 +17,12 @@
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
     "noEmit": true,
-    // easyclaw compiles its own sources with this on, and this lane follows
+    // runtime compiles its own sources with this on, and this lane follows
     // imports straight into them. Without it, `.ts`-suffixed imports that are
     // legal in their own package are reported here as errors about ours.
     "allowImportingTsExtensions": true,
     "allowJs": true,
-    // Same reason: easyclaw sets this false, and class fields that redeclare a
+    // Same reason: runtime sets this false, and class fields that redeclare a
     // base property are legal under it. Left at the default, the lane raised
     // TS2612 against sources that are clean in their own package.
     "useDefineForClassFields": false,
@@ -42,10 +42,10 @@
     // the name it answered to before the rename, kept for one release (R1
     // step 4).
     "paths": {
-      "easy/plugin-sdk": ["../easyclaw/src/plugin-sdk/index.ts"],
-      "easy/plugin-sdk/*": ["../easyclaw/src/plugin-sdk/*.ts"],
-      "openclaw/plugin-sdk": ["../easyclaw/src/plugin-sdk/index.ts"],
-      "openclaw/plugin-sdk/*": ["../easyclaw/src/plugin-sdk/*.ts"]
+      "easy/plugin-sdk": ["../runtime/src/plugin-sdk/index.ts"],
+      "easy/plugin-sdk/*": ["../runtime/src/plugin-sdk/*.ts"],
+      "openclaw/plugin-sdk": ["../runtime/src/plugin-sdk/index.ts"],
+      "openclaw/plugin-sdk/*": ["../runtime/src/plugin-sdk/*.ts"]
     }
   },
   "include": ["**/*.test.ts", "**/*.ts", "types/**/*.d.ts"],

@@ -2,14 +2,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const getSessionContextUsage = vi.hoisted(() => vi.fn());
 
-vi.mock("../../easyclaw/src/sessions/context-usage.js", () => ({
+vi.mock("../../runtime/src/sessions/context-usage.js", () => ({
   getSessionContextUsage,
 }));
 
 import {
   createContextUsageTool,
   invalidateContextUsageCache,
-} from "../../easyclaw/src/agents/tools/sessions/context-usage.js";
+} from "../../runtime/src/agents/tools/sessions/context-usage.js";
 
 const sessionKey = "agent:main:aa:context-usage-cache";
 

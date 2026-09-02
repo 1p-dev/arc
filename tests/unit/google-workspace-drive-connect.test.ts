@@ -2,10 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import {
   connectGoogleDriveForWorkspace,
   googleDriveSetupInstruction,
-} from "../../easyclaw/src/workspaces/google-workspace-drive-connect.js";
+} from "../../runtime/src/workspaces/google-workspace-drive-connect.js";
 
 const DRIVE_USER_EMAIL = "drive-user@example.test"; // pii-ok -- reserved placeholder domain
-import { buildGoogleDriveSetupSessionKey } from "../../easyclaw/src/workspaces/google-workspace-drive.js";
+import { buildGoogleDriveSetupSessionKey } from "../../runtime/src/workspaces/google-workspace-drive.js";
 
 // The dependency contract is not exported, but it is the second parameter of
 // the function under test, so the doubles can be typed from it instead of

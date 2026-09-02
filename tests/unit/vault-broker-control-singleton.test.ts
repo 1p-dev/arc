@@ -3,7 +3,7 @@
  * IDENTITY -- `getVaultBrokerControl`, which no test named.
  *
  * Chunk 17, lane 17B. Written green against `plugin/src/vault-broker-control.ts`,
- * then repointed with it at `easyclaw/src/vault/broker-control.ts`.
+ * then repointed with it at `runtime/src/vault/broker-control.ts`.
  *
  * Why identity, and why now. This module holds ONE connection to the vault
  * broker's unix control socket, and it holds it in a module-scoped `let`. Boot
@@ -33,7 +33,7 @@ import {
   resetVaultBrokerControlForTests,
   startVaultBrokerControl,
   VaultBrokerControlClient,
-} from "../../easyclaw/src/vault/broker-control.js";
+} from "../../runtime/src/vault/broker-control.js";
 
 const service = {} as never;
 

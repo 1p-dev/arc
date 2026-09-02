@@ -19,14 +19,14 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
 import {
   closeOrchestrationDb as closeDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
-} from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { createFlowdownLintTool } from "../../easyclaw/src/agents/tools/flowdown/flowdown-lint.js";
-import { inspectFlowdownOperatorPreflight } from "../../easyclaw/src/flowdown/builds/operator-preflight.js";
-import { inspectCurrentFlowdownSemanticLint } from "../../easyclaw/src/flowdown/builds/semantic-lint-registry.js";
+} from "../../runtime/src/easy-db/orchestration-store.js";
+import { createFlowdownLintTool } from "../../runtime/src/agents/tools/flowdown/flowdown-lint.js";
+import { inspectFlowdownOperatorPreflight } from "../../runtime/src/flowdown/builds/operator-preflight.js";
+import { inspectCurrentFlowdownSemanticLint } from "../../runtime/src/flowdown/builds/semantic-lint-registry.js";
 import { readFileSync } from "node:fs";
 
 const SOURCE = `# Flow: lint-runtime-refusal

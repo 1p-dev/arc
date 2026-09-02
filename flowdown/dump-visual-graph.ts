@@ -12,8 +12,8 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { parseFlow } from '../easyclaw/src/flowdown/lib/parser.js';
-import { buildVisualGraph } from '../easyclaw/src/flowdown/lib/visualGraph.js';
+import { parseFlow } from '../runtime/src/flowdown/lib/parser.js';
+import { buildVisualGraph } from '../runtime/src/flowdown/lib/visualGraph.js';
 
 function main() {
   const args = process.argv.slice(2);

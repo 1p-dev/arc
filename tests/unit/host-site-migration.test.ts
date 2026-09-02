@@ -6,15 +6,15 @@ import * as path from "node:path";
 // host-site.ts pulls in workspace + subagent runtime helpers we don't need for
 // the migration logic. Stub them so importing the module stays light (same
 // pattern as tests/unit/providers-tool.test.ts).
-vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({
+vi.mock("../../runtime/src/workspaces/manager.js", () => ({
   workspaceGet: async () => undefined,
 }));
-vi.mock("../../easyclaw/src/gateway/loopback/client.js", () => ({
+vi.mock("../../runtime/src/gateway/loopback/client.js", () => ({
   withLoopbackGateway: vi.fn(),
   connectGatewayClient: vi.fn(),
   LoopbackGatewayClient: class {},
 }));
-vi.mock("../../easyclaw/src/gateway/loopback/subagent-backend.js", () => ({
+vi.mock("../../runtime/src/gateway/loopback/subagent-backend.js", () => ({
   createPluginSubagentBackend: () => ({ run: async () => ({}), close: async () => undefined }),
   createLoopbackGatewaySubagentBackend: async () => ({ run: async () => ({}), close: async () => undefined }),
   shouldFallbackToLoopbackSubagent: () => false,
@@ -25,7 +25,7 @@ import {
   ackHostSiteMigration,
   hostSiteMigrationStatus,
   initHostSite,
-} from "../../easyclaw/src/agents/tools/host-site.js";
+} from "../../runtime/src/agents/tools/host-site.js";
 
 const MARKER = ".host-site-migration-v1.json";
 

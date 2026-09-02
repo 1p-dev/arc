@@ -3,12 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import {
   createFlowdownCheckCapabilitiesTool,
   inspectFlowdownOperatorPreflight,
   resolveFlowdownReferencePaths,
-} from "../../easyclaw/src/agents/tools/flowdown/flowdown-check-capabilities.js";
+} from "../../runtime/src/agents/tools/flowdown/flowdown-check-capabilities.js";
 
 const temporaryPaths: string[] = [];
 

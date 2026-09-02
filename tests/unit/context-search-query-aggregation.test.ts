@@ -11,12 +11,12 @@ const mocks = vi.hoisted(() => ({
   searchToolsets: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/gateway/loopback/client.js", () => ({
+vi.mock("../../runtime/src/gateway/loopback/client.js", () => ({
   withLoopbackGateway: vi.fn(),
   connectGatewayClient: vi.fn(),
   LoopbackGatewayClient: class {},
 }));
-vi.mock("../../easyclaw/src/gateway/loopback/subagent-backend.js", () => ({
+vi.mock("../../runtime/src/gateway/loopback/subagent-backend.js", () => ({
   createPluginSubagentBackend: () => ({ run: async () => ({}), close: async () => undefined }),
   createLoopbackGatewaySubagentBackend: async () => ({
     run: async () => ({}),
@@ -32,32 +32,32 @@ vi.mock("../../easyclaw/src/gateway/loopback/subagent-backend.js", () => ({
 // and the toolset search came off a single seam subpath, and the fan-out now
 // imports them from two separate gateway modules. Left as one seam double,
 // both would be inert and this suite would fail on counts rather than loudly.
-vi.mock("../../easyclaw/src/agents/tools/registry/catalog.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/agents/tools/registry/catalog.js")>()),
+vi.mock("../../runtime/src/agents/tools/registry/catalog.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/tools/registry/catalog.js")>()),
   searchTools: mocks.searchTools,
 }));
 
-vi.mock("../../easyclaw/src/agents/tools/registry/toolsets.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/agents/tools/registry/toolsets.js")>()),
+vi.mock("../../runtime/src/agents/tools/registry/toolsets.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/tools/registry/toolsets.js")>()),
   searchToolsets: mocks.searchToolsets,
 }));
 
-vi.mock("../../easyclaw/src/agents/skills/sync.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/agents/skills/sync.js")>()),
+vi.mock("../../runtime/src/agents/skills/sync.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/skills/sync.js")>()),
   searchSkills: mocks.searchSkills,
 }));
 
-vi.mock("../../easyclaw/src/agents/forge/template-search.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/agents/forge/template-search.js")>()),
+vi.mock("../../runtime/src/agents/forge/template-search.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/forge/template-search.js")>()),
   searchForgeTemplates: mocks.searchForgeTemplates,
 }));
 
 import {
   closeEasyDb,
   setEasyDbPathForTests,
-} from "../../easyclaw/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { handleSearchWithHits } from "../../easyclaw/src/search/context-search.js";
+} from "../../runtime/src/easy-db/database.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { handleSearchWithHits } from "../../runtime/src/search/context-search.js";
 
 let directory: string;
 

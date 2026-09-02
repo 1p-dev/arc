@@ -27,10 +27,10 @@
 plugin/dist
 plugin/extensions/easy-models/dist
 ui/dist
-easyclaw/dist
-easyclaw/dist-runtime
+runtime/dist
+runtime/dist-runtime
 # CI drift baselines: committed for release:check, never needed in the image.
-easyclaw/.generated/
+runtime/.generated/
 
 # Repo content no image needs
 tests/
@@ -51,58 +51,58 @@ openclaw-change-tracking/
 # from ghcr.io/agency-agent/claw-bin (see the claw-bin stage).
 services/claw-code/
 
-# ── easyclaw scoped rules (translated from the former submodule's
+# ── runtime scoped rules (translated from the former submodule's
 #    .dockerignore so behaviour matches the old g1 image build) ──────
-easyclaw/.bun-cache
-easyclaw/.bun
-easyclaw/**/*.png
-easyclaw/**/*.jpg
-easyclaw/**/*.jpeg
-easyclaw/**/*.webp
-easyclaw/**/*.gif
-easyclaw/**/*.mp4
-easyclaw/**/*.mov
-easyclaw/**/*.wav
-easyclaw/**/*.mp3
-easyclaw/**/*.trace
+runtime/.bun-cache
+runtime/.bun
+runtime/**/*.png
+runtime/**/*.jpg
+runtime/**/*.jpeg
+runtime/**/*.webp
+runtime/**/*.gif
+runtime/**/*.mp4
+runtime/**/*.mov
+runtime/**/*.wav
+runtime/**/*.mp3
+runtime/**/*.trace
 
 # Test sources — never loaded at runtime; keeps them out of the image and
 # the build context.
-easyclaw/**/*.test.ts
-easyclaw/**/*.test.tsx
-easyclaw/**/*.test-helpers.ts
-easyclaw/**/*.bench.ts
+runtime/**/*.test.ts
+runtime/**/*.test.tsx
+runtime/**/*.test-helpers.ts
+runtime/**/*.bench.ts
 
 # Large trees not needed for the gateway build
-easyclaw/apps/
-easyclaw/assets/*
-easyclaw/vendor/
+runtime/apps/
+runtime/assets/*
+runtime/vendor/
 
 # Engram's required runtime prompts are copied into dist during the gateway build.
-!easyclaw/assets/engram/
-!easyclaw/assets/engram/**
+!runtime/assets/engram/
+!runtime/assets/engram/**
 
 # The compactor's instruction text, likewise copied into dist during the build.
 # Without these the image builds clean and compaction fails only at runtime,
 # because the bare-metal dev hosts build from a source checkout and never see
 # this file.
-!easyclaw/assets/compaction/
-!easyclaw/assets/compaction/**
+!runtime/assets/compaction/
+!runtime/assets/compaction/**
 
 # The coordinator job prompts, the workspace templates and the bundled avatars
 # are staged into dist by `pnpm build:docker` (copy-job-prompt-assets.ts,
-# copy-workspace-template-assets.ts), so the easyclaw-build stage needs them in
+# copy-workspace-template-assets.ts), so the runtime-build stage needs them in
 # the context exactly as it needs engram's and the compactor's. These come
-# AFTER the `easyclaw/**/*.png`-style media excludes above deliberately: the
+# AFTER the `runtime/**/*.png`-style media excludes above deliberately: the
 # last matching rule wins, so the avatar images survive.
 # tests/unit/dockerignore-asset-reincludes.test.ts fails if a build-consumed
 # assets dir loses its re-include.
-!easyclaw/assets/jobs/
-!easyclaw/assets/jobs/**
-!easyclaw/assets/workspace-templates/
-!easyclaw/assets/workspace-templates/**
-!easyclaw/assets/avatars/
-!easyclaw/assets/avatars/**
+!runtime/assets/jobs/
+!runtime/assets/jobs/**
+!runtime/assets/workspace-templates/
+!runtime/assets/workspace-templates/**
+!runtime/assets/avatars/
+!runtime/assets/avatars/**
 
 # The bundled content (ruling R4): shipped skills, skill trees, the agent
 # template gallery, docs, flow backbones and catalogue, and the release notes.
@@ -110,22 +110,22 @@ easyclaw/vendor/
 # context needs the whole content tree; the skills-index.json the build bakes
 # is generated, not in the context. Same last-rule-wins placement as the
 # avatars above so pack media survives the media excludes.
-!easyclaw/assets/skills/
-!easyclaw/assets/skills/**
-!easyclaw/assets/skills-agent/
-!easyclaw/assets/skills-agent/**
-!easyclaw/assets/skill-data/
-!easyclaw/assets/skill-data/**
-!easyclaw/assets/templates/
-!easyclaw/assets/templates/**
-!easyclaw/assets/docs/
-!easyclaw/assets/docs/**
-!easyclaw/assets/flow-backbones/
-!easyclaw/assets/flow-backbones/**
-!easyclaw/assets/flow-catalogue/
-!easyclaw/assets/flow-catalogue/**
-!easyclaw/assets/version-updates/
-!easyclaw/assets/version-updates/**
+!runtime/assets/skills/
+!runtime/assets/skills/**
+!runtime/assets/skills-agent/
+!runtime/assets/skills-agent/**
+!runtime/assets/skill-data/
+!runtime/assets/skill-data/**
+!runtime/assets/templates/
+!runtime/assets/templates/**
+!runtime/assets/docs/
+!runtime/assets/docs/**
+!runtime/assets/flow-backbones/
+!runtime/assets/flow-backbones/**
+!runtime/assets/flow-catalogue/
+!runtime/assets/flow-catalogue/**
+!runtime/assets/version-updates/
+!runtime/assets/version-updates/**
 
 # node_modules is reinstalled inside the image, so a vendored copy is never
 # needed in the build context -- and some vendored ones carry broken pnpm

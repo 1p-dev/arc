@@ -29,7 +29,7 @@ import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { readSiteSettings, writeSiteSettings } from "../../easyclaw/src/platform/site-settings.js";
+import { readSiteSettings, writeSiteSettings } from "../../runtime/src/platform/site-settings.js";
 
 let stateDir: string;
 

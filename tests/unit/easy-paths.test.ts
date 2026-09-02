@@ -3,14 +3,14 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { easyConfigHomePath as configHomePath, resolveEasyCanonicalAuthDir as getCanonicalAuthDir, resolveEasyConfigHome as getConfigHome, resolveEasyConfigPath as getConfigPath, resolveEasyCustomSkillsDir as getCustomSkillsDir, resolveEasyStateDir as getEasyDir, resolveEasyWorkspacesDir as getWorkspacesDir, easyStatePath as statePath, easyWorkspaceDir as workspaceDir } from "../../easyclaw/src/canon/paths.js";
+import { easyConfigHomePath as configHomePath, resolveEasyCanonicalAuthDir as getCanonicalAuthDir, resolveEasyConfigHome as getConfigHome, resolveEasyConfigPath as getConfigPath, resolveEasyCustomSkillsDir as getCustomSkillsDir, resolveEasyStateDir as getEasyDir, resolveEasyWorkspacesDir as getWorkspacesDir, easyStatePath as statePath, easyWorkspaceDir as workspaceDir } from "../../runtime/src/canon/paths.js";
 // getStateDir / workspaceStatePath were trimmed from the seam with chunk 23's
 // boot move (their last plugin consumers left); the contract they pinned is
 // the canon's, held to the same cases.
 import {
   resolveEasyStateDir as getStateDir,
   easyWorkspaceStatePath as workspaceStatePath,
-} from "../../easyclaw/src/canon/paths.js";
+} from "../../runtime/src/canon/paths.js";
 import {
   resolveEasyCanonicalAuthDir,
   resolveEasyConfigHome,
@@ -18,8 +18,8 @@ import {
   resolveEasyCustomSkillsDir,
   resolveEasyStateDir,
   resolveEasyWorkspacesDir,
-} from "../../easyclaw/src/canon/paths.js";
-import { resolveCanonicalConfigPath, resolveStateDir } from "../../easyclaw/src/config/paths.js";
+} from "../../runtime/src/canon/paths.js";
+import { resolveCanonicalConfigPath, resolveStateDir } from "../../runtime/src/config/paths.js";
 
 /**
  * The plugin's path helpers at the boundary that survived the move into the

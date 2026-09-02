@@ -4,21 +4,21 @@ import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import {
   completeFlowdownSemanticLint,
   inspectCurrentFlowdownSemanticLint,
   startFlowdownSemanticLint,
-} from "../../easyclaw/src/flowdown/builds/semantic-lint-registry.js";
-import { inspectFlowdownOperatorPreflight } from "../../easyclaw/src/flowdown/builds/operator-preflight.js";
-import { createFlowdownLintTool } from "../../easyclaw/src/agents/tools/flowdown/flowdown-lint.js";
+} from "../../runtime/src/flowdown/builds/semantic-lint-registry.js";
+import { inspectFlowdownOperatorPreflight } from "../../runtime/src/flowdown/builds/operator-preflight.js";
+import { createFlowdownLintTool } from "../../runtime/src/agents/tools/flowdown/flowdown-lint.js";
 import {
   buildPass2SystemPrompt,
   parsePass2Response,
   resolvePass2SkillCandidates,
-} from "../../easyclaw/src/flowdown/lib/pass2.js";
-import { pass2LintSkillCandidates } from "../../easyclaw/src/flowdown/runtime/shipped-paths.js";
+} from "../../runtime/src/flowdown/lib/pass2.js";
+import { pass2LintSkillCandidates } from "../../runtime/src/flowdown/runtime/shipped-paths.js";
 
 const SOURCE = `# Flow: semantic-lint-test
 
@@ -121,7 +121,7 @@ afterEach(() => {
 describe("Flowdown semantic lint", () => {
   it("keeps the Flowdown authoring skill frontmatter valid", () => {
     const authoringSkill = readFileSync(
-      new URL("../../easyclaw/assets/skills/flowdown/SKILL.md", import.meta.url),
+      new URL("../../runtime/assets/skills/flowdown/SKILL.md", import.meta.url),
       "utf8",
     );
 

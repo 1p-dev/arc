@@ -18,14 +18,14 @@ const tmp = vi.hoisted(() => ({ dir: "" }));
 // now and reaches the managed tmp dir directly; a double of the old
 // `easy/plugin-sdk/infra-runtime` seam is inert against it, and the base64
 // cases would silently write into the machine's real managed temp directory.
-vi.mock("../../easyclaw/src/infra/managed-temp.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/infra/managed-temp.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolveManagedEasyTmpDir: () => tmp.dir,
 }));
 
 // host-site owns the other half of the /__files__ namespace. These pins are
 // about the ephemeral half, so the site dispatchers are doubled to decline.
-vi.mock("../../easyclaw/src/agents/tools/host-site.js", () => ({
+vi.mock("../../runtime/src/agents/tools/host-site.js", () => ({
   tryServeMountedSite: vi.fn(async () => false),
   tryServeMountedSitePost: vi.fn(async () => false),
 }));
@@ -38,7 +38,7 @@ import {
   serveBase64,
   serveFileHttpHandler,
   serveFilePath,
-} from "../../easyclaw/src/agents/tools/serve-file.js";
+} from "../../runtime/src/agents/tools/serve-file.js";
 
 let root: string;
 let filePath: string;

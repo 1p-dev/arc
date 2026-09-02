@@ -18,10 +18,10 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { getJob, saveJob } from "../../easyclaw/src/jobs/store/jobs.js";
-import { registerJobRpcs } from "../../easyclaw/src/jobs/rpc-job.js";
-import type { Job } from "../../easyclaw/src/orchestration/types.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { getJob, saveJob } from "../../runtime/src/jobs/store/jobs.js";
+import { registerJobRpcs } from "../../runtime/src/jobs/rpc-job.js";
+import type { Job } from "../../runtime/src/orchestration/types.js";
 
 let directory: string;
 let workspaceDir: string;

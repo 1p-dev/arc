@@ -2,13 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import type { TaggedLogger } from "../../easyclaw/src/logging/tagged-log.js";
-import { resumeJob } from "../../easyclaw/src/jobs/orchestrator/orchestrator.js";
-import { getJob, saveJob } from "../../easyclaw/src/jobs/store/jobs.js";
-import { saveRuns } from "../../easyclaw/src/jobs/store/runs.js";
-import { saveTasks } from "../../easyclaw/src/jobs/store/tasks.js";
-import type { Job, Run } from "../../easyclaw/src/orchestration/types.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import type { TaggedLogger } from "../../runtime/src/logging/tagged-log.js";
+import { resumeJob } from "../../runtime/src/jobs/orchestrator/orchestrator.js";
+import { getJob, saveJob } from "../../runtime/src/jobs/store/jobs.js";
+import { saveRuns } from "../../runtime/src/jobs/store/runs.js";
+import { saveTasks } from "../../runtime/src/jobs/store/tasks.js";
+import type { Job, Run } from "../../runtime/src/orchestration/types.js";
 
 // What the provider-capacity gate sees. `null` = capacity available.
 const capacity = {
@@ -19,7 +19,7 @@ const capacity = {
   chainAsked: 0,
 };
 
-vi.mock("../../easyclaw/src/jobs/orchestrator/provider-capacity.js", () => ({
+vi.mock("../../runtime/src/jobs/orchestrator/provider-capacity.js", () => ({
   providerCapacityHold: async () => capacity.hold,
   chainCapacityHold: async () => {
     capacity.chainAsked += 1;

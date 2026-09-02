@@ -12,7 +12,7 @@
  * through the runtime; nothing pinned `markOrphaned`, `findDueWakes`, the
  * `listOpenWaits` limit clamp, or the `awakeAt` derivation directly.
  *
- * The subject is `easyclaw/src/flowdown/runtime/run-waits.ts`; plugin modules
+ * The subject is `runtime/src/flowdown/runtime/run-waits.ts`; plugin modules
  * reach it through the `easy/plugin-sdk/easy-flowdown` seam.
  */
 
@@ -22,7 +22,7 @@ import * as nodePath from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import {
   createWait,
   findDueWakes,
@@ -31,8 +31,8 @@ import {
   markMatched,
   markOrphaned,
   markTimedOut,
-} from "../../easyclaw/src/flowdown/runtime/run-waits.js";
-import type { EventMatcher } from "../../easyclaw/src/flowdown/runtime/types.js";
+} from "../../runtime/src/flowdown/runtime/run-waits.js";
+import type { EventMatcher } from "../../runtime/src/flowdown/runtime/types.js";
 
 let tmpDb: string;
 

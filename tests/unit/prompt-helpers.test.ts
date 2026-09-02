@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { getLatestUserText, hasSiteContextMarker } from "../../easyclaw/src/agents/prompt/helpers.js";
+import { getLatestUserText, hasSiteContextMarker } from "../../runtime/src/agents/prompt/helpers.js";
 
 describe("getLatestUserText", () => {
   it("answers empty for a missing or empty history", () => {

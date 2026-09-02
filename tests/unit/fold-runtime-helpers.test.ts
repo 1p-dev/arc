@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { FoldApiError } from "../../easyclaw/src/knowledge/fold-client.js";
+import { FoldApiError } from "../../runtime/src/knowledge/fold-client.js";
 import {
   aggregateFoldRuntimeUsage,
   emptyFoldUsageTotals,
   mapFoldRuntimeWithConcurrency,
   sanitiseFoldRuntimeError,
-} from "../../easyclaw/src/knowledge/fold-runtime/service.js";
-import { classifyFoldError } from "../../easyclaw/src/knowledge/fold-runtime/resolve-candidate.js";
+} from "../../runtime/src/knowledge/fold-runtime/service.js";
+import { classifyFoldError } from "../../runtime/src/knowledge/fold-runtime/resolve-candidate.js";
 
 /**
  * The Fold runtime's pure helpers, pinned before they move.

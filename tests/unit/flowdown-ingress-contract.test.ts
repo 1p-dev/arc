@@ -6,7 +6,7 @@
  * runtime compares an activation against it. So the parse rules, the digest and
  * the wildcard rule are all contract, not implementation.
  *
- * The subject is `easyclaw/src/flowdown/ingress/contract.ts`; plugin modules
+ * The subject is `runtime/src/flowdown/ingress/contract.ts`; plugin modules
  * reach it through the `easy/plugin-sdk/easy-flowdown` seam.
  */
 
@@ -18,7 +18,7 @@ import {
   isWildcardSenderSet,
   parseFlowdownIngressContract,
   type FlowdownIngressExpectation,
-} from "../../easyclaw/src/flowdown/ingress/contract.js";
+} from "../../runtime/src/flowdown/ingress/contract.js";
 
 const channelEntry = {
   id: "inbound",

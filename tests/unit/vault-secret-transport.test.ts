@@ -3,7 +3,7 @@
  * TTL-bounded token store behind `POST /__jobs__/vault/store`.
  *
  * Written against `plugin/src/vault.ts` before the move (plugin-migration
- * chunk 23) and run unchanged against `easyclaw/src/vault/secret-transport.ts`
+ * chunk 23) and run unchanged against `runtime/src/vault/secret-transport.ts`
  * after; only the import and the owner-map cases changed. What is pinned
  * is the logic the HTTP handler and the setup flows rely on: the token shape,
  * that a token resolves repeatedly until it expires or is invalidated, that a
@@ -26,7 +26,7 @@ const ownership = vi.hoisted(() => ({
   getAllAgentOwners: vi.fn<() => Record<string, string>>(() => ({})),
 }));
 
-vi.mock("../../easyclaw/src/agents/sandbox/ownership.js", () => ({
+vi.mock("../../runtime/src/agents/sandbox/ownership.js", () => ({
   getAllAgentOwners: ownership.getAllAgentOwners,
 }));
 
@@ -38,7 +38,7 @@ import {
   vaultResolve,
   vaultSize,
   vaultStore,
-} from "../../easyclaw/src/vault/secret-transport.js";
+} from "../../runtime/src/vault/secret-transport.js";
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;

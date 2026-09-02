@@ -29,19 +29,19 @@ const fixture: Fixture = {
   workspaces: [],
 };
 
-vi.mock("../../easyclaw/src/jobs/store/jobs.js", () => ({
+vi.mock("../../runtime/src/jobs/store/jobs.js", () => ({
   getJob: async () => fixture.job,
 }));
-vi.mock("../../easyclaw/src/jobs/store/runs.js", () => ({
+vi.mock("../../runtime/src/jobs/store/runs.js", () => ({
   listRuns: async () => fixture.runs,
 }));
-vi.mock("../../easyclaw/src/jobs/store/tasks.js", () => ({
+vi.mock("../../runtime/src/jobs/store/tasks.js", () => ({
   listTasks: async () => fixture.tasks,
 }));
-vi.mock("../../easyclaw/src/jobs/store/activities.js", () => ({
+vi.mock("../../runtime/src/jobs/store/activities.js", () => ({
   listActivities: async () => fixture.activities,
 }));
-vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({
+vi.mock("../../runtime/src/workspaces/manager.js", () => ({
   workspaceGet: async (id: string) => fixture.workspaces.find((w) => w.id === id) ?? null,
   workspaceList: async () => fixture.workspaces,
 }));
@@ -50,7 +50,7 @@ const {
   buildJobSearchDocuments,
   buildTaskSearchDocuments,
   findOwningWorkspaceIdForLocalPath,
-} = await import("../../easyclaw/src/search/search-documents.js");
+} = await import("../../runtime/src/search/search-documents.js");
 
 beforeEach(() => {
   fixture.job = null;

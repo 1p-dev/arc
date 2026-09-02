@@ -10,8 +10,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { invalidateSandboxCache } from "../../easyclaw/src/agents/sandbox/sandboxed-agents.js";
-import type { VaultAccessRequest } from "../../easyclaw/src/vault/types.js";
+import { invalidateSandboxCache } from "../../runtime/src/agents/sandbox/sandboxed-agents.js";
+import type { VaultAccessRequest } from "../../runtime/src/vault/types.js";
 import {
   isVaultAgentSurfaceAllowed,
   isVaultManagementSurfaceAllowed,
@@ -20,7 +20,7 @@ import {
   resolveVaultProjectId,
   validateVaultAccessRequestIdentities,
   type VaultToolContext,
-} from "../../easyclaw/src/vault/access.js";
+} from "../../runtime/src/vault/access.js";
 
 const PROJECTS = new Map([
   ["project-a", "project-a"],

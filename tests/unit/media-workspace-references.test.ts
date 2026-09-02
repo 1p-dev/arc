@@ -6,7 +6,7 @@ import {
   registerMediaWorkspaceReferenceHooks,
   rewriteMediaWorkspaceReferences,
   type WorkspaceMediaReferenceDeps,
-} from "../../easyclaw/src/workspaces/media-references.js";
+} from "../../runtime/src/workspaces/media-references.js";
 
 function createDeps(): WorkspaceMediaReferenceDeps {
   let sequence = 0;

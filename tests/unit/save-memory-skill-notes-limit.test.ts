@@ -22,7 +22,7 @@ const testPaths = vi.hoisted(() => ({ customSkillsDir: "" }));
 // case fail as "No skill matched". Mocking wiring.js covers both the direct
 // import and anything still reaching it through the seam. `importOriginal` is
 // spread so nothing the module provides is dropped.
-vi.mock("../../easyclaw/src/agents/skills/catalog/wiring.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/skills/catalog/wiring.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   ensureSkillCatalog: async () => undefined,
   catalogResolve: async () => null,
@@ -37,12 +37,12 @@ vi.mock("../../easyclaw/src/agents/skills/catalog/wiring.js", async (importOrigi
 // overriding the canon covers the plugin modules that still go through the seam
 // AND the gateway resolver, which now imports the canon directly. Overriding
 // only the seam would leave the resolver reading the real custom-skills dir.
-vi.mock("../../easyclaw/src/canon/paths.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolveEasyCustomSkillsDir: () => testPaths.customSkillsDir,
 }));
 
-import { createSaveMemoryTool } from "../../easyclaw/src/agents/memory/save-memory.js";
+import { createSaveMemoryTool } from "../../runtime/src/agents/memory/save-memory.js";
 
 const LIMIT_BYTES = 4_096;
 

@@ -9,8 +9,8 @@ import {
   listToolsForAgent,
   listToolsForGroup,
   setCatalogue,
-} from "../../easyclaw/src/agents/tools/dynamic/catalogue.js";
-import type { DynamicToolDefinition } from "../../easyclaw/src/agents/tools/dynamic/schema.js";
+} from "../../runtime/src/agents/tools/dynamic/catalogue.js";
+import type { DynamicToolDefinition } from "../../runtime/src/agents/tools/dynamic/schema.js";
 import {
   ensureRootDir,
   hardDeleteDefinition,
@@ -21,7 +21,7 @@ import {
   readReadme,
   retireDefinition,
   writeDefinition,
-} from "../../easyclaw/src/agents/tools/dynamic/storage.js";
+} from "../../runtime/src/agents/tools/dynamic/storage.js";
 
 /**
  * Dynamic-tool definitions on disk, and the in-memory catalogue read off them.

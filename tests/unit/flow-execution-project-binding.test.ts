@@ -10,7 +10,7 @@
  * a flow running under a Project it was never authorised for is the failure
  * the seal exists to prevent.
  *
- * The subject is `easyclaw/src/flowdown/builds/execution-project.ts`; plugin
+ * The subject is `runtime/src/flowdown/builds/execution-project.ts`; plugin
  * modules reach it through the `easy/plugin-sdk/easy-flowdown` seam.
  */
 
@@ -20,13 +20,13 @@ import * as nodePath from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
 import {
   createProject,
   flowProjectEntityId,
   setProjectLink,
-} from "../../easyclaw/src/projects/store.js";
-import { checkFlowExecutionProjectBinding } from "../../easyclaw/src/flowdown/builds/execution-project.js";
+} from "../../runtime/src/projects/store.js";
+import { checkFlowExecutionProjectBinding } from "../../runtime/src/flowdown/builds/execution-project.js";
 
 let tmpDir: string;
 

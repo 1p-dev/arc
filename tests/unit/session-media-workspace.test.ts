@@ -9,7 +9,7 @@ import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 import { getChatCatalogDb } from "easy/plugin-sdk/chat-catalog";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import {
   createProject,
   DEFAULT_PROJECT_ID,
@@ -19,8 +19,8 @@ import {
 import {
   resolveSessionProjectWorkspace,
   resolveWorkspaceByPath,
-} from "../../easyclaw/src/agents/session-project-workspace.js";
-import { sessionIndexSetProjectIds } from "../../easyclaw/src/chat-catalog/session-index.js";
+} from "../../runtime/src/agents/session-project-workspace.js";
+import { sessionIndexSetProjectIds } from "../../runtime/src/chat-catalog/session-index.js";
 
 let tmpDir: string;
 

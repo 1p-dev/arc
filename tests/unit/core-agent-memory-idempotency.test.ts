@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { EASY_HOME_ENV, EASY_STATE_DIR_ENV } from "../../easyclaw/src/canon/env-names.js";
+import { EASY_HOME_ENV, EASY_STATE_DIR_ENV } from "../../runtime/src/canon/env-names.js";
 
 const mem = vi.hoisted(() => ({
   registered: new Map<string, unknown>(),
@@ -15,31 +15,31 @@ const mem = vi.hoisted(() => ({
 
 // Doubles follow the code: the moved module imports these gateway modules
 // directly, so a double on the easy-knowledge seam would be inert.
-vi.mock("../../easyclaw/src/knowledge/memory-systems.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/knowledge/memory-systems.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getMemorySystem: mem.getMemorySystem,
   registerMemorySystem: mem.registerMemorySystem,
 }));
-vi.mock("../../easyclaw/src/workspaces/manager.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/workspaces/manager.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getAgentWorkspacePathSync: mem.workspacePath,
   workspaceFindByLocalPath: vi.fn(async () => null),
   workspaceUpdate: vi.fn(async () => {}),
 }));
-vi.mock("../../easyclaw/src/knowledge/fold-manager.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/knowledge/fold-manager.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   attachFoldToMemorySystem: mem.attachFold,
 }));
-vi.mock("../../easyclaw/src/infra/domain-events/publishers.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/infra/domain-events/publishers.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   emitMemorySystemsUpdated: vi.fn(),
 }));
-vi.mock("../../easyclaw/src/config/config.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/config/config.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   loadConfig: () => mem.config,
 }));
 
-import { provisionCoreAgentMemory } from "../../easyclaw/src/agents/memory/core-provision.js";
+import { provisionCoreAgentMemory } from "../../runtime/src/agents/memory/core-provision.js";
 
 /**
  * CHUNK 13 PIN -- core-agent memory provisioning, which had no test.

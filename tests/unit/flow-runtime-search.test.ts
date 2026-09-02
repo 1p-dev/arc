@@ -23,16 +23,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const listFlowProviders = vi.hoisted(() => vi.fn());
 const getAllFlowTriggerSubscriptions = vi.hoisted(() => vi.fn());
 
-vi.mock("../../easyclaw/src/flowdown/store/provider-registry.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/flowdown/store/provider-registry.js")>()),
+vi.mock("../../runtime/src/flowdown/store/provider-registry.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/flowdown/store/provider-registry.js")>()),
   listFlowProviders,
 }));
-vi.mock("../../easyclaw/src/flowdown/list.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/flowdown/list.js")>()),
+vi.mock("../../runtime/src/flowdown/list.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/flowdown/list.js")>()),
   getAllFlowTriggerSubscriptions,
 }));
 
-import { searchFlowRuntime } from "../../easyclaw/src/flowdown/runtime-search.js";
+import { searchFlowRuntime } from "../../runtime/src/flowdown/runtime-search.js";
 
 function provider(overrides: Record<string, unknown> = {}) {
   return {

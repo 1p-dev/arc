@@ -1,16 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { FoldSourcesService } from "../../easyclaw/src/knowledge/fold-sources/service.js";
-import { FoldSourcesError } from "../../easyclaw/src/knowledge/fold-sources/types.js";
-import { foldSourcesHandlers } from "../../easyclaw/src/gateway/server-methods/fold-sources.js";
-import { createFoldSourcesTool } from "../../easyclaw/src/knowledge/fold-sources/tool.js";
+import type { FoldSourcesService } from "../../runtime/src/knowledge/fold-sources/service.js";
+import { FoldSourcesError } from "../../runtime/src/knowledge/fold-sources/types.js";
+import { foldSourcesHandlers } from "../../runtime/src/gateway/server-methods/fold-sources.js";
+import { createFoldSourcesTool } from "../../runtime/src/knowledge/fold-sources/tool.js";
 
 // The RPC handlers are core since chunk 23 and reach the service through the
 // default wiring, so the injection point is the wiring module, not a
 // registrar parameter. The holder is filled per test with the same mocked
 // service the tool cases drive directly.
 const rpcServiceHolder = vi.hoisted(() => ({ current: null as unknown }));
-vi.mock("../../easyclaw/src/knowledge/fold-sources/default-service.js", () => ({
+vi.mock("../../runtime/src/knowledge/fold-sources/default-service.js", () => ({
   getFoldSourcesService: () => rpcServiceHolder.current,
 }));
 

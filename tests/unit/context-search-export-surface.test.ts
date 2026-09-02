@@ -1,5 +1,5 @@
 /**
- * The export surface of `easyclaw/src/search/context-search.ts`
+ * The export surface of `runtime/src/search/context-search.ts`
  * (chunk 20 pin, 2026-08-30, before the split).
  *
  * A split's characteristic failure is a GAINED export, and nothing else in the
@@ -16,7 +16,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import * as contextSearch from "../../easyclaw/src/search/context-search.js";
+import * as contextSearch from "../../runtime/src/search/context-search.js";
 
 describe("the context-search entry point", () => {
   it("publishes exactly these runtime names", () => {

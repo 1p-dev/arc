@@ -4,19 +4,19 @@ import { describe, expect, it } from "vitest";
 import {
   ENGRAM_NEW_SPACE_CLEANUP_MARKER,
   writeContractRequiresEngramCleanup as gatewayRequiresCleanup,
-} from "../../easyclaw/src/engram/base-prompt.js";
+} from "../../runtime/src/engram/base-prompt.js";
 import {
   NEW_ENGRAM_SPACE_WRITE_MARKER,
   writeContractRequiresEngramCleanup as pluginRequiresCleanup,
-} from "../../easyclaw/src/knowledge/memory-system-scaffold.js";
+} from "../../runtime/src/knowledge/memory-system-scaffold.js";
 
 describe("Engram cleanup instructions", () => {
   const basePrompt = readFileSync(
-    resolve(process.cwd(), "../easyclaw/assets/engram/base-prompt.md"),
+    resolve(process.cwd(), "../runtime/assets/engram/base-prompt.md"),
     "utf8",
   );
   const cleanup = readFileSync(
-    resolve(process.cwd(), "../easyclaw/assets/engram/engram-clean.md"),
+    resolve(process.cwd(), "../runtime/assets/engram/engram-clean.md"),
     "utf8",
   );
 

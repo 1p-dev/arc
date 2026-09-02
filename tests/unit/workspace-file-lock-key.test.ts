@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { lockKeyFor, withWorkspaceFileLocks } from "../../easyclaw/src/workspaces/tools.js";
-import type { WorkspaceRef } from "../../easyclaw/src/orchestration/types.js";
+import { lockKeyFor, withWorkspaceFileLocks } from "../../runtime/src/workspaces/tools.js";
+import type { WorkspaceRef } from "../../runtime/src/orchestration/types.js";
 
 /**
  * The per-file lock, pinned before the module moves. Carried obligation from

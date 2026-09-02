@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MAIN_EXTRA_TOOLS } from "easy/plugin-sdk/tool-policy";
-import { isOwnerOnlyToolName } from "../../easyclaw/src/agents/tools/policy/owner-only.js";
-import { searchTools } from "../../easyclaw/src/agents/tools/registry/catalog.js";
+import { isOwnerOnlyToolName } from "../../runtime/src/agents/tools/policy/owner-only.js";
+import { searchTools } from "../../runtime/src/agents/tools/registry/catalog.js";
 
 describe("channel pairing tool registration", () => {
   it("is discoverable and provisioned only through the owner-facing main group", () => {

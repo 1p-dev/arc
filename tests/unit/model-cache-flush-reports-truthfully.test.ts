@@ -18,7 +18,7 @@ const read = (rel: string) => fs.readFileSync(path.join(repoRoot, rel), "utf8");
  * this closed, in a form that looks more correct than what was there before.
  */
 describe("models.flushCaches reports a request, not a guess", () => {
-  const source = read("easyclaw/src/agents/tools/model-cache-flush.ts");
+  const source = read("runtime/src/agents/tools/model-cache-flush.ts");
 
   it("names no cache in what it returns", () => {
     // Names that must never appear in returned data. Nine are what the gateway
@@ -75,7 +75,7 @@ describe("models.flushCaches reports a request, not a guess", () => {
 describe("the tool's return value names no cache", () => {
   it("answers ok + requested, and nothing cache-shaped", async () => {
     const { createFlushModelCachesTool } = await import(
-      "../../easyclaw/src/agents/tools/model-cache-flush.js"
+      "../../runtime/src/agents/tools/model-cache-flush.js"
     );
     // The tool raises SIGUSR2 on this very process. Node's default action for
     // SIGUSR2 starts the inspector, so register a listener first: with one
@@ -110,9 +110,9 @@ describe("the tool's return value names no cache", () => {
  */
 describe("the gateway is the one that knows", () => {
   it("computes cleared and failed, and logs them", () => {
-    const cache = read("easyclaw/src/agents/model-provider-cache.ts");
+    const cache = read("runtime/src/agents/model-provider-cache.ts");
     expect(cache).toContain("return { cleared, failed }");
-    const runLoop = read("easyclaw/src/cli/gateway-cli/run-loop.ts");
+    const runLoop = read("runtime/src/cli/gateway-cli/run-loop.ts");
     expect(runLoop).toContain("model/provider caches flushed");
     expect(runLoop).toContain("result.cleared.join");
   });

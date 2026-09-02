@@ -9,10 +9,10 @@ import {
   getEffectiveToolsConfig,
   readPromptConfig,
   writePromptConfig,
-} from "../../easyclaw/src/agents/prompt-config/config.js";
-import { createToolsManageTool } from "../../easyclaw/src/agents/tools/tools-manage.js";
-import { getTool, recordPluginTool } from "../../easyclaw/src/agents/tools/registry/catalog.js";
-import { listToolsets } from "../../easyclaw/src/agents/tools/registry/toolsets.js";
+} from "../../runtime/src/agents/prompt-config/config.js";
+import { createToolsManageTool } from "../../runtime/src/agents/tools/tools-manage.js";
+import { getTool, recordPluginTool } from "../../runtime/src/agents/tools/registry/catalog.js";
+import { listToolsets } from "../../runtime/src/agents/tools/registry/toolsets.js";
 
 describe("tools_manage", () => {
   let workspace: string;

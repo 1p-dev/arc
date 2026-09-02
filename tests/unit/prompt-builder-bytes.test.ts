@@ -1,7 +1,7 @@
 /**
  * Plugin-migration chunk 22: the prompt-visible BYTES of the
  * `before_prompt_build` hook, section by section and in order, pinned before
- * the builder moves into the gateway (`easyclaw/src/agents/prompt/`).
+ * the builder moves into the gateway (`runtime/src/agents/prompt/`).
  *
  * The builder's output is the model's input, and the shared prefix is the
  * provider's cache key: a renderer that changes one byte in a move rewrites
@@ -14,7 +14,7 @@
  * Doubles are aimed at the GATEWAY modules the builder binds (the
  * `easy/plugin-sdk/*` seams re-export them with live bindings), so the same
  * doubles bite before and after the move; the subject moved with them
- * (`easyclaw/src/agents/prompt/builder-hook.js`) and the pins did not change.
+ * (`runtime/src/agents/prompt/builder-hook.js`) and the pins did not change.
  * The component-versions cache is driven, not doubled; the disk safeguard is
  * read through the gateway's `jobs/orchestrator/disk-safeguard.js`, which
  * wraps `infra/resource-monitor.js`, doubled here. The shipped-notes
@@ -126,10 +126,10 @@ vi.mock("fs/promises", async (importOriginal) => {
   return { ...patched, default: patched };
 });
 
-vi.mock("../../easyclaw/src/canon/paths.js", async (importOriginal) => {
+vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => {
   const p = await import("node:path");
   return {
-    ...(await importOriginal<typeof import("../../easyclaw/src/canon/paths.js")>()),
+    ...(await importOriginal<typeof import("../../runtime/src/canon/paths.js")>()),
     resolveEasyStateDir: () => state.stateDir,
     easyStatePath: (...segments: string[]) => p.join(state.stateDir, ...segments),
     resolveEasyConfigPath: () => state.configFile,
@@ -140,8 +140,8 @@ vi.mock("../../easyclaw/src/canon/paths.js", async (importOriginal) => {
   };
 });
 
-vi.mock("../../easyclaw/src/agents/prompt-config/config.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/agents/prompt-config/config.js")>()),
+vi.mock("../../runtime/src/agents/prompt-config/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/prompt-config/config.js")>()),
   getPromptConfigCached: async (workspaceDir: string, role: string) => {
     state.promptConfigCalls.push([workspaceDir, role]);
     if (!state.promptConfig) throw new Error("fixture: no prompt config");
@@ -149,13 +149,13 @@ vi.mock("../../easyclaw/src/agents/prompt-config/config.js", async (importOrigin
   },
 }));
 
-vi.mock("../../easyclaw/src/agents/prompt-config/roles.js", () => ({
+vi.mock("../../runtime/src/agents/prompt-config/roles.js", () => ({
   resolveRoleHint: (agentId: string) =>
     agentId === "coordinator" ? "coordinator" : agentId === "main" ? "main" : "worker",
   resolveSkillsRoleHint: () => "general",
 }));
 
-vi.mock("../../easyclaw/src/agents/registry/agent-workspace.js", () => ({
+vi.mock("../../runtime/src/agents/registry/agent-workspace.js", () => ({
   resolveAgentWorkspaceDirSync: (
     agentId: string,
     options?: { runtimeWorkspaceDir?: unknown; config?: any },
@@ -167,13 +167,13 @@ vi.mock("../../easyclaw/src/agents/registry/agent-workspace.js", () => ({
   resolveDefaultAgentId: (config: any) => config?.agents?.default ?? "main",
 }));
 
-vi.mock("../../easyclaw/src/agents/skills/visibility-resolve.js", () => ({
+vi.mock("../../runtime/src/agents/skills/visibility-resolve.js", () => ({
   // A fresh copy per call: the builder mutates `forceLoaded` in place.
   resolveSkillVisibility: async () => structuredClone(state.skillsVisibility),
 }));
 
-vi.mock("../../easyclaw/src/agents/skills/resolution.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/agents/skills/resolution.js")>()),
+vi.mock("../../runtime/src/agents/skills/resolution.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/skills/resolution.js")>()),
   resolveSkillWithContext: async (name: string, context: unknown) => {
     state.skillResolveCalls.push([name, context]);
     const content = state.skillFiles[name];
@@ -183,56 +183,56 @@ vi.mock("../../easyclaw/src/agents/skills/resolution.js", async (importOriginal)
   },
 }));
 
-vi.mock("../../easyclaw/src/agents/tools/policy/visibility.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/agents/tools/policy/visibility.js")>()),
+vi.mock("../../runtime/src/agents/tools/policy/visibility.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/tools/policy/visibility.js")>()),
   resolveToolVisibilityFromInputs: () => structuredClone(state.toolTiers),
 }));
-vi.mock("../../easyclaw/src/agents/tools/policy/allowlist.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/agents/tools/policy/allowlist.js")>()),
+vi.mock("../../runtime/src/agents/tools/policy/allowlist.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/tools/policy/allowlist.js")>()),
   readAgentToolAllowlistSync: () => null,
   readAgentToolPolicySync: () => null,
 }));
-vi.mock("../../easyclaw/src/agents/tools/policy/session-loaded-tools.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/agents/tools/policy/session-loaded-tools.js")>()),
+vi.mock("../../runtime/src/agents/tools/policy/session-loaded-tools.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/tools/policy/session-loaded-tools.js")>()),
   getLoadedTools: () => [],
 }));
-vi.mock("../../easyclaw/src/agents/tools/policy/failure-loop-tracker.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/agents/tools/policy/failure-loop-tracker.js")>()),
+vi.mock("../../runtime/src/agents/tools/policy/failure-loop-tracker.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/tools/policy/failure-loop-tracker.js")>()),
   consumeNotFoundWarning: () => {
     const warning = state.notFoundWarning;
     state.notFoundWarning = null;
     return warning;
   },
 }));
-vi.mock("../../easyclaw/src/agents/tools/registry/catalog.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/agents/tools/registry/catalog.js")>()),
+vi.mock("../../runtime/src/agents/tools/registry/catalog.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/tools/registry/catalog.js")>()),
   listTools: () => structuredClone(state.registryTools),
 }));
-vi.mock("../../easyclaw/src/agents/tools/registry/toolsets.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/agents/tools/registry/toolsets.js")>()),
+vi.mock("../../runtime/src/agents/tools/registry/toolsets.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/tools/registry/toolsets.js")>()),
   listToolsets: () => structuredClone(state.toolsets),
 }));
 
-vi.mock("../../easyclaw/src/voice/conversation-modes.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/voice/conversation-modes.js")>()),
+vi.mock("../../runtime/src/voice/conversation-modes.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/voice/conversation-modes.js")>()),
   shouldUseSpeakBackMode: () => state.speakBack,
   buildConversationModeContext: () => state.conversationMode,
 }));
 
-vi.mock("../../easyclaw/src/agents/sandbox/sandboxed-agents.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/agents/sandbox/sandboxed-agents.js")>()),
+vi.mock("../../runtime/src/agents/sandbox/sandboxed-agents.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/sandbox/sandboxed-agents.js")>()),
   isAgentSandboxed: (agentId: string) => state.sandboxed.has(agentId),
 }));
-vi.mock("../../easyclaw/src/config/agent-files.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/config/agent-files.js")>()),
+vi.mock("../../runtime/src/config/agent-files.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/config/agent-files.js")>()),
   readAgentEntryFile: (agentId: string) => state.agentEntryFiles[agentId],
 }));
-vi.mock("../../easyclaw/src/agents/registry/profiles.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/agents/registry/profiles.js")>()),
+vi.mock("../../runtime/src/agents/registry/profiles.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/registry/profiles.js")>()),
   getPreloadSkills: (agentId: string) => state.preloadSkills[agentId] ?? [],
 }));
 
-vi.mock("../../easyclaw/src/sessions/surface-presence.js", () => ({
+vi.mock("../../runtime/src/sessions/surface-presence.js", () => ({
   // A bare factory: the real module reaches the system-entry writer and,
   // through it, the channel extensions this lane cannot resolve.
   RPC_ATTACHABLE_SURFACES: new Set(["webchat", "site-assist", "easy-rider", "forge"]),
@@ -245,64 +245,64 @@ vi.mock("../../easyclaw/src/sessions/surface-presence.js", () => ({
     state.dynamicSurfaces.has(`${sessionKey}|${surface}`),
   buildSurfaceContext: () => state.surfaceContext,
 }));
-vi.mock("../../easyclaw/src/chat-catalog/session-index.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/chat-catalog/session-index.js")>()),
+vi.mock("../../runtime/src/chat-catalog/session-index.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/chat-catalog/session-index.js")>()),
   sessionIndexGet: () => null,
 }));
-vi.mock("../../easyclaw/src/flowdown/runtime/pending-asks.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/flowdown/runtime/pending-asks.js")>()),
+vi.mock("../../runtime/src/flowdown/runtime/pending-asks.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/flowdown/runtime/pending-asks.js")>()),
   listOpenAsksForMediator: (sessionKey: string) => structuredClone(state.asks[sessionKey] ?? []),
 }));
-vi.mock("../../easyclaw/src/workspaces/large-upload-tracker.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/workspaces/large-upload-tracker.js")>()),
+vi.mock("../../runtime/src/workspaces/large-upload-tracker.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/workspaces/large-upload-tracker.js")>()),
   hasPendingLargeUploads: () => state.uploads.length > 0,
   getPendingLargeUploadsForDir: (dir: string) =>
     state.uploads.filter((item) => item.workspaceRoot === dir),
 }));
-vi.mock("../../easyclaw/src/update-gate/gate.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/update-gate/gate.js")>()),
+vi.mock("../../runtime/src/update-gate/gate.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/update-gate/gate.js")>()),
   buildMainUpdateDirective: async (params: unknown) => {
     state.updateGateCalls.push(params);
     return state.updateDirective;
   },
 }));
-vi.mock("../../easyclaw/src/infra/resource-monitor.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/infra/resource-monitor.js")>()),
+vi.mock("../../runtime/src/infra/resource-monitor.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/infra/resource-monitor.js")>()),
   getDiskSafeguardStatus: () => state.diskSafeguard,
 }));
 
-vi.mock("../../easyclaw/src/platform/build-info.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/platform/build-info.js")>()),
+vi.mock("../../runtime/src/platform/build-info.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/platform/build-info.js")>()),
   getEasyBuildInfo: () => ({ version: "0.3.999", commit: "abcdef1" }),
 }));
-vi.mock("../../easyclaw/src/knowledge/fold-manager.js", () => ({
+vi.mock("../../runtime/src/knowledge/fold-manager.js", () => ({
   foldStatus: () => ({ configured: true }),
   foldHealth: async () => ({ version: "0.5.50" }),
 }));
-vi.mock("../../easyclaw/src/search/search-indexer.js", () => ({
+vi.mock("../../runtime/src/search/search-indexer.js", () => ({
   getSearchIndexerStatus: async () => ({ version: "0.3.174" }),
 }));
-vi.mock("../../easyclaw/src/knowledge/memory-systems.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/knowledge/memory-systems.js")>()),
+vi.mock("../../runtime/src/knowledge/memory-systems.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/knowledge/memory-systems.js")>()),
   getPrimaryAgentMemorySystem: (agentId: string) => state.primaryMemory[agentId] ?? null,
 }));
-vi.mock("../../easyclaw/src/infra/file-cache.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/infra/file-cache.js")>()),
+vi.mock("../../runtime/src/infra/file-cache.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/infra/file-cache.js")>()),
   readFileCached: async (filePath: string) => {
     state.cachedReads.push(filePath);
     return state.files[filePath] ?? null;
   },
 }));
-vi.mock("../../easyclaw/src/agents/prompt-config/instruction-files.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/agents/prompt-config/instruction-files.js")>()),
+vi.mock("../../runtime/src/agents/prompt-config/instruction-files.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/prompt-config/instruction-files.js")>()),
   buildPersistentInstructionsSection: async (params: unknown) => {
     state.instructionCalls.push(params);
     return { text: state.instructionsText, scopes: [] };
   },
 }));
 
-vi.mock("../../easyclaw/src/jobs/store/jobs.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/jobs/store/jobs.js")>()),
+vi.mock("../../runtime/src/jobs/store/jobs.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/jobs/store/jobs.js")>()),
   listJobs: async () => {
     state.jobListCalls += 1;
     return structuredClone(state.jobs);
@@ -311,19 +311,19 @@ vi.mock("../../easyclaw/src/jobs/store/jobs.js", async (importOriginal) => ({
     state.savedJobs.push(structuredClone(job));
   },
 }));
-vi.mock("../../easyclaw/src/jobs/store/tasks.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/jobs/store/tasks.js")>()),
+vi.mock("../../runtime/src/jobs/store/tasks.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/jobs/store/tasks.js")>()),
   listTasks: async (jobId: string) => structuredClone(state.tasks[jobId] ?? []),
 }));
-vi.mock("../../easyclaw/src/jobs/store/runs.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/jobs/store/runs.js")>()),
+vi.mock("../../runtime/src/jobs/store/runs.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/jobs/store/runs.js")>()),
   listRuns: async (jobId: string) => structuredClone(state.runs[jobId] ?? []),
   updateRun: async (runId: string, patch: unknown) => {
     state.updatedRuns.push([runId, patch]);
   },
 }));
-vi.mock("../../easyclaw/src/jobs/model/coordination-context.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/jobs/model/coordination-context.js")>()),
+vi.mock("../../runtime/src/jobs/model/coordination-context.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/jobs/model/coordination-context.js")>()),
   buildCoordinatorContext: (job: any, tasks: unknown[], agentId: string) =>
     `[COORDINATOR CONTEXT job=${job.id} tasks=${tasks.length} agent=${agentId}]`,
   buildTaskWorkerContext: async (job: any, task: any) =>
@@ -332,24 +332,24 @@ vi.mock("../../easyclaw/src/jobs/model/coordination-context.js", async (importOr
   ensureJobWorkspaceSelection: async () => ({ workspace: { id: "ws-job" }, workspaces: [] }),
   readPlanFile: async () => "PLAN TEXT",
 }));
-vi.mock("../../easyclaw/src/jobs/model/prompt.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/jobs/model/prompt.js")>()),
+vi.mock("../../runtime/src/jobs/model/prompt.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/jobs/model/prompt.js")>()),
   buildJobSystemPrompt: async (job: any, run: any, role: string, plan: string) =>
     `[JOB SYSTEM PROMPT job=${job.id} run=${run.id} role=${role} plan=${plan}]`,
 }));
-vi.mock("../../easyclaw/src/agents/sandbox/knowledge.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/agents/sandbox/knowledge.js")>()),
+vi.mock("../../runtime/src/agents/sandbox/knowledge.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/sandbox/knowledge.js")>()),
   loadSandboxKnowledge: async () =>
     state.sandboxKnowledge === null ? null : { content: state.sandboxKnowledge, files: [] },
 }));
 
-import { installPromptBuilderHook } from "../../easyclaw/src/agents/prompt/builder-hook.js";
-import { setUpdateGateTarget } from "../../easyclaw/src/infra/boot-state.js";
-import { registerComponentVersionsRpc } from "../../easyclaw/src/platform/component-versions.js";
-import { resolveEasyShippedUpdatesDir } from "../../easyclaw/src/update-gate/shipped-updates-dir.js";
-import { getCacheSharedSkillNames, getEffectiveToolsConfig } from "../../easyclaw/src/agents/prompt-config/config.js";
-import { forgeActiveSessions } from "../../easyclaw/src/agents/session-directives/forge.js";
-import { flowEditorSessions } from "../../easyclaw/src/agents/session-directives/flow-editor.js";
+import { installPromptBuilderHook } from "../../runtime/src/agents/prompt/builder-hook.js";
+import { setUpdateGateTarget } from "../../runtime/src/infra/boot-state.js";
+import { registerComponentVersionsRpc } from "../../runtime/src/platform/component-versions.js";
+import { resolveEasyShippedUpdatesDir } from "../../runtime/src/update-gate/shipped-updates-dir.js";
+import { getCacheSharedSkillNames, getEffectiveToolsConfig } from "../../runtime/src/agents/prompt-config/config.js";
+import { forgeActiveSessions } from "../../runtime/src/agents/session-directives/forge.js";
+import { flowEditorSessions } from "../../runtime/src/agents/session-directives/flow-editor.js";
 
 // ---------------------------------------------------------------------------
 // The fixture
@@ -906,8 +906,8 @@ describe("custom mode: every section, in order, byte for byte", () => {
 
     // The gateway fact (ruling R2). On the image and on bare metal it is the
     // directory the plugin's own adjacency answer names, pinned per layout in
-    // easyclaw/src/update-gate/shipped-updates-dir.test.ts; in a source
-    // checkout that ships no easyclaw/assets/version-updates both name an absent
+    // runtime/src/update-gate/shipped-updates-dir.test.ts; in a source
+    // checkout that ships no runtime/assets/version-updates both name an absent
     // directory, and only then can the strings differ.
     expect(state.updateGateCalls).toEqual([
       {

@@ -6,40 +6,40 @@ const mocks = vi.hoisted(() => ({
 
 // Chunk 09 series B re-aim: the subject is a gateway module now, so every
 // double names the module it imports rather than the seam it used to reach.
-vi.mock("../../easyclaw/src/config/sessions.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/config/sessions.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   SessionStore: { mutate: vi.fn() },
 }));
 
-vi.mock("../../easyclaw/src/agents/agent-scope.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/agent-scope.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolveAgentDir: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/media-understanding/runtime.js", () => ({
+vi.mock("../../runtime/src/media-understanding/runtime.js", () => ({
   transcribeAudioFileWithProvider: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/canon/paths.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolveEasyStateDir: vi.fn(),
 }));
-vi.mock("../../easyclaw/src/sessions/session-files.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/sessions/session-files.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   loadSessionMeta: vi.fn(),
   parseAgentIdFromKey: vi.fn(),
   resolveSessionFile: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({
+vi.mock("../../runtime/src/workspaces/manager.js", () => ({
   workspaceGet: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/workspaces/access.js", () => ({
+vi.mock("../../runtime/src/workspaces/access.js", () => ({
   requireWorkspaceFileAccess: mocks.requireWorkspaceFileAccess,
 }));
 
-import { requireChatAttachmentRefsAccess } from "../../easyclaw/src/sessions/chat-attachment-manifest.js";
+import { requireChatAttachmentRefsAccess } from "../../runtime/src/sessions/chat-attachment-manifest.js";
 
 describe("chat attachment reference authority", () => {
   beforeEach(() => {

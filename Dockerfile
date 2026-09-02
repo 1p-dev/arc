@@ -1,18 +1,18 @@
 # Easy - Gateway Image
-# EasyClaw (gateway runtime, built from source) + Plugin in one container
+# Easy runtime (gateway, built from source) + Plugin in one container
 # UI is served separately (see Dockerfile.ui)
 #
 # Build:
 #   docker build -t agency-agent-gateway:latest .
 #
-# The gateway runtime is compiled from easyclaw/ (our hard fork of OpenClaw,
-# vendored into this repo -- see easyclaw/README.md). There is no external
+# The gateway runtime is compiled from runtime/ (our hard fork of OpenClaw,
+# vendored into this repo -- see runtime/README.md). There is no external
 # base-image dependency or commit pin any more: this Dockerfile builds
 # everything from the working tree.
 #
 # LAYER-ORDER RULE (keeps warm builds fast): the final stage is ordered
 #   static system installs -> lockfile-keyed npm ci -> volatile content.
-# Anything that changes every release (easyclaw dist, plugin source,
+# Anything that changes every release (runtime dist, plugin source,
 # build args) must stay BELOW the static/lockfile layers, or the chain
 # rule re-runs the expensive installs on every build.
 
@@ -36,13 +36,13 @@ ARG EASY_VAULT_SHA=latest
 ARG BUILD_COMMIT=unknown
 ARG BUILD_VERSION=0.0.0
 
-# Opt-in easyclaw extension dependencies at build time (space-separated
+# Opt-in runtime extension dependencies at build time (space-separated
 # directory names). Example: --build-arg EASY_EXTENSIONS="matrix"
 ARG EASY_EXTENSIONS=""
 
 # Node base image pinned to a SHA256 digest for reproducible builds.
 # To update: docker buildx imagetools inspect node:24-bookworm and replace.
-ARG EASYCLAW_NODE_IMAGE="node:24-bookworm@sha256:3a09aa6354567619221ef6c45a5051b671f953f0a1924d1f819ffb236e520e6b"
+ARG RUNTIME_NODE_IMAGE="node:24-bookworm@sha256:3a09aa6354567619221ef6c45a5051b671f953f0a1924d1f819ffb236e520e6b"
 
 # Claw binary as a NAMED STAGE. BuildKit no longer allows a variable directly in
 # `COPY --from=<image:${VAR}>` ("variable expansion is not supported for --from").
@@ -55,13 +55,13 @@ FROM ghcr.io/agency-agent/claw-bin:${CLAW_SHA} AS claw-bin
 FROM ghcr.io/agency-agent/easy-vault-bin:${EASY_VAULT_SHA} AS easy-vault-bin
 
 # ============================================
-# Stage 1: EasyClaw extension deps (opt-in)
+# Stage 1: Easy extension deps (opt-in)
 # ============================================
 # Extracts only the package.json files of opted-in extensions so the main
 # build layer is not invalidated by unrelated extension source changes.
-FROM ${EASYCLAW_NODE_IMAGE} AS ext-deps
+FROM ${RUNTIME_NODE_IMAGE} AS ext-deps
 ARG EASY_EXTENSIONS
-COPY easyclaw/extensions /tmp/extensions
+COPY runtime/extensions /tmp/extensions
 RUN mkdir -p /out && \
     for ext in $EASY_EXTENSIONS; do \
       if [ -f "/tmp/extensions/$ext/package.json" ]; then \
@@ -71,11 +71,11 @@ RUN mkdir -p /out && \
     done
 
 # ============================================
-# Stage 2: Build EasyClaw from source
+# Stage 2: Build Easy from source
 # ============================================
-FROM ${EASYCLAW_NODE_IMAGE} AS easyclaw-build
+FROM ${RUNTIME_NODE_IMAGE} AS runtime-build
 
-# Install Bun (required by easyclaw build scripts). Retry the bootstrap to
+# Install Bun (required by runtime build scripts). Retry the bootstrap to
 # tolerate transient 5xx failures from bun.sh/GitHub during CI image builds.
 RUN set -eux; \
     for attempt in 1 2 3 4 5; do \
@@ -96,17 +96,17 @@ RUN corepack enable
 
 WORKDIR /app
 
-COPY easyclaw/package.json easyclaw/pnpm-lock.yaml easyclaw/pnpm-workspace.yaml easyclaw/.npmrc ./
-COPY easyclaw/patches ./patches
-COPY easyclaw/scripts/apply-pi-coding-agent-patch.mjs easyclaw/scripts/patch-pi-ai-oauth-urls.mjs ./scripts/
+COPY runtime/package.json runtime/pnpm-lock.yaml runtime/pnpm-workspace.yaml runtime/.npmrc ./
+COPY runtime/patches ./patches
+COPY runtime/scripts/apply-pi-coding-agent-patch.mjs runtime/scripts/patch-pi-ai-oauth-urls.mjs ./scripts/
 
 COPY --from=ext-deps /out/ ./extensions/
 
 # Reduce OOM risk on low-memory hosts during dependency installation.
-RUN --mount=type=cache,id=easyclaw-pnpm-store,target=/root/.local/share/pnpm/store,sharing=locked \
+RUN --mount=type=cache,id=runtime-pnpm-store,target=/root/.local/share/pnpm/store,sharing=locked \
     NODE_OPTIONS=--max-old-space-size=2048 pnpm install --frozen-lockfile
 
-COPY easyclaw/ ./
+COPY runtime/ ./
 
 # Normalize extension paths now so runtime COPY preserves safe modes
 # without adding a second full extensions layer.
@@ -137,14 +137,14 @@ RUN if [ -n "${BUILD_VERSION}" ] && [ "${BUILD_VERSION}" != "0.0.0" ]; then \
 
 # Prune dev dependencies and strip build-only metadata before copying
 # runtime assets into the final image.
-FROM easyclaw-build AS runtime-assets
+FROM runtime-build AS runtime-assets
 RUN CI=true pnpm prune --prod && \
     find dist -type f \( -name '*.d.ts' -o -name '*.d.mts' -o -name '*.d.cts' -o -name '*.map' \) -delete
 
 # ============================================
 # Stage 3: Final Runtime
 # ============================================
-FROM ${EASYCLAW_NODE_IMAGE} AS document-runtime
+FROM ${RUNTIME_NODE_IMAGE} AS document-runtime
 
 WORKDIR /app
 RUN chown node:node /app
@@ -254,7 +254,7 @@ RUN npm install -g "playwright-core@${PLAYWRIGHT_CORE_VERSION}" \
     && ln -sf "$CHROMIUM_PATH" /usr/bin/chromium
 
 # Install acpx -- the single ACP runtime backend that drives every coding harness
-# (Claude Code, Codex, Gemini, ...). The PRIMARY copy is plugin-local: the easyclaw
+# (Claude Code, Codex, Gemini, ...). The PRIMARY copy is plugin-local: the runtime
 # build stages acpx into dist/extensions/acpx/node_modules at build time
 # (stageRuntimeDependencies in extensions/acpx/package.json, version pinned by its
 # dependencies.acpx entry -- the single source of truth), so the runtime ensure step
@@ -311,14 +311,14 @@ RUN mkdir -p /data/state /data/tools/bin /data/tools/pip /data/tools/npm \
 # Keep pnpm available in the runtime image for container-local workflows.
 # Shared Corepack home so the non-root `node` user does not need a first-run
 # network fetch when invoking pnpm. The packageManager pin is read from the
-# CHECKED-IN easyclaw/package.json (build context), NOT the stamped runtime
+# CHECKED-IN runtime/package.json (build context), NOT the stamped runtime
 # copy -- so this layer stays cached across releases.
 ENV COREPACK_HOME=/usr/local/share/corepack
-COPY easyclaw/package.json /tmp/easyclaw-package.json
+COPY runtime/package.json /tmp/runtime-package.json
 RUN install -d -m 0755 "$COREPACK_HOME" && \
     corepack enable && \
     for attempt in 1 2 3 4 5; do \
-      if corepack prepare "$(node -p "require('/tmp/easyclaw-package.json').packageManager")" --activate; then \
+      if corepack prepare "$(node -p "require('/tmp/runtime-package.json').packageManager")" --activate; then \
         break; \
       fi; \
       if [ "$attempt" -eq 5 ]; then \
@@ -327,7 +327,7 @@ RUN install -d -m 0755 "$COREPACK_HOME" && \
       sleep $((attempt * 2)); \
     done && \
     chmod -R a+rX "$COREPACK_HOME" && \
-    rm /tmp/easyclaw-package.json
+    rm /tmp/runtime-package.json
 
 # Install claw CLI from the claw-code submodule. Built and published by
 # .github/workflows/claw-code-build.yml as ghcr.io/agency-agent/claw-bin:<sha>.
@@ -388,7 +388,7 @@ RUN for command_name in \
 
 # ── Volatile content (changes every release; keep LAST) ─────────────
 
-# EasyClaw runtime assets (compiled gateway + production node_modules).
+# Easy runtime assets (compiled gateway + production node_modules).
 # Extensions ship COMPILED inside dist/extensions (built JS + staged runtime
 # node_modules) -- the TypeScript source tree is not copied into the image,
 # so the plugin loader never compiles TS at runtime and no jiti warm-up is
@@ -403,7 +403,7 @@ COPY --from=runtime-assets --chown=node:node /app/openclaw.mjs .
 # Bundled content (skills, skill-data, templates, docs, flow backbones,
 # release notes) plus the skills-index.json the build chain bakes: gateway
 # assets since ruling R4. Every layout answers `<package root>/assets/<dir>`
-# (canon: easyclaw/src/canon/bundled-content-dir.ts), which here is
+# (canon: runtime/src/canon/bundled-content-dir.ts), which here is
 # /app/assets. Copied from the build stage, not the context, so the baked
 # index rides along.
 COPY --from=runtime-assets --chown=node:node /app/assets ./assets
@@ -419,7 +419,7 @@ ENV EASY_BUNDLED_PLUGINS_DIR=/app/dist/extensions
 COPY --chown=node:node plugin /app/team-orchestration
 # (The flowdown compiler-library shadow copies and the plugin bundle build
 # retired with THE FLIP, chunk 23: the flipped wiring compiles inside the
-# gateway's own build, which inlines easyclaw/src/flowdown/lib and the Entry
+# gateway's own build, which inlines runtime/src/flowdown/lib and the Entry
 # Point rule at build time. What still ships is the flowdown runtime CLI/SDK
 # used by compiled flow artifacts and providers at RUNTIME.)
 COPY --chown=node:node flowdown/runtime /app/flowdown/runtime
@@ -437,15 +437,15 @@ RUN cd /app/team-orchestration \
     && ln -sfn /app node_modules/easy \
     && ln -sfn /app node_modules/openclaw
 
-# easy-models is a bundled gateway extension (easyclaw/extensions/easy-models):
-# compiled into /app/dist/extensions/easy-models by the easyclaw build above,
+# easy-models is a bundled gateway extension (runtime/extensions/easy-models):
+# compiled into /app/dist/extensions/easy-models by the runtime build above,
 # exactly like the email channel below. Nothing to copy here, and nothing to
 # trust: the loader force-adds every bundled plugin that declares providers to
 # the effective allow-list, so no `plugins.allow` entry is needed (pinned in
-# easyclaw/src/plugins/bundled-provider-allowlist.test.ts).
+# runtime/src/plugins/bundled-provider-allowlist.test.ts).
 
-# The email channel is a bundled gateway extension (easyclaw/extensions/email):
-# compiled into /app/dist/extensions/email by the easyclaw build above, with its
+# The email channel is a bundled gateway extension (runtime/extensions/email):
+# compiled into /app/dist/extensions/email by the runtime build above, with its
 # transports (imapflow, mailparser, nodemailer) staged into that directory's
 # node_modules by runtime-postbuild. Nothing to copy here.
 
@@ -519,7 +519,7 @@ ENV MALLOC_MMAP_THRESHOLD_=131072
 # user can re-enable per process or in their own tool settings. DISABLE_TELEMETRY
 # + DISABLE_ERROR_REPORTING cover Claude Code (Statsig + Sentry); DO_NOT_TRACK is
 # the cross-tool convention (Bun and many CLIs). These vars must stay in the
-# spawn-env allowlist (easyclaw/src/infra/agent-runtime-env.ts) or the agent
+# spawn-env allowlist (runtime/src/infra/agent-runtime-env.ts) or the agent
 # runtime scrub strips them from harness processes.
 ENV DO_NOT_TRACK=1
 ENV DISABLE_TELEMETRY=1

@@ -5,14 +5,14 @@ const mocks = vi.hoisted(() => ({
   markMessagesRead: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/jobs/store/mailbox.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/jobs/store/mailbox.js")>()),
+vi.mock("../../runtime/src/jobs/store/mailbox.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/jobs/store/mailbox.js")>()),
   listMessages: mocks.listMessages,
   markMessagesRead: mocks.markMessagesRead,
 }));
 
 const { createTeammateInboxTool } = await import(
-  "../../easyclaw/src/agents/team-chat/tools/teammate-inbox.js"
+  "../../runtime/src/agents/team-chat/tools/teammate-inbox.js"
 );
 
 /**

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildRcloneTransferRequest } from "../../easyclaw/src/workspaces/sync.js";
-import { classifySyncError, syncErrorNeedsResync } from "../../easyclaw/src/workspaces/mounts.js";
+import { buildRcloneTransferRequest } from "../../runtime/src/workspaces/sync.js";
+import { classifySyncError, syncErrorNeedsResync } from "../../runtime/src/workspaces/mounts.js";
 
 // #557. rclone's bisync refuses to run when more than `--max-delete` percent of
 // files have gone from one side (default 50%), "without making any changes" --

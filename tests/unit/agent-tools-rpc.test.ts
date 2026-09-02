@@ -18,7 +18,7 @@ const state = vi.hoisted(() => ({
 
 // Doubles follow the code: the moved module imports the gateway modules
 // directly, so a double on the seam it no longer uses would be inert.
-vi.mock("../../easyclaw/src/agents/tools/registry/agent-tool-config.js", async (importOriginal) => {
+vi.mock("../../runtime/src/agents/tools/registry/agent-tool-config.js", async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
   return {
     ...actual,
@@ -44,7 +44,7 @@ vi.mock("../../easyclaw/src/agents/tools/registry/agent-tool-config.js", async (
 
 // Doubles follow the code: the moved module imports the gateway modules
 // directly, so a double on the seam it no longer uses would be inert.
-vi.mock("../../easyclaw/src/config/mutate.js", async (importOriginal) => {
+vi.mock("../../runtime/src/config/mutate.js", async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
   return {
     ...actual,
@@ -59,9 +59,9 @@ vi.mock("../../easyclaw/src/config/mutate.js", async (importOriginal) => {
   };
 });
 
-import { SKIP_WRITE } from "../../easyclaw/src/config/mutate.js";
+import { SKIP_WRITE } from "../../runtime/src/config/mutate.js";
 
-import { registerAgentToolsRpc } from "../../easyclaw/src/agents/tools/rpc.js";
+import { registerAgentToolsRpc } from "../../runtime/src/agents/tools/rpc.js";
 
 type Handler = (ctx: {
   params: Record<string, unknown>;

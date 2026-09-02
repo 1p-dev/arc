@@ -23,7 +23,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   BUILTIN_PROFILES,
   type AgentProfile,
-} from "../../easyclaw/src/agents/registry/builtin-profiles.js";
+} from "../../runtime/src/agents/registry/builtin-profiles.js";
 import {
   buildAgentSelectionBlock,
   getAgentProfile,
@@ -31,8 +31,8 @@ import {
   getPreloadSkills,
   loadPreloadSkillsFromConfig,
   setPreloadSkills,
-} from "../../easyclaw/src/agents/registry/profiles.js";
-import { clearAgentProfileCache } from "../../easyclaw/src/agents/agent-registry.js";
+} from "../../runtime/src/agents/registry/profiles.js";
+import { clearAgentProfileCache } from "../../runtime/src/agents/agent-registry.js";
 
 let directory = "";
 let previousConfigPath: string | undefined;

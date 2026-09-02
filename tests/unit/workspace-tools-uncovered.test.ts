@@ -4,17 +4,17 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import { createProject, setProjectLink, setSessionProjectId } from "easy/plugin-sdk/projects";
-import { workspaceCreate } from "../../easyclaw/src/workspaces/manager.js";
+import { workspaceCreate } from "../../runtime/src/workspaces/manager.js";
 import {
   createWorkspaceListFilesTool,
   createWorkspaceSearchTool,
   createWorkspaceShowTool,
   createWorkspaceUpdateTool,
-} from "../../easyclaw/src/workspaces/tools.js";
-import type { Workspace } from "../../easyclaw/src/orchestration/types.js";
+} from "../../runtime/src/workspaces/tools.js";
+import type { Workspace } from "../../runtime/src/orchestration/types.js";
 
 /**
  * Four of the fifteen workspace tool factories had no test naming them at all:

@@ -20,20 +20,20 @@ const rpc = vi.hoisted(() => ({
 }));
 
 // Doubles follow the code into the gateway.
-vi.mock("../../easyclaw/src/canon/paths.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolveEasyConfigPath: () => rpc.configPath,
   resolveEasyWorkspacesDir: () => rpc.workspacesDir,
 }));
-vi.mock("../../easyclaw/src/agents/tools/rpc.js", () => ({
+vi.mock("../../runtime/src/agents/tools/rpc.js", () => ({
   registerAgentToolsRpc: rpc.registerAgentToolsRpc,
 }));
-vi.mock("../../easyclaw/src/agents/registry/delete.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/registry/delete.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   teardownAgentRegistration: rpc.teardown,
 }));
 
-import { buildAgentManagementHandlers } from "../../easyclaw/src/agents/registry/management-rpc.js";
+import { buildAgentManagementHandlers } from "../../runtime/src/agents/registry/management-rpc.js";
 
 /**
  * CHUNK 13 PIN -- the agent-management RPC surface and its refusals, written

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { diffUnretainedRequest } from "../../easyclaw/src/agents/tools/config-diff.js";
+import { diffUnretainedRequest } from "../../runtime/src/agents/tools/config-diff.js";
 
 /**
  * The retention check answers one question: did the file fail to keep what the

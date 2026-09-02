@@ -2,24 +2,24 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resolveAgentDir } from "../../easyclaw/src/agents/agent-scope.js";
-import { withAuthProfileStorePathLocks } from "../../easyclaw/src/agents/auth-profiles/auth-profile-store-path-lock.js";
-import { acquireAuthStoreTransactionLock } from "../../easyclaw/src/agents/auth-profiles/auth-store-transaction-lock.js";
-import { AUTH_STORE_LOCK_OPTIONS } from "../../easyclaw/src/agents/auth-profiles/constants.js";
+import { resolveAgentDir } from "../../runtime/src/agents/agent-scope.js";
+import { withAuthProfileStorePathLocks } from "../../runtime/src/agents/auth-profiles/auth-profile-store-path-lock.js";
+import { acquireAuthStoreTransactionLock } from "../../runtime/src/agents/auth-profiles/auth-store-transaction-lock.js";
+import { AUTH_STORE_LOCK_OPTIONS } from "../../runtime/src/agents/auth-profiles/constants.js";
 import {
   isAuthSingleStoreEnabled,
   recheckAuthSingleStoreEnabled,
-} from "../../easyclaw/src/agents/auth-profiles/paths.js";
+} from "../../runtime/src/agents/auth-profiles/paths.js";
 import {
   __testing as storeTesting,
   resolveAuthProfileStoreIdentity,
   withAuthProfileStoreLock,
-} from "../../easyclaw/src/agents/auth-profiles/store.js";
-import type { EasyConfig } from "../../easyclaw/src/config/config.js";
+} from "../../runtime/src/agents/auth-profiles/store.js";
+import type { EasyConfig } from "../../runtime/src/config/config.js";
 import {
   discoverAuthProfileStorePaths,
   migrateAuthProfilesToSingleStore,
-} from "../../easyclaw/src/agents/auth-profiles/symlinks.js";
+} from "../../runtime/src/agents/auth-profiles/symlinks.js";
 
 const previousEnvironment = {
   home: process.env.HOME,

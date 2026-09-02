@@ -4,16 +4,16 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import {
   getSessionProjectId,
   listProjectsForEntity,
   setSessionProjectId,
 } from "easy/plugin-sdk/projects";
-import { createProvisionedProject } from "../../easyclaw/src/projects/setup.js";
-import { listJobs } from "../../easyclaw/src/jobs/store/jobs.js";
-import { createJobCreateTool } from "../../easyclaw/src/agents/tools/jobs/job-create.js";
+import { createProvisionedProject } from "../../runtime/src/projects/setup.js";
+import { listJobs } from "../../runtime/src/jobs/store/jobs.js";
+import { createJobCreateTool } from "../../runtime/src/agents/tools/jobs/job-create.js";
 
 /**
  * A job belongs to the Project of the chat that created it, and nothing in the
@@ -23,7 +23,7 @@ import { createJobCreateTool } from "../../easyclaw/src/agents/tools/jobs/job-cr
  * Project only half-worked. The workers were scoped to the job's Project and
  * wrote to its Workspace fine, but the coordinator is spawned as a child of the
  * CALLING session and inherits the CALLER's Project
- * (`inheritSessionProjectId`, `easyclaw/src/agents/subagent-spawn.ts`), so
+ * (`inheritSessionProjectId`, `runtime/src/agents/subagent-spawn.ts`), so
  * every coordinator-side read of the job's own Workspace came back
  * `workspace_in_another_project`. The coordinator could not verify what its
  * workers had produced and closed the job on their word alone.

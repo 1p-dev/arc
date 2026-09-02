@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
 const SKILL_ROOTS = ["skills", "skill-data", "skills-agent"].map((d) =>
-  path.join(repoRoot, "easyclaw", "assets", d),
+  path.join(repoRoot, "runtime", "assets", d),
 );
 
 /**
@@ -78,7 +78,7 @@ describe("skill config-write examples", () => {
     // next, so a bad example here lands at the worst possible moment.
     // The tool sources moved home with the 163 core factories (1af64c38d);
     // the scan now covers the whole gateway tools dir, which is strictly more.
-    const toolSrc = path.join(repoRoot, "easyclaw", "src", "agents", "tools");
+    const toolSrc = path.join(repoRoot, "runtime", "src", "agents", "tools");
     for (const file of readdirSync(toolSrc).filter((f) => f.endsWith(".ts"))) {
       const body = readFileSync(path.join(toolSrc, file), "utf8");
       const bad = /config\.patch['"]?\s*,\s*path\s*:/.test(body)
@@ -94,7 +94,7 @@ describe("retired skill names", () => {
   // months-stale `create-agent` survived in the universal dir on mai because it
   // was retired on the role list alone.
   const indexBuilder = readFileSync(
-    path.join(repoRoot, "easyclaw", "scripts", "build-skills-index.mjs"), "utf8");
+    path.join(repoRoot, "runtime", "scripts", "build-skills-index.mjs"), "utf8");
 
   function retiredIn(listName: "RETIRED_UNIVERSAL" | "RETIRED_ROLE", name: string): boolean {
     const block = new RegExp(`const ${listName} = \\[([\\s\\S]*?)\\n\\];`).exec(indexBuilder)?.[1] ?? "";

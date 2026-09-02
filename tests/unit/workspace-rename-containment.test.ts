@@ -4,7 +4,7 @@ import * as path from "node:path";
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
-import { renameWorkspacePath } from "../../easyclaw/src/workspaces/files.js";
+import { renameWorkspacePath } from "../../runtime/src/workspaces/files.js";
 
 /**
  * `renameWorkspacePath` checked its destination with a bare string prefix

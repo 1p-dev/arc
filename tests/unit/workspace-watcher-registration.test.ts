@@ -39,7 +39,7 @@ vi.mock("chokidar", () => ({
 // both doubles are INERT -- the real subscriber runs, `capturedSubscriber`
 // stays null, and the registration counts below come out wrong rather than the
 // suite failing to load.
-vi.mock("../../easyclaw/src/infra/domain-events/bus.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/infra/domain-events/bus.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   subscribeDomainEvents: (callback: (event: Record<string, unknown>) => void) => {
     capturedSubscriber = callback;
@@ -49,21 +49,21 @@ vi.mock("../../easyclaw/src/infra/domain-events/bus.js", async (importOriginal) 
   },
 }));
 
-vi.mock("../../easyclaw/src/infra/domain-events/publishers.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/infra/domain-events/publishers.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   emitWorkspaceFilesUpdated: () => undefined,
 }));
 
-vi.mock("../../easyclaw/src/jobs/store/jobs.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/jobs/store/jobs.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   updatePlanTimestampForWorkspace: () => undefined,
 }));
 
-vi.mock("../../easyclaw/src/workspaces/files.js", () => ({
+vi.mock("../../runtime/src/workspaces/files.js", () => ({
   resolveWorkspaceBase: () => "/base/workspaces",
 }));
 
-vi.mock("../../easyclaw/src/events/fold-change-notifier.js", () => ({
+vi.mock("../../runtime/src/events/fold-change-notifier.js", () => ({
   createFoldChangeNotifier: () => ({
     recordChange: () => undefined,
     recordRemoval: () => undefined,
@@ -78,7 +78,7 @@ const workspaces = new Map<string, { id: string; localPath: string; kind?: strin
   ["ws-a", { id: "ws-a", localPath: "/base/workspaces/alpha" }],
 ]);
 
-vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({
+vi.mock("../../runtime/src/workspaces/manager.js", () => ({
   workspaceList: async () => [...workspaces.values()],
   workspaceGet: async (id: string) => workspaces.get(id) ?? null,
 }));
@@ -88,7 +88,7 @@ vi.mock("node:fs", async (importOriginal) => {
   return { ...actual, existsSync: () => true };
 });
 
-const { startWorkspaceWatcher } = await import("../../easyclaw/src/events/workspace-watcher.js");
+const { startWorkspaceWatcher } = await import("../../runtime/src/events/workspace-watcher.js");
 
 /** Let the watcher's `workspaceList().then(...)` and each `workspaceGet` settle. */
 async function settle(): Promise<void> {

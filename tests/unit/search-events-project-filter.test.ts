@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { filterSearchHitsForProject } from "../../easyclaw/src/search/project-membership.js";
+import { filterSearchHitsForProject } from "../../runtime/src/search/project-membership.js";
 
 describe("Project search event filtering", () => {
   const membership = {

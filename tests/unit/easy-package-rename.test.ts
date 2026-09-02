@@ -60,7 +60,7 @@ type GatewayManifest = {
 };
 
 function manifest(): GatewayManifest {
-  return JSON.parse(read("easyclaw/package.json")) as GatewayManifest;
+  return JSON.parse(read("runtime/package.json")) as GatewayManifest;
 }
 
 function exportedSubpaths(): string[] {
@@ -82,7 +82,7 @@ function linkedConsumerDir(): string {
   scratchDirs.push(dir);
   mkdirSync(path.join(dir, "node_modules"));
   for (const name of PACKAGE_NAMES) {
-    symlinkSync(resolve(repoRoot, "easyclaw"), path.join(dir, "node_modules", name), "dir");
+    symlinkSync(resolve(repoRoot, "runtime"), path.join(dir, "node_modules", name), "dir");
   }
   writeFileSync(path.join(dir, "probe.cjs"), "module.exports = {};\n");
   return dir;
@@ -151,7 +151,7 @@ describe("every resolution layer maps both names onto one target", () => {
   });
 
   it("tsconfig paths map the two names onto the same sources, in the gateway and in this lane", () => {
-    for (const file of ["easyclaw/tsconfig.json", "tests/tsconfig.json"]) {
+    for (const file of ["runtime/tsconfig.json", "tests/tsconfig.json"]) {
       const text = read(file).replace(/^\s*\/\/.*$/gmu, "");
       const paths = (JSON.parse(text) as { compilerOptions: { paths: Record<string, string[]> } })
         .compilerOptions.paths;
@@ -176,9 +176,9 @@ describe("every resolution layer maps both names onto one target", () => {
 });
 
 describe("Node itself resolves both names to one file and loads one module", () => {
-  const distDir = resolve(repoRoot, "easyclaw", "dist", "plugin-sdk");
+  const distDir = resolve(repoRoot, "runtime", "dist", "plugin-sdk");
   if (!existsSync(distDir)) {
-    throw new Error(`${distDir} is missing: build easyclaw before running the tests lane`);
+    throw new Error(`${distDir} is missing: build runtime before running the tests lane`);
   }
 
   it("require.resolve gives one realpath per exported subpath, whichever name asks", () => {

@@ -7,12 +7,12 @@ const mocks = vi.hoisted(() => ({
   fetch: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({
+vi.mock("../../runtime/src/workspaces/manager.js", () => ({
   workspaceSyncAll: vi.fn(),
 }));
 
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { workspaceMountActionHandlers } from "../../easyclaw/src/gateway/server-methods/workspace-mount-actions.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { workspaceMountActionHandlers } from "../../runtime/src/gateway/server-methods/workspace-mount-actions.js";
 
 describe("workspace mount progress", () => {
   let root: string;

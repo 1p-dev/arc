@@ -7,8 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   closeEasyDb,
   setEasyDbPathForTests,
-} from "../../easyclaw/src/easy-db/database.js";
-import { createProject } from "../../easyclaw/src/projects/store.js";
+} from "../../runtime/src/easy-db/database.js";
+import { createProject } from "../../runtime/src/projects/store.js";
 import {
   configureProjectAvatarStorage,
   ensureProjectIconAssets,
@@ -16,7 +16,7 @@ import {
   readProjectAvatarImage,
   removeProjectAvatarImage,
   setProjectAvatar,
-} from "../../easyclaw/src/projects/avatars.js";
+} from "../../runtime/src/projects/avatars.js";
 
 /**
  * CHUNK 13 PIN -- the two path guards.

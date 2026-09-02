@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { agentUsageHandlers } from "../../easyclaw/src/agents/usage/rpc.js";
+import { agentUsageHandlers } from "../../runtime/src/agents/usage/rpc.js";
 
 /**
  * CHUNK 13 PIN -- the two `agent-usage.*` gateway methods.

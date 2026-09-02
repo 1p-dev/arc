@@ -8,7 +8,7 @@ import {
   removeFlowBuildArtifactDirectory,
   setFlowBuildArtifactRootForTests,
   stageFlowBuildArtifact,
-} from "../../easyclaw/src/flowdown/builds/artifacts.js";
+} from "../../runtime/src/flowdown/builds/artifacts.js";
 
 let root: string;
 let sourceDir: string;

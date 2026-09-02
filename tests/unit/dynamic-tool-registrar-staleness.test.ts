@@ -3,12 +3,12 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { invalidateSandboxCache } from "../../easyclaw/src/agents/sandbox/sandboxed-agents.js";
-import { closeOrchestrationDb as closeDb } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { setCatalogue } from "../../easyclaw/src/agents/tools/dynamic/catalogue.js";
-import { registerOne } from "../../easyclaw/src/agents/tools/dynamic/registrar.js";
-import type { DynamicToolDefinition } from "../../easyclaw/src/agents/tools/dynamic/schema.js";
-import { writeDefinition } from "../../easyclaw/src/agents/tools/dynamic/storage.js";
+import { invalidateSandboxCache } from "../../runtime/src/agents/sandbox/sandboxed-agents.js";
+import { closeOrchestrationDb as closeDb } from "../../runtime/src/easy-db/orchestration-store.js";
+import { setCatalogue } from "../../runtime/src/agents/tools/dynamic/catalogue.js";
+import { registerOne } from "../../runtime/src/agents/tools/dynamic/registrar.js";
+import type { DynamicToolDefinition } from "../../runtime/src/agents/tools/dynamic/schema.js";
+import { writeDefinition } from "../../runtime/src/agents/tools/dynamic/storage.js";
 
 // Regression: the registered factory used to CAPTURE the definition at
 // registration time, so a tool_test verification stamp (written to disk +
@@ -63,7 +63,7 @@ afterEach(() => {
 
 describe("registrar factory does not serve a stale definition snapshot", () => {
   it("a verification stamp written after registration is honoured by the OLD factory", async () => {
-    // Register while PENDING and capture the factory the way easyclaw holds it.
+    // Register while PENDING and capture the factory the way runtime holds it.
     let captured: ((ctx: unknown) => any) | undefined;
     const api = {
       registerTool: (f: (ctx: unknown) => unknown) => { captured = f as (ctx: unknown) => any; },

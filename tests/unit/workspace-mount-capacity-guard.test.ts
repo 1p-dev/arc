@@ -3,16 +3,16 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import {
   configureGoogleWorkspaceDriveRuntime,
   resetGoogleWorkspaceDriveRuntimeForTests,
-} from "../../easyclaw/src/workspaces/google-workspace-drive.js";
-import { workspaceMountAdd } from "../../easyclaw/src/workspaces/manager.js";
+} from "../../runtime/src/workspaces/google-workspace-drive.js";
+import { workspaceMountAdd } from "../../runtime/src/workspaces/manager.js";
 import {
   resetWorkspaceRemoteSizeCacheForTests,
   workspaceGoogleDriveRemoteConnect,
-} from "../../easyclaw/src/workspaces/sync.js";
+} from "../../runtime/src/workspaces/sync.js";
 
 describe("workspace mount capacity guard", () => {
   let root: string;

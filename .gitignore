@@ -5,7 +5,7 @@ node_modules/
 # git. `scripts/lane-worktree.sh` wires every lane worktree's node_modules that
 # way, so without this line `plugin/node_modules` and `tests/node_modules` show
 # as untracked in every lane and a `git add -A` commits the links.
-# (`ui/` and `easyclaw/` are already covered by their own ignore files, which
+# (`ui/` and `runtime/` are already covered by their own ignore files, which
 # spell it without the slash.)
 node_modules
 
@@ -56,7 +56,7 @@ services/relay/.wrangler/
 .test-device.json
 
 # Email-channel test scratch (IMAP cursor + thread store written when stateDir is unset)
-easyclaw/.state/
+runtime/.state/
 
 # Temp
 *.swp
@@ -69,7 +69,7 @@ easyclaw/.state/
 services/voice-bot/.venv*
 *__pycache__*
 plugin/registry.db
-easyclaw/assets/skills-index.json
+runtime/assets/skills-index.json
 .playwright-mcp*
 ui/tsconfig.app.tsbuildinfo
 ui/tsconfig.node.tsbuildinfo

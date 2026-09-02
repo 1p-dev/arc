@@ -9,20 +9,20 @@ const coordinator = vi.hoisted(() => ({
   write: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/engram/coordinator-bridge.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/engram/coordinator-bridge.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   readCoordinatedMemorySettings: coordinator.read,
   writeCoordinatedMemorySettings: coordinator.write,
 }));
 
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { registerMemorySystem } from "../../easyclaw/src/knowledge/memory-systems.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { registerMemorySystem } from "../../runtime/src/knowledge/memory-systems.js";
 import {
   createMemorySystemRegisterTool,
   createMemorySystemSettingsGetTool,
   createMemorySystemSettingsSetTool,
   createMemorySystemUpdateAccessTool,
-} from "../../easyclaw/src/knowledge/memory-system-manage.js";
+} from "../../runtime/src/knowledge/memory-system-manage.js";
 
 /**
  * Seven of the eleven Memory Space management tools had no test naming them.

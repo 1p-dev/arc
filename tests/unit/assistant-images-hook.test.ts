@@ -15,23 +15,23 @@ const projectWorkspaceMocks = vi.hoisted(() => ({
 }));
 
 // The hook resolves the workspace id via SQLite; pin it to a constant instead.
-vi.mock("../../easyclaw/src/jobs/model/coordination-context.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/jobs/model/coordination-context.js")>()),
+vi.mock("../../runtime/src/jobs/model/coordination-context.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/jobs/model/coordination-context.js")>()),
   resolveWorkspaceIdForLocalPathSync: () => "ws-test",
 }));
 
-vi.mock("../../easyclaw/src/agents/registry/agent-workspace.js", () => ({
+vi.mock("../../runtime/src/agents/registry/agent-workspace.js", () => ({
   resolveAgentWorkspaceDirSync: workspaceMocks.resolve,
 }));
 
-vi.mock("../../easyclaw/src/agents/session-project-workspace.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/agents/session-project-workspace.js")>()),
+vi.mock("../../runtime/src/agents/session-project-workspace.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/session-project-workspace.js")>()),
   resolveSessionProjectWorkspace: projectWorkspaceMocks.resolve,
 }));
 
-import { installAssistantImagesHook } from "../../easyclaw/src/sessions/assistant-images-hooks.js";
-import { clearFailures } from "../../easyclaw/src/agents/memory/turn-failures.js";
-import { resolveGlobalSingleton } from "../../easyclaw/src/shared/global-singleton.js";
+import { installAssistantImagesHook } from "../../runtime/src/sessions/assistant-images-hooks.js";
+import { clearFailures } from "../../runtime/src/agents/memory/turn-failures.js";
+import { resolveGlobalSingleton } from "../../runtime/src/shared/global-singleton.js";
 
 type Handler = (event: any, ctx: any) => any;
 

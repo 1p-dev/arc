@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseFlow } from '../easyclaw/src/flowdown/lib/parser.js';
-import { runPass1 } from '../easyclaw/src/flowdown/lib/pass1.js';
-import { runPass2 } from '../easyclaw/src/flowdown/lib/pass2.js';
-import { formatText, formatJSON, formatSummary } from '../easyclaw/src/flowdown/lib/format.js';
-import type { ParsedFlow, LintResult } from '../easyclaw/src/flowdown/lib/types.js';
+import { parseFlow } from '../runtime/src/flowdown/lib/parser.js';
+import { runPass1 } from '../runtime/src/flowdown/lib/pass1.js';
+import { runPass2 } from '../runtime/src/flowdown/lib/pass2.js';
+import { formatText, formatJSON, formatSummary } from '../runtime/src/flowdown/lib/format.js';
+import type { ParsedFlow, LintResult } from '../runtime/src/flowdown/lib/types.js';
 
 // ---------------------------------------------------------------------------
 // CLI

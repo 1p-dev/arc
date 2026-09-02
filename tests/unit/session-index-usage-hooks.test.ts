@@ -18,7 +18,7 @@ const mocks = vi.hoisted(() => ({
   loggerWarn: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/chat-catalog/session-index.js", () => ({
+vi.mock("../../runtime/src/chat-catalog/session-index.js", () => ({
   SESSION_USAGE_SCHEMA_VERSION: 1,
   sessionIndexAddTokens: mocks.sessionIndexAddTokens, // secret-scan-ok -- mocked usage counter
   sessionIndexGetUsage: mocks.sessionIndexGetUsage,
@@ -29,26 +29,26 @@ vi.mock("../../easyclaw/src/chat-catalog/session-index.js", () => ({
   sessionIndexSetModelProvider: mocks.sessionIndexSetModelProvider,
 }));
 
-vi.mock("../../easyclaw/src/sessions/session-title-authority.js", () => ({
+vi.mock("../../runtime/src/sessions/session-title-authority.js", () => ({
   setAuthoritativeSessionTitle: mocks.setAuthoritativeSessionTitle,
   reconcileAuthoritativeSessionTitle: mocks.reconcileAuthoritativeSessionTitle,
 }));
 
-vi.mock("../../easyclaw/src/sessions/context-usage.js", () => ({
+vi.mock("../../runtime/src/sessions/context-usage.js", () => ({
   recordSessionCompactionPolicy: mocks.recordSessionCompactionPolicy,
 }));
 
-vi.mock("../../easyclaw/src/agents/tools/sessions/context-usage.js", () => ({
+vi.mock("../../runtime/src/agents/tools/sessions/context-usage.js", () => ({
   invalidateContextUsageCache: mocks.invalidateContextUsageCache,
 }));
 
-vi.mock("../../easyclaw/src/sessions/session-files.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/sessions/session-files.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   loadSessionMeta: mocks.loadSessionMeta,
   loadSessionMetaPoint: mocks.loadSessionMetaPoint,
 }));
 
-vi.mock("../../easyclaw/src/sessions/surface-presence.js", () => ({
+vi.mock("../../runtime/src/sessions/surface-presence.js", () => ({
   // A bare factory, not importOriginal: this seam's real module reaches the
   // gateway's system-entry writer and, through it, the channel extensions,
   // which the plugin test lane cannot resolve. So every export is named here
@@ -64,7 +64,7 @@ vi.mock("../../easyclaw/src/sessions/surface-presence.js", () => ({
   hasDynamicSurface: vi.fn(() => false),
 }));
 
-vi.mock("../../easyclaw/src/infra/domain-events/publishers.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/infra/domain-events/publishers.js", async (importOriginal) => ({
   // importOriginal plus overrides: the seam carries the whole bus, the
   // publishers and the store, and a factory naming only what this file stubs
   // would blank the rest for every other importer in the graph.
@@ -74,7 +74,7 @@ vi.mock("../../easyclaw/src/infra/domain-events/publishers.js", async (importOri
   emitSessionIndexUpdated: mocks.emitSessionIndexUpdated,
 }));
 
-import { installSessionIndexHooks } from "../../easyclaw/src/sessions/session-index-hooks.js";
+import { installSessionIndexHooks } from "../../runtime/src/sessions/session-index-hooks.js";
 
 type HookHandler = (event: Record<string, any>, ctx: Record<string, any>) => unknown;
 

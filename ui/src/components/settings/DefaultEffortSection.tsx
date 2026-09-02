@@ -29,7 +29,7 @@ import { EFFORT_LABELS, hasAdjustableEffort } from "@/lib/effort";
  *     chat that has not set its own level (the composer chip / /think win).
  *   - `agents.defaults.models["provider/model"].params.thinking` — per-model
  *     overrides, which outrank the global default (resolveThinkingDefault in
- *     easyclaw/src/agents/model-selection.ts).
+ *     runtime/src/agents/model-selection.ts).
  *
  * When neither is set, an agent-specific default may apply before the model's
  * catalogue effort spec. Leaving the global control unset is the recommended

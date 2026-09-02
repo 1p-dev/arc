@@ -3,8 +3,8 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-import { truncateForModel } from "../../easyclaw/src/infra/truncate-for-model.js";
-import { getRecentFailures, recordToolFailure } from "../../easyclaw/src/agents/memory/turn-failures.js";
+import { truncateForModel } from "../../runtime/src/infra/truncate-for-model.js";
+import { getRecentFailures, recordToolFailure } from "../../runtime/src/agents/memory/turn-failures.js";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -110,32 +110,32 @@ describe("turn-failures records a truncated error as truncated", () => {
 // otherwise asserted anywhere.
 describe("every #639 site still routes through the helper", () => {
   const sites: Array<{ file: string; caps: number[] }> = [
-    { file: "easyclaw/src/flowdown/store/provider-manifest.ts", caps: [300] },
-    { file: "easyclaw/src/knowledge/memory-systems.ts", caps: [280, 120] },
-    { file: "easyclaw/src/agents/template-registry.ts", caps: [400] },
-    { file: "easyclaw/src/knowledge/sandbox-memory-search.ts", caps: [60] },
-    { file: "easyclaw/src/gateway/easy-registrations/runtime/asks.ts", caps: [500] },
-    { file: "easyclaw/src/agents/memory/turn-failures.ts", caps: [240] },
-    { file: "easyclaw/src/agents/tools/policy/tools-load.ts", caps: [137] },
-    { file: "easyclaw/src/workspaces/mounts.ts", caps: [140] },
-    { file: "easyclaw/src/agents/tools/oc-vault-tool.results.ts", caps: [299] },
-    { file: "easyclaw/src/workspaces/sync.ts", caps: [600] },
-    { file: "easyclaw/src/jobs/model/prompt.ts", caps: [600, 200] },
-    { file: "easyclaw/src/jobs/model/coordination-context.ts", caps: [800] },
+    { file: "runtime/src/flowdown/store/provider-manifest.ts", caps: [300] },
+    { file: "runtime/src/knowledge/memory-systems.ts", caps: [280, 120] },
+    { file: "runtime/src/agents/template-registry.ts", caps: [400] },
+    { file: "runtime/src/knowledge/sandbox-memory-search.ts", caps: [60] },
+    { file: "runtime/src/gateway/easy-registrations/runtime/asks.ts", caps: [500] },
+    { file: "runtime/src/agents/memory/turn-failures.ts", caps: [240] },
+    { file: "runtime/src/agents/tools/policy/tools-load.ts", caps: [137] },
+    { file: "runtime/src/workspaces/mounts.ts", caps: [140] },
+    { file: "runtime/src/agents/tools/oc-vault-tool.results.ts", caps: [299] },
+    { file: "runtime/src/workspaces/sync.ts", caps: [600] },
+    { file: "runtime/src/jobs/model/prompt.ts", caps: [600, 200] },
+    { file: "runtime/src/jobs/model/coordination-context.ts", caps: [800] },
   ];
 
   it("the gallery-index build resolves the helper for real, not as a stub", () => {
-    // easyclaw/scripts/build-gallery-index.mjs bundles template-registry.ts outside any
+    // runtime/scripts/build-gallery-index.mjs bundles template-registry.ts outside any
     // gateway and stubs `easy-paths` there, because no `easy` package resolves
     // at build time. The truncation helper must NOT be stubbed the same way:
     // buildTemplateSearchText runs it over knowledge-file content, so the bytes
     // of the shipped index depend on the real implementation. Only the plugin
     // bundle catches a regression here, and only by failing to resolve.
     const script = fs.readFileSync(
-      path.join(repoRoot, "easyclaw/scripts/build-gallery-index.mjs"),
+      path.join(repoRoot, "runtime/scripts/build-gallery-index.mjs"),
       "utf8",
     );
-    expect(script).toContain("easyclaw");
+    expect(script).toContain("runtime");
     expect(script).toMatch(/plugin-sdk\\\/easy-infra\$\//);
     expect(script).toContain("realEasyInfraPlugin");
   });

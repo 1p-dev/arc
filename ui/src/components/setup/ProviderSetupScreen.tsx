@@ -70,7 +70,7 @@ interface ProviderDef {
    * providers store. The gateway fills base URL / api / discovery mode from its
    * KNOWN_PROVIDERS registry, so the UI only passes the id + store `type`. A
    * curated built-in (e.g. zai) connects discovery:false and shows its CURATED
-   * model list; see easyclaw/src/agents/providers/known-providers.ts.
+   * model list; see runtime/src/agents/providers/known-providers.ts.
    *
    * `providerId` overrides the canonical provider id sent to providers.connect
    * when the card id is not itself canonical (e.g. card "openai-api" -> "openai").

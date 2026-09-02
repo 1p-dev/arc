@@ -9,56 +9,56 @@ const configWrite = vi.hoisted(() => ({
   skip: Symbol.for("agent-create-config-transaction.skip"),
 }));
 
-vi.mock("../../easyclaw/src/config/mutate.js", () => ({
+vi.mock("../../runtime/src/config/mutate.js", () => ({
   composeAgentsIntoConfig: (config: Record<string, unknown>) => config,
   mutateConfigFile: configWrite.mutateConfigFile,
   SKIP_WRITE: configWrite.skip,
 }));
 // The consumer imports the seam now (chunk 11 moved the module to the
 // gateway), so mocking the old plugin path would be INERT.
-vi.mock("../../easyclaw/src/agents/registry/agent-workspace-bootstrap.js", () => ({
+vi.mock("../../runtime/src/agents/registry/agent-workspace-bootstrap.js", () => ({
   bootstrapAgentWorkspace: vi.fn(async () => ({ filesWritten: [] })),
 }));
-vi.mock("../../easyclaw/src/agents/registry/provision.js", () => ({
+vi.mock("../../runtime/src/agents/registry/provision.js", () => ({
   avatarAssetsDir: () => "/does-not-exist",
   WORKER_PLUGIN_TOOLS: [],
 }));
 // `easy-agents` was one seam over three gateway modules; the doubles follow
 // the code to each of them.
-vi.mock("../../easyclaw/src/agents/agent-registry.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/agent-registry.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   writeAgentProfile: vi.fn(async () => {}),
 }));
-vi.mock("../../easyclaw/src/agents/registry/preload-skills.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/registry/preload-skills.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   persistPreloadSkills: vi.fn(async () => {}),
 }));
-vi.mock("../../easyclaw/src/agents/sandbox/ownership.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/agents/sandbox/ownership.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   setAgentOwner: vi.fn(async () => {}),
 }));
-vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({
+vi.mock("../../runtime/src/workspaces/manager.js", () => ({
   workspaceFindByLocalPath: vi.fn(async () => null),
   ensureNamedWorkspaceForLocalPath: vi.fn(async () => ({ id: "ws-test", isDefault: true })),
 }));
-vi.mock("../../easyclaw/src/easy-db/orchestration-store.js", () => ({
+vi.mock("../../runtime/src/easy-db/orchestration-store.js", () => ({
   getOrchestrationDb: () => ({ prepare: () => ({ run: vi.fn() }) }),
 }));
-vi.mock("../../easyclaw/src/projects/store.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/projects/store.js")>()),
+vi.mock("../../runtime/src/projects/store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/projects/store.js")>()),
   deleteLinksForEntity: vi.fn(),
   resolveCreationProjectIds: () => [],
 }));
-vi.mock("../../easyclaw/src/projects/entity-links.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/projects/entity-links.js")>()),
+vi.mock("../../runtime/src/projects/entity-links.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/projects/entity-links.js")>()),
   ensureProjectEntityLinked: vi.fn(),
 }));
-vi.mock("../../easyclaw/src/agents/tools/policy/agent-groups.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/agents/tools/policy/agent-groups.js")>()),
+vi.mock("../../runtime/src/agents/tools/policy/agent-groups.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/tools/policy/agent-groups.js")>()),
   resolveTools: () => ({ profile: "minimal" }),
 }));
-vi.mock("../../easyclaw/src/agents/registry/delete.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/agents/registry/delete.js")>()),
+vi.mock("../../runtime/src/agents/registry/delete.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/registry/delete.js")>()),
   teardownAgentRegistration: vi.fn(async () => ({ steps: [], registrationRemoved: false })),
 }));
 
@@ -136,7 +136,7 @@ describe("plugin agent_create config transaction", () => {
       code: "CONFIG_WRITE_CONFLICT",
       persisted: false,
     });
-    const { createAgentCreateTool } = await import("../../easyclaw/src/agents/registry/create.js");
+    const { createAgentCreateTool } = await import("../../runtime/src/agents/registry/create.js");
 
     const result = parse(
       await createAgentCreateTool().execute("call", {
@@ -154,7 +154,7 @@ describe("plugin agent_create config transaction", () => {
   it("revives a tombstoned id only through the successful central write intent", async () => {
     const id = "revive-success";
     const tombstone = seedTombstone(id);
-    const { createAgentCreateTool } = await import("../../easyclaw/src/agents/registry/create.js");
+    const { createAgentCreateTool } = await import("../../runtime/src/agents/registry/create.js");
 
     const result = parse(
       await createAgentCreateTool().execute("call", {

@@ -2,20 +2,20 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import {
   createFlowProviderRun,
   getFlowProviderRun,
   type FlowProvider,
-} from "../../easyclaw/src/flowdown/store/provider-registry.js";
+} from "../../runtime/src/flowdown/store/provider-registry.js";
 import {
   listProviderSupervisorRuns,
   stopFlowProviderRun,
-} from "../../easyclaw/src/flowdown/runtime/provider-supervisor.js";
+} from "../../runtime/src/flowdown/runtime/provider-supervisor.js";
 import {
   flowdownCliCandidates,
   flowdownCliFallbackPath,
-} from "../../easyclaw/src/flowdown/runtime/shipped-paths.js";
+} from "../../runtime/src/flowdown/runtime/shipped-paths.js";
 
 /**
  * Characterisation pins for the provider supervisor, whose three real exports
@@ -133,7 +133,7 @@ describe("listProviderSupervisorRuns", () => {
 
 describe("the Flowdown CLI candidate ladder", () => {
   const ctx = {
-    moduleDir: "/opt/gw/easyclaw/src/flowdown/runtime",
+    moduleDir: "/opt/gw/runtime/src/flowdown/runtime",
     home: "/home/op",
     cwd: "/srv",
   };
@@ -162,7 +162,7 @@ describe("the Flowdown CLI candidate ladder", () => {
   /**
    * The rung that moves when this module moves. From plugin/src the three
    * shallow module-relative probes reached the repository's own
-   * flowdown/runtime/cli; from easyclaw/src/flowdown/runtime they do not, so a
+   * flowdown/runtime/cli; from runtime/src/flowdown/runtime they do not, so a
    * four-levels-up rung was added when the supervisor came home. Same fault as
    * the artifact runner's, and #584 before it.
    */

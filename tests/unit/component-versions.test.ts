@@ -12,25 +12,25 @@ const sources = vi.hoisted(() => ({
   searchStatus: async (): Promise<unknown> => ({ version: "0.3.174" }),
 }));
 
-vi.mock("../../easyclaw/src/knowledge/fold-manager.js", () => ({
+vi.mock("../../runtime/src/knowledge/fold-manager.js", () => ({
   foldStatus: () => ({ configured: sources.foldConfigured }),
   foldHealth: () => sources.foldHealth(),
 }));
 
-vi.mock("../../easyclaw/src/search/search-indexer.js", () => ({
+vi.mock("../../runtime/src/search/search-indexer.js", () => ({
   getSearchIndexerStatus: () => sources.searchStatus(),
 }));
 
 // The gateway module the plugin-sdk seam re-exports, so the double bites on
 // both sides of the module's move into the gateway (plugin-migration chunk 22).
-vi.mock("../../easyclaw/src/platform/build-info.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../easyclaw/src/platform/build-info.js")>()),
+vi.mock("../../runtime/src/platform/build-info.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/platform/build-info.js")>()),
   getEasyBuildInfo: () => ({ version: "0.0.0", commit: "" }),
 }));
 
 const { buildComponentVersionsSection, getComponentVersions, registerComponentVersionsRpc } =
-  await import("../../easyclaw/src/platform/component-versions.js");
-const { resolveGlobalSingleton } = await import("../../easyclaw/src/shared/global-singleton.js");
+  await import("../../runtime/src/platform/component-versions.js");
+const { resolveGlobalSingleton } = await import("../../runtime/src/shared/global-singleton.js");
 
 /** The cache slot is one per process; a test that starts the timer hands it back. */
 function stopRefreshTimerForTests(): void {
@@ -176,7 +176,7 @@ describe("the ## Component versions block", () => {
   it("a second boot pass in one process (the plugin's register() runs more than once) is a no-op and never throws", async () => {
     vi.useFakeTimers();
     try {
-      const { startComponentVersionRefresh } = await import("../../easyclaw/src/platform/component-versions.js");
+      const { startComponentVersionRefresh } = await import("../../runtime/src/platform/component-versions.js");
       const methods: string[] = [];
       const api = { registerGatewayMethod: (name: string) => methods.push(name) } as never;
       const before = vi.getTimerCount();
@@ -199,7 +199,7 @@ describe("the ## Component versions block", () => {
   it("the refresh timer starts once and is unref'd, and a second start is a no-op", async () => {
     vi.useFakeTimers();
     try {
-      const { startComponentVersionRefresh } = await import("../../easyclaw/src/platform/component-versions.js");
+      const { startComponentVersionRefresh } = await import("../../runtime/src/platform/component-versions.js");
       const before = vi.getTimerCount();
       startComponentVersionRefresh();
       startComponentVersionRefresh();

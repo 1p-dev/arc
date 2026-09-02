@@ -14,13 +14,13 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   closeEasyDb,
   setEasyDbPathForTests,
-} from "../../easyclaw/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { setProjectMemoryAccess } from "../../easyclaw/src/projects/memory-access.js";
+} from "../../runtime/src/easy-db/database.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { setProjectMemoryAccess } from "../../runtime/src/projects/memory-access.js";
 import { createProject } from "easy/plugin-sdk/projects";
-import { createSaveMemoryTool } from "../../easyclaw/src/agents/memory/save-memory.js";
-import { createWorkspaceWriteFileTool } from "../../easyclaw/src/workspaces/tools.js";
-import { workspaceCreate } from "../../easyclaw/src/workspaces/manager.js";
+import { createSaveMemoryTool } from "../../runtime/src/agents/memory/save-memory.js";
+import { createWorkspaceWriteFileTool } from "../../runtime/src/workspaces/tools.js";
+import { workspaceCreate } from "../../runtime/src/workspaces/manager.js";
 
 let directory: string;
 

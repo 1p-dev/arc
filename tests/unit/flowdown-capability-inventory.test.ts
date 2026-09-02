@@ -4,7 +4,7 @@
  *
  * Chunk 17, lane 17B, series 17B-f. Written green against
  * `plugin/src/flowdownCapabilityInventory.ts`, then repointed with it at
- * `easyclaw/src/flowdown/capability-inventory.ts`.
+ * `runtime/src/flowdown/capability-inventory.ts`.
  *
  * This is COMPILE AUTHORITY. `flowdown_check_capabilities` asks it which of a
  * flow's declared capabilities the server can actually substantiate, and mints
@@ -26,37 +26,37 @@ const listFlowProviders = vi.hoisted(() => vi.fn(() => [] as unknown[]));
 const listFlows = vi.hoisted(() => vi.fn(async () => [] as unknown[]));
 const checkCapabilities = vi.hoisted(() => vi.fn());
 
-vi.mock("../../easyclaw/src/flowdown/lib/capabilities.js", () => ({ checkCapabilities }));
-vi.mock("../../easyclaw/src/agents/tools/registry/catalog.js", async (io) => ({
-  ...(await io<typeof import("../../easyclaw/src/agents/tools/registry/catalog.js")>()),
+vi.mock("../../runtime/src/flowdown/lib/capabilities.js", () => ({ checkCapabilities }));
+vi.mock("../../runtime/src/agents/tools/registry/catalog.js", async (io) => ({
+  ...(await io<typeof import("../../runtime/src/agents/tools/registry/catalog.js")>()),
   getTool,
 }));
-vi.mock("../../easyclaw/src/agents/tools/policy/allowlist.js", async (io) => ({
-  ...(await io<typeof import("../../easyclaw/src/agents/tools/policy/allowlist.js")>()),
+vi.mock("../../runtime/src/agents/tools/policy/allowlist.js", async (io) => ({
+  ...(await io<typeof import("../../runtime/src/agents/tools/policy/allowlist.js")>()),
   readAgentToolAllowlist,
 }));
-vi.mock("../../easyclaw/src/agents/skills/resolution.js", async (io) => ({
-  ...(await io<typeof import("../../easyclaw/src/agents/skills/resolution.js")>()),
+vi.mock("../../runtime/src/agents/skills/resolution.js", async (io) => ({
+  ...(await io<typeof import("../../runtime/src/agents/skills/resolution.js")>()),
   resolveSkillWithContext,
 }));
-vi.mock("../../easyclaw/src/agents/sandbox/sandboxed-agents.js", async (io) => ({
-  ...(await io<typeof import("../../easyclaw/src/agents/sandbox/sandboxed-agents.js")>()),
+vi.mock("../../runtime/src/agents/sandbox/sandboxed-agents.js", async (io) => ({
+  ...(await io<typeof import("../../runtime/src/agents/sandbox/sandboxed-agents.js")>()),
   isAgentSandboxed,
 }));
-vi.mock("../../easyclaw/src/agents/registry/profiles.js", async (io) => ({
-  ...(await io<typeof import("../../easyclaw/src/agents/registry/profiles.js")>()),
+vi.mock("../../runtime/src/agents/registry/profiles.js", async (io) => ({
+  ...(await io<typeof import("../../runtime/src/agents/registry/profiles.js")>()),
   getAgentProfile,
 }));
-vi.mock("../../easyclaw/src/flowdown/store/provider-registry.js", async (io) => ({
-  ...(await io<typeof import("../../easyclaw/src/flowdown/store/provider-registry.js")>()),
+vi.mock("../../runtime/src/flowdown/store/provider-registry.js", async (io) => ({
+  ...(await io<typeof import("../../runtime/src/flowdown/store/provider-registry.js")>()),
   listFlowProviders,
 }));
-vi.mock("../../easyclaw/src/flowdown/list.js", async (io) => ({
-  ...(await io<typeof import("../../easyclaw/src/flowdown/list.js")>()),
+vi.mock("../../runtime/src/flowdown/list.js", async (io) => ({
+  ...(await io<typeof import("../../runtime/src/flowdown/list.js")>()),
   listFlows,
 }));
 
-import { resolveFlowdownCapabilityInventory } from "../../easyclaw/src/flowdown/capability-inventory.js";
+import { resolveFlowdownCapabilityInventory } from "../../runtime/src/flowdown/capability-inventory.js";
 
 const context = { workspaceDir: "/ws", workspaceId: "ws-1", agentId: "main" };
 

@@ -6,18 +6,18 @@ const mocks = vi.hoisted(() => ({
   reindexProject: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/knowledge/memory-systems.js", () => ({
+vi.mock("../../runtime/src/knowledge/memory-systems.js", () => ({
   getMemorySystem: mocks.getMemorySystem,
 }));
 
-vi.mock("../../easyclaw/src/knowledge/fold-client.js", () => ({
+vi.mock("../../runtime/src/knowledge/fold-client.js", () => ({
   getFoldClient: vi.fn(async () => ({
     getProjectStats: mocks.getProjectStats,
     reindexProject: mocks.reindexProject,
   })),
 }));
 
-import { createMemorySystemRebuildFoldTool } from "../../easyclaw/src/knowledge/memory-system-rebuild-fold.js";
+import { createMemorySystemRebuildFoldTool } from "../../runtime/src/knowledge/memory-system-rebuild-fold.js";
 
 describe("memory_system_rebuild_fold", () => {
   beforeEach(() => {

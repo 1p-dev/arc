@@ -11,7 +11,7 @@ const sup = vi.hoisted(() => ({
   appLogs: vi.fn(() => ["listening on :5173"]),
   appRuntime: vi.fn(() => ({ running: true, awaitingRespawn: false, pid: 111 })),
 }));
-vi.mock("../../easyclaw/src/agents/tools/host-app/supervisor.js", () => ({
+vi.mock("../../runtime/src/agents/tools/host-app/supervisor.js", () => ({
   ...sup,
   defaultSpawn: () => {
     throw new Error("defaultSpawn must not be called in the tool test");
@@ -19,10 +19,10 @@ vi.mock("../../easyclaw/src/agents/tools/host-app/supervisor.js", () => ({
 }));
 // Set per-test in freshState() to a real temp dir (the `mount` action stats it).
 let wsDir = "";
-vi.mock("../../easyclaw/src/workspaces/manager.js", () => ({
+vi.mock("../../runtime/src/workspaces/manager.js", () => ({
   workspaceGet: async (id: string) => (id === "ws1" ? { id: "ws1", localPath: wsDir } : undefined),
 }));
-vi.mock("../../easyclaw/src/workspaces/access.js", () => ({
+vi.mock("../../runtime/src/workspaces/access.js", () => ({
   requireWorkspaceBasePathAccess: async (
     id: string,
     basePath: string | undefined,
@@ -35,12 +35,12 @@ vi.mock("../../easyclaw/src/workspaces/access.js", () => ({
     };
   },
 }));
-vi.mock("../../easyclaw/src/gateway/loopback/client.js", () => ({
+vi.mock("../../runtime/src/gateway/loopback/client.js", () => ({
   withLoopbackGateway: vi.fn(),
   connectGatewayClient: vi.fn(),
   LoopbackGatewayClient: class {},
 }));
-vi.mock("../../easyclaw/src/gateway/loopback/subagent-backend.js", () => ({
+vi.mock("../../runtime/src/gateway/loopback/subagent-backend.js", () => ({
   createPluginSubagentBackend: () => ({ run: async () => ({}), close: async () => undefined }),
   createLoopbackGatewaySubagentBackend: async () => ({ run: async () => ({}), close: async () => undefined }),
   shouldFallbackToLoopbackSubagent: () => false,
@@ -52,7 +52,7 @@ import {
   HOSTED_LINK_PRIVACY_NOTICE,
   initHostSite,
   reconcileHostApps,
-} from "../../easyclaw/src/agents/tools/host-site.js";
+} from "../../runtime/src/agents/tools/host-site.js";
 
 type ToolResult = { content: Array<{ type: "text"; text: string }> };
 

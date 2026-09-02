@@ -66,9 +66,9 @@ type ApiKeyRecord = {
  * What `apikeys.create` answers with. The plaintext token is TOP-LEVEL, beside
  * the redacted record; it is never nested and there is no `key` field.
  *
- * Mirrors easyclaw/src/gateway/server-methods/api-keys.ts
+ * Mirrors runtime/src/gateway/server-methods/api-keys.ts
  * (`respond(true, { record, token }, undefined)`), pinned there by
- * easyclaw/src/gateway/server-methods/api-keys.test.ts and anchored from this
+ * runtime/src/gateway/server-methods/api-keys.test.ts and anchored from this
  * side by src/test/admin-api-keys-create.test.tsx. This page used to read
  * `res.key?.token`, a field the gateway has never sent, so every creation
  * reported "The gateway did not return a key" while the key itself was made

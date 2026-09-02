@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
  * The helper #615 sits on.
  *
  * "Where a session's work belongs" is decided once, in the gateway
- * (easyclaw/src/agents/session-project-workspace.ts), because exec and the
+ * (runtime/src/agents/session-project-workspace.ts), because exec and the
  * other default-write paths live there.
  *
  * This file used to hold the parity guard between that module and the plugin's
@@ -18,7 +18,7 @@ import { describe, expect, it } from "vitest";
 
 const repoRoot = path.resolve(__dirname, "../..");
 const gatewaySource = fs.readFileSync(
-  path.join(repoRoot, "easyclaw/src/agents/session-project-workspace.ts"),
+  path.join(repoRoot, "runtime/src/agents/session-project-workspace.ts"),
   "utf8",
 );
 

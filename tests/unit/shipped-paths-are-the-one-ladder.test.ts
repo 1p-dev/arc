@@ -18,7 +18,7 @@ import * as nodeUrl from "node:url";
  */
 
 const REPO_ROOT = nodeUrl.fileURLToPath(new URL("../../", import.meta.url));
-const LADDER_HOME = "easyclaw/src/flowdown/runtime/shipped-paths.ts";
+const LADDER_HOME = "runtime/src/flowdown/runtime/shipped-paths.ts";
 
 /**
  * There are no exemptions, and there was one until 2026-08-30. `lib/pass2.ts`
@@ -32,7 +32,7 @@ const LADDER_HOME = "easyclaw/src/flowdown/runtime/shipped-paths.ts";
 const ALREADY_PARAMETERISED = new Set<string>();
 
 function sourceFiles(): string[] {
-  const roots = ["plugin/src", "easyclaw/src/flowdown"];
+  const roots = ["plugin/src", "runtime/src/flowdown"];
   const out: string[] = [];
   const walk = (dir: string) => {
     let entries: nodeFs.Dirent[];

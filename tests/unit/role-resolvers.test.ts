@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { getAgentProfile } from "../../easyclaw/src/agents/registry/profiles.js";
+import { getAgentProfile } from "../../runtime/src/agents/registry/profiles.js";
 import {
   getDefaultForceLoadedSkills,
   getDefaultHintedSkills,
   inferPromptConfigRoleHint,
   inferSkillsRoleHint,
-} from "../../easyclaw/src/agents/prompt-config/config.js";
-import { resolveRoleHint, resolveSkillsRoleHint } from "../../easyclaw/src/agents/prompt-config/roles.js";
+} from "../../runtime/src/agents/prompt-config/config.js";
+import { resolveRoleHint, resolveSkillsRoleHint } from "../../runtime/src/agents/prompt-config/roles.js";
 
 /**
  * CHUNK 13 PIN -- the two role resolvers, which had no direct coverage: three

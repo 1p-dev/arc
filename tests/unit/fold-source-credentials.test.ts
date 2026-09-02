@@ -14,13 +14,13 @@ import {
   resetFoldSourceCredentialStoreForTests,
   revokeFoldSourceCredentialGrant,
   withFoldSourceCredential,
-} from "../../easyclaw/src/knowledge/fold-source-credentials.js";
-import { StaticVaultKeyProvider } from "../../easyclaw/src/vault/key-provider.js";
+} from "../../runtime/src/knowledge/fold-source-credentials.js";
+import { StaticVaultKeyProvider } from "../../runtime/src/vault/key-provider.js";
 import {
   closeVaultRuntimeForTests,
   getVaultService,
   setVaultRuntimeOptionsForTests,
-} from "../../easyclaw/src/vault/runtime.js";
+} from "../../runtime/src/vault/runtime.js";
 
 const PROJECT_ID = "cdb9f4d5-1111-4111-8111-111111111111";
 

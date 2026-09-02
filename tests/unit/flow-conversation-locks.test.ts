@@ -27,7 +27,7 @@ const mocks = vi.hoisted(() => ({
 // The double follows the code: the module under test now imports the binding
 // records directly, so a `vi.mock` of the old `conversation-runtime` seam
 // would be inert and the real binding registry would run.
-vi.mock("../../easyclaw/src/bindings/records.js", () => ({
+vi.mock("../../runtime/src/bindings/records.js", () => ({
   createConversationBindingRecord: mocks.createConversationBindingRecord,
   unbindConversationBindingRecord: mocks.unbindConversationBindingRecord,
 }));
@@ -35,12 +35,12 @@ vi.mock("../../easyclaw/src/bindings/records.js", () => ({
 // The loader's own answer for where plugins live. Doubled so the cases below
 // can put the resolved root somewhere that is NOT under HOME, which is the
 // shape the old hand-built `$HOME/.openclaw/...` value got wrong.
-vi.mock("../../easyclaw/src/plugins/roots.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/plugins/roots.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolvePluginSourceRoots: mocks.resolvePluginSourceRoots,
 }));
 
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import {
   acquireConversationLock,
   claimConversationForRun,
@@ -50,7 +50,7 @@ import {
   releaseConversationLock,
   releaseConversationLocksByRunId,
   setConversationLockBindingId,
-} from "../../easyclaw/src/channels/flow-conversation-locks.js";
+} from "../../runtime/src/channels/flow-conversation-locks.js";
 
 const { createConversationBindingRecord, unbindConversationBindingRecord } = mocks;
 

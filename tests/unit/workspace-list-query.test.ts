@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   selectWorkspacesForList,
-} from "../../easyclaw/src/workspaces/list-query.js";
-import type { Workspace } from "../../easyclaw/src/orchestration/types.js";
+} from "../../runtime/src/workspaces/list-query.js";
+import type { Workspace } from "../../runtime/src/orchestration/types.js";
 
 function workspace(
   id: string,

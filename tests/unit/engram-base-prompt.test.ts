@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 describe("Engram base prompt contract", () => {
   it("defines Engram's knowledge-graph purpose before mechanics", () => {
     const prompt = readFileSync(
-      resolve(process.cwd(), "../easyclaw/assets/engram/base-prompt.md"),
+      resolve(process.cwd(), "../runtime/assets/engram/base-prompt.md"),
       "utf8",
     );
 
@@ -34,7 +34,7 @@ describe("Engram base prompt contract", () => {
 
   it("preserves every memory through a durable unclassified route", () => {
     const prompt = readFileSync(
-      resolve(process.cwd(), "../easyclaw/assets/engram/base-prompt.md"),
+      resolve(process.cwd(), "../runtime/assets/engram/base-prompt.md"),
       "utf8",
     );
 
@@ -58,7 +58,7 @@ describe("Engram base prompt contract", () => {
 
   it("builds a wiki-like graph with relative Markdown links", () => {
     const prompt = readFileSync(
-      resolve(process.cwd(), "../easyclaw/assets/engram/base-prompt.md"),
+      resolve(process.cwd(), "../runtime/assets/engram/base-prompt.md"),
       "utf8",
     );
 
@@ -76,7 +76,7 @@ describe("Engram base prompt contract", () => {
 
   it("keeps agent-facing READ and WRITE guidance separate from Engram's internal graph", () => {
     const prompt = readFileSync(
-      resolve(process.cwd(), "../easyclaw/assets/engram/base-prompt.md"),
+      resolve(process.cwd(), "../runtime/assets/engram/base-prompt.md"),
       "utf8",
     );
 
@@ -98,7 +98,7 @@ describe("Engram base prompt contract", () => {
 
   it("maintains RECALL.md as a bounded fast-path index without replacing Fold", () => {
     const prompt = readFileSync(
-      resolve(process.cwd(), "../easyclaw/assets/engram/base-prompt.md"),
+      resolve(process.cwd(), "../runtime/assets/engram/base-prompt.md"),
       "utf8",
     );
 
@@ -117,7 +117,7 @@ describe("Engram base prompt contract", () => {
 
   it("preserves reserved inbox and library routes while filing large sources", () => {
     const prompt = readFileSync(
-      resolve(process.cwd(), "../easyclaw/assets/engram/base-prompt.md"),
+      resolve(process.cwd(), "../runtime/assets/engram/base-prompt.md"),
       "utf8",
     );
 
@@ -142,7 +142,7 @@ describe("Engram base prompt contract", () => {
 
   it("standardizes sparse, role-aware event history and layered recaps", () => {
     const prompt = readFileSync(
-      resolve(process.cwd(), "../easyclaw/assets/engram/base-prompt.md"),
+      resolve(process.cwd(), "../runtime/assets/engram/base-prompt.md"),
       "utf8",
     );
 
@@ -206,7 +206,7 @@ describe("Engram base prompt contract", () => {
 
   it("requires classification, adaptive routing and tool-backed health acknowledgement", () => {
     const prompt = readFileSync(
-      resolve(process.cwd(), "../easyclaw/assets/engram/base-prompt.md"),
+      resolve(process.cwd(), "../runtime/assets/engram/base-prompt.md"),
       "utf8",
     );
 

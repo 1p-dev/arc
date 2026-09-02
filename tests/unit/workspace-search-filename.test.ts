@@ -11,7 +11,7 @@
 // query in its body passes on content matching and proves nothing about names.
 //
 // `searchWorkspace` is shared: the Memory Space `workspace_search` tool reaches it
-// through easyclaw/src/knowledge/memory-space-provider.ts, so these tests cover both tools and
+// through runtime/src/knowledge/memory-space-provider.ts, so these tests cover both tools and
 // both descriptions ("by name or content", "an exact string or filename").
 
 import * as fs from "node:fs";
@@ -20,7 +20,7 @@ import * as path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { searchWorkspace } from "../../easyclaw/src/workspaces/files.js";
+import { searchWorkspace } from "../../runtime/src/workspaces/files.js";
 
 const roots: string[] = [];
 

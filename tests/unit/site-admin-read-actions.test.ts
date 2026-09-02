@@ -17,7 +17,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { createSiteAdminTool } from "../../easyclaw/src/agents/tools/site-admin.js";
+import { createSiteAdminTool } from "../../runtime/src/agents/tools/site-admin.js";
 
 let tempDir: string;
 let configPath: string;

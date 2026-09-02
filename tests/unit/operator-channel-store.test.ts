@@ -10,7 +10,7 @@ const canon = vi.hoisted(() => ({ statePath: vi.fn(), configHomePath: vi.fn() })
 // would be inert. importOriginal keeps the rest of the canon real. Every case
 // below except the path-resolution block passes its paths explicitly, so the
 // double is inert for them by design -- the block that uses it says so.
-vi.mock("../../easyclaw/src/canon/paths.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   easyStatePath: canon.statePath,
   easyConfigHomePath: canon.configHomePath,
@@ -21,7 +21,7 @@ import {
   resolveOperatorChannelConfigPaths,
   writeOperatorChannelConfig,
   type OperatorChannelConfigPaths,
-} from "../../easyclaw/src/channels/operator/store.js";
+} from "../../runtime/src/channels/operator/store.js";
 
 let root: string;
 let paths: OperatorChannelConfigPaths;

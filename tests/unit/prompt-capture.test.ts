@@ -15,7 +15,7 @@ import {
   summariseTool,
   summariseTools,
   type CapturedLlmInput,
-} from "../../easyclaw/src/agents/prompt-config/capture.js";
+} from "../../runtime/src/agents/prompt-config/capture.js";
 
 /**
  * CHUNK 13 PIN -- the prompt-capture store, which had NO unit coverage at all

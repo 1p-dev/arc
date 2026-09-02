@@ -1,8 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { describe, expect, it, vi } from "vitest";
 
-import type { FlowTriggerSubscription } from "../../easyclaw/src/flowdown/store/trigger-registry.js";
-import { tryFireTriggerSubscription } from "../../easyclaw/src/gateway/easy-registrations/webhooks/webhookIngress.js";
+import type { FlowTriggerSubscription } from "../../runtime/src/flowdown/store/trigger-registry.js";
+import { tryFireTriggerSubscription } from "../../runtime/src/gateway/easy-registrations/webhooks/webhookIngress.js";
 
 describe("persistent webhook trigger ingress scope", () => {
   it.each([

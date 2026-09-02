@@ -2,13 +2,13 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { createRun, listEvents } from "../../easyclaw/src/flowdown/store/runs.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { createRun, listEvents } from "../../runtime/src/flowdown/store/runs.js";
 import {
   clearFlowRuntimeHealingHostForTests,
   registerFlowRuntimeHealingHost,
-} from "../../easyclaw/src/flowdown/runtime/healing-host.js";
+} from "../../runtime/src/flowdown/runtime/healing-host.js";
 
 // #599. A caller-input refusal is not something healing can repair: the target
 // chat does not exist, and no rewrite of the artifact brings it back. So the
@@ -25,8 +25,8 @@ import {
 // would pass without the notice ever being produced.
 const notices: string[] = [];
 
-const { requestFlowRunHealing } = await import("../../easyclaw/src/flowdown/runtime/healing.js");
-const { recordCallerInputRefusalForTests } = await import("../../easyclaw/src/flowdown/runtime/local-bridge.js");
+const { requestFlowRunHealing } = await import("../../runtime/src/flowdown/runtime/healing.js");
+const { recordCallerInputRefusalForTests } = await import("../../runtime/src/flowdown/runtime/local-bridge.js");
 
 let tmpDir: string;
 

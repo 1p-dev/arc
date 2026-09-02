@@ -3,14 +3,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
 import { createProject, linkEntity, setSessionProjectId } from "easy/plugin-sdk/projects";
 import {
   projectIdForJobNotification,
   projectIdsForJobNotifications,
   projectIdForOperatorRequest,
-} from "../../easyclaw/src/projects/notification-projects.js";
-import { filterOperatorInboxJobsByProject } from "../../easyclaw/src/jobs/rpc-job.js";
+} from "../../runtime/src/projects/notification-projects.js";
+import { filterOperatorInboxJobsByProject } from "../../runtime/src/jobs/rpc-job.js";
 
 let directory: string;
 

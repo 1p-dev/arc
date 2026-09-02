@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   formatSearchableSkillLocation,
   publicSkillLocationFields,
-} from "../../easyclaw/src/agents/skills/output.js";
+} from "../../runtime/src/agents/skills/output.js";
 
 describe("context_search skill output", () => {
   it("renders a shared skill by name while retaining path metadata separately", () => {

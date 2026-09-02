@@ -4,9 +4,9 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
-import { workspaceHandlers } from "../../easyclaw/src/gateway/server-methods/workspace.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import { workspaceHandlers } from "../../runtime/src/gateway/server-methods/workspace.js";
 
 /**
  * The workspace lifecycle RPCs, driven through the REAL handlers.
@@ -18,7 +18,7 @@ import { workspaceHandlers } from "../../easyclaw/src/gateway/server-methods/wor
  * only the import changed.
  *
  * Written before the cutover moves these into
- * `easyclaw/src/gateway/server-methods/`, so the move has something to be
+ * `runtime/src/gateway/server-methods/`, so the move has something to be
  * behaviour-preserving against, and scoped by what the UI actually READS:
  * eighteen of the 39 methods have callers that await and discard, so those are
  * pinned through the side effect the caller depends on rather than through a

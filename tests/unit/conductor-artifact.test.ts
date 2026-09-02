@@ -10,8 +10,8 @@
 import { describe, it, expect, beforeEach } from "vitest";
 process.env.FLOWDOWN_TEST_MODE = "1"; // useState in-memory, shared across start+resume calls
 
-import { parseFlow } from "../../easyclaw/src/flowdown/lib/parser.js";
-import { main } from "../../easyclaw/assets/flow-backbones/conductor/artifact.mjs";
+import { parseFlow } from "../../runtime/src/flowdown/lib/parser.js";
+import { main } from "../../runtime/assets/flow-backbones/conductor/artifact.mjs";
 import { resetStateTestStore } from "../../flowdown/runtime/js/lib/state.mjs";
 
 function parseSteps(stepsMd: string) {

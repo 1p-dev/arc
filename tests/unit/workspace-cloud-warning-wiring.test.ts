@@ -7,22 +7,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   closeEasyDb,
   setEasyDbPathForTests,
-} from "../../easyclaw/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+} from "../../runtime/src/easy-db/database.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import {
   createProject,
   DEFAULT_PROJECT_ID,
   setProjectLink,
   setSessionProjectId,
 } from "easy/plugin-sdk/projects";
-import type { WorkspaceCallerContext } from "../../easyclaw/src/workspaces/access.js";
+import type { WorkspaceCallerContext } from "../../runtime/src/workspaces/access.js";
 import {
   createWorkspaceCloudMkdirTool,
   createWorkspaceCloudStatusTool,
-} from "../../easyclaw/src/workspaces/cloud-tools.js";
-import { createWorkspaceWriteFileTool } from "../../easyclaw/src/workspaces/tools.js";
-import { workspaceCreate } from "../../easyclaw/src/workspaces/manager.js";
-import type { Workspace } from "../../easyclaw/src/orchestration/types.js";
+} from "../../runtime/src/workspaces/cloud-tools.js";
+import { createWorkspaceWriteFileTool } from "../../runtime/src/workspaces/tools.js";
+import { workspaceCreate } from "../../runtime/src/workspaces/manager.js";
+import type { Workspace } from "../../runtime/src/orchestration/types.js";
 
 /**
  * The helpers behind these warnings have their own unit tests. This file covers

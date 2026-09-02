@@ -3,21 +3,21 @@ import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
 import { spawnSync } from "node:child_process";
-import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, orchestrationDataDir as dataDir } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, orchestrationDataDir as dataDir } from "../../runtime/src/easy-db/orchestration-store.js";
 import {
   createFlowBuild,
   computeFlowSourceHash,
   getLatestSuccessfulFlowBuild,
-} from "../../easyclaw/src/flowdown/builds/registry.js";
+} from "../../runtime/src/flowdown/builds/registry.js";
 import {
   buildFlowTriggerSubscriptions,
   setFlowTriggerState,
-} from "../../easyclaw/src/flowdown/store/trigger-registry.js";
-import { listFlows } from "../../easyclaw/src/flowdown/list.js";
-import { fireCompiledTrigger } from "../../easyclaw/src/flowdown/runtime/trigger-fire.js";
-import { startExport } from "../../easyclaw/src/backup/export.js";
+} from "../../runtime/src/flowdown/store/trigger-registry.js";
+import { listFlows } from "../../runtime/src/flowdown/list.js";
+import { fireCompiledTrigger } from "../../runtime/src/flowdown/runtime/trigger-fire.js";
+import { startExport } from "../../runtime/src/backup/export.js";
 // The record type is the registry's; export.js imports it without re-exporting.
-import type { ExportRecord } from "../../easyclaw/src/backup/registry.js";
+import type { ExportRecord } from "../../runtime/src/backup/registry.js";
 import {
   createImportRecord,
   importStagingDir,
@@ -25,21 +25,21 @@ import {
   previewImport,
   planImport,
   applyImport,
-} from "../../easyclaw/src/backup/import.js";
+} from "../../runtime/src/backup/import.js";
 import {
   assertPortableFlowSourceRoot,
   flowArchiveSegment,
   flowPacker,
-} from "../../easyclaw/src/backup/pack.js";
-import { flowApplier } from "../../easyclaw/src/backup/apply.js";
-import type { CollisionResolution } from "../../easyclaw/src/backup/apply.js";
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
+} from "../../runtime/src/backup/pack.js";
+import { flowApplier } from "../../runtime/src/backup/apply.js";
+import type { CollisionResolution } from "../../runtime/src/backup/apply.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
 import { DEFAULT_PROJECT_ID, bulkMembership, linkEntity } from "easy/plugin-sdk/projects";
 import {
   removeFlowBuildArtifactDirectory,
   setFlowBuildArtifactRootForTests,
   stageFlowBuildArtifact,
-} from "../../easyclaw/src/flowdown/builds/artifacts.js";
+} from "../../runtime/src/flowdown/builds/artifacts.js";
 
 let tmpDir: string;
 let wsDir: string;

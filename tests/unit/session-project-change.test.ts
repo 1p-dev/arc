@@ -24,26 +24,26 @@ const mocks = vi.hoisted(() => ({
   }),
 }));
 
-vi.mock("../../easyclaw/src/gateway/system-entry.js", () => ({
+vi.mock("../../runtime/src/gateway/system-entry.js", () => ({
   appendSystemEntry: mocks.appendSystemEntry,
 }));
 
-vi.mock("../../easyclaw/src/config/sessions.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/config/sessions.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   SessionStore: {
     update: mocks.update,
   },
 }));
 
-import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { systemForwardingPolicy } from "../../easyclaw/src/sessions/system-entry.js";
-import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { systemForwardingPolicy } from "../../runtime/src/sessions/system-entry.js";
+import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import { createProject, getSessionProjectId } from "easy/plugin-sdk/projects";
 import {
   assignInitialSessionProject,
   changeSessionProject,
   changeSessionProjects,
-} from "../../easyclaw/src/sessions/session-project-change.js";
+} from "../../runtime/src/sessions/session-project-change.js";
 
 let directory: string;
 

@@ -32,7 +32,7 @@ const transcodeControl = vi.hoisted(() => ({
  */
 // The moved module imports `compressMaster` from the transcode module
 // directly, so a double on the branding seam is inert.
-vi.mock("../../easyclaw/src/branding/transcode.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/branding/transcode.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   compressMaster: async (input: Buffer, maxEdge: number) => {
     transcodeControl.calls.push({ bytes: input.toString("utf8"), maxEdge });
@@ -44,7 +44,7 @@ vi.mock("../../easyclaw/src/branding/transcode.js", async (importOriginal) => ({
 import {
   clearAgentAvatarImageCacheForTests,
   loadAgentAvatarHttpImage,
-} from "../../easyclaw/src/agents/avatar-http-image.js";
+} from "../../runtime/src/agents/avatar-http-image.js";
 
 describe("agent avatar HTTP images", () => {
   let tempDir = "";

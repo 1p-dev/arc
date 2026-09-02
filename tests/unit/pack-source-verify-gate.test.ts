@@ -9,7 +9,7 @@ const paths = vi.hoisted(() => ({ configHome: "" }));
 // its own name (`easyConfigHomePath`), so a double on the easy-paths seam --
 // or on the seam's alias `configHomePath` -- is inert, and the gate then looks
 // for the scanner in the real config home.
-vi.mock("../../easyclaw/src/canon/paths.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   easyConfigHomePath: (...parts: string[]) => path.join(paths.configHome, ...parts),
 }));
@@ -18,7 +18,7 @@ import {
   materialisePack,
   PackVerifyError,
   specPackSource,
-} from "../../easyclaw/src/agents/forge/pack-source.js";
+} from "../../runtime/src/agents/forge/pack-source.js";
 
 /**
  * CHUNK 13 PIN -- the pack security gate, which had no test at all.

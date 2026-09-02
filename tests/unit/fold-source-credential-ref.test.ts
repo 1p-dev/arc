@@ -5,7 +5,7 @@ import {
   optionalFoldSourceCredentialRef,
   parseFoldSourceCredentialRef,
   rejectLegacyFoldSourceCredentialInput,
-} from "../../easyclaw/src/knowledge/fold-sources/types.js";
+} from "../../runtime/src/knowledge/fold-sources/types.js";
 
 /**
  * The parser that decides what may be handed to a Fold source as a credential,

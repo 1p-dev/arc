@@ -22,12 +22,12 @@ import * as os from "os";
 import {
   listTemplatesLite,
   type ForgeTemplateLite,
-} from "../../easyclaw/src/agents/template-registry.js";
+} from "../../runtime/src/agents/template-registry.js";
 import {
   searchForgeTemplates,
   renderTemplateSection,
   listForgeTemplatesByCategory,
-} from "../../easyclaw/src/agents/forge/template-search.js";
+} from "../../runtime/src/agents/forge/template-search.js";
 
 const AVATAR = `data:image/webp;base64,${"A".repeat(2000)}`;
 

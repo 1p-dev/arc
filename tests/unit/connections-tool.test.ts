@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { createConnectionsTool } from "../../easyclaw/src/agents/tools/connections-tool.js";
-import { VaultAccessDeniedError } from "../../easyclaw/src/vault/service.js";
+import { createConnectionsTool } from "../../runtime/src/agents/tools/connections-tool.js";
+import { VaultAccessDeniedError } from "../../runtime/src/vault/service.js";
 import { MAIN_EXTRA_TOOLS } from "easy/plugin-sdk/tool-policy";
-import { isOwnerOnlyToolName } from "../../easyclaw/src/agents/tools/policy/owner-only.js";
-import { searchTools } from "../../easyclaw/src/agents/tools/registry/catalog.js";
+import { isOwnerOnlyToolName } from "../../runtime/src/agents/tools/policy/owner-only.js";
+import { searchTools } from "../../runtime/src/agents/tools/registry/catalog.js";
 
 // `AgentToolResult` blocks are `TextContent | ImageContent`, so the leading
 // block is the text one by contract, not by type. Checked rather than asserted:

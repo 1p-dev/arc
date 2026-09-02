@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 const root = join(__dirname, "../..");
 
 function readSkill(name: string): string {
-  return readFileSync(join(root, "easyclaw/assets/skill-data", name, "SKILL.md"), "utf8");
+  return readFileSync(join(root, "runtime/assets/skill-data", name, "SKILL.md"), "utf8");
 }
 
 describe("timer callback skill guardrails", () => {

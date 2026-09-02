@@ -12,7 +12,7 @@ const asks = vi.hoisted(() => ({
   touchIdleDeadline: vi.fn(),
 }));
 
-vi.mock("../../easyclaw/src/flowdown/runtime/pending-asks.js", async (importOriginal) => ({
+vi.mock("../../runtime/src/flowdown/runtime/pending-asks.js", async (importOriginal) => ({
   // importOriginal plus two overrides: the observer must reach the real
   // module's neighbours untouched, and these two are what it acts through.
   ...(await importOriginal<Record<string, unknown>>()),
@@ -20,7 +20,7 @@ vi.mock("../../easyclaw/src/flowdown/runtime/pending-asks.js", async (importOrig
   touchIdleDeadline: asks.touchIdleDeadline,
 }));
 
-import { startDispatcher } from "../../easyclaw/src/gateway/easy-registrations/runtime/dispatcher.js";
+import { startDispatcher } from "../../runtime/src/gateway/easy-registrations/runtime/dispatcher.js";
 
 type Hook = (event: unknown, ctx: unknown) => unknown;
 

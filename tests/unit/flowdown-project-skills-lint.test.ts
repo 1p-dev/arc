@@ -8,8 +8,8 @@ vi.mock("easy/plugin-sdk/system-entry", () => ({
   appendSystemEntry: vi.fn(),
 }));
 
-import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import {
   createProject,
   createProjectSkill,
@@ -18,7 +18,7 @@ import {
 import {
   createFlowdownLintTool,
   handleFlowdownLint,
-} from "../../easyclaw/src/agents/tools/flowdown/flowdown-lint.js";
+} from "../../runtime/src/agents/tools/flowdown/flowdown-lint.js";
 
 interface LintReport {
   pass1: { results: Array<{ rule: string; status: string }> };

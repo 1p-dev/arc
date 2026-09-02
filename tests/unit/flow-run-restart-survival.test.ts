@@ -34,11 +34,11 @@ import * as nodeOs from "node:os";
 // run is what the real artifact's exit does (settleArtifactExit0 -> completed
 // when no waits remain), so the pin can assert on the run rather than on a spy.
 const spawned = vi.hoisted(() => ({ calls: [] as Array<Record<string, unknown>> }));
-vi.mock("../../easyclaw/src/gateway/easy-registrations/runtime/resumeRunner.js", () => ({
+vi.mock("../../runtime/src/gateway/easy-registrations/runtime/resumeRunner.js", () => ({
   resumeArtifactRun: vi.fn(async (params: Record<string, unknown>) => {
     spawned.calls.push(params);
-    const { applyTransition } = await import("../../easyclaw/src/flowdown/store/runs.js");
-    const { listOpenWaits } = await import("../../easyclaw/src/flowdown/runtime/run-waits.js");
+    const { applyTransition } = await import("../../runtime/src/flowdown/store/runs.js");
+    const { listOpenWaits } = await import("../../runtime/src/flowdown/runtime/run-waits.js");
     const runId = String(params.runId);
     if (listOpenWaits({ runId }).length > 0) return; // yielded again, still waiting
     await applyTransition(runId, (current) => ({
@@ -56,20 +56,20 @@ vi.mock("../../easyclaw/src/gateway/easy-registrations/runtime/resumeRunner.js",
 import {
   setOrchestrationDbPathForTests as setDbPathForTests,
   closeOrchestrationDb as closeDb,
-} from "../../easyclaw/src/easy-db/orchestration-store.js";
+} from "../../runtime/src/easy-db/orchestration-store.js";
 import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
-import { createRun, applyTransition, getRun, listEvents } from "../../easyclaw/src/flowdown/store/runs.js";
-import { createWait, getWait, markMatched, listOpenWaits } from "../../easyclaw/src/flowdown/runtime/run-waits.js";
-import { createAsk, markCompleted as markAskCompleted } from "../../easyclaw/src/flowdown/runtime/pending-asks.js";
-import { getInternalBus, publishEvent } from "../../easyclaw/src/flowdown/runtime/event-bus.js";
+import { createRun, applyTransition, getRun, listEvents } from "../../runtime/src/flowdown/store/runs.js";
+import { createWait, getWait, markMatched, listOpenWaits } from "../../runtime/src/flowdown/runtime/run-waits.js";
+import { createAsk, markCompleted as markAskCompleted } from "../../runtime/src/flowdown/runtime/pending-asks.js";
+import { getInternalBus, publishEvent } from "../../runtime/src/flowdown/runtime/event-bus.js";
 import {
   startDispatcher,
   stopDispatcher,
-} from "../../easyclaw/src/gateway/easy-registrations/runtime/dispatcher.js";
+} from "../../runtime/src/gateway/easy-registrations/runtime/dispatcher.js";
 import {
   scheduleFlowRunRehydrationAfterBoot,
   resetFlowRunRehydrationGateForTests,
-} from "../../easyclaw/src/flowdown/runtime/run-rehydration.js";
+} from "../../runtime/src/flowdown/runtime/run-rehydration.js";
 
 const DISPATCHER_STARTED = "__dispatcherV4Started";
 const SWEEP_INTERVAL_MS = 10_000;
@@ -426,7 +426,7 @@ describe("restarting twice changes nothing the first restart already settled", (
 
     killTheProcess();
     const { rehydrateFlowRunsOnBoot } = await import(
-      "../../easyclaw/src/flowdown/runtime/run-rehydration.js"
+      "../../runtime/src/flowdown/runtime/run-rehydration.js"
     );
 
     // Touched by this process: skipped.

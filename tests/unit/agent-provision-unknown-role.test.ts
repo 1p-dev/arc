@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   _resetUnknownRoleWarningsForTests,
   resolveAgentTools,
-} from "../../easyclaw/src/agents/registry/provision.js";
-import { setGlobalPluginLogger } from "../../easyclaw/src/logging/tagged-log.js";
+} from "../../runtime/src/agents/registry/provision.js";
+import { setGlobalPluginLogger } from "../../runtime/src/logging/tagged-log.js";
 
 /**
  * #574, as ruled by the operator: an unrecognised role on the non-sandbox

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Unified pre-commit gate. Runs, in order:
 #   1. secret / PII scan   (scripts/secret-scan.mjs)        blocks on secrets
-#   2. lint + format hook  (easyclaw/git-hooks/pre-commit)  when its helpers exist
+#   2. lint + format hook  (runtime/git-hooks/pre-commit)  when its helpers exist
 #
 # Both run from a single core.hooksPath. Install once per clone:
 #   sh scripts/install-git-hooks.sh
@@ -23,7 +23,7 @@ fi
 # Only delegate once the lint/format hook AND its helper scripts are present,
 # so a half-landed setup never blocks commits. It activates automatically the
 # moment scripts/pre-commit/* is committed.
-LINT_HOOK="$ROOT/easyclaw/git-hooks/pre-commit"
+LINT_HOOK="$ROOT/runtime/git-hooks/pre-commit"
 if [ -f "$LINT_HOOK" ] \
   && [ -f "$ROOT/scripts/pre-commit/run-node-tool.sh" ] \
   && [ -f "$ROOT/scripts/pre-commit/filter-staged-files.mjs" ]; then

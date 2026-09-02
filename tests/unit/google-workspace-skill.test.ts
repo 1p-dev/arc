@@ -7,7 +7,7 @@ const repoRoot = path.resolve(import.meta.dirname, "../..");
 describe("Google Workspace skill contract", () => {
   it("drives setup through the gateway connection tool and secure same-chat capture", async () => {
     const skill = await readFile(
-      path.join(repoRoot, "easyclaw", "assets", "skills", "google-workspace", "SKILL.md"),
+      path.join(repoRoot, "runtime", "assets", "skills", "google-workspace", "SKILL.md"),
       "utf8",
     );
 
@@ -75,7 +75,7 @@ describe("Google Workspace skill contract", () => {
 
   it("keeps gws on demand and its maintenance check monthly", async () => {
     const shared = await readFile(
-      path.join(repoRoot, "easyclaw", "assets", "skill-data", "gws-shared", "SKILL.md"),
+      path.join(repoRoot, "runtime", "assets", "skill-data", "gws-shared", "SKILL.md"),
       "utf8",
     );
 
@@ -94,9 +94,9 @@ describe("Google Workspace skill contract", () => {
 
   it("keeps per-connection GWS state inside the connected-tool runtime", async () => {
     const [shared, agenda] = await Promise.all([
-      readFile(path.join(repoRoot, "easyclaw", "assets", "skill-data", "gws-shared", "SKILL.md"), "utf8"),
+      readFile(path.join(repoRoot, "runtime", "assets", "skill-data", "gws-shared", "SKILL.md"), "utf8"),
       readFile(
-        path.join(repoRoot, "easyclaw", "assets", "skill-data", "gws-calendar-agenda", "SKILL.md"),
+        path.join(repoRoot, "runtime", "assets", "skill-data", "gws-calendar-agenda", "SKILL.md"),
         "utf8",
       ),
     ]);
