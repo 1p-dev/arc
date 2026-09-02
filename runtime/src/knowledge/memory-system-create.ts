@@ -24,6 +24,7 @@
 import * as fs from "fs/promises";
 import { existsSync, lstatSync } from "fs";
 import * as path from "path";
+import { isSamePath } from "../canon/paths.js";
 import {
   registerMemorySystem,
   getMemorySystem,
@@ -309,7 +310,11 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
         let systemRoot: string;
         if (existingRow) {
           const requestedRoot = explicitWs ? path.join(explicitWs, "memories", slug) : null;
-          if (requestedRoot && path.resolve(requestedRoot) !== path.resolve(existingRow.system_root)) {
+          // Spelling-aware: `existingRow.system_root` is PERSISTED and
+          // `requestedRoot` is built from a caller-supplied workspace path.
+          // Raw, refreshing an existing memory system through the other
+          // spelling read as a relocation attempt and was refused.
+          if (requestedRoot && !isSamePath(requestedRoot, existingRow.system_root)) {
             return err(
               "exists_elsewhere",
               `memory system "${slug}" already lives at ${existingRow.system_root}; create refreshes in place and never moves a system. To relocate it, move the files and re-point the index (fold_relocate / the migrate-memory-systems path).`,

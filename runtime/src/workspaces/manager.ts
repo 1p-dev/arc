@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 import * as fs from "fs/promises";
 import * as nodePath from "path";
+import { isSamePath } from "../canon/paths.js";
 import {
   getOrchestrationDb as getDb,
   sqlParams,
@@ -95,6 +96,19 @@ function toSlug(name: string): string {
 
 function normaliseLocalPath(localPath: string): string {
   return nodePath.resolve(localPath).replace(/[\\/]+$/, "");
+}
+
+/**
+ * Do two `workspaces.localPath` values name the same directory?
+ *
+ * Through the canon API, because one side is routinely a PERSISTED row and the
+ * other a freshly DERIVED path. After the 2026-09-02 spelling flip a derived
+ * path says `~/.easy/workspaces/<id>` while the row says `~/.openclaw/...`,
+ * for the same directory -- so the lookup missed and the caller minted a
+ * SECOND row for a workspace that already had one.
+ */
+function sameLocalPath(left: string, right: string): boolean {
+  return isSamePath(left, right);
 }
 
 function rowToWorkspace(row: Record<string, unknown>): Workspace {
@@ -386,7 +400,7 @@ export async function workspaceFindByLocalPath(localPath: string): Promise<Works
   const workspaces = await workspaceList();
   for (const workspace of workspaces) {
     if (!workspace.localPath) continue;
-    if (normaliseLocalPath(workspace.localPath) === target) {
+    if (sameLocalPath(workspace.localPath, target)) {
       return workspace;
     }
   }

@@ -31,6 +31,7 @@ import {
   writeFileSync,
 } from "fs";
 import { join, basename, dirname, isAbsolute, relative, resolve, sep } from "path";
+import { isSamePath } from "../canon/paths.js";
 import { getFoldSource } from "../context-sources/store.js";
 import {
   MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
@@ -589,6 +590,19 @@ function comparableFsPath(value: string): string {
   return process.platform === "win32" ? resolved.toLowerCase() : resolved;
 }
 
+/**
+ * Do two memory-system roots name the same directory?
+ *
+ * Through the canon API, because `memory_systems.system_root` is PERSISTED
+ * while the proposed root is derived from a workspace path resolved now. Raw,
+ * the uniqueness guard stopped seeing a conflict it should refuse, and the
+ * primary-agent backfill stopped matching a row to the agent workspace that
+ * owns it, once the two sides spelled the config home differently.
+ */
+function sameFsPath(left: string, right: string): boolean {
+  return isSamePath(left, right);
+}
+
 function physicalMemorySystemRoot(systemRoot: string): string {
   try {
     const physical = realpathSync.native(resolve(systemRoot));
@@ -649,7 +663,7 @@ function assertMemorySystemPhysicalRootUnique(slug: string, systemRoot: string):
   for (const candidate of listMemorySystems()) {
     if (candidate.slug === slug) continue;
     const candidateLexical = comparableFsPath(candidate.system_root);
-    if (candidateLexical === proposedLexical) {
+    if (candidateLexical === proposedLexical || sameFsPath(candidate.system_root, systemRoot)) {
       throw new Error(`memory_system_physical_root_conflict:${candidate.slug}`);
     }
     try {
@@ -1275,8 +1289,8 @@ export function backfillPrimaryAgentMemoryMetadata(): PrimaryAgentMemoryBackfill
     const exactAgents = agentWorkspaces
       .filter(
         (workspace) =>
-          comparablePath(row.workspace_path) === comparablePath(workspace.localPath) &&
-          comparablePath(row.system_root) === comparablePath(join(workspace.localPath, "memory")),
+          sameFsPath(row.workspace_path, workspace.localPath) &&
+          sameFsPath(row.system_root, join(workspace.localPath, "memory")),
       )
       .map((workspace) => workspace.agentId);
     const uniqueExactAgents = [...new Set(exactAgents)];

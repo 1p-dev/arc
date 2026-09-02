@@ -1,6 +1,9 @@
 // Moved out of `plugin/src/system-paths-prompt.ts` by plugin-migration chunk 22, body verbatim;
 // its bytes are pinned in platform-tests/unit/system-paths-prompt.test.ts and the prompt-builder pins.
 
+import nodePath from "node:path";
+import { isSamePath } from "../../canon/paths.js";
+
 export interface SystemPathPromptOptions {
   stateDir: string;
   configFile: string;
@@ -22,10 +25,16 @@ export function buildSystemPathPromptSections(
   options: SystemPathPromptOptions,
 ): SystemPathPromptSections {
   const { stateDir, configFile, workspaceDir } = options;
-  const normalisePath = (value: string): string =>
-    value.replace(/\\/g, "/").replace(/\/+$/, "");
-  const configLivesInState =
-    normalisePath(configFile) === `${normalisePath(stateDir)}/openclaw.json`;
+  // Spelling-aware, and asking the real question: does the config file LIVE
+  // in the state dir? The old test compared the whole path against a
+  // hardcoded `<stateDir>/openclaw.json`, so it answered "explicit override"
+  // for every host on the Easy config filename, and for every host whose two
+  // sides spelled the config home differently -- telling the agent its config
+  // was somewhere it is not. `realpath: false` keeps this section pure: it
+  // builds prompt text and must not touch the disk.
+  const configLivesInState = isSamePath(nodePath.dirname(configFile), stateDir, {
+    realpath: false,
+  });
   const sharedLines = [
     "## System paths",
     "",

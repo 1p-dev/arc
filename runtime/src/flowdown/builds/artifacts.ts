@@ -3,6 +3,7 @@ import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 import { easyStatePath as statePath } from "../../canon/paths.js";
+import { relativeWithin } from "../../canon/paths.js";
 import type { FlowArtifactSpec } from "./artifact-spec.js";
 
 export interface StagedFlowBuildArtifact {
@@ -325,16 +326,14 @@ export function removeFlowBuildArtifactDirectory(directory: string): void {
 
 export function isImmutableFlowBuildArtifactDirectory(value: string | undefined): boolean {
   if (!value?.trim()) return false;
-  const root = nodePath.resolve(flowBuildArtifactRoot());
-  const candidate = nodePath.resolve(value);
-  const relative = nodePath.relative(root, candidate);
-  return Boolean(
-    relative &&
-    relative !== ".." &&
-    !relative.startsWith(`..${nodePath.sep}`) &&
-    !nodePath.isAbsolute(relative) &&
-    relative.split(nodePath.sep)[0]?.startsWith("flow_build_"),
-  );
+  // The root is derived from the state dir; `value` is a PERSISTED build cwd.
+  // Raw, a promoted build recorded before the 2026-09-02 spelling flip stopped
+  // reading as immutable, the read-only workspace guard came off, and the run
+  // fell back to mutating its own source tree. The first segment must come
+  // from the SAME call as the containment answer -- measured against the
+  // spelling that matched, not the one asked for.
+  const relative = relativeWithin(flowBuildArtifactRoot(), value);
+  return Boolean(relative && relative.split(nodePath.sep)[0]?.startsWith("flow_build_"));
 }
 
 function shouldCopyCandidatePath(sourceRoot: string, source: string): boolean {

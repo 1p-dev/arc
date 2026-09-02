@@ -6,6 +6,7 @@
  */
 
 import * as path from "path";
+import { isSamePath, isWithin } from "../canon/paths.js";
 import * as fs from "node:fs";
 import {
   getOrchestrationDb as getDb,
@@ -69,10 +70,30 @@ export { toFoldPath };
 // containment check keeps "content inside a claimed corpus project" detection
 // working cross-platform (a no-op on the Linux gateway, where paths are already
 // POSIX). Returns true when `child` equals or sits under `parent`.
+/**
+ * Fold paths, compared through the canon API.
+ *
+ * Both sides are wire values: `project.root_path` is what FOLD has stored and
+ * `expectedRoot` is `toFoldPath(...)` of a PERSISTED `memory_systems` row. On
+ * a host with no `FOLD_WORKSPACE_PREFIX` those are local paths, so the two
+ * spellings of the config home reach here directly -- and a raw comparison
+ * reads a healthy binding as a root mismatch, which sends the heal to
+ * RELOCATE (and re-index) every project it owns.
+ *
+ * `realpath: false` is deliberate and load-bearing: with a prefix set these
+ * are paths inside FOLD's container, which do not exist on this filesystem and
+ * must never be resolved against it.
+ */
+export function foldPathEquals(left: string, right: string): boolean {
+  const l = left.replace(/\\/g, "/").replace(/\/+$/, "");
+  const r = right.replace(/\\/g, "/").replace(/\/+$/, "");
+  return l === r || isSamePath(l, r, { realpath: false });
+}
+
 function foldPathContains(parent: string, child: string): boolean {
   const p = parent.replace(/\\/g, "/").replace(/\/+$/, "");
   const c = child.replace(/\\/g, "/").replace(/\/+$/, "");
-  return c === p || c.startsWith(p + "/");
+  return c === p || c.startsWith(p + "/") || isWithin(p, c, { realpath: false });
 }
 
 // ---------------------------------------------------------------------------
@@ -229,7 +250,7 @@ export async function attachFoldToMemorySystem(slug: string): Promise<FoldProjec
 
     const expectedRoot = toFoldPath(indexedRoot);
 
-    if (project && project.root_path === expectedRoot) {
+    if (project && foldPathEquals(project.root_path, expectedRoot)) {
       // Healthy binding. Repair the ROW if it's a half-binding (slug or id
       // missing) so the Memories UI and context_search resolve it again.
       if (!row.fold_project || !row.fold_project_id) {
@@ -420,10 +441,10 @@ async function adoptWorkspaceProjectForRoot(
   for (const w of rows) {
     const subdir = w.foldSubdir ? w.foldSubdir.replace(/^[/\\]+|[/\\]+$/g, "") : "";
     const wsIndexed = subdir ? path.join(w.localPath, subdir) : w.localPath;
-    if (toFoldPath(wsIndexed) !== expectedRoot) continue;
+    if (!foldPathEquals(toFoldPath(wsIndexed), expectedRoot)) continue;
     try {
       const project = await client.getProject(w.foldProjectId);
-      if (project.root_path.replace(/\/+$/, "") === expectedRoot.replace(/\/+$/, "")) return project;
+      if (foldPathEquals(project.root_path, expectedRoot)) return project;
     } catch { /* stale workspace binding — not adoptable */ }
   }
   return null;
