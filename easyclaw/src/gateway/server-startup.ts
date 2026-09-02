@@ -1,6 +1,6 @@
 import { getAcpSessionManager } from "../acp/control-plane/manager.js";
 import { ACP_SESSION_IDENTITY_RENDERER_VERSION } from "../acp/runtime/session-identifiers.js";
-import { resolveOpenClawAgentDir } from "../agents/agent-paths.js";
+import { resolveEasyCodingAgentDir } from "../agents/agent-paths.js";
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
 import {
@@ -8,7 +8,7 @@ import {
   resolveConfiguredModelRef,
   resolveHooksGmailModel,
 } from "../agents/model-selection.js";
-import { ensureOpenClawModelsJson } from "../agents/models-config.js";
+import { ensureEasyModelsJson } from "../agents/models-config.js";
 import { resolveModelAsync } from "../agents/pi-embedded-runner/model.js";
 import { startProviderDiscovery } from "../agents/providers/discovery-cache.js";
 import { initModelRouter, resolveRoute } from "../agents/routing/router.js";
@@ -25,7 +25,7 @@ import {
 } from "../hooks/internal-hooks.js";
 import { loadInternalHooks } from "../hooks/loader.js";
 import { isTruthyEnvValue } from "../infra/env.js";
-import type { loadOpenClawPlugins } from "../plugins/loader.js";
+import type { loadEasyPlugins } from "../plugins/loader.js";
 import { type PluginServicesHandle, startPluginServices } from "../plugins/services.js";
 import { installGatewayVoiceRuntime } from "../voice/gateway-install.js";
 import { startBrowserControlServerIfEnabled } from "./server-browser.js";
@@ -48,9 +48,9 @@ async function prewarmConfiguredPrimaryModel(params: {
     return;
   }
   const { provider, model } = route.primary;
-  const agentDir = resolveOpenClawAgentDir();
+  const agentDir = resolveEasyCodingAgentDir();
   try {
-    await ensureOpenClawModelsJson(params.cfg, agentDir);
+    await ensureEasyModelsJson(params.cfg, agentDir);
     const resolved = await resolveModelAsync(provider, model, agentDir, params.cfg, {
       retryTransientProviderRuntimeMiss: true,
     });
@@ -64,7 +64,7 @@ async function prewarmConfiguredPrimaryModel(params: {
 
 export async function startGatewaySidecars(params: {
   cfg: ReturnType<typeof loadConfig>;
-  pluginRegistry: ReturnType<typeof loadOpenClawPlugins>;
+  pluginRegistry: ReturnType<typeof loadEasyPlugins>;
   defaultWorkspaceDir: string;
   deps: CliDeps;
   startChannels: () => Promise<void>;

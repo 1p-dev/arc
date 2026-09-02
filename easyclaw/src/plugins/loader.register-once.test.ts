@@ -45,7 +45,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { getGlobalHookRunner, resetGlobalHookRunner } from "./hook-runner-global.js";
-import { clearPluginLoaderCache, loadOpenClawPlugins } from "./loader.js";
+import { clearPluginLoaderCache, loadEasyPlugins } from "./loader.js";
 import { startPluginServices } from "./services.js";
 import { clearPluginCommands } from "./command-registration.js";
 import { getActivePluginRegistry, resetPluginRuntimeStateForTest } from "./runtime.js";
@@ -165,7 +165,7 @@ describe("the plugin loader registers each plugin once per process", () => {
 
     // 1. The gateway's boot pass: scoped to the startup ids, gateway-bindable,
     //    owning the core handlers, activating.
-    const boot = loadOpenClawPlugins({
+    const boot = loadEasyPlugins({
       config,
       workspaceDir,
       onlyPluginIds: ["counted"],
@@ -183,7 +183,7 @@ describe("the plugin loader registers each plugin once per process", () => {
 
     // 2. The model-catalogue snapshot after the first catalogue build:
     //    non-activating, uncached, snapshot-cached.
-    const catalogue = loadOpenClawPlugins({
+    const catalogue = loadEasyPlugins({
       config,
       workspaceDir,
       cache: false,
@@ -191,10 +191,10 @@ describe("the plugin loader registers each plugin once per process", () => {
       cacheProviderSnapshot: true,
     });
     // 3. The web-search snapshot: non-activating, no snapshot cache.
-    const webSearch = loadOpenClawPlugins({ config, workspaceDir, cache: false, activate: false });
+    const webSearch = loadEasyPlugins({ config, workspaceDir, cache: false, activate: false });
     // 4. The last full wiring: activating, cached, a different binding flag set,
     //    no scope.
-    const wiring = loadOpenClawPlugins({
+    const wiring = loadEasyPlugins({
       config,
       workspaceDir,
       cache: true,
@@ -208,7 +208,7 @@ describe("the plugin loader registers each plugin once per process", () => {
     //    at one across turns.
     const turnWorkspace = path.join(root, "turn-workspace");
     fs.mkdirSync(turnWorkspace, { recursive: true });
-    const turn = loadOpenClawPlugins({
+    const turn = loadEasyPlugins({
       config,
       workspaceDir: turnWorkspace,
       cache: false,
@@ -237,10 +237,10 @@ describe("the plugin loader registers each plugin once per process", () => {
     const { file } = writeCountingPlugin(path.join(root, "shadow"), "shadow");
     const config = { plugins: { load: { paths: [file] }, allow: ["shadow"] } };
 
-    const plain = loadOpenClawPlugins({ config, cache: false, activate: false });
+    const plain = loadEasyPlugins({ config, cache: false, activate: false });
     expect(Object.keys(plain.gatewayHandlers).toSorted()).toEqual(["health", "shadow.ping"]);
 
-    const gateway = loadOpenClawPlugins({
+    const gateway = loadEasyPlugins({
       config,
       cache: false,
       activate: false,
@@ -259,9 +259,9 @@ describe("the plugin loader registers each plugin once per process", () => {
       plugins: { load: { paths: [first.file, second.file] }, allow: ["one", "two"] },
     };
 
-    const full = loadOpenClawPlugins({ config });
+    const full = loadEasyPlugins({ config });
     expect(full.plugins.map((entry) => entry.id).toSorted()).toEqual(["one", "two"]);
-    const scoped = loadOpenClawPlugins({ config, onlyPluginIds: ["two"] });
+    const scoped = loadEasyPlugins({ config, onlyPluginIds: ["two"] });
     expect(scoped.plugins.map((entry) => entry.id)).toEqual(["two"]);
     expect(scoped.tools.map((entry) => entry.pluginId)).toEqual(["two"]);
     expect(scoped.typedHooks.map((entry) => entry.pluginId)).toEqual(["two"]);
@@ -292,15 +292,15 @@ describe("the plugin loader registers each plugin once per process", () => {
     const envA = { ...process.env, EASY_HOME: path.join(root, "home-a") };
     const envB = { ...process.env, EASY_HOME: path.join(root, "home-b") };
 
-    loadOpenClawPlugins({ config, env: envA });
-    loadOpenClawPlugins({ config, env: envA, onlyPluginIds: ["control"] });
+    loadEasyPlugins({ config, env: envA });
+    loadEasyPlugins({ config, env: envA, onlyPluginIds: ["control"] });
     expect(registers(counter)).toBe(1);
     // Another home is another set of discovery roots: a second registration.
-    loadOpenClawPlugins({ config, env: envB });
+    loadEasyPlugins({ config, env: envB });
     expect(registers(counter)).toBe(2);
     // An activating caller asking for fresh discovery is the other legitimate
     // second registration: a plugin installed since the last build.
-    loadOpenClawPlugins({ config, env: envB, cache: false });
+    loadEasyPlugins({ config, env: envB, cache: false });
     expect(registers(counter)).toBe(3);
   });
 
@@ -312,11 +312,11 @@ describe("the plugin loader registers each plugin once per process", () => {
     const config = {
       plugins: { load: { paths: [wanted.file, later.file] }, allow: ["wanted", "later"] },
     };
-    const scoped = loadOpenClawPlugins({ config, onlyPluginIds: ["wanted"] });
+    const scoped = loadEasyPlugins({ config, onlyPluginIds: ["wanted"] });
     expect(scoped.plugins.map((entry) => entry.id)).toEqual(["wanted"]);
     expect(registers(wanted.counter)).toBe(1);
     expect(registers(later.counter)).toBe(0);
-    const full = loadOpenClawPlugins({ config });
+    const full = loadEasyPlugins({ config });
     expect(full.plugins.map((entry) => entry.id).toSorted()).toEqual(["later", "wanted"]);
     expect(registers(wanted.counter)).toBe(1);
     expect(registers(later.counter)).toBe(1);
@@ -340,12 +340,12 @@ describe("the plugin loader registers each plugin once per process", () => {
     };
 
     // A scoped call arrives first -- the shape the old warning feared.
-    const scoped = loadOpenClawPlugins({ config, onlyPluginIds: ["svc"] });
+    const scoped = loadEasyPlugins({ config, onlyPluginIds: ["svc"] });
     expect(registers(svc.counter)).toBe(1);
     expect(scoped.services.filter((entry) => entry.pluginId === "svc")).toHaveLength(1);
 
     // The boot's own unscoped call: the same generation, extended, not rebuilt.
-    const served = loadOpenClawPlugins({ config });
+    const served = loadEasyPlugins({ config });
     expect(registers(svc.counter)).toBe(1);
     const servedEntries = served.services.filter((entry) => entry.pluginId === "svc");
     expect(servedEntries).toHaveLength(1);
@@ -370,10 +370,10 @@ describe("the plugin loader registers each plugin once per process", () => {
     const { file, counter } = writeCountingPlugin(path.join(root, "deferred"), "deferred");
     const config = { plugins: { load: { paths: [file] }, allow: ["deferred"] } };
 
-    const bootPass = loadOpenClawPlugins({ config, preferSetupRuntimeForChannelPlugins: true });
+    const bootPass = loadEasyPlugins({ config, preferSetupRuntimeForChannelPlugins: true });
     expect(registers(counter)).toBe(1);
 
-    const reload = loadOpenClawPlugins({ config });
+    const reload = loadEasyPlugins({ config });
     expect(registers(counter)).toBe(2);
     expect(reload).not.toBe(bootPass);
     // The reload's generation is what the gateway serves from here on.
@@ -381,8 +381,8 @@ describe("the plugin loader registers each plugin once per process", () => {
 
     // Stable: the reload's shape again -- and the boot shape again -- register
     // nothing further; both generations stand.
-    loadOpenClawPlugins({ config });
-    loadOpenClawPlugins({ config, preferSetupRuntimeForChannelPlugins: true });
+    loadEasyPlugins({ config });
+    loadEasyPlugins({ config, preferSetupRuntimeForChannelPlugins: true });
     expect(registers(counter)).toBe(2);
   });
 });

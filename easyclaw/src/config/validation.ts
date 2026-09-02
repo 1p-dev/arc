@@ -29,7 +29,7 @@ import {
 } from "./legacy-web-search.js";
 import { findLegacyConfigIssues } from "./legacy.js";
 import type { EasyConfig, ConfigValidationIssue } from "./types.js";
-import { OpenClawSchema } from "./zod-schema.js";
+import { EasySchema } from "./zod-schema.js";
 
 const LEGACY_REMOVED_PLUGIN_IDS = new Set(["google-antigravity-auth", "google-gemini-cli-auth"]);
 
@@ -247,7 +247,7 @@ export function validateConfigObjectRaw(
       })),
     };
   }
-  const validated = OpenClawSchema.safeParse(normalizedRaw);
+  const validated = EasySchema.safeParse(normalizedRaw);
   if (!validated.success) {
     return {
       ok: false,

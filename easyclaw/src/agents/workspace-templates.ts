@@ -1,6 +1,6 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolveOpenClawPackageRoot } from "../infra/openclaw-root.js";
+import { resolveEasyPackageRoot } from "../infra/openclaw-root.js";
 import { pathExists } from "../utils.js";
 
 const TEMPLATE_DIR_NAME = "bootstrap-templates";
@@ -34,7 +34,7 @@ export async function resolveWorkspaceTemplateDir(opts?: {
     const argv1 = opts?.argv1 ?? process.argv[1];
     const cwd = opts?.cwd ?? process.cwd();
 
-    const packageRoot = await resolveOpenClawPackageRoot({ moduleUrl, argv1, cwd });
+    const packageRoot = await resolveEasyPackageRoot({ moduleUrl, argv1, cwd });
     const candidates = [
       SIBLING_TEMPLATE_DIR,
       packageRoot ? path.join(packageRoot, "dist", TEMPLATE_DIR_NAME) : null,

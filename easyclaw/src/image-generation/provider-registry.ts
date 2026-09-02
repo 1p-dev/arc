@@ -1,7 +1,7 @@
 import { normalizeProviderId } from "../agents/model-selection.js";
 import type { EasyConfig } from "../config/config.js";
 import { isBlockedObjectKey } from "../infra/prototype-keys.js";
-import { loadOpenClawPlugins } from "../plugins/loader.js";
+import { loadEasyPlugins } from "../plugins/loader.js";
 import { getActivePluginRegistry, getActivePluginRegistryKey } from "../plugins/runtime.js";
 import type { ImageGenerationProviderPlugin } from "../plugins/types.js";
 import { BUNDLED_IMAGE_GENERATION_PROVIDER_BUILDERS } from "./bundled-providers.js";
@@ -31,7 +31,7 @@ function resolvePluginImageGenerationProviders(
   const registry =
     (active?.imageGenerationProviders?.length ?? 0) > 0 || getActivePluginRegistryKey() || !cfg
       ? active
-      : loadOpenClawPlugins({ config: cfg });
+      : loadEasyPlugins({ config: cfg });
   return registry?.imageGenerationProviders?.map((entry) => entry.provider) ?? [];
 }
 

@@ -6,7 +6,7 @@ import type {
   ProviderStreamOptions,
 } from "@earendil-works/pi-ai";
 import { registerProtocolProxyModelSource } from "../agents/protocol-proxy-model-source.js";
-import { resolveOpenClawAgentDir } from "../agents/agent-paths.js";
+import { resolveEasyCodingAgentDir } from "../agents/agent-paths.js";
 import { isNonSecretApiKeyMarker } from "../agents/model-auth-markers.js";
 import {
   applyLocalNoAuthHeaderOverride,
@@ -41,7 +41,7 @@ export type ProtocolProxyModel = {
 type RawRegistry = Pick<DiscoveredModelRegistry, "find" | "getAll">;
 
 async function loadRawRegistry(): Promise<RawRegistry> {
-  const agentDir = resolveOpenClawAgentDir();
+  const agentDir = resolveEasyCodingAgentDir();
   const credentials = discoverAuthStorage(agentDir);
   return discoverModels(credentials, agentDir, {
     apiProviderResolver: getBuiltInApiProvider,
@@ -112,7 +112,7 @@ async function resolveEligibleModel(params: {
 }
 
 export async function listProtocolProxyModels(cfg?: EasyConfig): Promise<ProtocolProxyModel[]> {
-  const agentDir = resolveOpenClawAgentDir();
+  const agentDir = resolveEasyCodingAgentDir();
   const registry = await loadRawRegistry();
   const unique = new Map<string, Model<Api>>();
   for (const model of registry.getAll()) {
@@ -154,7 +154,7 @@ export async function resolveProtocolProxyModel(params: {
   if (!parsed) {
     return undefined;
   }
-  const agentDir = resolveOpenClawAgentDir();
+  const agentDir = resolveEasyCodingAgentDir();
   const registry = await loadRawRegistry();
   const model = registry.find(parsed.provider, parsed.model) as Model<Api> | null;
   if (!model || model.provider !== parsed.provider || model.id !== parsed.model) {

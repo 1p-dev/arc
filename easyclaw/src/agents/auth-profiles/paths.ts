@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { resolveEasyCanonicalAuthDir } from "../../canon/paths.js";
 import { resolveUserPath } from "../../utils.js";
-import { resolveOpenClawAgentDir } from "../agent-paths.js";
+import { resolveEasyCodingAgentDir } from "../agent-paths.js";
 import { AUTH_PROFILE_FILENAME, LEGACY_AUTH_FILENAME, log } from "./constants.js";
 
 /**
@@ -51,7 +51,7 @@ export function isAuthSingleStoreEnabled(): boolean {
   try {
     const canonical = resolveCanonicalAuthStorePath();
     const stateDefault = path.join(
-      resolveUserPath(resolveOpenClawAgentDir()),
+      resolveUserPath(resolveEasyCodingAgentDir()),
       AUTH_PROFILE_FILENAME,
     );
     const stateExists = fs.existsSync(stateDefault);
@@ -108,12 +108,12 @@ export function resolveAuthStorePath(agentDir?: string): string {
   if (isAuthSingleStoreEnabled()) {
     return resolveCanonicalAuthStorePath();
   }
-  const resolved = resolveUserPath(agentDir ?? resolveOpenClawAgentDir());
+  const resolved = resolveUserPath(agentDir ?? resolveEasyCodingAgentDir());
   return path.join(resolved, AUTH_PROFILE_FILENAME);
 }
 
 export function resolveLegacyAuthStorePath(agentDir?: string): string {
-  const resolved = resolveUserPath(agentDir ?? resolveOpenClawAgentDir());
+  const resolved = resolveUserPath(agentDir ?? resolveEasyCodingAgentDir());
   return path.join(resolved, LEGACY_AUTH_FILENAME);
 }
 

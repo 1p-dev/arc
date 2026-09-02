@@ -3,12 +3,12 @@ import type { EasyConfig } from "../config/config.js";
 import { createEmptyPluginRegistry } from "../plugins/registry.js";
 import { resetPluginRuntimeStateForTest, setActivePluginRegistry } from "../plugins/runtime.js";
 
-const { loadOpenClawPluginsMock } = vi.hoisted(() => ({
-  loadOpenClawPluginsMock: vi.fn(() => createEmptyPluginRegistry()),
+const { loadEasyPluginsMock } = vi.hoisted(() => ({
+  loadEasyPluginsMock: vi.fn(() => createEmptyPluginRegistry()),
 }));
 
 vi.mock("../plugins/loader.js", () => ({
-  loadOpenClawPlugins: loadOpenClawPluginsMock,
+  loadEasyPlugins: loadEasyPluginsMock,
 }));
 
 let getImageGenerationProvider: typeof import("./provider-registry.js").getImageGenerationProvider;
@@ -16,8 +16,8 @@ let listImageGenerationProviders: typeof import("./provider-registry.js").listIm
 
 describe("image-generation provider registry", () => {
   afterEach(() => {
-    loadOpenClawPluginsMock.mockReset();
-    loadOpenClawPluginsMock.mockReturnValue(createEmptyPluginRegistry());
+    loadEasyPluginsMock.mockReset();
+    loadEasyPluginsMock.mockReturnValue(createEmptyPluginRegistry());
     resetPluginRuntimeStateForTest();
   });
 
@@ -33,7 +33,7 @@ describe("image-generation provider registry", () => {
         .map((provider) => provider.id)
         .sort(),
     ).toEqual(["fal", "google", "openai", "openai-codex", "openrouter", "xai"]);
-    expect(loadOpenClawPluginsMock).not.toHaveBeenCalled();
+    expect(loadEasyPluginsMock).not.toHaveBeenCalled();
   });
 
   it("synthesizes a generic provider only for OpenAI-compatible custom connections", () => {
@@ -90,7 +90,7 @@ describe("image-generation provider registry", () => {
     const provider = getImageGenerationProvider("custom-image");
 
     expect(provider?.id).toBe("custom-image");
-    expect(loadOpenClawPluginsMock).not.toHaveBeenCalled();
+    expect(loadEasyPluginsMock).not.toHaveBeenCalled();
   });
 
   it("ignores prototype-like provider ids and aliases", () => {

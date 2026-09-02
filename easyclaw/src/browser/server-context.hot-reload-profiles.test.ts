@@ -172,8 +172,8 @@ describe("server-context hot-reload profiles", () => {
   it("marks existing runtime state for reconcile when profile invariants change", async () => {
     const cfg = loadConfig();
     const resolved = resolveBrowserConfig(cfg.browser, cfg);
-    const openclawProfile = resolveProfile(resolved, "openclaw");
-    expect(openclawProfile).toBeTruthy();
+    const easyProfile = resolveProfile(resolved, "openclaw");
+    expect(easyProfile).toBeTruthy();
     const state: BrowserServerState = {
       server: null,
       port: 18791,
@@ -182,7 +182,7 @@ describe("server-context hot-reload profiles", () => {
         [
           "openclaw",
           {
-            profile: openclawProfile!,
+            profile: easyProfile!,
             running: { pid: 123 } as never,
             lastTargetId: "tab-1",
             reconcile: null,

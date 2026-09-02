@@ -59,7 +59,7 @@ vi.mock("./models-config.js", async (importOriginal) => {
   const mod = await importOriginal<typeof import("./models-config.js")>();
   return {
     ...mod,
-    ensureOpenClawModelsJson: vi.fn(async () => ({ wrote: false })),
+    ensureEasyModelsJson: vi.fn(async () => ({ wrote: false })),
   };
 });
 

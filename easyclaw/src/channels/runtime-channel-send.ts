@@ -129,7 +129,7 @@ function getGatewayOutboundSender(api: EasyPluginApi): GatewayOutboundSender | n
 function getEmailChannelRuntimeFromGlobal(): {
   send: (accountId: string, msg: EmailSendInput) => Promise<unknown>;
 } | null {
-  const globalKey = "__openclawEmailChannelGlobals__";
+  const globalKey = "__easyEmailChannelGlobals__";
   const globalRecord = globalThis as unknown as Record<
     string,
     { runtimeSingleton?: unknown } | undefined

@@ -123,7 +123,7 @@ function toConcretePathSegments(pathPattern: string, wildcardSegment = "sample")
   return out;
 }
 
-function buildConfigForOpenClawTarget(entry: SecretRegistryEntry, envId: string): EasyConfig {
+function buildConfigForEasyTarget(entry: SecretRegistryEntry, envId: string): EasyConfig {
   const config = {} as EasyConfig;
   const refTargetPath =
     entry.secretShape === "sibling_ref" && entry.refPathPattern // pragma: allowlist secret
@@ -317,7 +317,7 @@ describe("secrets runtime target coverage", () => {
       const envId = `OPENCLAW_SECRET_TARGET_${index}`;
       const expectedValue = `resolved-${entry.id}`;
       const snapshot = await prepareSecretsRuntimeSnapshot({
-        config: buildConfigForOpenClawTarget(entry, envId),
+        config: buildConfigForEasyTarget(entry, envId),
         env: { [envId]: expectedValue },
         agentDirs: ["/tmp/openclaw-agent-main"],
         loadAuthStore: () => ({ version: 1, profiles: {} }),

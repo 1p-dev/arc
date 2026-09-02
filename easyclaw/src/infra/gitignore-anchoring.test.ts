@@ -76,7 +76,7 @@ describe("easyclaw/.gitignore anchors its directory rules", () => {
       "logs/",
       "DerivedData/",
       "__pycache__/",
-      "__openclaw_vitest__/",
+      "__easy_vitest__/",
     ]);
     const unanchored = lines
       .map((line) => line.trim())

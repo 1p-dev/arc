@@ -92,7 +92,7 @@ vi.mock("../../easyclaw/src/agents/tools/serve-file.js", async (importOriginal) 
 // is where the resolution itself is pinned.
 vi.mock("../../easyclaw/src/platform/dist-path.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  resolveOpenClawDistDir: () => nodePath.join(fixture.root, "no-such-dist"),
+  resolveEasyDistDir: () => nodePath.join(fixture.root, "no-such-dist"),
 }));
 
 import { createWhatsAppConnectTool } from "../../easyclaw/src/agents/tools/whatsapp-connect.js";

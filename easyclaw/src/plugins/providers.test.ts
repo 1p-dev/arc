@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const loadOpenClawPluginsMock = vi.fn();
+const loadEasyPluginsMock = vi.fn();
 const loadPluginManifestRegistryMock = vi.fn();
 
 vi.mock("./loader.js", () => ({
-  loadOpenClawPlugins: (...args: unknown[]) => loadOpenClawPluginsMock(...args),
+  loadEasyPlugins: (...args: unknown[]) => loadEasyPluginsMock(...args),
 }));
 
 vi.mock("./manifest-registry.js", () => ({
@@ -17,8 +17,8 @@ let resolvePluginProviders: typeof import("./providers.runtime.js").resolvePlugi
 describe("resolvePluginProviders", () => {
   beforeEach(async () => {
     vi.resetModules();
-    loadOpenClawPluginsMock.mockReset();
-    loadOpenClawPluginsMock.mockReturnValue({
+    loadEasyPluginsMock.mockReset();
+    loadEasyPluginsMock.mockReturnValue({
       providers: [{ pluginId: "google", provider: { id: "demo-provider" } }],
     });
     loadPluginManifestRegistryMock.mockReset();
@@ -45,7 +45,7 @@ describe("resolvePluginProviders", () => {
     });
 
     expect(providers).toEqual([{ id: "demo-provider", pluginId: "google" }]);
-    expect(loadOpenClawPluginsMock).toHaveBeenCalledWith(
+    expect(loadEasyPluginsMock).toHaveBeenCalledWith(
       expect.objectContaining({
         workspaceDir: "/workspace/explicit",
         env,
@@ -68,7 +68,7 @@ describe("resolvePluginProviders", () => {
       bundledProviderAllowlistCompat: true,
     });
 
-    expect(loadOpenClawPluginsMock).toHaveBeenCalledWith(
+    expect(loadEasyPluginsMock).toHaveBeenCalledWith(
       expect.objectContaining({
         config: expect.objectContaining({
           plugins: expect.objectContaining({
@@ -91,7 +91,7 @@ describe("resolvePluginProviders", () => {
       bundledProviderVitestCompat: true,
     });
 
-    expect(loadOpenClawPluginsMock).toHaveBeenCalledWith(
+    expect(loadEasyPluginsMock).toHaveBeenCalledWith(
       expect.objectContaining({
         config: expect.objectContaining({
           plugins: expect.objectContaining({
@@ -119,7 +119,7 @@ describe("resolvePluginProviders", () => {
       bundledProviderAllowlistCompat: true,
     });
 
-    const call = loadOpenClawPluginsMock.mock.calls.at(-1)?.[0];
+    const call = loadEasyPluginsMock.mock.calls.at(-1)?.[0];
     const allow = call?.config?.plugins?.allow;
 
     expect(allow).toContain("google");
@@ -136,7 +136,7 @@ describe("resolvePluginProviders", () => {
       bundledProviderAllowlistCompat: true,
     });
 
-    const call = loadOpenClawPluginsMock.mock.calls.at(-1)?.[0];
+    const call = loadEasyPluginsMock.mock.calls.at(-1)?.[0];
     const allow = call?.config?.plugins?.allow;
 
     expect(allow).not.toContain("workspace-provider");
@@ -153,7 +153,7 @@ describe("resolvePluginProviders", () => {
       onlyPluginIds: ["moonshot"],
     });
 
-    expect(loadOpenClawPluginsMock).toHaveBeenCalledWith(
+    expect(loadEasyPluginsMock).toHaveBeenCalledWith(
       expect.objectContaining({
         onlyPluginIds: ["moonshot"],
         config: expect.objectContaining({
@@ -164,7 +164,7 @@ describe("resolvePluginProviders", () => {
       }),
     );
 
-    const call = loadOpenClawPluginsMock.mock.calls.at(-1)?.[0];
+    const call = loadEasyPluginsMock.mock.calls.at(-1)?.[0];
     const allow = call?.config?.plugins?.allow;
     expect(allow).not.toContain("google");
     expect(allow).not.toContain("kilocode");

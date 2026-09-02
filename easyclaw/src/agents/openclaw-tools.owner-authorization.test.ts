@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import "./test-helpers/fast-core-tools.js";
-import { createOpenClawTools } from "./openclaw-tools.js";
+import { createEasyTools } from "./openclaw-tools.js";
 
 function readToolByName() {
-  return new Map(createOpenClawTools().map((tool) => [tool.name, tool]));
+  return new Map(createEasyTools().map((tool) => [tool.name, tool]));
 }
 
-describe("createOpenClawTools owner authorization", () => {
+describe("createEasyTools owner authorization", () => {
   it("marks owner-only core tools in raw registration", () => {
     const tools = readToolByName();
     expect(tools.get("oc_cron")?.ownerOnly).toBe(true);
@@ -20,13 +20,13 @@ describe("createOpenClawTools owner authorization", () => {
 
   it("registers channel pairing only for the default agent", () => {
     const mainTools = new Map(
-      createOpenClawTools({
+      createEasyTools({
         agentSessionKey: "agent:main:main",
         config: { agents: { list: [{ id: "main", default: true }] } },
       }).map((tool) => [tool.name, tool]),
     );
     const workerTools = new Map(
-      createOpenClawTools({
+      createEasyTools({
         agentSessionKey: "agent:worker:main",
         config: {
           agents: { list: [{ id: "main", default: true }, { id: "worker" }] },
@@ -40,7 +40,7 @@ describe("createOpenClawTools owner authorization", () => {
 
   it("honours the trusted requester agent override when gating channel pairing", () => {
     const tools = new Map(
-      createOpenClawTools({
+      createEasyTools({
         agentSessionKey: "agent:main:main",
         requesterAgentIdOverride: "worker",
         config: {

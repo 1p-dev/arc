@@ -9,7 +9,7 @@ type EnvSnapshot = {
   userProfile: string | undefined;
   homeDrive: string | undefined;
   homePath: string | undefined;
-  openclawHome: string | undefined;
+  easyHome: string | undefined;
   stateDir: string | undefined;
 };
 
@@ -26,7 +26,7 @@ function snapshotEnv(): EnvSnapshot {
     userProfile: process.env.USERPROFILE,
     homeDrive: process.env.HOMEDRIVE,
     homePath: process.env.HOMEPATH,
-    openclawHome: process.env.EASY_HOME,
+    easyHome: process.env.EASY_HOME,
     stateDir: process.env.EASY_STATE_DIR,
   };
 }
@@ -43,7 +43,7 @@ function restoreEnv(snapshot: EnvSnapshot) {
   restoreKey("USERPROFILE", snapshot.userProfile);
   restoreKey("HOMEDRIVE", snapshot.homeDrive);
   restoreKey("HOMEPATH", snapshot.homePath);
-  restoreKey("EASY_HOME", snapshot.openclawHome);
+  restoreKey("EASY_HOME", snapshot.easyHome);
   restoreKey("EASY_STATE_DIR", snapshot.stateDir);
 }
 

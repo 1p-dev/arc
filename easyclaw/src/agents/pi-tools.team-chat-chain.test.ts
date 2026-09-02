@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { EasyConfig } from "../config/config.js";
 import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../sessions/team-chat.js";
-import { createOpenClawCodingTools } from "./pi-tools.js";
+import { createEasyCodingTools } from "./pi-tools.js";
 
 describe("coding-tool team-chat causal context", () => {
   it("carries the current chain into the real agent-chat runtime", async () => {
-    const tool = createOpenClawCodingTools({
+    const tool = createEasyCodingTools({
       sessionKey: "agent:main:main",
       config: { tools: { sessions: { visibility: "all" } } } as EasyConfig,
       teamChatChain: { id: "chain-1", hop: TEAM_CHAT_MAX_CAUSAL_HOPS },

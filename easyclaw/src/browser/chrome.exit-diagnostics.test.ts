@@ -25,7 +25,7 @@ import { CHROME_STDERR_HINT_MAX_CHARS } from "./cdp-timeouts.js";
 import {
   attachManagedBrowserProcessDiagnostics,
   formatManagedBrowserExitLine,
-  stopOpenClawChrome,
+  stopEasyChrome,
 } from "./chrome.js";
 
 type FakeChromeProcess = EventEmitter & {
@@ -105,13 +105,13 @@ describe("managed browser exit diagnostics", () => {
     proc.stderr.emit("data", Buffer.from("libva error: /usr/lib/dri driver not found\n"));
     proc.exitCode = 0;
 
-    await stopOpenClawChrome({
+    await stopEasyChrome({
       pid: -1,
       exe: { kind: "chromium", path: "/usr/bin/chromium" },
       userDataDir: "/tmp/easy-browser-user-data-does-not-exist",
       cdpPort: 18800,
       startedAt: Date.now(),
-      proc: proc as unknown as Parameters<typeof stopOpenClawChrome>[0]["proc"],
+      proc: proc as unknown as Parameters<typeof stopEasyChrome>[0]["proc"],
     });
     endProcess(proc, 0, null);
 

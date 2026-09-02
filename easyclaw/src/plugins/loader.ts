@@ -26,7 +26,7 @@ import {
   resolveMemorySlotDecision,
   type NormalizedPluginsConfig,
 } from "./config-state.js";
-import { discoverOpenClawPlugins } from "./discovery.js";
+import { discoverEasyPlugins } from "./discovery.js";
 import { initializeGlobalHookRunner } from "./hook-runner-global.js";
 import { clearPluginInteractiveHandlers } from "./interactive.js";
 import { loadPluginManifestRegistry } from "./manifest-registry.js";
@@ -56,7 +56,7 @@ import {
 } from "./sdk-alias.js";
 import type {
   EasyPluginDefinition,
-  OpenClawPluginModule,
+  EasyPluginModule,
   PluginDiagnostic,
   PluginBundleFormat,
   PluginFormat,
@@ -661,7 +661,7 @@ function matchesExplicitInstallRule(params: {
 }
 
 function resolveCandidateDuplicateRank(params: {
-  candidate: ReturnType<typeof discoverOpenClawPlugins>["candidates"][number];
+  candidate: ReturnType<typeof discoverEasyPlugins>["candidates"][number];
   manifestByRoot: Map<string, ReturnType<typeof loadPluginManifestRegistry>["plugins"][number]>;
   provenance: PluginProvenanceIndex;
   env: NodeJS.ProcessEnv;
@@ -695,8 +695,8 @@ function resolveCandidateDuplicateRank(params: {
 }
 
 function compareDuplicateCandidateOrder(params: {
-  left: ReturnType<typeof discoverOpenClawPlugins>["candidates"][number];
-  right: ReturnType<typeof discoverOpenClawPlugins>["candidates"][number];
+  left: ReturnType<typeof discoverEasyPlugins>["candidates"][number];
+  right: ReturnType<typeof discoverEasyPlugins>["candidates"][number];
   manifestByRoot: Map<string, ReturnType<typeof loadPluginManifestRegistry>["plugins"][number]>;
   provenance: PluginProvenanceIndex;
   env: NodeJS.ProcessEnv;
@@ -812,7 +812,7 @@ type RegistryBuild = {
   /** Where the registrations land. */
   generation: PluginGeneration;
   /** The discovery the generation key was derived from, so it is walked once per call. */
-  discovery: ReturnType<typeof discoverOpenClawPlugins>;
+  discovery: ReturnType<typeof discoverEasyPlugins>;
   manifestRegistry: ReturnType<typeof loadPluginManifestRegistry>;
 };
 
@@ -822,7 +822,7 @@ type RegistryBuild = {
  * scoped call registers only the plugins it names (a utility process never
  * imports the bundle it did not ask for); an unscoped call completes the
  * generation. The caching, scoping and activation decisions are the
- * orchestrator's (`loadOpenClawPlugins`); this function only registers.
+ * orchestrator's (`loadEasyPlugins`); this function only registers.
  */
 function registerCandidates(options: PluginLoadOptions, build: RegistryBuild): void {
   const generation = build.generation;
@@ -1280,18 +1280,18 @@ function registerCandidates(options: PluginLoadOptions, build: RegistryBuild): v
       );
     }
 
-    let mod: OpenClawPluginModule | null = null;
+    let mod: EasyPluginModule | null = null;
     try {
       if (safeSource.endsWith(".cjs")) {
         try {
-          mod = nativeRequire(safeSource) as OpenClawPluginModule;
+          mod = nativeRequire(safeSource) as EasyPluginModule;
         } catch {
           // Fall back to jiti for .cjs entries native require cannot handle
           // (e.g. bare specifiers that only resolve through the alias map).
-          mod = getJiti(safeSource)(safeSource) as OpenClawPluginModule;
+          mod = getJiti(safeSource)(safeSource) as EasyPluginModule;
         }
       } else {
-        mod = getJiti(safeSource)(safeSource) as OpenClawPluginModule;
+        mod = getJiti(safeSource)(safeSource) as EasyPluginModule;
       }
     } catch (err) {
       recordPluginError({
@@ -1582,7 +1582,7 @@ function buildRegistryView(
  */
 function discoverForGeneration(options: PluginLoadOptions, cfg: EasyConfig, env: NodeJS.ProcessEnv) {
   const normalized = normalizePluginsConfig(cfg.plugins);
-  const discovery = discoverOpenClawPlugins({
+  const discovery = discoverEasyPlugins({
     workspaceDir: options.workspaceDir,
     extraPaths: normalized.loadPaths,
     cache: options.cache,
@@ -1618,12 +1618,12 @@ function hasExplicitRuntime(options: PluginLoadOptions): boolean {
   return Boolean(runtime?.subagent || runtime?.sessionInput || runtime?.connections);
 }
 
-export function loadOpenClawPlugins(options: PluginLoadOptions = {}): PluginRegistry {
+export function loadEasyPlugins(options: PluginLoadOptions = {}): PluginRegistry {
   // Snapshot (non-activating) loads must disable the cache to avoid storing a registry
   // whose commands were never globally registered.
   if (options.activate === false && options.cache !== false) {
     throw new Error(
-      "loadOpenClawPlugins: activate:false requires cache:false to prevent command registry divergence",
+      "loadEasyPlugins: activate:false requires cache:false to prevent command registry divergence",
     );
   }
   const env = options.env ?? process.env;

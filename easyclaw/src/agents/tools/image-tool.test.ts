@@ -20,8 +20,8 @@ import { makeZeroUsageSnapshot } from "../usage.js";
 import { __testing, createImageTool, resolveImageModelConfigForTool } from "./image-tool.js";
 
 type PiToolsModule = typeof import("../pi-tools.js");
-type CreateOpenClawCodingToolsArgs = Parameters<PiToolsModule["createOpenClawCodingTools"]>[0];
-type MockOpenClawToolsOptions = {
+type CreateEasyCodingToolsArgs = Parameters<PiToolsModule["createEasyCodingTools"]>[0];
+type MockEasyToolsOptions = {
   config?: EasyConfig;
   agentDir?: string;
   workspaceDir?: string;
@@ -112,7 +112,7 @@ vi.mock("../pi-tools.abort.js", () => ({
 vi.mock("../openclaw-tools.js", async () => {
   const { createImageTool } = await import("./image-tool.js");
   return {
-    createOpenClawTools: vi.fn((options?: MockOpenClawToolsOptions) => {
+    createEasyTools: vi.fn((options?: MockEasyToolsOptions) => {
       const imageTool = createImageTool({
         config: options?.config,
         agentDir: options?.agentDir,
@@ -152,10 +152,10 @@ async function removeCanonicalAuthProfiles() {
   await fs.rm(canonicalAuthStorePath(), { force: true });
 }
 
-async function createOpenClawCodingToolsWithFreshModules(options?: CreateOpenClawCodingToolsArgs) {
+async function createEasyCodingToolsWithFreshModules(options?: CreateEasyCodingToolsArgs) {
   vi.resetModules();
-  const { createOpenClawCodingTools } = await import("../pi-tools.js");
-  return createOpenClawCodingTools(options);
+  const { createEasyCodingTools } = await import("../pi-tools.js");
+  return createEasyCodingTools(options);
 }
 
 async function withTempAgentDir<T>(run: (agentDir: string) => Promise<T>): Promise<T> {
@@ -908,13 +908,13 @@ describe("image tool implicit imageModel config", () => {
     });
   });
 
-  it("allows workspace images via createOpenClawCodingTools when workspace root is explicit", async () => {
+  it("allows workspace images via createEasyCodingTools when workspace root is explicit", async () => {
     await withTempWorkspacePng(async ({ workspaceDir, imagePath }) => {
       const fetch = stubMinimaxOkFetch();
       await withTempAgentDir(async (agentDir) => {
         const cfg = createMinimaxImageConfig();
 
-        const tools = await createOpenClawCodingToolsWithFreshModules({
+        const tools = await createEasyCodingToolsWithFreshModules({
           config: cfg,
           agentDir,
           workspaceDir,
@@ -962,7 +962,7 @@ describe("image tool implicit imageModel config", () => {
         tools: { fs: { workspaceOnly: true } },
       };
 
-      const tools = await createOpenClawCodingToolsWithFreshModules({
+      const tools = await createEasyCodingToolsWithFreshModules({
         config: cfg,
         agentDir,
         sandbox,

@@ -37,7 +37,7 @@ import {
 import {
   discoverAuthStorage,
   discoverModels,
-  ensureOpenClawModelsJson,
+  ensureEasyModelsJson,
   resolveSandboxedBridgeMediaPath,
   runWithImageModelFallback,
   type AnyAgentTool,
@@ -170,7 +170,7 @@ async function runPdfPrompt(params: {
 }> {
   const effectiveCfg = applyImageModelConfigDefaults(params.cfg, params.pdfModelConfig);
 
-  await ensureOpenClawModelsJson(effectiveCfg, params.agentDir);
+  await ensureEasyModelsJson(effectiveCfg, params.agentDir);
   const authStorage = discoverAuthStorage(params.agentDir);
   const modelRegistry = await discoverModels(authStorage, params.agentDir);
 

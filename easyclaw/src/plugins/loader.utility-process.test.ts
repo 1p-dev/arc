@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
-import { clearPluginLoaderCache, loadOpenClawPlugins } from "./loader.js";
+import { clearPluginLoaderCache, loadEasyPlugins } from "./loader.js";
 
 const EMPTY_PLUGIN_SCHEMA = { type: "object", additionalProperties: false, properties: {} };
 const previousBundledDir = process.env.EASY_BUNDLED_PLUGINS_DIR;
@@ -29,7 +29,7 @@ function loadRegistry(
   options: { onlyPluginIds?: string[]; throwOnLoadError?: boolean } = {},
 ) {
   process.env.EASY_BUNDLED_PLUGINS_DIR = "/nonexistent/bundled/plugins";
-  return loadOpenClawPlugins({
+  return loadEasyPlugins({
     cache: false,
     onlyPluginIds: options.onlyPluginIds,
     throwOnLoadError: options.throwOnLoadError,

@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { POSIX_OPENCLAW_TMP_DIR } from "../infra/tmp-openclaw-dir.js";
+import { POSIX_EASY_TMP_DIR } from "../infra/tmp-openclaw-dir.js";
 
 type LoggerModule = typeof import("./logger.js");
 
 // The browser-safe path must fall back to the static constant rather than probing the
 // filesystem, so assert against the constant itself: hardcoding the literal only tracks
 // whatever the directory happened to be called when the test was written.
-const BROWSER_SAFE_LOG_FILE = `${POSIX_OPENCLAW_TMP_DIR}/openclaw.log`;
+const BROWSER_SAFE_LOG_FILE = `${POSIX_EASY_TMP_DIR}/openclaw.log`;
 
 const originalGetBuiltinModule = (
   process as NodeJS.Process & { getBuiltinModule?: (id: string) => unknown }
@@ -58,7 +58,7 @@ describe("logging/logger browser-safe import", () => {
     const { module, resolvePreferredEasyTmpDir } = await importBrowserSafeLogger();
 
     expect(resolvePreferredEasyTmpDir).not.toHaveBeenCalled();
-    expect(module.DEFAULT_LOG_DIR).toBe(POSIX_OPENCLAW_TMP_DIR);
+    expect(module.DEFAULT_LOG_DIR).toBe(POSIX_EASY_TMP_DIR);
     expect(module.DEFAULT_LOG_FILE).toBe(BROWSER_SAFE_LOG_FILE);
   });
 

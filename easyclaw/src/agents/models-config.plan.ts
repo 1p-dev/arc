@@ -86,7 +86,7 @@ async function resolveProvidersForMode(params: {
   });
 }
 
-export async function planOpenClawModelsJson(params: {
+export async function planEasyModelsJson(params: {
   cfg: EasyConfig;
   sourceConfigForSecrets?: EasyConfig;
   agentDir: string;

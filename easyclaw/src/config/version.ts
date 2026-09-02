@@ -1,4 +1,4 @@
-export type OpenClawVersion = {
+export type EasyVersion = {
   major: number;
   minor: number;
   patch: number;
@@ -8,7 +8,7 @@ export type OpenClawVersion = {
 
 const VERSION_RE = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
 
-export function parseOpenClawVersion(raw: string | null | undefined): OpenClawVersion | null {
+export function parseEasyVersion(raw: string | null | undefined): EasyVersion | null {
   if (!raw) {
     return null;
   }
@@ -28,20 +28,20 @@ export function parseOpenClawVersion(raw: string | null | undefined): OpenClawVe
   };
 }
 
-export function normalizeOpenClawVersionBase(raw: string | null | undefined): string | null {
-  const parsed = parseOpenClawVersion(raw);
+export function normalizeEasyVersionBase(raw: string | null | undefined): string | null {
+  const parsed = parseEasyVersion(raw);
   if (!parsed) {
     return null;
   }
   return `${parsed.major}.${parsed.minor}.${parsed.patch}`;
 }
 
-export function isSameOpenClawStableFamily(
+export function isSameEasyStableFamily(
   a: string | null | undefined,
   b: string | null | undefined,
 ): boolean {
-  const parsedA = parseOpenClawVersion(a);
-  const parsedB = parseOpenClawVersion(b);
+  const parsedA = parseEasyVersion(a);
+  const parsedB = parseEasyVersion(b);
   if (!parsedA || !parsedB) {
     return false;
   }
@@ -55,12 +55,12 @@ export function isSameOpenClawStableFamily(
   );
 }
 
-export function compareOpenClawVersions(
+export function compareEasyVersions(
   a: string | null | undefined,
   b: string | null | undefined,
 ): number | null {
-  const parsedA = parseOpenClawVersion(a);
-  const parsedB = parseOpenClawVersion(b);
+  const parsedA = parseEasyVersion(a);
+  const parsedB = parseEasyVersion(b);
   if (!parsedA || !parsedB) {
     return null;
   }
@@ -99,10 +99,10 @@ export function shouldWarnOnTouchedVersion(
   current: string | null | undefined,
   touched: string | null | undefined,
 ): boolean {
-  if (isSameOpenClawStableFamily(current, touched)) {
+  if (isSameEasyStableFamily(current, touched)) {
     return false;
   }
-  const cmp = compareOpenClawVersions(current, touched);
+  const cmp = compareEasyVersions(current, touched);
   return cmp !== null && cmp < 0;
 }
 function normalizeLegacyDotBetaVersion(version: string): string {
@@ -115,7 +115,7 @@ function normalizeLegacyDotBetaVersion(version: string): string {
   return suffix ? `${base}-beta.${suffix}` : `${base}-beta`;
 }
 
-function releaseRank(version: OpenClawVersion): number {
+function releaseRank(version: EasyVersion): number {
   if (version.prerelease?.length) {
     return 0;
   }

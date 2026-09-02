@@ -6,7 +6,7 @@ import {
 import type { EasyConfig } from "../../config/config.js";
 import { redactSensitiveText } from "../../logging/redact.js";
 import { prepareProviderRuntimeAuth } from "../../plugins/provider-runtime.js";
-import { resolveOpenClawAgentDir } from "../agent-paths.js";
+import { resolveEasyCodingAgentDir } from "../agent-paths.js";
 import { describeFailoverError } from "../failover-error.js";
 import { getApiKeyForModel } from "../model-auth.js";
 import { completeSimple } from "../pi-api-registry.js";
@@ -142,8 +142,8 @@ export async function probeProviderAccount(params: {
   const signal = AbortSignal.timeout(params.timeoutMs);
   let assessment: ProviderResultAssessment | undefined;
   try {
-    const agentDir = resolveOpenClawAgentDir();
-    // Deliberately NO ensureOpenClawModelsJson here: the probe RPC only runs
+    const agentDir = resolveEasyCodingAgentDir();
+    // Deliberately NO ensureEasyModelsJson here: the probe RPC only runs
     // inside a live gateway whose boot already ensured models.json, and the
     // ensure step is the probe path's biggest residual sync cost -- measured
     // 9.5s cold, and a full replan whenever its fingerprint (which includes

@@ -194,7 +194,7 @@ clawdock-workspace() {
 # Container Access
 clawdock-shell() {
   _clawdock_compose exec openclaw-gateway \
-    bash -c 'echo "alias openclaw=\"./openclaw.mjs\"" > /tmp/.bashrc_openclaw && bash --rcfile /tmp/.bashrc_openclaw'
+    bash -c 'echo "alias openclaw=\"./openclaw.mjs\"" > /tmp/.bashrc_easy && bash --rcfile /tmp/.bashrc_easy'
 }
 
 clawdock-exec() {

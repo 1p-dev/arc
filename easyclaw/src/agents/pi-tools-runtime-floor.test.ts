@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import "./test-helpers/fast-coding-tools.js";
 import type { EasyConfig } from "../config/config.js";
-import { createOpenClawCodingTools } from "./pi-tools.js";
+import { createEasyCodingTools } from "./pi-tools.js";
 
 function toolNames(cfg: EasyConfig, agentId: string): string[] {
-  return createOpenClawCodingTools({
+  return createEasyCodingTools({
     config: cfg,
     sessionKey: `agent:${agentId}:subagent:a2a-test`,
     workspaceDir: `/tmp/test-${agentId}`,

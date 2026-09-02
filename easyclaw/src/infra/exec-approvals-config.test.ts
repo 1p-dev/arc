@@ -17,7 +17,7 @@ import {
 describe("exec approvals wildcard agent", () => {
   it("merges wildcard allowlist entries with agent entries", () => {
     const dir = makeTempDir();
-    const prevOpenClawHome = process.env.EASY_HOME;
+    const prevEasyHome = process.env.EASY_HOME;
 
     try {
       process.env.EASY_HOME = dir;
@@ -44,10 +44,10 @@ describe("exec approvals wildcard agent", () => {
         "/usr/bin/uname",
       ]);
     } finally {
-      if (prevOpenClawHome === undefined) {
+      if (prevEasyHome === undefined) {
         delete process.env.EASY_HOME;
       } else {
-        process.env.EASY_HOME = prevOpenClawHome;
+        process.env.EASY_HOME = prevEasyHome;
       }
     }
   });

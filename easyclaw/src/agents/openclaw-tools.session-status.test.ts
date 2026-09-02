@@ -106,7 +106,7 @@ vi.mock("../infra/provider-usage.js", async () => ({
 }));
 
 import "./test-helpers/fast-core-tools.js";
-import { createOpenClawTools } from "./openclaw-tools.js";
+import { createEasyTools } from "./openclaw-tools.js";
 
 function resetSessionStore(store: Record<string, unknown>) {
   loadSessionStoreMock.mockClear();
@@ -167,7 +167,7 @@ function expectSpawnedSessionLookupCalls(spawnedBy: string) {
 }
 
 function getSessionStatusTool(agentSessionKey = "main", options?: { sandboxed?: boolean }) {
-  const tool = createOpenClawTools({
+  const tool = createEasyTools({
     agentSessionKey,
     sandboxed: options?.sandboxed,
   }).find((candidate) => candidate.name === "oc_session_status");

@@ -62,8 +62,8 @@ describe("agents_list", () => {
   }
 
   async function requireAgentsListTool() {
-    const { createOpenClawTools } = await import("./openclaw-tools.js");
-    const tool = createOpenClawTools({
+    const { createEasyTools } = await import("./openclaw-tools.js");
+    const tool = createEasyTools({
       agentSessionKey: "main",
     }).find((candidate) => candidate.name === "oc_agents_list");
     if (!tool) {

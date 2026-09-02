@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { OpenClawSchema } from "./zod-schema.js";
+import { EasySchema } from "./zod-schema.js";
 
 describe("skills entries config schema", () => {
   it("accepts custom fields under config", () => {
-    const res = OpenClawSchema.safeParse({
+    const res = EasySchema.safeParse({
       skills: {
         entries: {
           "custom-skill": {
@@ -21,7 +21,7 @@ describe("skills entries config schema", () => {
   });
 
   it("accepts native vault references in named skill environment entries", () => {
-    const res = OpenClawSchema.safeParse({
+    const res = EasySchema.safeParse({
       skills: {
         entries: {
           notion: {
@@ -38,7 +38,7 @@ describe("skills entries config schema", () => {
   });
 
   it("rejects unknown top-level fields", () => {
-    const res = OpenClawSchema.safeParse({
+    const res = EasySchema.safeParse({
       skills: {
         entries: {
           "custom-skill": {

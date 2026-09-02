@@ -16,7 +16,7 @@ import {
   type BrowserSessionRelease,
 } from "./chrome-mcp-sweeper.js";
 import { listChromeMcpSessions, type ChromeMcpSessionInfo } from "./chrome-mcp.js";
-import { resolveOpenClawUserDataDir } from "./chrome.js";
+import { resolveEasyUserDataDir } from "./chrome.js";
 import { resolveBrowserConfig, resolveProfile } from "./config.js";
 import {
   getVisualBrowserBackendsRevision,
@@ -358,7 +358,7 @@ export function readBrowserResourceDiagnostics(
         continue;
       }
       const resolvedUserDataDir = path.resolve(
-        resolveOpenClawUserDataDir(profile.name, profile.userDataDir),
+        resolveEasyUserDataDir(profile.name, profile.userDataDir),
       );
       if (!isInsideDirectory(managedRoot, resolvedUserDataDir)) {
         continue;

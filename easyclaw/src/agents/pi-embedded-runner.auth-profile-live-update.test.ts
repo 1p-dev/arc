@@ -62,7 +62,7 @@ function installRunEmbeddedMocks(): void {
     wrapProviderStreamFn: vi.fn(() => undefined),
   }));
   vi.doMock("./models-config.js", () => ({
-    ensureOpenClawModelsJson: vi.fn(async () => ({ wrote: false })),
+    ensureEasyModelsJson: vi.fn(async () => ({ wrote: false })),
   }));
 }
 

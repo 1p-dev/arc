@@ -1,6 +1,6 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ModelRegistry } from "@earendil-works/pi-coding-agent/core/model-registry";
-import { resolveOpenClawAgentDir } from "../../agents/agent-paths.js";
+import { resolveEasyCodingAgentDir } from "../../agents/agent-paths.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles.js";
 import { listProfilesForProvider } from "../../agents/auth-profiles.js";
 import {
@@ -105,7 +105,7 @@ export async function loadModelRegistry(
   cfg: EasyConfig,
   _opts?: { sourceConfig?: EasyConfig },
 ) {
-  const agentDir = resolveOpenClawAgentDir();
+  const agentDir = resolveEasyCodingAgentDir();
   const authStorage = discoverAuthStorage(agentDir);
   const registry = await discoverModels(authStorage, agentDir);
   const models = registry

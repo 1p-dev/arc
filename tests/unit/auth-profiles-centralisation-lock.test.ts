@@ -23,7 +23,7 @@ import {
 
 const previousEnvironment = {
   home: process.env.HOME,
-  openClawHome: process.env.EASY_HOME,
+  easyHome: process.env.EASY_HOME,
   singleStore: process.env.OPENCLAW_AUTH_SINGLE_STORE,
   stateDir: process.env.EASY_STATE_DIR,
 };
@@ -63,7 +63,7 @@ describe("auth profile centralisation locking", () => {
       const envKey =
         key === "home"
           ? "HOME"
-          : key === "openClawHome"
+          : key === "easyHome"
             ? "EASY_HOME"
             : key === "singleStore"
               ? "OPENCLAW_AUTH_SINGLE_STORE"

@@ -11,7 +11,7 @@ import {
 } from "../runtime.js";
 import type { VaultAuthorizationContext } from "../types.js";
 import {
-  cutoverOpenClawConfigMigration,
+  cutoverEasyConfigMigration,
   importEasyConfigMigration,
   scanEasyConfigMigration,
 } from "./config.js";
@@ -80,7 +80,7 @@ describe("OpenClaw config vault migration", () => {
       ]),
     );
 
-    const cutover = await cutoverOpenClawConfigMigration({
+    const cutover = await cutoverEasyConfigMigration({
       service,
       context: operator,
       config,
@@ -147,7 +147,7 @@ describe("OpenClaw config vault migration", () => {
     ]);
     expect(JSON.stringify(scan)).not.toContain(secret);
 
-    const cutover = await cutoverOpenClawConfigMigration({
+    const cutover = await cutoverEasyConfigMigration({
       service,
       context: operator,
       config,
@@ -176,7 +176,7 @@ describe("OpenClaw config vault migration", () => {
     fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
     const service = await getVaultService();
 
-    const cutover = await cutoverOpenClawConfigMigration({
+    const cutover = await cutoverEasyConfigMigration({
       service,
       context: operator,
       config,
@@ -213,7 +213,7 @@ describe("OpenClaw config vault migration", () => {
     fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
     const service = await getVaultService();
 
-    const cutover = await cutoverOpenClawConfigMigration({
+    const cutover = await cutoverEasyConfigMigration({
       service,
       context: operator,
       config,
@@ -251,7 +251,7 @@ describe("OpenClaw config vault migration", () => {
     const service = await getVaultService();
 
     await expect(
-      cutoverOpenClawConfigMigration({
+      cutoverEasyConfigMigration({
         service,
         context: operator,
         config,
@@ -271,7 +271,7 @@ describe("OpenClaw config vault migration", () => {
     const service = await getVaultService();
 
     await expect(
-      cutoverOpenClawConfigMigration({
+      cutoverEasyConfigMigration({
         service,
         context: operator,
         config,

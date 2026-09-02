@@ -8,10 +8,10 @@ vi.mock("./chrome.js", () => ({
   isChromeCdpReady: vi.fn(async () => true),
   isChromeReachable: vi.fn(async () => true),
   isOwnedChromeByCdp: vi.fn(async () => true),
-  launchOpenClawChrome: vi.fn(async () => {
+  launchEasyChrome: vi.fn(async () => {
     throw new Error("unexpected launch");
   }),
-  resolveOpenClawUserDataDir: vi.fn(() => chromeUserDataDir.dir),
-  stopOpenClawChrome: vi.fn(async () => {}),
-  stopUntrackedOpenClawChrome: vi.fn(async () => false),
+  resolveEasyUserDataDir: vi.fn(() => chromeUserDataDir.dir),
+  stopEasyChrome: vi.fn(async () => {}),
+  stopUntrackedEasyChrome: vi.fn(async () => false),
 }));

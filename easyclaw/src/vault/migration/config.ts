@@ -194,7 +194,7 @@ export async function importEasyConfigMigration(
   return { records, summary: importSummary(records) };
 }
 
-export async function cutoverOpenClawConfigMigration(
+export async function cutoverEasyConfigMigration(
   runtime: ConfigMigrationRuntime,
 ): Promise<{ imported: VaultMigrationImportResult; applied: SecretsApplyResult | null }> {
   const { candidates } = discoverConfigCandidates(runtime.config, runtime.env ?? process.env);

@@ -435,7 +435,7 @@ describe("tilde expansion in file tools", () => {
   it("keeps tilde expansion behavior aligned", async () => {
     const { expandHomePrefix } = await import("./home-dir.js");
     const originalHome = process.env.HOME;
-    const originalOpenClawHome = process.env.EASY_HOME;
+    const originalEasyHome = process.env.EASY_HOME;
     const fakeHome = path.resolve(path.sep, "tmp", "fake-home-test");
     process.env.HOME = fakeHome;
     process.env.EASY_HOME = fakeHome;
@@ -444,7 +444,7 @@ describe("tilde expansion in file tools", () => {
       expect(path.normalize(result)).toBe(path.join(fakeHome, "file.txt"));
     } finally {
       process.env.HOME = originalHome;
-      process.env.EASY_HOME = originalOpenClawHome;
+      process.env.EASY_HOME = originalEasyHome;
     }
 
     const root = await tempDirs.make("openclaw-tilde-test-");
@@ -470,7 +470,7 @@ describe("tilde expansion in file tools", () => {
       expect(content).toBe("tilde-write-works");
     } finally {
       process.env.HOME = originalHome;
-      process.env.EASY_HOME = originalOpenClawHome;
+      process.env.EASY_HOME = originalEasyHome;
     }
 
     const outsideRoot = await tempDirs.make("openclaw-tilde-outside-");

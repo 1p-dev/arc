@@ -4,7 +4,7 @@ import {
   createExitThrowingRuntime,
   createWizardPrompter,
   readAuthProfilesForAgent,
-  requireOpenClawAgentDir,
+  requireEasyCodingAgentDir,
   setupAuthTestEnv,
 } from "../../../test/helpers/auth-wizard.js";
 import { resolveOAuthProfileCredential } from "../../agents/auth-profiles/profiles.js";
@@ -180,7 +180,7 @@ describe("provider auth-choice contract", () => {
     );
 
     const stored = await readAuthProfilesForAgent<{ profiles?: Record<string, StoredAuthProfile> }>(
-      requireOpenClawAgentDir(),
+      requireEasyCodingAgentDir(),
     );
     expect(stored.profiles?.["qwen-portal:default"]).toMatchObject({
       type: "oauth",
@@ -227,7 +227,7 @@ describe("provider auth-choice contract", () => {
     });
     const stored = await readAuthProfilesForAgent<{
       profiles?: Record<string, StoredAuthProfile>;
-    }>(requireOpenClawAgentDir());
+    }>(requireEasyCodingAgentDir());
     expect(stored.profiles?.["qwen-portal:default"]).toMatchObject({
       provider: "qwen-portal",
       oauthRef: { source: "vault", provider: "easy" },
@@ -305,7 +305,7 @@ describe("provider auth-choice contract", () => {
 
     const stored = await readAuthProfilesForAgent<{
       profiles?: Record<string, StoredAuthProfile>;
-    }>(requireOpenClawAgentDir());
+    }>(requireEasyCodingAgentDir());
     expect(stored.profiles?.["qwen-portal:default"]).toMatchObject({
       type: "oauth",
       provider: "qwen-portal",

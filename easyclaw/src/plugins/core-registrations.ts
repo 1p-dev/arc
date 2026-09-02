@@ -42,7 +42,7 @@ import type { PluginHttpRouteRegistration } from "./registry.js";
 import type {
   EasyPluginApi,
   EasyPluginCommandDefinition,
-  OpenClawPluginHttpRouteParams,
+  EasyPluginHttpRouteParams,
   PluginHookRegistration,
 } from "./types.js";
 
@@ -261,7 +261,7 @@ export function clearCoreCommandsForTest(): void {
  * cutover. Routes live per-generation on the registry; the core list lives
  * here precisely because it must survive every rebuild without replay.
  */
-export function registerCoreHttpRoute(route: OpenClawPluginHttpRouteParams): void {
+export function registerCoreHttpRoute(route: EasyPluginHttpRouteParams): void {
   if (state.httpRoutes.some((existing) => existing.path === route.path)) return;
   state.httpRoutes.push({
     pluginId: CORE_HOOK_PLUGIN_ID,

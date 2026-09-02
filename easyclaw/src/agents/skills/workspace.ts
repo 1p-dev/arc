@@ -17,7 +17,7 @@ import { shouldIncludeSkill } from "./config.js";
 import { normalizeSkillFilter } from "./filter.js";
 import {
   parseFrontmatter,
-  resolveOpenClawMetadata,
+  resolveEasyMetadata,
   resolveSkillInvocationPolicy,
 } from "./frontmatter.js";
 import { getSkillsInvalidationEpoch } from "./invalidation-epoch.js";
@@ -95,7 +95,7 @@ function resolveSkillEntryParts(filePath: string): SkillEntryParts {
   }
   const parts: SkillEntryParts = {
     frontmatter,
-    metadata: resolveOpenClawMetadata(frontmatter),
+    metadata: resolveEasyMetadata(frontmatter),
     invocation: resolveSkillInvocationPolicy(frontmatter),
   };
   if (stat) {

@@ -62,11 +62,11 @@ function makeBrowserState(): BrowserServerState {
 }
 
 function mockLaunchedChrome(
-  launchOpenClawChrome: { mockResolvedValue: (value: RunningChrome) => unknown },
+  launchEasyChrome: { mockResolvedValue: (value: RunningChrome) => unknown },
   pid: number,
 ) {
   const proc = new EventEmitter() as unknown as ChildProcessWithoutNullStreams;
-  launchOpenClawChrome.mockResolvedValue({
+  launchEasyChrome.mockResolvedValue({
     pid,
     exe: { kind: "chromium", path: "/usr/bin/chromium" },
     userDataDir: "/tmp/openclaw-test",
@@ -79,9 +79,9 @@ function mockLaunchedChrome(
 function setupEnsureBrowserAvailableHarness() {
   vi.useFakeTimers();
 
-  const launchOpenClawChrome = vi.mocked(chromeModule.launchOpenClawChrome);
-  const stopOpenClawChrome = vi.mocked(chromeModule.stopOpenClawChrome);
-  const stopUntrackedOpenClawChrome = vi.mocked(chromeModule.stopUntrackedOpenClawChrome);
+  const launchEasyChrome = vi.mocked(chromeModule.launchEasyChrome);
+  const stopEasyChrome = vi.mocked(chromeModule.stopEasyChrome);
+  const stopUntrackedEasyChrome = vi.mocked(chromeModule.stopUntrackedEasyChrome);
   const isChromeReachable = vi.mocked(chromeModule.isChromeReachable);
   const isChromeCdpReady = vi.mocked(chromeModule.isChromeCdpReady);
   const isOwnedChromeByCdp = vi.mocked(chromeModule.isOwnedChromeByCdp);
@@ -93,9 +93,9 @@ function setupEnsureBrowserAvailableHarness() {
   const profile = ctx.forProfile("openclaw");
 
   return {
-    launchOpenClawChrome,
-    stopOpenClawChrome,
-    stopUntrackedOpenClawChrome,
+    launchEasyChrome,
+    stopEasyChrome,
+    stopUntrackedEasyChrome,
     isChromeCdpReady,
     isOwnedChromeByCdp,
     profile,
@@ -112,37 +112,37 @@ afterEach(() => {
 
 describe("browser server-context ensureBrowserAvailable", () => {
   it("waits for CDP readiness after launching to avoid follow-up PortInUseError races (#21149)", async () => {
-    const { launchOpenClawChrome, stopOpenClawChrome, isChromeCdpReady, profile } =
+    const { launchEasyChrome, stopEasyChrome, isChromeCdpReady, profile } =
       setupEnsureBrowserAvailableHarness();
     isChromeCdpReady.mockResolvedValueOnce(false).mockResolvedValue(true);
-    mockLaunchedChrome(launchOpenClawChrome, 123);
+    mockLaunchedChrome(launchEasyChrome, 123);
 
     const promise = profile.ensureBrowserAvailable();
     await vi.advanceTimersByTimeAsync(100);
     await expect(promise).resolves.toBeUndefined();
 
-    expect(launchOpenClawChrome).toHaveBeenCalledTimes(1);
+    expect(launchEasyChrome).toHaveBeenCalledTimes(1);
     expect(isChromeCdpReady).toHaveBeenCalled();
-    expect(stopOpenClawChrome).not.toHaveBeenCalled();
+    expect(stopEasyChrome).not.toHaveBeenCalled();
   });
 
   it("stops launched chrome when CDP readiness never arrives", async () => {
-    const { launchOpenClawChrome, stopOpenClawChrome, isChromeCdpReady, profile } =
+    const { launchEasyChrome, stopEasyChrome, isChromeCdpReady, profile } =
       setupEnsureBrowserAvailableHarness();
     isChromeCdpReady.mockResolvedValue(false);
-    mockLaunchedChrome(launchOpenClawChrome, 321);
+    mockLaunchedChrome(launchEasyChrome, 321);
 
     const promise = profile.ensureBrowserAvailable();
     const rejected = expect(promise).rejects.toThrow("not reachable after start");
     await vi.advanceTimersByTimeAsync(8100);
     await rejected;
 
-    expect(launchOpenClawChrome).toHaveBeenCalledTimes(1);
-    expect(stopOpenClawChrome).toHaveBeenCalledTimes(1);
+    expect(launchEasyChrome).toHaveBeenCalledTimes(1);
+    expect(stopEasyChrome).toHaveBeenCalledTimes(1);
   });
 
   it("reaps a retained Chromium process group before relaunching after its root exits", async () => {
-    const { launchOpenClawChrome, stopOpenClawChrome, isChromeCdpReady, profile } =
+    const { launchEasyChrome, stopEasyChrome, isChromeCdpReady, profile } =
       setupEnsureBrowserAvailableHarness();
     isChromeCdpReady.mockResolvedValue(true);
     const firstProc = new EventEmitter() as unknown as ChildProcessWithoutNullStreams;
@@ -159,18 +159,18 @@ describe("browser server-context ensureBrowserAvailable", () => {
       pid: 456,
       proc: new EventEmitter() as unknown as ChildProcessWithoutNullStreams,
     };
-    launchOpenClawChrome.mockResolvedValueOnce(first).mockResolvedValueOnce(replacement);
+    launchEasyChrome.mockResolvedValueOnce(first).mockResolvedValueOnce(replacement);
 
     await profile.ensureBrowserAvailable();
     firstProc.emit("exit");
     await profile.ensureBrowserAvailable();
 
-    expect(stopOpenClawChrome).toHaveBeenCalledWith(first);
-    expect(launchOpenClawChrome).toHaveBeenCalledTimes(2);
+    expect(stopEasyChrome).toHaveBeenCalledWith(first);
+    expect(launchEasyChrome).toHaveBeenCalledTimes(2);
   });
 
   it("never replaces an unreachable visible browser with the configured headless browser", async () => {
-    const { launchOpenClawChrome, profile } = setupEnsureBrowserAvailableHarness();
+    const { launchEasyChrome, profile } = setupEnsureBrowserAvailableHarness();
     registerVisualBrowserBackend("openclaw", visualBackend);
 
     const rejected = expect(profile.ensureBrowserAvailable()).rejects.toThrow(
@@ -179,14 +179,14 @@ describe("browser server-context ensureBrowserAvailable", () => {
     await vi.advanceTimersByTimeAsync(PROFILE_ATTACH_RETRY_TIMEOUT_MS);
 
     await rejected;
-    expect(launchOpenClawChrome).not.toHaveBeenCalled();
+    expect(launchEasyChrome).not.toHaveBeenCalled();
   });
 
   it("reaps a retained automation browser before refusing a headless visual fallback", async () => {
-    const { launchOpenClawChrome, stopOpenClawChrome, isChromeCdpReady, profile } =
+    const { launchEasyChrome, stopEasyChrome, isChromeCdpReady, profile } =
       setupEnsureBrowserAvailableHarness();
     isChromeCdpReady.mockResolvedValue(true);
-    mockLaunchedChrome(launchOpenClawChrome, 123);
+    mockLaunchedChrome(launchEasyChrome, 123);
     await profile.ensureBrowserAvailable();
     registerVisualBrowserBackend("openclaw", visualBackend);
     vi.mocked(chromeModule.isChromeReachable).mockResolvedValue(true);
@@ -198,28 +198,28 @@ describe("browser server-context ensureBrowserAvailable", () => {
     await vi.advanceTimersByTimeAsync(PROFILE_ATTACH_RETRY_TIMEOUT_MS);
 
     await rejected;
-    expect(stopOpenClawChrome).toHaveBeenCalledWith(expect.objectContaining({ pid: 123 }));
-    expect(launchOpenClawChrome).toHaveBeenCalledOnce();
+    expect(stopEasyChrome).toHaveBeenCalledWith(expect.objectContaining({ pid: 123 }));
+    expect(launchEasyChrome).toHaveBeenCalledOnce();
   });
 
   it("stops a coexisting automation browser when the visual backend is stopped", async () => {
-    const { launchOpenClawChrome, stopOpenClawChrome, isChromeCdpReady, profile } =
+    const { launchEasyChrome, stopEasyChrome, isChromeCdpReady, profile } =
       setupEnsureBrowserAvailableHarness();
     isChromeCdpReady.mockResolvedValue(true);
-    mockLaunchedChrome(launchOpenClawChrome, 123);
+    mockLaunchedChrome(launchEasyChrome, 123);
     await profile.ensureBrowserAvailable();
     registerVisualBrowserBackend("openclaw", visualBackend);
 
     await expect(profile.stopRunningBrowser()).resolves.toEqual({ stopped: true });
 
-    expect(stopOpenClawChrome).toHaveBeenCalledWith(expect.objectContaining({ pid: 123 }));
+    expect(stopEasyChrome).toHaveBeenCalledWith(expect.objectContaining({ pid: 123 }));
   });
 
   it("retains browser ownership and reconciliation state when cleanup fails", async () => {
-    const { launchOpenClawChrome, stopOpenClawChrome, isChromeCdpReady, profile, state } =
+    const { launchEasyChrome, stopEasyChrome, isChromeCdpReady, profile, state } =
       setupEnsureBrowserAvailableHarness();
     isChromeCdpReady.mockResolvedValue(true);
-    mockLaunchedChrome(launchOpenClawChrome, 123);
+    mockLaunchedChrome(launchEasyChrome, 123);
     await profile.ensureBrowserAvailable();
 
     const runtime = state.profiles.get("openclaw");
@@ -228,7 +228,7 @@ describe("browser server-context ensureBrowserAvailable", () => {
       previousProfile: runtime!.profile,
       reason: "test profile change",
     };
-    stopOpenClawChrome.mockRejectedValueOnce(new Error("browser tree is still alive"));
+    stopEasyChrome.mockRejectedValueOnce(new Error("browser tree is still alive"));
 
     await expect(profile.ensureBrowserAvailable()).rejects.toThrow("browser tree is still alive");
     expect(runtime?.running?.pid).toBe(123);
@@ -236,7 +236,7 @@ describe("browser server-context ensureBrowserAvailable", () => {
   });
 
   it("retains browser ownership when root-exit cleanup fails", async () => {
-    const { launchOpenClawChrome, stopOpenClawChrome, isChromeCdpReady, profile, state } =
+    const { launchEasyChrome, stopEasyChrome, isChromeCdpReady, profile, state } =
       setupEnsureBrowserAvailableHarness();
     isChromeCdpReady.mockResolvedValue(true);
     const proc = new EventEmitter() as unknown as ChildProcessWithoutNullStreams;
@@ -248,20 +248,20 @@ describe("browser server-context ensureBrowserAvailable", () => {
       startedAt: Date.now(),
       proc,
     };
-    launchOpenClawChrome.mockResolvedValue(running);
+    launchEasyChrome.mockResolvedValue(running);
     await profile.ensureBrowserAvailable();
-    stopOpenClawChrome.mockRejectedValueOnce(new Error("browser tree is still alive"));
+    stopEasyChrome.mockRejectedValueOnce(new Error("browser tree is still alive"));
 
     proc.emit("exit");
     await Promise.resolve();
     await Promise.resolve();
 
-    expect(stopOpenClawChrome).toHaveBeenCalledWith(running);
+    expect(stopEasyChrome).toHaveBeenCalledWith(running);
     expect(state.profiles.get("openclaw")?.running).toBe(running);
   });
 
   it("reuses a pre-existing loopback browser after an initial short probe miss", async () => {
-    const { launchOpenClawChrome, stopOpenClawChrome, isChromeCdpReady, profile } =
+    const { launchEasyChrome, stopEasyChrome, isChromeCdpReady, profile } =
       setupEnsureBrowserAvailableHarness();
     const isChromeReachable = vi.mocked(chromeModule.isChromeReachable);
 
@@ -286,12 +286,12 @@ describe("browser server-context ensureBrowserAvailable", () => {
         allowPrivateNetwork: true,
       },
     );
-    expect(launchOpenClawChrome).not.toHaveBeenCalled();
-    expect(stopOpenClawChrome).not.toHaveBeenCalled();
+    expect(launchEasyChrome).not.toHaveBeenCalled();
+    expect(stopEasyChrome).not.toHaveBeenCalled();
   });
 
   it("refuses a reachable loopback browser that uses another profile directory", async () => {
-    const { launchOpenClawChrome, isChromeCdpReady, isOwnedChromeByCdp, profile } =
+    const { launchEasyChrome, isChromeCdpReady, isOwnedChromeByCdp, profile } =
       setupEnsureBrowserAvailableHarness();
     const isChromeReachable = vi.mocked(chromeModule.isChromeReachable);
 
@@ -303,16 +303,16 @@ describe("browser server-context ensureBrowserAvailable", () => {
       "not using Easy's managed profile directory",
     );
 
-    expect(launchOpenClawChrome).not.toHaveBeenCalled();
+    expect(launchEasyChrome).not.toHaveBeenCalled();
   });
 
   it("stops a reachable local managed browser after its child handle was lost", async () => {
-    const { profile, stopUntrackedOpenClawChrome } = setupEnsureBrowserAvailableHarness();
-    stopUntrackedOpenClawChrome.mockResolvedValue(true);
+    const { profile, stopUntrackedEasyChrome } = setupEnsureBrowserAvailableHarness();
+    stopUntrackedEasyChrome.mockResolvedValue(true);
 
     await expect(profile.stopRunningBrowser()).resolves.toEqual({ stopped: true });
 
-    expect(stopUntrackedOpenClawChrome).toHaveBeenCalledWith(
+    expect(stopUntrackedEasyChrome).toHaveBeenCalledWith(
       expect.objectContaining({ ssrfPolicy: { allowPrivateNetwork: true } }),
       expect.objectContaining({
         name: "openclaw",

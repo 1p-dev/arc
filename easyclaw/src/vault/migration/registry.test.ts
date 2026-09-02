@@ -20,8 +20,8 @@ function handlers(): VaultMigrationEntryPoints & Record<string, ReturnType<typeo
   return {
     scanProviderEnvironment: vi.fn(async () => scan),
     importProviderEnvironment: vi.fn(async () => imported),
-    scanOpenClawConfig: vi.fn(async () => scan),
-    importOpenClawConfig: vi.fn(async () => imported),
+    scanEasyConfig: vi.fn(async () => scan),
+    importEasyConfig: vi.fn(async () => imported),
   } as never;
 }
 
@@ -62,8 +62,8 @@ describe("the vault migration entry-point registry", () => {
     for (const key of [
       "scanProviderEnvironment",
       "importProviderEnvironment",
-      "scanOpenClawConfig",
-      "importOpenClawConfig",
+      "scanEasyConfig",
+      "importEasyConfig",
     ] as const) {
       expect(impl[key], key).toHaveBeenCalledTimes(1);
       expect(impl[key], key).toHaveBeenCalledWith(RUNTIME);

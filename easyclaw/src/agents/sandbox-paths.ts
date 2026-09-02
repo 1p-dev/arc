@@ -219,11 +219,11 @@ async function resolveAllowedTmpMediaPath(params: {
     return undefined;
   }
   const resolved = path.resolve(resolveSandboxInputPath(params.candidate, params.sandboxRoot));
-  const openClawTmpDir = path.resolve(resolvePreferredEasyTmpDir());
-  if (!isPathInside(openClawTmpDir, resolved)) {
+  const easyTmpDir = path.resolve(resolvePreferredEasyTmpDir());
+  if (!isPathInside(easyTmpDir, resolved)) {
     return undefined;
   }
-  await assertNoTmpAliasEscape({ filePath: resolved, tmpRoot: openClawTmpDir });
+  await assertNoTmpAliasEscape({ filePath: resolved, tmpRoot: easyTmpDir });
   return resolved;
 }
 

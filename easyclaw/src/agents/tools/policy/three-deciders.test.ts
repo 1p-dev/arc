@@ -9,7 +9,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
  * "Can this agent call this tool on this turn" is answered three times: the
  * plugin's visibility resolver decides what is ATTACHED (the allow list the
  * tools phase hands the gateway), the gateway's policy pipeline decides what
- * survives its own filters (createOpenClawCodingTools), and dispatch accepts
+ * survives its own filters (createEasyCodingTools), and dispatch accepts
  * the intersection in allow-list order (attempt.ts baseTools step). This is
  * the test the tool-loading plan wanted and could not write while the halves
  * lived in two packages: for a fixed input, the attached set, the post-policy
@@ -54,7 +54,7 @@ import {
   resetPluginRuntimeStateForTest,
   setActivePluginRegistry,
 } from "../../../plugins/runtime.js";
-import { createOpenClawCodingTools } from "../../pi-tools.js";
+import { createEasyCodingTools } from "../../pi-tools.js";
 // Both used to be loaded from plugin/src by PATH (the plugin being a separate
 // package): the prompt config since chunk 13 and the per-turn gather since
 // chunk 22 are this package's own modules, and a by-path read of a file that
@@ -138,7 +138,7 @@ describe("load, advertise and dispatch agree on the effective tool set", () => {
     sessionKey: string;
     senderIsOwner: boolean;
   }): string[] {
-    return createOpenClawCodingTools({
+    return createEasyCodingTools({
       config: params.config,
       agentId: params.agentId,
       sessionKey: params.sessionKey,

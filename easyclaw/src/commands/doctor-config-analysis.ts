@@ -11,7 +11,7 @@ import path from "node:path";
 import type { ZodIssue } from "zod";
 import type { EasyConfig } from "../config/config.js";
 import { CONFIG_PATH } from "../config/config.js";
-import { OpenClawSchema } from "../config/zod-schema.js";
+import { EasySchema } from "../config/zod-schema.js";
 import { note } from "../terminal/note.js";
 import { isRecord } from "../utils.js";
 
@@ -72,7 +72,7 @@ export function stripUnknownConfigKeys(config: EasyConfig): {
   config: EasyConfig;
   removed: string[];
 } {
-  const parsed = OpenClawSchema.safeParse(config);
+  const parsed = EasySchema.safeParse(config);
   if (parsed.success) {
     return { config, removed: [] };
   }

@@ -116,7 +116,7 @@ function devDateFromStamp(v: string): string | undefined {
 }
 
 /** Read the running gateway's `easy/package.json` `.version`. */
-function readOpenclawPackageVersion(): string | undefined {
+function readEasyPackageVersion(): string | undefined {
   try {
     // Prefer the direct require.resolve, but the gateway does not list
     // `./package.json` in its exports map, so we have to fall back to
@@ -178,7 +178,7 @@ function resolvePlatformVersion(): string {
 }
 
 function computePlatformVersion(): string {
-  const candidates = [readOpenclawPackageVersion(), getBuildInfo().version];
+  const candidates = [readEasyPackageVersion(), getBuildInfo().version];
   for (const v of candidates) {
     if (isReleaseTag(v)) return v;
   }

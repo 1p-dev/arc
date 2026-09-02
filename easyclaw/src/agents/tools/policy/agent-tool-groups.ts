@@ -353,7 +353,7 @@ export const TOOLS_MODELS_ROUTING = [
 
 /**
  * Built-in host file + shell tools (the gateway "coding" built-ins from
- * createOpenClawCodingTools / the sandbox DEFAULT_TOOL_ALLOW). Made AVAILABLE
+ * createEasyCodingTools / the sandbox DEFAULT_TOOL_ALLOW). Made AVAILABLE
  * (loadable via tools_load) -- NOT force-loaded -- to every active role, so the
  * operator agent (main) and any agent can attach them on demand. They stay out
  * of the always-on kernel; runtime safety is the exec-approval gate

@@ -178,12 +178,12 @@ export const workspaceApplier: EntityApplier = {
 // Agent applier
 // ---------------------------------------------------------------------------
 
-export interface OpenClawAgentEntry {
+export interface EasyAgentEntry {
   id: string;
   [k: string]: unknown;
 }
 
-export function readOpenClawConfig(): Record<string, unknown> {
+export function readEasyConfig(): Record<string, unknown> {
   const raw = readFileSync(getConfigPath(), "utf-8");
   return composeAgentsIntoConfig(JSON.parse(raw) as Record<string, any>) as Record<string, unknown>;
 }
@@ -191,9 +191,9 @@ export function readOpenClawConfig(): Record<string, unknown> {
 export function findAgentIndex(
   config: Record<string, unknown>,
   id: string,
-): { list: OpenClawAgentEntry[]; index: number } {
+): { list: EasyAgentEntry[]; index: number } {
   const agents = (config.agents as Record<string, unknown> | undefined) ?? {};
-  const list = (agents.list as OpenClawAgentEntry[] | undefined) ?? [];
+  const list = (agents.list as EasyAgentEntry[] | undefined) ?? [];
   const index = Array.isArray(list) ? list.findIndex((a) => a.id === id) : -1;
   return { list: Array.isArray(list) ? list : [], index };
 }
@@ -202,7 +202,7 @@ export const agentApplier: EntityApplier = {
   type: "agent",
   exists(id) {
     try {
-      const config = readOpenClawConfig();
+      const config = readEasyConfig();
       const { index } = findAgentIndex(config, id);
       return index >= 0;
     } catch {
@@ -216,7 +216,7 @@ export const agentApplier: EntityApplier = {
     }
     if (ctx.resolution === "skip" && this.exists(targetId)) return false;
 
-    const rawIncoming = readJsonFromStaging<OpenClawAgentEntry>(
+    const rawIncoming = readJsonFromStaging<EasyAgentEntry>(
       ctx.stagingDir,
       `agents/${entity.id}/config.json`,
     );
@@ -241,9 +241,9 @@ export const agentApplier: EntityApplier = {
     //    write this replaces was invisible to the running gateway, whose next
     //    own write mirror-upserted its STALE agents list back over the freshly
     //    restored agent (restore silently reverted until restart).
-    let incoming: OpenClawAgentEntry = { ...rawIncoming, id: targetId };
-    let previousEntry: OpenClawAgentEntry | null = null;
-    let appliedEntry: OpenClawAgentEntry | null = null;
+    let incoming: EasyAgentEntry = { ...rawIncoming, id: targetId };
+    let previousEntry: EasyAgentEntry | null = null;
+    let appliedEntry: EasyAgentEntry | null = null;
     const registerConfigUndo = () => {
       if (!ctx.fsUndo || !appliedEntry) return;
       const expectedApplied = structuredClone(appliedEntry);
@@ -255,7 +255,7 @@ export const agentApplier: EntityApplier = {
               if (!fresh.agents) fresh.agents = {};
               const agents = fresh.agents as Record<string, unknown>;
               if (!Array.isArray(agents.list)) agents.list = [];
-              const list = agents.list as OpenClawAgentEntry[];
+              const list = agents.list as EasyAgentEntry[];
               const currentIdx = list.findIndex((agent) => agent.id === targetId);
               const current = currentIdx >= 0 ? list[currentIdx] : null;
               if (!isDeepStrictEqual(current, expectedApplied)) {
@@ -291,7 +291,7 @@ export const agentApplier: EntityApplier = {
           if (!fresh.agents) fresh.agents = {};
           const agents = fresh.agents as Record<string, unknown>;
           if (!Array.isArray(agents.list)) agents.list = [];
-          const list = agents.list as OpenClawAgentEntry[];
+          const list = agents.list as EasyAgentEntry[];
           const existingIdx = list.findIndex((agent) => agent.id === targetId);
           previousEntry = existingIdx >= 0 ? structuredClone(list[existingIdx]) : null;
 
@@ -303,7 +303,7 @@ export const agentApplier: EntityApplier = {
             : (restoreRedacted(
                 { ...rawIncoming, id: targetId },
                 existingIdx >= 0 ? list[existingIdx] : null,
-              ) as OpenClawAgentEntry);
+              ) as EasyAgentEntry);
           const liveWorkspace =
             existingIdx >= 0 && typeof list[existingIdx]?.workspace === "string"
               ? (list[existingIdx].workspace as string)

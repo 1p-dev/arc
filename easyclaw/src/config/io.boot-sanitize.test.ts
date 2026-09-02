@@ -10,7 +10,7 @@ import {
   readGatewayBootConfigSnapshot,
   setRuntimeConfigSnapshot,
 } from "./io.js";
-import { withTempHomeConfig, writeOpenClawConfig } from "./test-helpers.js";
+import { withTempHomeConfig, writeEasyConfig } from "./test-helpers.js";
 
 // A realistic, schema-valid config resembling a tenant openclaw.json: agents,
 // multiple channels, gateway auth, models, session.
@@ -276,6 +276,6 @@ describe("readGatewayBootConfigSnapshot", () => {
 });
 
 async function writeMalformed(home: string): Promise<void> {
-  const path = await writeOpenClawConfig(home, {});
+  const path = await writeEasyConfig(home, {});
   await fs.writeFile(path, "{ this is : not valid json5 ,,, ", "utf-8");
 }

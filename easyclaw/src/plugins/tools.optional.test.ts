@@ -12,10 +12,10 @@ type MockRegistryToolEntry = {
   factory: (ctx: unknown) => unknown;
 };
 
-const loadOpenClawPluginsMock = vi.fn();
+const loadEasyPluginsMock = vi.fn();
 
 vi.mock("./loader.js", () => ({
-  loadOpenClawPlugins: (params: unknown) => loadOpenClawPluginsMock(params),
+  loadEasyPlugins: (params: unknown) => loadEasyPluginsMock(params),
 }));
 
 let resolvePluginTools: typeof import("./tools.js").resolvePluginTools;
@@ -54,7 +54,7 @@ function setRegistry(entries: MockRegistryToolEntry[]) {
       message: string;
     }>,
   };
-  loadOpenClawPluginsMock.mockReturnValue(registry);
+  loadEasyPluginsMock.mockReturnValue(registry);
   return registry;
 }
 
@@ -99,7 +99,7 @@ describe("resolvePluginTools optional tools", () => {
   beforeEach(async () => {
     resetPluginRuntimeStateForTest();
     vi.resetModules();
-    loadOpenClawPluginsMock.mockClear();
+    loadEasyPluginsMock.mockClear();
     ({ resolvePluginTools } = await import("./tools.js"));
   });
 
@@ -173,7 +173,7 @@ describe("resolvePluginTools optional tools", () => {
       toolAllowlist: ["optional_tool"],
     });
 
-    expect(loadOpenClawPluginsMock).toHaveBeenCalledWith(
+    expect(loadEasyPluginsMock).toHaveBeenCalledWith(
       expect.objectContaining({
         env,
       }),
@@ -189,7 +189,7 @@ describe("resolvePluginTools optional tools", () => {
       toolAllowlist: ["optional_tool"],
     });
 
-    expect(loadOpenClawPluginsMock).toHaveBeenCalledWith(
+    expect(loadEasyPluginsMock).toHaveBeenCalledWith(
       expect.objectContaining({
         runtimeOptions: {
           allowGatewaySubagentBinding: true,
@@ -242,6 +242,6 @@ describe("resolvePluginTools optional tools", () => {
     expect(output).toEqual({ content: [{ type: "text", text: "gateway-bound" }] });
     expect(gatewayExecute).toHaveBeenCalledOnce();
     expect(hookExecute).not.toHaveBeenCalled();
-    expect(loadOpenClawPluginsMock).not.toHaveBeenCalled();
+    expect(loadEasyPluginsMock).not.toHaveBeenCalled();
   });
 });

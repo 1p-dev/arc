@@ -785,7 +785,7 @@ vi.mock("../plugins/loader.js", async () => {
     await vi.importActual<typeof import("../plugins/loader.js")>("../plugins/loader.js");
   return {
     ...actual,
-    loadOpenClawPlugins: () => pluginRegistryState.registry,
+    loadEasyPlugins: () => pluginRegistryState.registry,
   };
 });
 vi.mock("../plugins/runtime/runtime-whatsapp-boundary.js", () => ({

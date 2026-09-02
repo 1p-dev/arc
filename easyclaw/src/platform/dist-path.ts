@@ -12,7 +12,7 @@ export type PackageResolver = (specifier: string) => string;
 const PACKAGE_NAMES = ["easy", "openclaw"] as const;
 
 /** Resolve the running dist directory across Docker and native installs. */
-export function resolveOpenClawDistDir(
+export function resolveEasyDistDir(
   resolvePackage: PackageResolver,
   mainFilename?: string,
 ): string {

@@ -3,7 +3,7 @@ import {
   withBundledPluginAllowlistCompat,
   withBundledPluginEnablementCompat,
 } from "./bundled-compat.js";
-import { loadOpenClawPlugins, type PluginLoadOptions } from "./loader.js";
+import { loadEasyPlugins, type PluginLoadOptions } from "./loader.js";
 import { createPluginLoaderLogger } from "./logger.js";
 import {
   resolveBundledProviderCompatPluginIds,
@@ -55,7 +55,7 @@ export function resolvePluginProviders(params: {
         })
       : maybeVitestCompat;
   const activate = params.activate ?? false;
-  const registry = loadOpenClawPlugins({
+  const registry = loadEasyPlugins({
     config,
     workspaceDir: params.workspaceDir,
     env,

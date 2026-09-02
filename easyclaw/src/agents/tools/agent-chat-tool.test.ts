@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { EasyConfig } from "../../config/config.js";
-import { __testing, createOpenClawTools } from "../openclaw-tools.js";
+import { __testing, createEasyTools } from "../openclaw-tools.js";
 
 afterEach(() => {
   __testing.setDepsForTest();
@@ -8,7 +8,7 @@ afterEach(() => {
 
 describe("agent chat tool surface", () => {
   it("keeps the prefixed compatibility tool callable but marked deprecated", () => {
-    const tool = createOpenClawTools({ agentSessionKey: "agent:main:main" }).find(
+    const tool = createEasyTools({ agentSessionKey: "agent:main:main" }).find(
       (candidate) => candidate.name === "oc_agent_chat",
     );
     expect(tool).toBeDefined();
@@ -44,7 +44,7 @@ describe("agent chat tool surface", () => {
           },
         }) as EasyConfig,
     });
-    const tool = createOpenClawTools({ agentSessionKey: "agent:main:main" }).find(
+    const tool = createEasyTools({ agentSessionKey: "agent:main:main" }).find(
       (candidate) => candidate.name === "oc_agent_chat",
     );
     expect(tool).toBeDefined();

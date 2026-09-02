@@ -46,7 +46,7 @@ import { resolveUserPath } from "../../../utils.js";
 import { normalizeMessageChannel } from "../../../utils/message-channel.js";
 import { isReasoningTagProvider } from "../../../utils/provider-utils.js";
 import { makeAbortReason, readAbortReason } from "../../abort-reason.js";
-import { resolveOpenClawAgentDir } from "../../agent-paths.js";
+import { resolveEasyCodingAgentDir } from "../../agent-paths.js";
 import { resolveSessionAgentIds } from "../../agent-scope.js";
 import { createAnthropicPayloadLogger } from "../../anthropic-payload-log.js";
 import { createAnthropicVertexStreamFnForModel } from "../../anthropic-vertex-stream.js";
@@ -114,7 +114,7 @@ import { createPreparedEmbeddedPiSettingsManager } from "../../pi-project-settin
 import { applyPiAutoCompactionGuard, isEasyManagedCompactionMode } from "../../pi-settings.js";
 import { toClientToolDefinitions } from "../../pi-tool-definition-adapter.js";
 import { installToolResultErrorAlignment } from "../../pi-tool-result-error.js";
-import { createOpenClawCodingTools, resolveToolLoopDetectionConfig } from "../../pi-tools.js";
+import { createEasyCodingTools, resolveToolLoopDetectionConfig } from "../../pi-tools.js";
 import { resolveSandboxContext } from "../../sandbox.js";
 import { resolveSandboxRuntimeStatus } from "../../sandbox/runtime-status.js";
 import { repairSessionFileIfNeeded } from "../../session-file-repair.js";
@@ -1940,7 +1940,7 @@ export async function runEmbeddedAttempt(
     };
     const workspaceNotes = promptResources?.bootstrap.workspaceNotes;
 
-    const agentDir = params.agentDir ?? resolveOpenClawAgentDir();
+    const agentDir = params.agentDir ?? resolveEasyCodingAgentDir();
     const promptHookCtx: PluginHookAgentContext = {
       agentId: sessionAgentId,
       sessionKey: params.sessionKey,
@@ -1986,7 +1986,7 @@ export async function runEmbeddedAttempt(
     const modelHasVision = params.model.input?.includes("image") ?? false;
     const toolsRaw = params.disableTools
       ? []
-      : createOpenClawCodingTools({
+      : createEasyCodingTools({
           agentId: sessionAgentId,
           exec: {
             ...params.execOverrides,

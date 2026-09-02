@@ -261,7 +261,7 @@ export interface VaultMigrationStatus {
     valid: boolean;
   };
   providerEnvironment?: unknown;
-  openClawConfig?: unknown;
+  easyConfig?: unknown;
   userPrompt?: unknown;
   [key: string]: unknown;
 }

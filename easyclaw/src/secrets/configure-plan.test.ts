@@ -145,7 +145,7 @@ describe("secrets configure plan helpers", () => {
           apiKey: "demo-talk-key", // pragma: allowlist secret
         },
       } as EasyConfig,
-      authoredOpenClawConfig: {
+      authoredEasyConfig: {
         talk: {
           apiKey: "demo-talk-key", // pragma: allowlist secret
         },

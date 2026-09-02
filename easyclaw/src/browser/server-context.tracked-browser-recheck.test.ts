@@ -80,8 +80,8 @@ function probeCalls(): number[] {
 
 async function launchedHarness(pid = 123) {
   // Fresh queues: a once-value left over from an earlier test must not leak in.
-  vi.mocked(chromeModule.launchOpenClawChrome).mockReset();
-  vi.mocked(chromeModule.stopOpenClawChrome).mockReset().mockResolvedValue(undefined);
+  vi.mocked(chromeModule.launchEasyChrome).mockReset();
+  vi.mocked(chromeModule.stopEasyChrome).mockReset().mockResolvedValue(undefined);
   const isChromeReachable = vi.mocked(chromeModule.isChromeReachable);
   isChromeReachable.mockReset();
   isChromeReachable.mockResolvedValue(false);
@@ -89,7 +89,7 @@ async function launchedHarness(pid = 123) {
   vi.mocked(chromeModule.isOwnedChromeByCdp).mockResolvedValue(true);
   const running = runningChrome(pid);
   const replacement = runningChrome(pid + 1);
-  vi.mocked(chromeModule.launchOpenClawChrome)
+  vi.mocked(chromeModule.launchEasyChrome)
     .mockResolvedValueOnce(running)
     .mockResolvedValueOnce(replacement);
 
@@ -106,7 +106,7 @@ async function launchedHarness(pid = 123) {
     running,
     replacement,
     runtime: () => state.profiles.get("openclaw"),
-    launches: () => vi.mocked(chromeModule.launchOpenClawChrome).mock.calls.length,
+    launches: () => vi.mocked(chromeModule.launchEasyChrome).mock.calls.length,
   };
 }
 
@@ -123,7 +123,7 @@ describe("a tracked live browser and one short probe miss (#625)", () => {
 
     await profile.ensureBrowserAvailable();
 
-    expect(chromeModule.stopOpenClawChrome).not.toHaveBeenCalled();
+    expect(chromeModule.stopEasyChrome).not.toHaveBeenCalled();
     expect(launches()).toBe(1);
     expect(runtime()?.running?.pid).toBe(123);
     expect(runtime()?.lastReplacedRunning ?? null).toBeNull();
@@ -139,7 +139,7 @@ describe("a tracked live browser and one short probe miss (#625)", () => {
 
     await profile.ensureBrowserAvailable();
 
-    expect(chromeModule.stopOpenClawChrome).toHaveBeenCalledWith(running);
+    expect(chromeModule.stopEasyChrome).toHaveBeenCalledWith(running);
     expect(launches()).toBe(2);
     expect(runtime()?.running?.pid).toBe(124);
     expect(runtime()?.lastReplacedRunning).toEqual({
@@ -167,7 +167,7 @@ describe("a tracked live browser and one short probe miss (#625)", () => {
   });
 
   it("leaves the untracked path as it was: a short miss, then the attach-retry window", async () => {
-    vi.mocked(chromeModule.launchOpenClawChrome).mockReset();
+    vi.mocked(chromeModule.launchEasyChrome).mockReset();
     vi.mocked(chromeModule.isChromeReachable)
       .mockReset()
       .mockResolvedValueOnce(false)
@@ -179,7 +179,7 @@ describe("a tracked live browser and one short probe miss (#625)", () => {
 
     await ctx.forProfile("openclaw").ensureBrowserAvailable();
 
-    expect(chromeModule.launchOpenClawChrome).not.toHaveBeenCalled();
+    expect(chromeModule.launchEasyChrome).not.toHaveBeenCalled();
     expect(probeCalls()).toEqual([
       PROFILE_HTTP_REACHABILITY_TIMEOUT_MS,
       PROFILE_ATTACH_RETRY_TIMEOUT_MS,
@@ -222,6 +222,6 @@ describe("what a vanished targetId is told (#625)", () => {
     await expect(refused).rejects.toThrow(/^tab not found: "NOPE" is not an open tab/);
     await expect(refused).rejects.toThrow(/Open tabs: NEW1 https:\/\/example\.test\/new\./);
     await expect(refused).rejects.not.toThrow(/restarted/);
-    expect(chromeModule.stopOpenClawChrome).not.toHaveBeenCalled();
+    expect(chromeModule.stopEasyChrome).not.toHaveBeenCalled();
   });
 });

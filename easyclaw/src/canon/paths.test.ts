@@ -151,7 +151,7 @@ describe("canon paths: the effective home", () => {
     const { home, configHome } = bareMetal();
     const savedHome = process.env.HOME;
     const savedState = process.env.EASY_STATE_DIR;
-    const savedOpenclawHome = process.env.EASY_HOME;
+    const savedEasyHome = process.env.EASY_HOME;
     process.env.HOME = home;
     delete process.env.EASY_STATE_DIR;
     delete process.env.EASY_HOME;
@@ -166,8 +166,8 @@ describe("canon paths: the effective home", () => {
       process.env.HOME = savedHome;
       if (savedState === undefined) delete process.env.EASY_STATE_DIR;
       else process.env.EASY_STATE_DIR = savedState;
-      if (savedOpenclawHome === undefined) delete process.env.EASY_HOME;
-      else process.env.EASY_HOME = savedOpenclawHome;
+      if (savedEasyHome === undefined) delete process.env.EASY_HOME;
+      else process.env.EASY_HOME = savedEasyHome;
     }
   });
 });

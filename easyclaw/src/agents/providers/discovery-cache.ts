@@ -1,7 +1,7 @@
 import { loadConfig, type EasyConfig } from "../../config/config.js";
 import type { ModelDefinitionConfig } from "../../config/types.models.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { resolveOpenClawAgentDir } from "../agent-paths.js";
+import { resolveEasyCodingAgentDir } from "../agent-paths.js";
 import {
   ensureAuthProfileStore,
   resolveAuthProfileOrder,
@@ -119,7 +119,7 @@ async function realResolveApiKeys(providers: ProviderRecord[]): Promise<Record<s
     return {};
   }
   try {
-    const agentDir = resolveOpenClawAgentDir();
+    const agentDir = resolveEasyCodingAgentDir();
     const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
     const cfg = loadConfig();
     const keys: Record<string, string> = {};
@@ -151,7 +151,7 @@ export async function resolveProviderApiKeyFromAuthStore(
   providerId: string,
 ): Promise<string | undefined> {
   if (process.env.VITEST || process.env.NODE_ENV === "test") return undefined;
-  const agentDir = resolveOpenClawAgentDir();
+  const agentDir = resolveEasyCodingAgentDir();
   const store = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
   return await resolveStoredProviderApiKey({
     provider: normalizeProviderId(providerId),

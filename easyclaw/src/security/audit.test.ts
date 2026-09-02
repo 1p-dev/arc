@@ -271,7 +271,7 @@ describe("security audit", () => {
   let sharedCodeSafetyWorkspaceDir = "";
   let sharedExtensionsStateDir = "";
   let sharedInstallMetadataStateDir = "";
-  let previousOpenClawHome: string | undefined;
+  let previousEasyHome: string | undefined;
 
   const makeTmpDir = async (label: string) => {
     const dir = path.join(fixtureRoot, `case-${caseId++}-${label}`);
@@ -353,7 +353,7 @@ description: test skill
 
   beforeAll(async () => {
     fixtureRoot = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-security-audit-"));
-    previousOpenClawHome = process.env.EASY_HOME;
+    previousEasyHome = process.env.EASY_HOME;
     process.env.EASY_HOME = path.join(fixtureRoot, "home");
     await fs.mkdir(process.env.EASY_HOME, { recursive: true, mode: 0o700 });
     channelSecurityRoot = path.join(fixtureRoot, "channel-security");
@@ -376,10 +376,10 @@ description: test skill
   });
 
   afterAll(async () => {
-    if (previousOpenClawHome === undefined) {
+    if (previousEasyHome === undefined) {
       delete process.env.EASY_HOME;
     } else {
-      process.env.EASY_HOME = previousOpenClawHome;
+      process.env.EASY_HOME = previousEasyHome;
     }
     if (!fixtureRoot) {
       return;

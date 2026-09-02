@@ -14,8 +14,8 @@ import {
   WORKSPACE_CONTENT_VERSION_CURSOR,
 } from "./sources/workspace-content.js";
 import {
-  readOpenClawAgentDocuments,
-  readOpenClawSkillDocuments,
+  readEasyAgentDocuments,
+  readEasySkillDocuments,
 } from "./sources/openclaw.js";
 import type { SearchIndexerConfig } from "./config.js";
 import {
@@ -528,16 +528,16 @@ export function createServer(params: {
         await applyScope(scopeKey, documents, counters, live, force, reportProgress);
       }
       // Agents + skills: bounded, grouped by scope_key.
-      const agentDocs = readOpenClawAgentDocuments({
-        configPath: params.config.openclawConfigPath,
-        stateDir: params.config.openclawStateDir,
+      const agentDocs = readEasyAgentDocuments({
+        configPath: params.config.easyConfigPath,
+        stateDir: params.config.easyStateDir,
       });
       for (const [scopeKey, docs] of groupByScope(agentDocs)) {
         await applyScope(scopeKey, docs, counters, live, force, reportProgress);
       }
-      const skillDocs = readOpenClawSkillDocuments({
-        configPath: params.config.openclawConfigPath,
-        stateDir: params.config.openclawStateDir,
+      const skillDocs = readEasySkillDocuments({
+        configPath: params.config.easyConfigPath,
+        stateDir: params.config.easyStateDir,
         homeDir: params.config.homeDir,
       });
       for (const [scopeKey, docs] of groupByScope(skillDocs)) {
@@ -977,9 +977,9 @@ export function createServer(params: {
           }
           case "agents": {
             beginRun({ db: params.db, runId, runType: "scope", source: "agents" });
-            documents = readOpenClawAgentDocuments({
-              configPath: params.config.openclawConfigPath,
-              stateDir: params.config.openclawStateDir,
+            documents = readEasyAgentDocuments({
+              configPath: params.config.easyConfigPath,
+              stateDir: params.config.easyStateDir,
             });
             normalizeDocumentsInPlace(documents);
             deleted = await deleteDocumentsByType({ db: params.db, types: ["agent"] });
@@ -993,9 +993,9 @@ export function createServer(params: {
           }
           case "skills": {
             beginRun({ db: params.db, runId, runType: "scope", source: "skills" });
-            documents = readOpenClawSkillDocuments({
-              configPath: params.config.openclawConfigPath,
-              stateDir: params.config.openclawStateDir,
+            documents = readEasySkillDocuments({
+              configPath: params.config.easyConfigPath,
+              stateDir: params.config.easyStateDir,
               homeDir: params.config.homeDir,
             });
             normalizeDocumentsInPlace(documents);

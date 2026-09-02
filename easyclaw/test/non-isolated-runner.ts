@@ -31,7 +31,7 @@ function resetEvaluatedModules(modules: EvaluatedModules, resetMocks: boolean) {
   });
 }
 
-export default class OpenClawNonIsolatedRunner extends TestRunner {
+export default class EasyNonIsolatedRunner extends TestRunner {
   override onCollectStart(file: { filepath: string }) {
     super.onCollectStart(file);
     const orderLogPath = process.env.OPENCLAW_VITEST_FILE_ORDER_LOG?.trim();

@@ -6,7 +6,7 @@ import { loadConfig } from "../config/config.js";
 import type { EasyConfig } from "../config/config.js";
 import { computeBackoff, type BackoffPolicy } from "../infra/backoff.js";
 import { consumeRootOptionToken, FLAG_TERMINATOR } from "../infra/cli-root-options.js";
-import { resolveOpenClawAgentDir } from "./agent-paths.js";
+import { resolveEasyCodingAgentDir } from "./agent-paths.js";
 import { curatedContextWindow } from "../catalog/curated-models.js";
 import { lookupCachedContextTokens, MODEL_CONTEXT_TOKEN_CACHE } from "./context-cache.js";
 import { normalizeProviderId } from "./model-selection.js";
@@ -91,7 +91,7 @@ function loadModelsConfigRuntime() {
   return modelsConfigRuntimePromise;
 }
 
-function isLikelyOpenClawCliProcess(argv: string[] = process.argv): boolean {
+function isLikelyEasyCliProcess(argv: string[] = process.argv): boolean {
   const entryBasename = path
     .basename(argv[1] ?? "")
     .trim()
@@ -151,9 +151,9 @@ function shouldEagerWarmContextWindowCache(argv: string[] = process.argv): boole
   // This module can also land inside shared dist chunks that are imported from
   // plugin-sdk/library surfaces during smoke tests and plugin loading. If we do
   // eager warmup for those generic Node script imports, merely importing the
-  // built plugin-sdk can call ensureOpenClawModelsJson(), which cascades into
+  // built plugin-sdk can call ensureEasyModelsJson(), which cascades into
   // plugin discovery and breaks dist/source singleton assumptions.
-  if (!isLikelyOpenClawCliProcess(argv)) {
+  if (!isLikelyEasyCliProcess(argv)) {
     return false;
   }
   const [primary] = getCommandPathFromArgv(argv);
@@ -198,7 +198,7 @@ function ensureContextWindowCacheLoaded(): Promise<void> {
 
   loadPromise = (async () => {
     try {
-      await (await loadModelsConfigRuntime()).ensureOpenClawModelsJson(cfg);
+      await (await loadModelsConfigRuntime()).ensureEasyModelsJson(cfg);
     } catch {
       // Continue with best-effort discovery/overrides.
     }
@@ -206,7 +206,7 @@ function ensureContextWindowCacheLoaded(): Promise<void> {
     try {
       const { discoverAuthStorage, discoverModels } =
         await import("./pi-model-discovery-runtime.js");
-      const agentDir = resolveOpenClawAgentDir();
+      const agentDir = resolveEasyCodingAgentDir();
       const authStorage = discoverAuthStorage(agentDir);
       // discoverModels is async under pi 0.8x; without the await the cast hid
       // a Promise and the catch silently dropped discovered context windows.

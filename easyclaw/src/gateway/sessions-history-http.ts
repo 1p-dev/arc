@@ -29,7 +29,7 @@ import {
 } from "./http-common.js";
 import { getBearerToken, getHeader } from "./http-utils.js";
 import {
-  attachOpenClawTranscriptMeta,
+  attachEasyTranscriptMeta,
   resolveGatewaySessionStoreTarget,
   resolveSessionTranscriptCandidates,
 } from "./session-utils.js";
@@ -578,7 +578,7 @@ export async function handleSessionHistoryHttpRequest(
         update.messageSeq > 0
           ? update.messageSeq
           : undefined;
-      const nextMessage = attachOpenClawTranscriptMeta(stripEnvelopeFromMessage(update.message), {
+      const nextMessage = attachEasyTranscriptMeta(stripEnvelopeFromMessage(update.message), {
         ...(typeof update.messageId === "string" ? { id: update.messageId } : {}),
         ...(messageSeq === undefined ? {} : { seq: messageSeq }),
       });

@@ -178,7 +178,7 @@ allocate_gid() {
 # Detect openclaw.json path in priority order. NO hardcoded usernames:
 # this script runs on every deployment (bare-metal, docker, k8s tenants)
 # and the gateway user differs per host.
-detect_openclaw_config() {
+detect_easy_config() {
   if [ -n "${EASY_CONFIG_PATH:-}" ] && [ -f "$EASY_CONFIG_PATH" ]; then
     echo "$EASY_CONFIG_PATH"; return 0
   fi
@@ -221,7 +221,7 @@ resolve_gateway_home() {
     local sudo_home; sudo_home=$(getent passwd "$SUDO_USER" 2>/dev/null | cut -d: -f6)
     if [ -n "$sudo_home" ] && [ -d "$sudo_home" ]; then echo "$sudo_home"; return 0; fi
   fi
-  [ -n "$cfg" ] && [ -f "$cfg" ] || cfg=$(detect_openclaw_config 2>/dev/null || true)
+  [ -n "$cfg" ] && [ -f "$cfg" ] || cfg=$(detect_easy_config 2>/dev/null || true)
   if [ -n "$cfg" ] && [ -f "$cfg" ]; then
     local cfg_owner cfg_owner_home cfg_parent
     cfg_owner=$(stat -c %U "$cfg" 2>/dev/null || true)
@@ -976,7 +976,7 @@ cmd_check() {
   # Resolve key dir for agent-identity-file checks (must be gateway user's
   # home, not root's under sudo). Keep the resolved config: the per-agent
   # loop below consults it for each agent's sandbox backend.
-  local _rc; _rc=$(detect_openclaw_config 2>/dev/null || true)
+  local _rc; _rc=$(detect_easy_config 2>/dev/null || true)
   local check_key_dir; check_key_dir=$(resolve_key_dir "$_rc")
 
   # Gateway-user home must be mode 700 (protects IP from agents)

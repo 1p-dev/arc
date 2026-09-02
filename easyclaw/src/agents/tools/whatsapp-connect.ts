@@ -32,7 +32,7 @@ import { createRequire } from "node:module";
 import { easyStatePath, resolveEasyConfigPath, resolveEasyStateDir } from "../../canon/paths.js";
 import { resolveCredentialLayout } from "../../config/credential-paths.js";
 import { resolveManagedEasyTmpDir } from "../../infra/managed-temp.js";
-import { resolveOpenClawDistDir } from "../../platform/dist-path.js";
+import { resolveEasyDistDir } from "../../platform/dist-path.js";
 import { removeServedFile, serveFilePath } from "./serve-file.js";
 
 // A real Node.js require() for this ES module. esbuild's __require shim throws
@@ -55,7 +55,7 @@ const statePath = easyStatePath;
  * proves nothing about another:
  *
  *  1. the extensions the gateway build ships, under the running dist
- *     directory. `resolveOpenClawDistDir` is the same probe the boot warm-up
+ *     directory. `resolveEasyDistDir` is the same probe the boot warm-up
  *     uses -- ask the module system for the package (`easy`, then `openclaw`
  *     for an image built before the rename), fall back to the process entry
  *     point, and only then to the image's own layout. It answers `/app/dist`
@@ -75,7 +75,7 @@ const statePath = easyStatePath;
  * on the `easy-whatsapp-connect` seam.
  */
 export function whatsappModulePaths(): string[] {
-  const distDir = resolveOpenClawDistDir(_nodeRequire.resolve, process.argv[1]);
+  const distDir = resolveEasyDistDir(_nodeRequire.resolve, process.argv[1]);
   return [
     path.join(distDir, "extensions", "whatsapp", "login-qr-api.js"),
     statePath("extensions", "whatsapp", "login-qr-api.js"),

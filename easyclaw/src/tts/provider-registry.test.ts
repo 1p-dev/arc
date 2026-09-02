@@ -4,11 +4,11 @@ import { createEmptyPluginRegistry } from "../plugins/registry-empty.js";
 import { resetPluginRuntimeStateForTest, setActivePluginRegistry } from "../plugins/runtime.js";
 import type { SpeechProviderPlugin } from "../plugins/types.js";
 
-const loadOpenClawPluginsMock = vi.fn();
+const loadEasyPluginsMock = vi.fn();
 
 vi.mock("../plugins/loader.js", () => ({
-  loadOpenClawPlugins: (...args: Parameters<typeof loadOpenClawPluginsMock>) =>
-    loadOpenClawPluginsMock(...args),
+  loadEasyPlugins: (...args: Parameters<typeof loadEasyPluginsMock>) =>
+    loadEasyPluginsMock(...args),
 }));
 
 let getSpeechProvider: typeof import("./provider-registry.js").getSpeechProvider;
@@ -34,8 +34,8 @@ describe("speech provider registry", () => {
   beforeEach(async () => {
     vi.resetModules();
     resetPluginRuntimeStateForTest();
-    loadOpenClawPluginsMock.mockReset();
-    loadOpenClawPluginsMock.mockReturnValue(createEmptyPluginRegistry());
+    loadEasyPluginsMock.mockReset();
+    loadEasyPluginsMock.mockReturnValue(createEmptyPluginRegistry());
     ({ getSpeechProvider, listSpeechProviders, normalizeSpeechProviderId } =
       await import("./provider-registry.js"));
   });
@@ -59,11 +59,11 @@ describe("speech provider registry", () => {
     const providers = listSpeechProviders();
 
     expect(providers.map((provider) => provider.id)).toEqual(["openai", "elevenlabs", "microsoft"]);
-    expect(loadOpenClawPluginsMock).not.toHaveBeenCalled();
+    expect(loadEasyPluginsMock).not.toHaveBeenCalled();
   });
 
   it("loads speech providers from plugins when config is provided", () => {
-    loadOpenClawPluginsMock.mockReturnValue({
+    loadEasyPluginsMock.mockReturnValue({
       ...createEmptyPluginRegistry(),
       speechProviders: [
         {
@@ -82,7 +82,7 @@ describe("speech provider registry", () => {
       "microsoft",
     ]);
     expect(getSpeechProvider("edge", cfg)?.id).toBe("microsoft");
-    expect(loadOpenClawPluginsMock).toHaveBeenCalledWith({ config: cfg });
+    expect(loadEasyPluginsMock).toHaveBeenCalledWith({ config: cfg });
   });
 
   it("returns builtin providers when neither plugins nor active registry provide speech support", () => {

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resolveOpenClawDistDir } from "./dist-path.js";
+import { resolveEasyDistDir } from "./dist-path.js";
 import {
   diffJitiCache,
   ensureGatewayWarmup,
@@ -37,10 +37,10 @@ function fakeApi(isGateway: boolean | undefined) {
   } as never;
 }
 
-describe("resolveOpenClawDistDir", () => {
+describe("resolveEasyDistDir", () => {
   it("prefers the `easy` package and never asks for `openclaw` when it resolves", () => {
     const asked: string[] = [];
-    const dir = resolveOpenClawDistDir((name) => {
+    const dir = resolveEasyDistDir((name) => {
       asked.push(name);
       return "/srv/app/node_modules/easy/dist/index.js";
     });
@@ -50,7 +50,7 @@ describe("resolveOpenClawDistDir", () => {
 
   it("falls back to `openclaw` for an image built before the rename", () => {
     const asked: string[] = [];
-    const dir = resolveOpenClawDistDir((name) => {
+    const dir = resolveEasyDistDir((name) => {
       asked.push(name);
       if (name === "easy") throw new Error("not found");
       return "/srv/app/node_modules/openclaw/dist/index.js";
@@ -60,7 +60,7 @@ describe("resolveOpenClawDistDir", () => {
   });
 
   it("falls back to the process entry point when no package name resolves", () => {
-    const dir = resolveOpenClawDistDir(() => {
+    const dir = resolveEasyDistDir(() => {
       throw new Error("not found");
     }, "/opt/easy/dist/openclaw.mjs");
     expect(dir).toBe("/opt/easy/dist");
@@ -69,7 +69,7 @@ describe("resolveOpenClawDistDir", () => {
   it("appends dist/ when the entry does not already sit in one", () => {
     // The rule that makes a native install work: an entry beside the package
     // root means dist is a child, not the directory itself.
-    const dir = resolveOpenClawDistDir(() => {
+    const dir = resolveEasyDistDir(() => {
       throw new Error("not found");
     }, "/opt/easy/openclaw.mjs");
     expect(dir).toBe("/opt/easy/dist");
@@ -77,7 +77,7 @@ describe("resolveOpenClawDistDir", () => {
 
   it("falls back to the Docker path when there is no entry point either", () => {
     expect(
-      resolveOpenClawDistDir(() => {
+      resolveEasyDistDir(() => {
         throw new Error("not found");
       }),
     ).toBe("/app/dist");
@@ -85,12 +85,12 @@ describe("resolveOpenClawDistDir", () => {
 
   it("uses win32 path semantics for a Windows entry, and posix for everything else", () => {
     expect(
-      resolveOpenClawDistDir(() => {
+      resolveEasyDistDir(() => {
         throw new Error("no");
       }, "C:\\easy\\dist\\openclaw.mjs"),
     ).toBe("C:\\easy\\dist");
     expect(
-      resolveOpenClawDistDir(() => {
+      resolveEasyDistDir(() => {
         throw new Error("no");
       }, "/opt/easy/dist/openclaw.mjs"),
     ).toBe("/opt/easy/dist");

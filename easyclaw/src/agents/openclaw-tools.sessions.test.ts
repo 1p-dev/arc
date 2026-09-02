@@ -65,7 +65,7 @@ vi.mock("../config/config.js", async (importOriginal) => {
 });
 
 import "./test-helpers/fast-core-tools.js";
-import { __testing as openClawToolsTesting, createOpenClawTools } from "./openclaw-tools.js";
+import { __testing as easyToolsTesting, createEasyTools } from "./openclaw-tools.js";
 import { __testing as subagentControlTesting } from "./subagent-control.js";
 import { __testing as sessionsResolutionTesting } from "./tools/sessions-resolution.js";
 
@@ -94,7 +94,7 @@ describe("sessions tools", () => {
   beforeEach(() => {
     callGatewayMock.mockClear();
     sessionInputDeliverMock.mockClear();
-    openClawToolsTesting.setDepsForTest({
+    easyToolsTesting.setDepsForTest({
       callGateway: (opts: unknown) => callGatewayMock(opts),
       config: TEST_CONFIG,
     });
@@ -107,7 +107,7 @@ describe("sessions tools", () => {
   });
 
   it("uses number (not integer) in tool schemas for Gemini compatibility", () => {
-    const tools = createOpenClawTools();
+    const tools = createEasyTools();
     // Core tools are exposed to agents with the oc_ namespace prefix.
     const byName = (name: string) => {
       const tool = tools.find((candidate) => candidate.name === `oc_${name}`);
@@ -217,7 +217,7 @@ describe("sessions tools", () => {
       return {};
     });
 
-    const tool = createOpenClawTools().find((candidate) => candidate.name === "oc_sessions_list");
+    const tool = createEasyTools().find((candidate) => candidate.name === "oc_sessions_list");
     expect(tool).toBeDefined();
     if (!tool) {
       throw new Error("missing sessions_list tool");
@@ -279,7 +279,7 @@ describe("sessions tools", () => {
       return {};
     });
 
-    const tool = createOpenClawTools().find((candidate) => candidate.name === "oc_sessions_list");
+    const tool = createEasyTools().find((candidate) => candidate.name === "oc_sessions_list");
     expect(tool).toBeDefined();
     if (!tool) {
       throw new Error("missing sessions_list tool");
@@ -317,7 +317,7 @@ describe("sessions tools", () => {
       return {};
     });
 
-    const tool = createOpenClawTools().find((candidate) => candidate.name === "oc_sessions_list");
+    const tool = createEasyTools().find((candidate) => candidate.name === "oc_sessions_list");
     expect(tool).toBeDefined();
     if (!tool) {
       throw new Error("missing sessions_list tool");
@@ -351,7 +351,7 @@ describe("sessions tools", () => {
       return {};
     });
 
-    const tool = createOpenClawTools().find((candidate) => candidate.name === "oc_sessions_list");
+    const tool = createEasyTools().find((candidate) => candidate.name === "oc_sessions_list");
     expect(tool).toBeDefined();
     if (!tool) {
       throw new Error("missing sessions_list tool");
@@ -386,7 +386,7 @@ describe("sessions tools", () => {
       return {};
     });
 
-    const tool = createOpenClawTools().find(
+    const tool = createEasyTools().find(
       (candidate) => candidate.name === "oc_sessions_history",
     );
     expect(tool).toBeDefined();
@@ -437,7 +437,7 @@ describe("sessions tools", () => {
       return {};
     });
 
-    const tool = createOpenClawTools().find(
+    const tool = createEasyTools().find(
       (candidate) => candidate.name === "oc_sessions_history",
     );
     expect(tool).toBeDefined();
@@ -504,7 +504,7 @@ describe("sessions tools", () => {
       return {};
     });
 
-    const tool = createOpenClawTools().find(
+    const tool = createEasyTools().find(
       (candidate) => candidate.name === "oc_sessions_history",
     );
     expect(tool).toBeDefined();
@@ -555,7 +555,7 @@ describe("sessions tools", () => {
       return {};
     });
 
-    const tool = createOpenClawTools().find(
+    const tool = createEasyTools().find(
       (candidate) => candidate.name === "oc_sessions_history",
     );
     expect(tool).toBeDefined();
@@ -601,7 +601,7 @@ describe("sessions tools", () => {
       return {};
     });
 
-    const tool = createOpenClawTools().find(
+    const tool = createEasyTools().find(
       (candidate) => candidate.name === "oc_sessions_history",
     );
     expect(tool).toBeDefined();
@@ -641,7 +641,7 @@ describe("sessions tools", () => {
       return {};
     });
 
-    const tool = createOpenClawTools().find(
+    const tool = createEasyTools().find(
       (candidate) => candidate.name === "oc_sessions_history",
     );
     expect(tool).toBeDefined();
@@ -671,7 +671,7 @@ describe("sessions tools", () => {
       return {};
     });
 
-    const tool = createOpenClawTools().find(
+    const tool = createEasyTools().find(
       (candidate) => candidate.name === "oc_sessions_history",
     );
     expect(tool).toBeDefined();
@@ -698,7 +698,7 @@ describe("sessions tools", () => {
       return {};
     });
 
-    const tool = createOpenClawTools({ agentSessionKey: requesterKey }).find(
+    const tool = createEasyTools({ agentSessionKey: requesterKey }).find(
       (candidate) => candidate.name === "oc_sessions_send",
     );
     expect(tool).toBeDefined();
@@ -770,7 +770,7 @@ describe("sessions tools", () => {
       return {};
     });
 
-    const tool = createOpenClawTools({
+    const tool = createEasyTools({
       agentSessionKey: "main",
       agentChannel: "discord",
     }).find((candidate) => candidate.name === "oc_sessions_send");
@@ -813,7 +813,7 @@ describe("sessions tools", () => {
       return {};
     });
 
-    const tool = createOpenClawTools({
+    const tool = createEasyTools({
       agentSessionKey: requesterKey,
       agentChannel: "telegram",
       agentAccountId: "ops",
@@ -925,7 +925,7 @@ describe("sessions tools", () => {
       outcome: { status: "ok" },
     });
 
-    const tool = createOpenClawTools({
+    const tool = createEasyTools({
       agentSessionKey: "agent:main:main",
     }).find((candidate) => candidate.name === "oc_subagents");
     expect(tool).toBeDefined();
@@ -977,7 +977,7 @@ describe("sessions tools", () => {
       startedAt: now - 60_000,
     });
 
-    const tool = createOpenClawTools({
+    const tool = createEasyTools({
       agentSessionKey: "agent:main:main",
     }).find((candidate) => candidate.name === "oc_subagents");
     expect(tool).toBeDefined();
@@ -1036,7 +1036,7 @@ describe("sessions tools", () => {
       }));
 
     try {
-      const tool = createOpenClawTools({
+      const tool = createEasyTools({
         agentSessionKey: "agent:main:main",
       }).find((candidate) => candidate.name === "oc_subagents");
       expect(tool).toBeDefined();
@@ -1088,7 +1088,7 @@ describe("sessions tools", () => {
       }));
 
     try {
-      const tool = createOpenClawTools({
+      const tool = createEasyTools({
         agentSessionKey: "agent:main:main",
       }).find((candidate) => candidate.name === "oc_subagents");
       expect(tool).toBeDefined();
@@ -1165,7 +1165,7 @@ describe("sessions tools", () => {
       outcome: { status: "ok" },
     });
 
-    const tool = createOpenClawTools({
+    const tool = createEasyTools({
       agentSessionKey: "agent:main:main",
     }).find((candidate) => candidate.name === "oc_subagents");
     expect(tool).toBeDefined();
@@ -1219,7 +1219,7 @@ describe("sessions tools", () => {
       startedAt: now - 20_000,
     });
 
-    const tool = createOpenClawTools({
+    const tool = createEasyTools({
       agentSessionKey: "agent:main:main",
     }).find((candidate) => candidate.name === "oc_subagents");
     expect(tool).toBeDefined();
@@ -1264,7 +1264,7 @@ describe("sessions tools", () => {
       startedAt: Date.now() - 60_000,
     });
 
-    const tool = createOpenClawTools({
+    const tool = createEasyTools({
       agentSessionKey: "agent:main:main",
     }).find((candidate) => candidate.name === "oc_subagents");
     expect(tool).toBeDefined();
@@ -1309,7 +1309,7 @@ describe("sessions tools", () => {
       startedAt: now - 30_000,
     });
 
-    const tool = createOpenClawTools({
+    const tool = createEasyTools({
       agentSessionKey: "agent:main:main",
     }).find((candidate) => candidate.name === "oc_subagents");
     expect(tool).toBeDefined();

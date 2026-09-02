@@ -62,7 +62,7 @@ import { logAcceptedEnvOption } from "../infra/env.js";
 import { createExecApprovalForwarder } from "../infra/exec-approval-forwarder.js";
 import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
 import { getMachineDisplayName } from "../infra/machine-name.js";
-import { ensureOpenClawCliOnPath } from "../infra/path-env.js";
+import { ensureEasyCliOnPath } from "../infra/path-env.js";
 import {
   detectPluginInstallPathIssue,
   formatPluginInstallPathIssue,
@@ -248,7 +248,7 @@ import {
   stopSessionLocatorRuntime,
 } from "./session-locator-runtime.js";
 import { resolveSessionKeyForTranscriptFile } from "./session-transcript-key.js";
-import { attachOpenClawTranscriptMeta, loadGatewaySessionRow } from "./session-utils.js";
+import { attachEasyTranscriptMeta, loadGatewaySessionRow } from "./session-utils.js";
 import {
   ensureGatewayStartupAuth,
   mergeGatewayAuthConfig,
@@ -262,7 +262,7 @@ import { reportWatchdogRestart } from "./watchdog-restart-notices.js";
 
 export { __resetModelCatalogCacheForTest } from "./server-model-catalog.js";
 
-ensureOpenClawCliOnPath();
+ensureEasyCliOnPath();
 
 const MAX_MEDIA_TTL_HOURS = 24 * 7;
 
@@ -1676,7 +1676,7 @@ async function startOwnedGatewayServer(
         // its untrusted-metadata block into the chat bubble live, until a reload
         // re-fetches the stripped chat.history. See #128.
         if (messageConnIds.size > 0) {
-          const message = attachOpenClawTranscriptMeta(stripEnvelopeFromMessage(update.message), {
+          const message = attachEasyTranscriptMeta(stripEnvelopeFromMessage(update.message), {
             ...(typeof update.messageId === "string" ? { id: update.messageId } : {}),
             ...(typeof messageSeq === "number" ? { seq: messageSeq } : {}),
           });

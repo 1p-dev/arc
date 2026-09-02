@@ -26,11 +26,11 @@ import {
 // plugin-owned (agency-agent plugin); this file only tests the
 // merge/normalisation logic in model-catalog.ts itself.
 vi.mock("./models-config.js", () => ({
-  ensureOpenClawModelsJson: vi.fn().mockResolvedValue({ agentDir: "/tmp", wrote: false }),
+  ensureEasyModelsJson: vi.fn().mockResolvedValue({ agentDir: "/tmp", wrote: false }),
 }));
 
 vi.mock("./agent-paths.js", () => ({
-  resolveOpenClawAgentDir: () => "/tmp/openclaw",
+  resolveEasyCodingAgentDir: () => "/tmp/openclaw",
 }));
 
 vi.mock("./model-suppression.runtime.js", () => ({

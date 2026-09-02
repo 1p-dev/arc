@@ -1,4 +1,4 @@
-import { resolveOpenClawAgentDir } from "../../agents/agent-paths.js";
+import { resolveEasyCodingAgentDir } from "../../agents/agent-paths.js";
 import { DEFAULT_PROVIDER } from "../../agents/defaults.js";
 import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
 import { hasStaticProviderAuth } from "../../agents/model-auth.js";
@@ -76,7 +76,7 @@ export const modelsHandlers: GatewayRequestHandlers = {
       // copies never mutate shared catalog entries.
       const availabilityFor = collectModelAvailabilityAnnotations();
       const connectedByProvider = new Map<string, boolean>();
-      const agentDir = resolveOpenClawAgentDir();
+      const agentDir = resolveEasyCodingAgentDir();
       for (const entry of base) {
         if (connectedByProvider.has(entry.provider)) continue;
         try {

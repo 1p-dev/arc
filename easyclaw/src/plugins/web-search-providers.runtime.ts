@@ -1,6 +1,6 @@
 import type { EasyConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { loadOpenClawPlugins } from "./loader.js";
+import { loadEasyPlugins } from "./loader.js";
 import type { PluginLoadOptions } from "./loader.js";
 import { createPluginLoaderLogger } from "./logger.js";
 import { getActivePluginRegistry } from "./runtime.js";
@@ -129,7 +129,7 @@ export function resolvePluginWebSearchProviders(params: {
     ...params,
     env,
   });
-  const registry = loadOpenClawPlugins({
+  const registry = loadEasyPlugins({
     config,
     workspaceDir: params.workspaceDir,
     env,

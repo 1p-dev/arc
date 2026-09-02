@@ -96,7 +96,7 @@ export {
   listSessionTranscriptVariants,
   purgeSessionTranscripts,
   restoreDeletedSessionTranscript,
-  attachOpenClawTranscriptMeta,
+  attachEasyTranscriptMeta,
   capArrayByJsonBytes,
   readFirstUserMessageFromTranscript,
   readLastMessagePreviewFromTranscript,

@@ -7,7 +7,7 @@ import { primeConfiguredBindingRegistry } from "../channels/plugins/binding-regi
 import type { loadConfig } from "../config/config.js";
 import { resolveGatewayStartupPluginIds } from "../plugins/channel-plugin-ids.js";
 import { normalizePluginsConfig } from "../plugins/config-state.js";
-import { loadOpenClawPlugins } from "../plugins/loader.js";
+import { loadEasyPlugins } from "../plugins/loader.js";
 import { getPluginRuntimeGatewayRequestScope } from "../plugins/runtime/gateway-request-scope.js";
 import { setGatewaySubagentRuntime } from "../plugins/runtime/index.js";
 import type {
@@ -698,7 +698,7 @@ export function loadGatewayPlugins(params: {
   const gatewaySubagent = createGatewaySubagentRuntime();
   setGatewaySubagentRuntime(gatewaySubagent);
 
-  const pluginRegistry = loadOpenClawPlugins({
+  const pluginRegistry = loadEasyPlugins({
     config: params.cfg,
     workspaceDir: params.workspaceDir,
     onlyPluginIds: resolveGatewayStartupPluginIds({

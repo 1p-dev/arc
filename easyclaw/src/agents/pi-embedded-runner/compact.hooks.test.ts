@@ -14,7 +14,7 @@ import {
   contextEngineCompactMock,
   createBundleLspToolRuntimeMock,
   createBundleMcpToolRuntimeMock,
-  createOpenClawCodingToolsMock,
+  createEasyCodingToolsMock,
   createSystemPromptOverrideMock,
   createTestHarnessContextWrapperMock,
   ensureRuntimePluginsLoaded,
@@ -285,7 +285,7 @@ describe("compactEmbeddedPiSessionDirect hooks", () => {
     expect(applySkillEnvOverridesMock).not.toHaveBeenCalled();
     expect(applySkillEnvOverridesFromSnapshotMock).not.toHaveBeenCalled();
     expect(resolveSkillsPromptForRunMock).not.toHaveBeenCalled();
-    expect(createOpenClawCodingToolsMock).not.toHaveBeenCalled();
+    expect(createEasyCodingToolsMock).not.toHaveBeenCalled();
     expect(createBundleMcpToolRuntimeMock).not.toHaveBeenCalled();
     expect(createBundleLspToolRuntimeMock).not.toHaveBeenCalled();
     expect(buildEmbeddedSystemPromptMock).not.toHaveBeenCalled();

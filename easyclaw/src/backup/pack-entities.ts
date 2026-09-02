@@ -208,7 +208,7 @@ export const workspacePacker: EntityPacker = {
 // ---------------------------------------------------------------------------
 
 
-export interface OpenClawAgentEntry {
+export interface EasyAgentEntry {
   id: string;
   name: string;
   workspace?: string;
@@ -224,28 +224,28 @@ export interface OpenClawAgentEntry {
 // <state>/agents/<id>/agent.json, and only composeAgentsIntoConfig surfaces
 // them. Reading ~/.openclaw/openclaw.json raw (the old behaviour) returned an
 // empty list in production and the wrong file on k8s, breaking agent export.
-export function readOpenClawAgents(): OpenClawAgentEntry[] {
+export function readEasyAgents(): EasyAgentEntry[] {
   try {
     const raw = readFileSync(getConfigPath(), "utf-8");
     const config = composeAgentsIntoConfig(
       JSON.parse(raw) as Record<string, unknown>,
     ) as Record<string, unknown>;
     const agents = (config.agents as Record<string, unknown> | undefined) ?? {};
-    const list = (agents.list as OpenClawAgentEntry[] | undefined) ?? [];
+    const list = (agents.list as EasyAgentEntry[] | undefined) ?? [];
     return Array.isArray(list) ? list : [];
   } catch {
     return [];
   }
 }
 
-export function findOpenClawAgent(id: string): OpenClawAgentEntry | null {
-  return readOpenClawAgents().find((a) => a.id === id) ?? null;
+export function findEasyAgent(id: string): EasyAgentEntry | null {
+  return readEasyAgents().find((a) => a.id === id) ?? null;
 }
 
 export const agentPacker: EntityPacker = {
   type: "agent",
   list(selection) {
-    const all = readOpenClawAgents();
+    const all = readEasyAgents();
     if (selection === "all") {
       return all.map((a) => ({ id: a.id, name: a.name ?? a.id }));
     }
@@ -263,7 +263,7 @@ export const agentPacker: EntityPacker = {
     return [];
   },
   async pack(id, ctx) {
-    const agent = findOpenClawAgent(id);
+    const agent = findEasyAgent(id);
     if (!agent) {
       throw new Error(`agent not found in openclaw.json: ${id}`);
     }

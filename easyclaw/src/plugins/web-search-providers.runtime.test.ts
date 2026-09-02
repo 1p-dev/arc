@@ -20,7 +20,7 @@ let createEmptyPluginRegistry: RegistryModule["createEmptyPluginRegistry"];
 let setActivePluginRegistry: RuntimeModule["setActivePluginRegistry"];
 let resolvePluginWebSearchProviders: WebSearchProvidersRuntimeModule["resolvePluginWebSearchProviders"];
 let resolveRuntimeWebSearchProviders: WebSearchProvidersRuntimeModule["resolveRuntimeWebSearchProviders"];
-let loadOpenClawPluginsMock: ReturnType<typeof vi.fn>;
+let loadEasyPluginsMock: ReturnType<typeof vi.fn>;
 
 function buildMockedWebSearchProviders(params?: {
   config?: { plugins?: Record<string, unknown> };
@@ -75,8 +75,8 @@ describe("resolvePluginWebSearchProviders", () => {
     vi.resetModules();
     ({ createEmptyPluginRegistry } = await import("./registry.js"));
     const loaderModule = await import("./loader.js");
-    loadOpenClawPluginsMock = vi
-      .spyOn(loaderModule, "loadOpenClawPlugins")
+    loadEasyPluginsMock = vi
+      .spyOn(loaderModule, "loadEasyPlugins")
       .mockImplementation((params) => {
         const registry = createEmptyPluginRegistry();
         registry.webSearchProviders = buildMockedWebSearchProviders(params);
@@ -108,7 +108,7 @@ describe("resolvePluginWebSearchProviders", () => {
       "perplexity:perplexity",
       "tavily:tavily",
     ]);
-    expect(loadOpenClawPluginsMock).toHaveBeenCalledTimes(1);
+    expect(loadEasyPluginsMock).toHaveBeenCalledTimes(1);
   });
 
   it("memoizes snapshot provider resolution for the same config and env", () => {
@@ -133,7 +133,7 @@ describe("resolvePluginWebSearchProviders", () => {
     });
 
     expect(second).toBe(first);
-    expect(loadOpenClawPluginsMock).toHaveBeenCalledTimes(1);
+    expect(loadEasyPluginsMock).toHaveBeenCalledTimes(1);
   });
 
   it("invalidates the snapshot cache when config or env contents change in place", () => {
@@ -161,7 +161,7 @@ describe("resolvePluginWebSearchProviders", () => {
       workspaceDir: "/tmp/workspace",
     });
 
-    expect(loadOpenClawPluginsMock).toHaveBeenCalledTimes(2);
+    expect(loadEasyPluginsMock).toHaveBeenCalledTimes(2);
   });
 
   it("skips web-search snapshot memoization when plugin cache opt-outs are set", () => {
@@ -188,7 +188,7 @@ describe("resolvePluginWebSearchProviders", () => {
       workspaceDir: "/tmp/workspace",
     });
 
-    expect(loadOpenClawPluginsMock).toHaveBeenCalledTimes(2);
+    expect(loadEasyPluginsMock).toHaveBeenCalledTimes(2);
   });
 
   it("skips web-search snapshot memoization when discovery cache ttl is zero", () => {
@@ -215,7 +215,7 @@ describe("resolvePluginWebSearchProviders", () => {
       workspaceDir: "/tmp/workspace",
     });
 
-    expect(loadOpenClawPluginsMock).toHaveBeenCalledTimes(2);
+    expect(loadEasyPluginsMock).toHaveBeenCalledTimes(2);
   });
 
   it("invalidates the snapshot cache when global Vitest fallback changes", () => {
@@ -247,7 +247,7 @@ describe("resolvePluginWebSearchProviders", () => {
       }
     }
 
-    expect(loadOpenClawPluginsMock).toHaveBeenCalledTimes(2);
+    expect(loadEasyPluginsMock).toHaveBeenCalledTimes(2);
   });
 
   it("expires web-search snapshot memoization after the shortest plugin cache ttl", () => {
@@ -284,7 +284,7 @@ describe("resolvePluginWebSearchProviders", () => {
       workspaceDir: "/tmp/workspace",
     });
 
-    expect(loadOpenClawPluginsMock).toHaveBeenCalledTimes(2);
+    expect(loadEasyPluginsMock).toHaveBeenCalledTimes(2);
   });
 
   it("invalidates web-search snapshots when cache-control env values change in place", () => {
@@ -314,7 +314,7 @@ describe("resolvePluginWebSearchProviders", () => {
       workspaceDir: "/tmp/workspace",
     });
 
-    expect(loadOpenClawPluginsMock).toHaveBeenCalledTimes(2);
+    expect(loadEasyPluginsMock).toHaveBeenCalledTimes(2);
   });
 
   it("prefers the active plugin registry for runtime resolution", () => {
@@ -348,6 +348,6 @@ describe("resolvePluginWebSearchProviders", () => {
     expect(providers.map((provider) => `${provider.pluginId}:${provider.id}`)).toEqual([
       "custom-search:custom",
     ]);
-    expect(loadOpenClawPluginsMock).not.toHaveBeenCalled();
+    expect(loadEasyPluginsMock).not.toHaveBeenCalled();
   });
 });

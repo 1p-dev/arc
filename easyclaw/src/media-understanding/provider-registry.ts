@@ -1,5 +1,5 @@
 import type { EasyConfig } from "../config/config.js";
-import { loadOpenClawPlugins } from "../plugins/loader.js";
+import { loadEasyPlugins } from "../plugins/loader.js";
 import { getActivePluginRegistry, getActivePluginRegistryKey } from "../plugins/runtime.js";
 import { BUNDLED_MEDIA_UNDERSTANDING_PROVIDERS } from "./bundled-providers.js";
 import { normalizeMediaProviderId } from "./provider-id.js";
@@ -35,7 +35,7 @@ export function buildMediaUnderstandingRegistry(
   const pluginRegistry =
     (active?.mediaUnderstandingProviders?.length ?? 0) > 0 || getActivePluginRegistryKey() || !cfg
       ? active
-      : loadOpenClawPlugins({
+      : loadEasyPlugins({
           config: cfg,
           activate: false,
           cache: false,

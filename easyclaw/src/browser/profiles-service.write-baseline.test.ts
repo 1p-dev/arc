@@ -60,7 +60,7 @@ vi.mock("../config/config.js", async (importOriginal) => {
 // transaction can commit at all.
 vi.mock("./trash.js", () => ({ movePathToTrash: vi.fn(async (target: string) => target) }));
 vi.mock("./chrome.js", () => ({
-  resolveOpenClawUserDataDir: vi.fn(() => "/tmp/openclaw-write-baseline/openclaw/user-data"),
+  resolveEasyUserDataDir: vi.fn(() => "/tmp/openclaw-write-baseline/openclaw/user-data"),
 }));
 
 import { setRuntimeConfigSnapshotRefreshHandler } from "../config/io.js";

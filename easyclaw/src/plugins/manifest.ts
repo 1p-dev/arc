@@ -262,7 +262,7 @@ export type PluginPackageInstall = {
   minHostVersion?: string;
 };
 
-export type OpenClawPackageStartup = {
+export type EasyPackageStartup = {
   /**
    * Opt-in for channel plugins whose `setupEntry` fully covers the gateway
    * startup surface needed before the server starts listening.
@@ -277,12 +277,12 @@ export type OpenClawPackageStartup = {
   registerChannelBeforeConfigured?: boolean;
 };
 
-export type OpenClawPackageManifest = {
+export type EasyPackageManifest = {
   extensions?: string[];
   setupEntry?: string;
   channel?: PluginPackageChannel;
   install?: PluginPackageInstall;
-  startup?: OpenClawPackageStartup;
+  startup?: EasyPackageStartup;
 };
 
 export const DEFAULT_PLUGIN_ENTRY_CANDIDATES = [
@@ -303,11 +303,11 @@ export type PackageManifest = {
   name?: string;
   version?: string;
   description?: string;
-} & Partial<Record<ManifestKey, OpenClawPackageManifest>>;
+} & Partial<Record<ManifestKey, EasyPackageManifest>>;
 
 export function getPackageManifestMetadata(
   manifest: PackageManifest | undefined,
-): OpenClawPackageManifest | undefined {
+): EasyPackageManifest | undefined {
   if (!manifest) {
     return undefined;
   }

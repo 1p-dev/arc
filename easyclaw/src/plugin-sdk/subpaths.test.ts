@@ -17,7 +17,7 @@ import type {
 } from "easy/plugin-sdk/channel-contract";
 import type {
   ChannelMessageActionContext as CoreChannelMessageActionContext,
-  EasyPluginApi as CoreOpenClawPluginApi,
+  EasyPluginApi as CoreEasyPluginApi,
   PluginRuntime as CorePluginRuntime,
 } from "easy/plugin-sdk/core";
 import * as providerEntrySdk from "easy/plugin-sdk/provider-entry";
@@ -40,7 +40,7 @@ import type { PluginRuntime } from "../plugins/runtime/types.js";
 import type { EasyPluginApi } from "../plugins/types.js";
 import type {
   ChannelMessageActionContext as SharedChannelMessageActionContext,
-  EasyPluginApi as SharedOpenClawPluginApi,
+  EasyPluginApi as SharedEasyPluginApi,
   PluginRuntime as SharedPluginRuntime,
 } from "./channel-plugin-common.js";
 import { pluginSdkSubpaths } from "./entrypoints.js";
@@ -594,10 +594,10 @@ describe("plugin-sdk subpath exports", () => {
     expectTypeOf<ContractChannelStatusIssue>().toMatchTypeOf<ChannelStatusIssue>();
     expectTypeOf<ContractChannelThreadingContext>().toMatchTypeOf<ChannelThreadingContext>();
     expectTypeOf<ContractChannelThreadingToolContext>().toMatchTypeOf<ChannelThreadingToolContext>();
-    expectTypeOf<CoreOpenClawPluginApi>().toMatchTypeOf<EasyPluginApi>();
+    expectTypeOf<CoreEasyPluginApi>().toMatchTypeOf<EasyPluginApi>();
     expectTypeOf<CorePluginRuntime>().toMatchTypeOf<PluginRuntime>();
     expectTypeOf<CoreChannelMessageActionContext>().toMatchTypeOf<ChannelMessageActionContext>();
-    expectTypeOf<CoreOpenClawPluginApi>().toMatchTypeOf<SharedOpenClawPluginApi>();
+    expectTypeOf<CoreEasyPluginApi>().toMatchTypeOf<SharedEasyPluginApi>();
     expectTypeOf<CorePluginRuntime>().toMatchTypeOf<SharedPluginRuntime>();
     expectTypeOf<CoreChannelMessageActionContext>().toMatchTypeOf<SharedChannelMessageActionContext>();
   });

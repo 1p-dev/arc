@@ -11,7 +11,7 @@ import {
   createExitThrowingRuntime,
   createWizardPrompter,
   readAuthProfilesForAgent,
-  requireOpenClawAgentDir,
+  requireEasyCodingAgentDir,
   setupAuthTestEnv,
 } from "./test-wizard-helpers.js";
 
@@ -81,7 +81,7 @@ describe("applyAuthChoice (moonshot)", () => {
   async function readAuthProfiles() {
     return await readAuthProfilesForAgent<{
       profiles?: Record<string, StoredProfile>;
-    }>(requireOpenClawAgentDir());
+    }>(requireEasyCodingAgentDir());
   }
 
   async function runMoonshotCnFlow(params: {

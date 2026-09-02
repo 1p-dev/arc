@@ -9,7 +9,7 @@ from voice_bot.models import SessionDescriptor
 
 
 @dataclass(frozen=True)
-class OpenClawControlError(Exception):
+class EasyControlError(Exception):
     message: str
     status_code: int | None = None
 
@@ -22,11 +22,11 @@ async def _tunnel_request(session: SessionDescriptor, action: str, payload: dict
     from voice_bot.tunnel.registry import get_registry
 
     if not session.gateway_id:
-        raise OpenClawControlError("gateway_id is required for OpenClaw control operations")
+        raise EasyControlError("gateway_id is required for OpenClaw control operations")
 
     tunnel = get_registry().get(session.gateway_id)
     if tunnel is None:
-        raise OpenClawControlError(
+        raise EasyControlError(
             f"No tunnel connection for gateway {session.gateway_id}. "
             "The gateway may have disconnected."
         )
@@ -38,9 +38,9 @@ async def _tunnel_request(session: SessionDescriptor, action: str, payload: dict
             timeout=15.0,
         )
     except TimeoutError as exc:
-        raise OpenClawControlError(f"Control request {action} timed out") from exc
+        raise EasyControlError(f"Control request {action} timed out") from exc
     except ConnectionError as exc:
-        raise OpenClawControlError(str(exc)) from exc
+        raise EasyControlError(str(exc)) from exc
 
     status = result.get("status", 200)
     body = result.get("body", "{}")
@@ -52,7 +52,7 @@ async def _tunnel_request(session: SessionDescriptor, action: str, payload: dict
 
     if isinstance(status, int) and status >= 400:
         message = body.get("message", body.get("error", str(body))) if isinstance(body, dict) else str(body)
-        raise OpenClawControlError(str(message), status)
+        raise EasyControlError(str(message), status)
 
     return body if isinstance(body, dict) else {}
 
@@ -91,7 +91,7 @@ async def start_voice_session(session: SessionDescriptor, config: AppConfig) -> 
     result = await _tunnel_request(session, "start", _session_payload(session))
     session_payload = result.get("session") if isinstance(result, dict) else None
     if not isinstance(session_payload, dict):
-        raise OpenClawControlError("OpenClaw voice session start returned no session payload.")
+        raise EasyControlError("OpenClaw voice session start returned no session payload.")
     runtime_payload = result.get("runtime") if isinstance(result, dict) else None
     if isinstance(runtime_payload, dict):
         session_payload = {

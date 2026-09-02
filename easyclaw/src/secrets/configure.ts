@@ -786,7 +786,7 @@ export async function runSecretsConfigureInteractive(
     });
     const candidates = buildConfigureCandidatesForScope({
       config: stagedConfig,
-      authoredOpenClawConfig: snapshot.resolved,
+      authoredEasyConfig: snapshot.resolved,
       authProfiles: {
         agentId: configureAgentId,
         store: authStore,

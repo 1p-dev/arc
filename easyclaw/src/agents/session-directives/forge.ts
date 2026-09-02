@@ -36,8 +36,8 @@ export function isForgeSession(sessionKey: string): boolean {
 export function buildForgeSessionDirective(): string {
   // Emit absolute paths so main doesn't guess a prefix and hit ENOENT (cwd at
   // runtime is the agent workspace, not the openclaw root).
-  const openclawHome = resolveEasyConfigHome();
-  const forgeSkillPath = nodePath.join(openclawHome, "skills-main", "forge", "SKILL.md");
+  const easyHome = resolveEasyConfigHome();
+  const forgeSkillPath = nodePath.join(easyHome, "skills-main", "forge", "SKILL.md");
   return [
     "## Forge session",
     "The operator has the Agent Forge catalogue open (a read-only browse/select pane in the right panel). Help them pick and create an agent; don't drift into generic assistant chat.",

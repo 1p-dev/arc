@@ -137,13 +137,13 @@ export type EasyPluginToolFactory = (
   ctx: EasyPluginToolContext,
 ) => AnyAgentTool | AnyAgentTool[] | null | undefined;
 
-export type OpenClawPluginToolOptions = {
+export type EasyPluginToolOptions = {
   name?: string;
   names?: string[];
   optional?: boolean;
 };
 
-export type OpenClawPluginHookOptions = {
+export type EasyPluginHookOptions = {
   entry?: HookEntry;
   name?: string;
   description?: string;
@@ -1277,30 +1277,30 @@ export type PluginInteractiveHandlerRegistration =
   | PluginInteractiveDiscordHandlerRegistration
   | PluginInteractiveSlackHandlerRegistration;
 
-export type OpenClawPluginHttpRouteAuth = "gateway" | "plugin";
-export type OpenClawPluginHttpRouteMatch = "exact" | "prefix";
+export type EasyPluginHttpRouteAuth = "gateway" | "plugin";
+export type EasyPluginHttpRouteMatch = "exact" | "prefix";
 
-export type OpenClawPluginHttpRouteHandler = (
+export type EasyPluginHttpRouteHandler = (
   req: IncomingMessage,
   res: ServerResponse,
 ) => Promise<boolean | void> | boolean | void;
 
-export type OpenClawPluginHttpRouteParams = {
+export type EasyPluginHttpRouteParams = {
   path: string;
-  handler: OpenClawPluginHttpRouteHandler;
-  auth: OpenClawPluginHttpRouteAuth;
-  match?: OpenClawPluginHttpRouteMatch;
+  handler: EasyPluginHttpRouteHandler;
+  auth: EasyPluginHttpRouteAuth;
+  match?: EasyPluginHttpRouteMatch;
   replaceExisting?: boolean;
 };
 
-export type OpenClawPluginCliContext = {
+export type EasyPluginCliContext = {
   program: Command;
   config: EasyConfig;
   workspaceDir?: string;
   logger: PluginLogger;
 };
 
-export type OpenClawPluginCliRegistrar = (ctx: OpenClawPluginCliContext) => void | Promise<void>;
+export type EasyPluginCliRegistrar = (ctx: EasyPluginCliContext) => void | Promise<void>;
 
 /** Context passed to long-lived plugin services. */
 export type EasyPluginServiceContext = {
@@ -1317,7 +1317,7 @@ export type EasyPluginService = {
   stop?: (ctx: EasyPluginServiceContext) => void | Promise<void>;
 };
 
-export type OpenClawPluginChannelRegistration = {
+export type EasyPluginChannelRegistration = {
   plugin: ChannelPlugin;
 };
 
@@ -1333,7 +1333,7 @@ export type EasyPluginDefinition = {
   activate?: (api: EasyPluginApi) => void | Promise<void>;
 };
 
-export type OpenClawPluginModule =
+export type EasyPluginModule =
   | EasyPluginDefinition
   | ((api: EasyPluginApi) => void | Promise<void>);
 
@@ -1360,18 +1360,18 @@ export type EasyPluginApi = {
   logger: PluginLogger;
   registerTool: (
     tool: AnyAgentTool | EasyPluginToolFactory,
-    opts?: OpenClawPluginToolOptions,
+    opts?: EasyPluginToolOptions,
   ) => void;
   registerHook: (
     events: string | string[],
     handler: InternalHookHandler,
-    opts?: OpenClawPluginHookOptions,
+    opts?: EasyPluginHookOptions,
   ) => void;
-  registerHttpRoute: (params: OpenClawPluginHttpRouteParams) => void;
+  registerHttpRoute: (params: EasyPluginHttpRouteParams) => void;
   /** Register a native messaging channel plugin (channel capability). */
-  registerChannel: (registration: OpenClawPluginChannelRegistration | ChannelPlugin) => void;
+  registerChannel: (registration: EasyPluginChannelRegistration | ChannelPlugin) => void;
   registerGatewayMethod: (method: string, handler: GatewayRequestHandler) => void;
-  registerCli: (registrar: OpenClawPluginCliRegistrar, opts?: { commands?: string[] }) => void;
+  registerCli: (registrar: EasyPluginCliRegistrar, opts?: { commands?: string[] }) => void;
   registerService: (service: EasyPluginService) => void;
   /** Register a native model/provider plugin (text inference capability). */
   registerProvider: (provider: ProviderPlugin) => void;

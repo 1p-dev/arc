@@ -87,19 +87,19 @@ async function run(action: string): Promise<ToolResult> {
 describe("oc_vault_manage reaches the migrations through the registry", () => {
   it("delegates migration_status to the registered entry points", async () => {
     const scanProviderEnvironment = vi.fn(async (_runtime: unknown) => EMPTY_SCAN);
-    const scanOpenClawConfig = vi.fn(async (_runtime: unknown) => EMPTY_SCAN);
+    const scanEasyConfig = vi.fn(async (_runtime: unknown) => EMPTY_SCAN);
     registerVaultMigrationEntryPoints({
       scanProviderEnvironment,
-      scanOpenClawConfig,
+      scanEasyConfig,
       importProviderEnvironment: vi.fn() as never,
-      importOpenClawConfig: vi.fn() as never,
+      importEasyConfig: vi.fn() as never,
     });
 
     const result = await run("migration_status");
 
     expect(result.isError).not.toBe(true);
     expect(scanProviderEnvironment).toHaveBeenCalledTimes(1);
-    expect(scanOpenClawConfig).toHaveBeenCalledTimes(1);
+    expect(scanEasyConfig).toHaveBeenCalledTimes(1);
     // The runtime it hands over is the live vault service and the operator's own
     // authorization, not a fabricated one.
     const handedOver = scanProviderEnvironment.mock.calls[0]?.[0] as unknown as {

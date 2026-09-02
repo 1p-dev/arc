@@ -41,20 +41,20 @@ import { createWebFetchTool, createWebSearchTool } from "./tools/web-tools.js";
 import { createWebhookTool } from "./tools/webhook-tool.js";
 import { resolveWorkspaceRoot } from "./workspace-dir.js";
 
-type OpenClawToolsDeps = {
+type EasyToolsDeps = {
   callGateway: typeof callGateway;
   loadConfig: typeof loadConfig;
   config?: EasyConfig;
 };
 
-const defaultOpenClawToolsDeps: OpenClawToolsDeps = {
+const defaultEasyToolsDeps: EasyToolsDeps = {
   callGateway,
   loadConfig,
 };
 
-let openClawToolsDeps: OpenClawToolsDeps = defaultOpenClawToolsDeps;
+let easyToolsDeps: EasyToolsDeps = defaultEasyToolsDeps;
 
-export function createOpenClawTools(
+export function createEasyTools(
   options?: {
     sandboxBrowserBridgeUrl?: string;
     allowHostBrowserControl?: boolean;
@@ -119,12 +119,12 @@ export function createOpenClawTools(
     allowGatewaySubagentBinding?: boolean;
   } & SpawnedToolContext,
 ): AnyAgentTool[] {
-  const resolvedConfig = options?.config ?? openClawToolsDeps.config;
+  const resolvedConfig = options?.config ?? easyToolsDeps.config;
   // A test dependency override is deliberately static. Production callers
   // pass the current attempt snapshot in options.config, while team-chat tools
   // use the live loader so site_admin A2A changes apply within that attempt.
-  const injectedConfig = openClawToolsDeps.config;
-  const loadTeamChatConfig = injectedConfig ? () => injectedConfig : openClawToolsDeps.loadConfig;
+  const injectedConfig = easyToolsDeps.config;
+  const loadTeamChatConfig = injectedConfig ? () => injectedConfig : easyToolsDeps.loadConfig;
   const workspaceDir = resolveWorkspaceRoot(options?.workspaceDir);
   const spawnWorkspaceDir = resolveWorkspaceRoot(
     options?.spawnWorkspaceDir ?? options?.workspaceDir,
@@ -274,19 +274,19 @@ export function createOpenClawTools(
       agentSessionKey: options?.agentSessionKey,
       sandboxed: options?.sandboxed,
       config: resolvedConfig,
-      callGateway: openClawToolsDeps.callGateway,
+      callGateway: easyToolsDeps.callGateway,
     }),
     createSessionsHistoryTool({
       agentSessionKey: options?.agentSessionKey,
       sandboxed: options?.sandboxed,
       config: resolvedConfig,
-      callGateway: openClawToolsDeps.callGateway,
+      callGateway: easyToolsDeps.callGateway,
     }),
     createSessionReportsTool({
       agentSessionKey: options?.agentSessionKey,
       sandboxed: options?.sandboxed,
       config: resolvedConfig,
-      callGateway: openClawToolsDeps.callGateway,
+      callGateway: easyToolsDeps.callGateway,
     }),
     createTeammateTool({
       agentSessionKey: options?.agentSessionKey,
@@ -302,7 +302,7 @@ export function createOpenClawTools(
       sandboxed: options?.sandboxed,
       config: resolvedConfig,
       loadConfig: loadTeamChatConfig,
-      callGateway: openClawToolsDeps.callGateway,
+      callGateway: easyToolsDeps.callGateway,
     }),
     createSessionsSendTool({
       agentSessionKey: options?.agentSessionKey,
@@ -318,7 +318,7 @@ export function createOpenClawTools(
       sandboxed: options?.sandboxed,
       config: resolvedConfig,
       loadConfig: loadTeamChatConfig,
-      callGateway: openClawToolsDeps.callGateway,
+      callGateway: easyToolsDeps.callGateway,
     }),
     createAgentChatTool({
       agentSessionKey: options?.agentSessionKey,
@@ -334,7 +334,7 @@ export function createOpenClawTools(
       sandboxed: options?.sandboxed,
       config: resolvedConfig,
       loadConfig: loadTeamChatConfig,
-      callGateway: openClawToolsDeps.callGateway,
+      callGateway: easyToolsDeps.callGateway,
     }),
     createSessionsYieldTool({
       sessionId: options?.sessionId,
@@ -423,12 +423,12 @@ export function createOpenClawTools(
 }
 
 export const __testing = {
-  setDepsForTest(overrides?: Partial<OpenClawToolsDeps>) {
-    openClawToolsDeps = overrides
+  setDepsForTest(overrides?: Partial<EasyToolsDeps>) {
+    easyToolsDeps = overrides
       ? {
-          ...defaultOpenClawToolsDeps,
+          ...defaultEasyToolsDeps,
           ...overrides,
         }
-      : defaultOpenClawToolsDeps;
+      : defaultEasyToolsDeps;
   },
 };

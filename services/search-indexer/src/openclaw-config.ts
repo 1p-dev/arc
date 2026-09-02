@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import JSON5 from "json5";
 
-export type OpenClawAgentConfig = {
+export type EasyAgentConfig = {
   id?: string;
   name?: string;
   workspace?: string;
@@ -14,7 +14,7 @@ export type OpenClawAgentConfig = {
   };
 };
 
-export type OpenClawConfigLite = {
+export type EasyConfigLite = {
   session?: {
     store?: string;
   };
@@ -27,16 +27,16 @@ export type OpenClawConfigLite = {
     defaults?: {
       workspace?: string;
     };
-    list?: OpenClawAgentConfig[];
+    list?: EasyAgentConfig[];
   };
 };
 
-export function loadOpenClawConfig(configPath: string): OpenClawConfigLite {
+export function loadEasyConfig(configPath: string): EasyConfigLite {
   const raw = fs.readFileSync(configPath, "utf8");
-  return JSON5.parse(raw) as OpenClawConfigLite;
+  return JSON5.parse(raw) as EasyConfigLite;
 }
 
-export function resolveAgentIds(config: OpenClawConfigLite): string[] {
+export function resolveAgentIds(config: EasyConfigLite): string[] {
   const ids = new Set<string>(["main"]);
   for (const entry of config.agents?.list ?? []) {
     const id = entry.id?.trim().toLowerCase();
@@ -46,7 +46,7 @@ export function resolveAgentIds(config: OpenClawConfigLite): string[] {
 }
 
 export function resolveAgentWorkspaceDir(params: {
-  config: OpenClawConfigLite;
+  config: EasyConfigLite;
   stateDir: string;
   agentId: string;
 }): string {
@@ -62,7 +62,7 @@ export function resolveAgentWorkspaceDir(params: {
 }
 
 export function resolveSessionStorePath(params: {
-  config: OpenClawConfigLite;
+  config: EasyConfigLite;
   stateDir: string;
   agentId: string;
 }): string {

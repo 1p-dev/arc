@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { OpenClawSchema } from "../config/zod-schema.js";
+import { EasySchema } from "../config/zod-schema.js";
 import { withEnv } from "../test-utils/env.js";
 import { resolveUserPath } from "../utils.js";
 import { resolveBrowserConfig, resolveProfile, shouldStartLocalBrowserServer } from "./config.js";
@@ -71,9 +71,9 @@ describe("browser config", () => {
 
   it("validates positive fractional idle hours and rejects zero", () => {
     expect(
-      OpenClawSchema.safeParse({ browser: { idleFailsafe: { idleHours: 0.25 } } }).success,
+      EasySchema.safeParse({ browser: { idleFailsafe: { idleHours: 0.25 } } }).success,
     ).toBe(true);
-    expect(OpenClawSchema.safeParse({ browser: { idleFailsafe: { idleHours: 0 } } }).success).toBe(
+    expect(EasySchema.safeParse({ browser: { idleFailsafe: { idleHours: 0 } } }).success).toBe(
       false,
     );
   });

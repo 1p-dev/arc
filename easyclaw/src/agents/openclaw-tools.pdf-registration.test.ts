@@ -4,7 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { EasyConfig } from "../config/config.js";
 import "./test-helpers/fast-core-tools.js";
-import { createOpenClawTools } from "./openclaw-tools.js";
+import { createEasyTools } from "./openclaw-tools.js";
 
 async function withTempAgentDir<T>(run: (agentDir: string) => Promise<T>): Promise<T> {
   const agentDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-tools-pdf-"));
@@ -15,7 +15,7 @@ async function withTempAgentDir<T>(run: (agentDir: string) => Promise<T>): Promi
   }
 }
 
-describe("createOpenClawTools PDF registration", () => {
+describe("createEasyTools PDF registration", () => {
   it("includes pdf tool when pdfModel is configured", async () => {
     await withTempAgentDir(async (agentDir) => {
       const cfg: EasyConfig = {
@@ -26,7 +26,7 @@ describe("createOpenClawTools PDF registration", () => {
         },
       };
 
-      const tools = createOpenClawTools({ config: cfg, agentDir });
+      const tools = createEasyTools({ config: cfg, agentDir });
       expect(tools.some((tool) => tool.name === "oc_pdf")).toBe(true);
     });
   });

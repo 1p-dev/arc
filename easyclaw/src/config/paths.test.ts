@@ -37,7 +37,7 @@ describe("oauth paths", () => {
 });
 
 describe("state + config path candidates", () => {
-  function expectOpenClawHomeDefaults(env: NodeJS.ProcessEnv): void {
+  function expectEasyHomeDefaults(env: NodeJS.ProcessEnv): void {
     const configuredHome = env.EASY_HOME;
     if (!configuredHome) {
       throw new Error("EASY_HOME must be set for this assertion helper");
@@ -66,7 +66,7 @@ describe("state + config path candidates", () => {
     const env = {
       EASY_HOME: "/srv/openclaw-home",
     } as NodeJS.ProcessEnv;
-    expectOpenClawHomeDefaults(env);
+    expectEasyHomeDefaults(env);
   });
 
   it("prefers EASY_HOME over HOME for default state/config locations", () => {
@@ -74,7 +74,7 @@ describe("state + config path candidates", () => {
       EASY_HOME: "/srv/openclaw-home",
       HOME: "/home/other",
     } as NodeJS.ProcessEnv;
-    expectOpenClawHomeDefaults(env);
+    expectEasyHomeDefaults(env);
   });
 
   it("orders default config candidates in a stable order", () => {
