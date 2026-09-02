@@ -89,6 +89,8 @@ Reference pages are generated from the source tree: [RPC methods](docs/technical
 
 ## Heritage and licence
 
+The Easy name and logo are trademarks of Smart Apps Limited and are not covered by the MIT licence. [TRADEMARKS.md](TRADEMARKS.md) sets out what you may do with them without asking, and what needs permission.
+
 Easy began as its own project and adopted OpenClaw, the open-source agent harness, as the foundation of its runtime, then forked and diverged. It is not an OpenClaw distribution and is not compatible with it: skills, plugins, configuration and stored state do not transfer, and a one-way migration tool is planned. [Heritage](docs/technical/heritage.md) tells the story.
 
 Every agent turn executes on an embedded, reduced and modified build of the [Pi](https://github.com/earendil-works/pi) coding agent: Pi's agent loop and tools, with Easy's own routing, failover, compaction, tool policy and session storage in place of Pi's. Easy is released under the MIT licence (`LICENSE`). The parts derived from OpenClaw keep the original OpenClaw MIT licence and copyright notices, which travel with the code, and Pi is credited in `NOTICE`. [Licensing](docs/technical/licensing.md) records what each part of the repository declares and the third-party components worth knowing about.

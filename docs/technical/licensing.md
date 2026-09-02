@@ -99,3 +99,7 @@ Open an issue on the repository. No file in the tree names another route for lic
 - [Plugin SDK and extensions](runtime/plugins-and-extensions.md), for how a bundled extension such as the WhatsApp channel is packaged and loaded.
 - [Conventions and contributing](develop/contributing.md), for how changes reach this repository.
 - [Self-hosting](operate/self-hosting.md), for what a published image contains.
+
+## Trademarks
+
+The Easy name, logo and wordmark are trademarks of Smart Apps Limited, and the MIT licence does not grant them. The repository root's `TRADEMARKS.md` says what may be done without asking (truthful compatibility claims, unmodified redistribution, services described as such, writing and community events) and what needs written permission, chiefly shipping a modified build under the Easy name.
