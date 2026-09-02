@@ -52,9 +52,19 @@ describe("Nix integration (U3, U5, U9)", () => {
     });
   });
 
+  // U5 is the Nix packaging story, and Nix drives paths by setting
+  // EASY_CONFIG_PATH / EASY_STATE_DIR explicitly -- those two override cases
+  // are untouched by the naming flip and stay exactly as they were. The
+  // *default* cases below are not Nix-specific at all: OPENCLAW_NIX_MODE never
+  // reaches path resolution (it only steers uninstall/reset, the startup log
+  // and the updater), so they exercise the ordinary ladder, which 03652c89d
+  // ("feat(canon): [BEHAVIOUR] fresh installs are born on the Easy names")
+  // flipped at its neither-exists end: a fresh home is born on `.easy` /
+  // `easy.json`. An existing `.openclaw` still wins -- pinned at the end of
+  // this block.
   describe("U5: CONFIG_PATH and STATE_DIR env var overrides", () => {
-    it("STATE_DIR defaults to ~/.openclaw when env not set", () => {
-      expect(resolveStateDir(envWith({ EASY_STATE_DIR: undefined }))).toMatch(/\.openclaw$/);
+    it("STATE_DIR defaults to ~/.easy on a fresh home when env not set", () => {
+      expect(resolveStateDir(envWith({ EASY_STATE_DIR: undefined }))).toMatch(/\.easy$/);
     });
 
     it("STATE_DIR respects EASY_STATE_DIR override", () => {
@@ -67,10 +77,10 @@ describe("Nix integration (U3, U5, U9)", () => {
       const customHome = path.join(path.sep, "custom", "home");
       expect(
         resolveStateDir(envWith({ EASY_HOME: customHome, EASY_STATE_DIR: undefined })),
-      ).toBe(path.join(path.resolve(customHome), ".openclaw"));
+      ).toBe(path.join(path.resolve(customHome), ".easy"));
     });
 
-    it("CONFIG_PATH defaults to EASY_HOME/.openclaw/openclaw.json", () => {
+    it("CONFIG_PATH defaults to EASY_HOME/.easy/easy.json", () => {
       const customHome = path.join(path.sep, "custom", "home");
       expect(
         resolveConfigPathCandidate(
@@ -80,15 +90,31 @@ describe("Nix integration (U3, U5, U9)", () => {
             EASY_STATE_DIR: undefined,
           }),
         ),
-      ).toBe(path.join(path.resolve(customHome), ".openclaw", "openclaw.json"));
+      ).toBe(path.join(path.resolve(customHome), ".easy", "easy.json"));
     });
 
-    it("CONFIG_PATH defaults to ~/.openclaw/openclaw.json when env not set", () => {
+    it("CONFIG_PATH defaults to ~/.easy/easy.json on a fresh home when env not set", () => {
       expect(
         resolveConfigPathCandidate(
           envWith({ EASY_CONFIG_PATH: undefined, EASY_STATE_DIR: undefined }),
         ),
-      ).toMatch(/\.openclaw[\\/]openclaw\.json$/);
+      ).toMatch(/\.easy[\\/]easy\.json$/);
+    });
+
+    // The other end of the ladder, seeded rather than assumed: an install that
+    // already has `~/.openclaw/openclaw.json` keeps both names for ever, which
+    // is what makes the fresh default above safe to ship. The flip left this
+    // branch with no direct pin on either resolver.
+    it("STATE_DIR and CONFIG_PATH keep an existing ~/.openclaw install on the old names", async () => {
+      await withTempHomeConfig({ gateway: { mode: "local" } }, async ({ home, configPath }) => {
+        const env = envWith({
+          EASY_HOME: home,
+          EASY_CONFIG_PATH: undefined,
+          EASY_STATE_DIR: undefined,
+        });
+        expect(resolveStateDir(env)).toBe(path.join(path.resolve(home), ".openclaw"));
+        expect(resolveConfigPathCandidate(env)).toBe(configPath);
+      });
     });
 
     it("CONFIG_PATH respects EASY_CONFIG_PATH override", () => {
