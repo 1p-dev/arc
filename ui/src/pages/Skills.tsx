@@ -17,9 +17,14 @@ import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { skillCategory, type SkillCategory, type SkillEntry } from "@/monitors/skills";
 import SkillPreviewModal from "@/components/skills/SkillPreviewModal";
 
-function sourceLabel(skill: SkillEntry): string {
-  if (skill.source.includes("workspace")) return "Workspace";
-  if (skill.source.includes("managed")) return "Installed";
+/**
+ * Where a skill came from, in words that say it. "Workspace" and "Installed"
+ * were the store's names for these and told the reader nothing: installed
+ * where, and whose workspace? Each label now answers that on its own.
+ */
+export function sourceLabel(skill: SkillEntry): string {
+  if (skill.source.includes("workspace")) return "One agent's own";
+  if (skill.source.includes("managed")) return "Added here";
   if (skill.bundled) return "Built-in";
   return skill.source;
 }
@@ -141,7 +146,7 @@ function SkillRow({ skill, onOpen }: { skill: SkillEntry; onOpen: (s: SkillEntry
             ))}
           </div>
         )}
-        <span className="text-xs text-muted-foreground w-20 text-right">
+        <span className="text-xs text-muted-foreground w-28 shrink-0 text-right">
           {sourceLabel(skill)}
         </span>
       </div>
