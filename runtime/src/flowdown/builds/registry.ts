@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import type { SQLInputValue } from "node:sqlite";
+import { isWithin } from "../../canon/paths.js";
 import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
 import { DEFAULT_FLOW_SHAPE, type FlowShape } from "../lib/types.js";
 import { newId } from "../store/runs.js";
@@ -470,9 +471,15 @@ function readCompileStateIfPresent(
   }
 }
 
+/**
+ * Through the canon API: `artifact-cleanup.ts` passes the builds root
+ * (`statePath("flowdown-builds")`, resolver-derived) against a directory
+ * resolved from a PERSISTED build record's `artifact.cwd`. Raw, a mismatch
+ * marked the build "artifact_directory_outside_builds_root" and its directory
+ * was never reclaimed.
+ */
 export function isPathInside(parent: string, child: string): boolean {
-  const relative = nodePath.relative(parent, child);
-  return relative === "" || (!relative.startsWith("..") && !nodePath.isAbsolute(relative));
+  return isWithin(parent, child);
 }
 
 function requiredString(value: unknown, name: string): string {

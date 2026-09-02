@@ -26,6 +26,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
+import { foldPathEquals } from "./fold-manager.js";
 import { FoldApiError, isFoldConfigured, getFoldClient } from "./fold-client.js";
 
 type Log = { info?: (msg: string) => void; warn?: (msg: string) => void };
@@ -232,7 +233,10 @@ export async function runFoldBindingHealSweep(opts: {
       const projectRoot = p.root_path.replace(/\/+$/, "");
       const dupOf = systems.find((s) => {
         if (!s.fold_project_id && !s.fold_project) return false;
-        if (toFoldPath(foldIndexedRoot(s.system_root)).replace(/\/+$/, "") !== projectRoot) return false;
+        // Spelling-aware (see `fold-manager.ts` foldPathEquals): raw, a
+        // healthy project bound to a row written under the other spelling read
+        // as an unclaimed orphan, and the heal DELETED it.
+        if (!foldPathEquals(toFoldPath(foldIndexedRoot(s.system_root)), projectRoot)) return false;
         const boundSlug = s.fold_project ?? "";
         return p.slug === s.slug || boundSlug.startsWith(`${p.slug}-mem`) || p.slug.startsWith(s.slug);
       });

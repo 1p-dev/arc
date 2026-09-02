@@ -16,7 +16,7 @@
 import { statSync } from "node:fs";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { easyStatePath, resolveEasyStateDir } from "../../canon/paths.js";
+import { easyStatePath, isSamePath, resolveEasyStateDir } from "../../canon/paths.js";
 import { SessionStore } from "../../config/sessions.js";
 import { getOrchestrationDb } from "../../easy-db/orchestration-store.js";
 import { truncateForModel } from "../../infra/truncate-for-model.js";
@@ -159,7 +159,10 @@ export function resolveWorkspaceIdForLocalPathSync(localPath: string): string | 
     if (!row.id || !row.localPath) {
       continue;
     }
-    if (normaliseLocalPath(row.localPath) === target) {
+    // Spelling-aware: `row.localPath` is PERSISTED and `localPath` is
+    // routinely derived. Raw, a job could not find the Workspace it was
+    // running in once the two sides spelled the config home differently.
+    if (isSamePath(row.localPath, target)) {
       return row.id;
     }
   }

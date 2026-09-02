@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import { isWithin, relativeWithin } from "../canon/paths.js";
 import * as nodePath from "node:path";
 import chokidar, { type FSWatcher } from "chokidar";
 import type { PluginLogger } from "../plugins/types.js";
@@ -46,6 +47,8 @@ export function makeWatchIgnoreFilter(root: string): (p: string) => boolean {
   return (p: string): boolean => {
     const rel = nodePath.relative(resolvedRoot, nodePath.resolve(p));
     if (!rel) return false;
+    // path-comparison-allow: the chokidar root against its own event path -- one
+    // watcher, one spelling; the remainder is matched against the ignore regexes.
     if (rel.startsWith("..")) return false; // outside the root — chokidar won't emit these anyway
     return WATCH_IGNORED.some((re) => re.test(rel));
   };
@@ -65,18 +68,37 @@ const MS_CACHE_TTL_MS = 60_000;
 const MAX_EVENT_PATHS = 128;
 
 function isSkipped(resolved: string): boolean {
+  // path-comparison-allow: SKIP_PREFIXES are literal system roots (/tmp and
+  // friends), never the config home, so they have one spelling.
   return SKIP_PREFIXES.some((p) => resolved === p || resolved.startsWith(p + nodePath.sep));
 }
 
-function matchWorkspace(changedPath: string, entries: WorkspaceEntry[]): WorkspaceEntry | null {
-  let best: WorkspaceEntry | null = null;
+/**
+ * The workspace this event belongs to, AND the event's path within it.
+ *
+ * Both halves come from one `relativeWithin` call, and that is the whole
+ * point. `entry.localPath` is a PERSISTED `workspaces.localPath` while
+ * `changedPath` is a chokidar event spelled by whichever root the watcher was
+ * started on -- and since the 2026-09-02 flip a base watcher rooted at the
+ * resolver's answer emits `~/.easy/...` against rows that say `~/.openclaw`.
+ * Raw, nothing matched and every event was silently dropped. Matching over
+ * both spellings while measuring the remainder against the row's own spelling
+ * would be worse still: the remainder would climb out as `../../.easy/...`
+ * and be emitted, sent to Fold and used as a plan.md basePath. So the callers
+ * take the remainder from here rather than computing their own.
+ */
+function matchWorkspace(
+  changedPath: string,
+  entries: WorkspaceEntry[],
+): { entry: WorkspaceEntry; relative: string } | null {
+  let best: { entry: WorkspaceEntry; relative: string } | null = null;
   let bestLen = 0;
   for (const entry of entries) {
-    if (changedPath.startsWith(entry.localPath + nodePath.sep) || changedPath === entry.localPath) {
-      if (entry.localPath.length > bestLen) {
-        best = entry;
-        bestLen = entry.localPath.length;
-      }
+    const relative = relativeWithin(entry.localPath, changedPath);
+    if (relative === null) continue;
+    if (!best || entry.localPath.length > bestLen) {
+      best = { entry, relative };
+      bestLen = entry.localPath.length;
     }
   }
   return best;
@@ -123,19 +145,20 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
       });
   }
 
+  /** As `matchWorkspace`, for a memory system's indexed root (also persisted). */
   function matchMemorySystem(changedPath: string): MemorySystemEntry | null {
     let best: MemorySystemEntry | null = null;
     for (const entry of msEntries) {
-      if (changedPath.startsWith(entry.indexedRoot + nodePath.sep)) {
-        if (!best || entry.indexedRoot.length > best.indexedRoot.length) best = entry;
-      }
+      const relative = relativeWithin(entry.indexedRoot, changedPath);
+      if (relative === null || relative === "") continue;
+      if (!best || entry.indexedRoot.length > best.indexedRoot.length) best = entry;
     }
     return best;
   }
 
-  function scheduleDebounce(workspace: WorkspaceEntry, changedPath: string): void {
+  function scheduleDebounce(workspace: WorkspaceEntry, matchedRelative: string): void {
     const workspaceId = workspace.id;
-    const relativePath = nodePath.relative(workspace.localPath, changedPath).replace(/\\/g, "/");
+    const relativePath = matchedRelative.replace(/\\/g, "/");
     if (relativePath && relativePath !== ".") {
       const pending = pendingPaths.get(workspaceId) ?? { paths: new Set<string>(), truncated: false };
       if (pending.paths.size < MAX_EVENT_PATHS) pending.paths.add(relativePath);
@@ -193,8 +216,11 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
         refreshMemorySystems();
         const ms = matchMemorySystem(changed);
 
-        const ws = matchWorkspace(changed, allEntries);
-        if (ws) scheduleDebounce(ws, changed);
+        const matched = matchWorkspace(changed, allEntries);
+        const ws = matched?.entry ?? null;
+        // The one remainder, measured against the spelling that matched.
+        const relFromWs = matched ? matched.relative.replace(/\\/g, "/") : "";
+        if (matched) scheduleDebounce(matched.entry, matched.relative);
 
         if (ms && !isDirEvent) {
           // Shared legacy bindings (0.2.2 bound engrams to the agent's own
@@ -217,7 +243,6 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
         // bypass the tool but the watcher sees the fs change. Path keyed
         // by (workspace localPath + the file's path within it).
         if (nodePath.basename(changed) === "plan.md") {
-          const relFromWs = nodePath.relative(ws.localPath, changed).replace(/\\/g, "/");
           const basePath = nodePath.posix.dirname(relFromWs);
           // basePath === "." means plan.md is at the workspace root; the
           // job-scoped match in updatePlanTimestampForWorkspace expects
@@ -237,11 +262,14 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
         // workspace-root-relative "fold/…" path double-prefixes and fold
         // warn-skips the file.
         if (ws.foldProjectId && !isDirEvent) {
-          const rel = nodePath.relative(ws.localPath, changed).replace(/\\/g, "/");
+          const rel = relFromWs;
           if (rel.startsWith("jobs/") || rel === "jobs") return;
           let indexedRoot = ws.localPath;
           if (ws.foldSubdir) {
             const subdir = ws.foldSubdir.replace(/^\/+|\/+$/g, "");
+            // path-comparison-allow: two already-relative strings -- the
+            // configured foldSubdir against the remainder matchWorkspace
+            // returned. No absolute path, no second route.
             if (rel !== subdir && !rel.startsWith(subdir + "/")) return;
             indexedRoot = nodePath.join(ws.localPath, subdir);
           }
@@ -281,7 +309,10 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
       if (isSkipped(resolved)) continue;
       const entry = { ...ws, localPath: resolved };
 
-      if (resolved === workspaceBase || resolved.startsWith(workspaceBase + nodePath.sep)) {
+      // Through the canon API: the base is resolver-derived and the rows are
+      // persisted, so before this an existing workspace was classified as a
+      // custom path and given a watcher of its own.
+      if (isWithin(workspaceBase, resolved)) {
         baseEntries.push(entry);
       } else {
         customPaths.push(entry);
@@ -303,7 +334,8 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
     for (const entry of customPaths) {
       let assigned = false;
       for (const [root, entries] of roots) {
-        if (entry.localPath.startsWith(root + nodePath.sep)) {
+        const relative = relativeWithin(root, entry.localPath);
+        if (relative !== null && relative !== "") {
           entries.push(entry);
           assigned = true;
           break;
@@ -355,7 +387,7 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
 
     // Check if any existing watcher already covers this path
     for (const [root, entries] of watcherEntries) {
-      if (resolved === root || resolved.startsWith(root + nodePath.sep)) {
+      if (isWithin(root, resolved)) {
         entries.push(entry);
         return;
       }

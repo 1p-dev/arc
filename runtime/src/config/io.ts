@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 import JSON5 from "json5";
 import { ensureOwnerDisplaySecret } from "../agents/owner-display.js";
 import { applyProvidersOverlay } from "../agents/providers/overlay.js";
-import { isSameHomeSpellingPath } from "../canon/path-spellings.js";
+import { isSamePath } from "../canon/paths.js";
 import { loadDotEnv } from "../infra/dotenv.js";
 import { resolveRequiredHomeDir } from "../infra/home-dir.js";
 import {
@@ -344,7 +344,7 @@ export async function tightenStateDirPermissionsIfNeeded(params: {
   // resolution (an existing candidate, or `EASY_CONFIG_PATH`), the state dir
   // through the canonical resolver. Raw, one directory wearing both names
   // reads as two and the hardening silently never runs.
-  if (!isSameHomeSpellingPath(configDir, stateDir, params.env, params.homedir)) {
+  if (!isSamePath(configDir, stateDir, { env: params.env, homedir: params.homedir })) {
     return;
   }
   try {

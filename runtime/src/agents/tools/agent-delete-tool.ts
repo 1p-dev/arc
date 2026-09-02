@@ -30,6 +30,7 @@
 
 import * as fsSync from "node:fs";
 import * as path from "path";
+import { isSamePath, isWithin } from "../../canon/paths.js";
 import { composeAgentsIntoConfig } from "../../config/mutate.js";
 import { readAgentEntryFile } from "../../config/agent-files.js";
 import { easyStatePath, resolveEasyConfigPath } from "../../canon/paths.js";
@@ -129,7 +130,16 @@ function describeLeftovers(agentId: string, workspace: string | undefined) {
   if (workspace) {
     try {
       memorySystems = listMemorySystems()
-        .filter((r) => r.system_root.startsWith(workspace + path.sep) || r.workspace_path === workspace)
+        // Through the canon API: `workspace` is the agent's configured or
+        // resolver-derived workspace, while both memory-system columns are
+        // PERSISTED. Raw (and with no `path.resolve` on either side), a row
+        // written under the other spelling was left out of the leftovers
+        // report and its Memory Space was silently orphaned.
+        .filter(
+          (r) =>
+            (isWithin(workspace, r.system_root) && !isSamePath(workspace, r.system_root)) ||
+            isSamePath(r.workspace_path, workspace),
+        )
         .map((r) => r.slug);
     } catch { /* registry unavailable — leave the list empty */ }
   }

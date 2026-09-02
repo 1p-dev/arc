@@ -10,6 +10,7 @@
 
 import * as fs from "node:fs/promises";
 import { randomUUID } from "node:crypto";
+import { relativeWithin } from "../canon/paths.js";
 import * as path from "node:path";
 import { getChatCatalogDb } from "../chat-catalog/store.js";
 import { loadConfig } from "../config/io.js";
@@ -219,14 +220,18 @@ function isPassthroughSessionKey(sessionKey: string): boolean {
   return sessionKey.startsWith(PASSTHROUGH_SESSION_PREFIX);
 }
 
+/**
+ * Strictly inside: the directory itself is not one of its own files.
+ *
+ * Through the canon API, because the store directory is derived from the
+ * resolver while the session file path is PERSISTED in the session record --
+ * and this side was already realpath-canonical while the other was not, so
+ * after the 2026-09-02 spelling flip no candidate was ever proved deletable
+ * and passthrough sessions stopped being reaped at all.
+ */
 function isInsideDirectory(directory: string, filePath: string): boolean {
-  const relative = path.relative(directory, filePath);
-  return (
-    relative.length > 0 &&
-    relative !== ".." &&
-    !relative.startsWith(`..${path.sep}`) &&
-    !path.isAbsolute(relative)
-  );
+  const relative = relativeWithin(directory, filePath);
+  return relative !== null && relative.length > 0;
 }
 
 type ProofDisposition = "deletable" | "fresh" | "unproven";

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { relativeWithin } from "../../canon/paths.js";
 import { expandHomePrefix, resolveRequiredHomeDir } from "../../infra/home-dir.js";
 import { DEFAULT_AGENT_ID, normalizeAgentId } from "../../routing/session-key.js";
 import { resolveStateDir } from "../paths.js";
@@ -82,8 +83,14 @@ function resolvePathFromAgentSessionsDir(
   const agentBase =
     safeRealpathSync(path.resolve(agentSessionsDir)) ?? path.resolve(agentSessionsDir);
   const realCandidate = safeRealpathSync(candidateAbsPath) ?? candidateAbsPath;
-  const relative = path.relative(agentBase, realCandidate);
-  if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
+  // Through the canon API, remainder and answer from one call: the base is the
+  // resolver-derived agent sessions dir (or a sibling of it) and the candidate
+  // is the absolute `sessionFile` PERSISTED in the session record. Realpath
+  // only rescues this while the file still exists; the remainder is fed
+  // straight back into `path.resolve(agentBase, ...)`, which is exactly the
+  // ask-twice hazard.
+  const relative = relativeWithin(agentBase, realCandidate);
+  if (!relative) {
     return undefined;
   }
   return path.resolve(agentBase, relative);

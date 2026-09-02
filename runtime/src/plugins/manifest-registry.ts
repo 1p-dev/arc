@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { isSameHomeSpellingPath, isWithinAnyHomeSpelling } from "../canon/path-spellings.js";
+import { isSamePath, isWithin } from "../canon/paths.js";
 import type { EasyConfig } from "../config/config.js";
 import { resolveUserPath } from "../utils.js";
 import { resolveRuntimeServiceVersion } from "../version.js";
@@ -281,8 +281,8 @@ function matchesInstalledPluginRecord(params: {
   // after the 2026-09-02 spelling flip.
   return trackedPaths.some((trackedPath) => {
     return (
-      isSameHomeSpellingPath(trackedPath, candidateSource) ||
-      isWithinAnyHomeSpelling(trackedPath, candidateSource)
+      isSamePath(trackedPath, candidateSource) ||
+      isWithin(trackedPath, candidateSource)
     );
   });
 }

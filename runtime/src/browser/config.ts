@@ -1,4 +1,3 @@
-import path from "node:path";
 import type { BrowserConfig, BrowserProfileConfig, EasyConfig } from "../config/config.js";
 import { resolveGatewayPort } from "../config/paths.js";
 import {
@@ -8,7 +7,8 @@ import {
 } from "../config/port-defaults.js";
 import { isLoopbackHost } from "../gateway/net.js";
 import type { SsrFPolicy } from "../infra/net/ssrf.js";
-import { CONFIG_DIR, resolveUserPath } from "../utils.js";
+import { resolveUserPath } from "../utils.js";
+import { easyConfigHomePath } from "../canon/paths.js";
 import {
   DEFAULT_EASY_BROWSER_COLOR,
   DEFAULT_EASY_BROWSER_ENABLED,
@@ -199,9 +199,15 @@ function ensureDefaultProfile(
         cdpPort: legacyCdpPort ?? derivedDefaultCdpPort ?? CDP_PORT_RANGE_START,
         color: defaultColor,
       }),
+      // DERIVED at call time, not frozen from the import-time `CONFIG_DIR`.
+      // This line is what mints the value every later comparison is made
+      // against, so a constant captured before the resolver had its answer
+      // wrote one spelling into the config file for ever. An existing profile
+      // still keeps its own directory, which is the point of the `??`:
+      // authenticated sessions survive the rename.
       userDataDir:
         legacyProfile?.userDataDir ??
-        path.join(CONFIG_DIR, "browser", LEGACY_OPENCLAW_BROWSER_PROFILE_NAME, "user-data"),
+        easyConfigHomePath("browser", LEGACY_OPENCLAW_BROWSER_PROFILE_NAME, "user-data"),
       // Preserve the full cdpUrl for ws/wss endpoints so resolveProfile()
       // doesn't reconstruct from cdpProtocol/cdpHost/cdpPort (which drops
       // the WebSocket protocol and query params like API keys).

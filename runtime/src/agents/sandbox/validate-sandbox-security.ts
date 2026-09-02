@@ -5,6 +5,7 @@
  * Enforced at runtime when creating sandbox containers.
  */
 
+import { isWithin } from "../../canon/paths.js";
 import { splitSandboxBindSpec } from "./bind-spec.js";
 import { SANDBOX_AGENT_WORKSPACE_MOUNT } from "./constants.js";
 import {
@@ -108,6 +109,9 @@ export function getBlockedReasonForSourcePath(sourceNormalized: string): Blocked
     return { kind: "covers", blockedPath: "/" };
   }
   for (const blocked of BLOCKED_HOST_PATHS) {
+    // path-comparison-allow: BLOCKED_HOST_PATHS are literal system roots
+    // (/etc, /proc, ...), never the config home, so they have one spelling --
+    // and this denylist must stay byte-exact.
     if (sourceNormalized === blocked || sourceNormalized.startsWith(blocked + "/")) {
       return { kind: "targets", blockedPath: blocked };
     }
@@ -135,11 +139,17 @@ function normalizeAllowedRoots(roots: string[] | undefined): string[] {
   return [...expanded];
 }
 
+/**
+ * Through the canon API: the allowed roots are the resolver-derived workspace
+ * and agent-workspace directories, while the target is a CONFIGURED
+ * `docker.binds` host source. Raw, an operator bind written with the other
+ * state-dirname was rejected as outside every allowed root.
+ */
 function isPathInsidePosix(root: string, target: string): boolean {
   if (root === "/") {
     return true;
   }
-  return target === root || target.startsWith(`${root}/`);
+  return isWithin(root, target);
 }
 
 function getOutsideAllowedRootsReason(

@@ -13,6 +13,7 @@
  */
 
 import * as nodePath from "node:path";
+import { isWithin } from "../../canon/paths.js";
 // Moved out of `plugin/src/skills-prompt-builder.ts` by plugin-migration chunk 22, body verbatim.
 import { arePromptCataloguesHidden, getCacheSharedSkillNames } from "../prompt-config/config.js";
 import type { ResolvedSkillVisibility } from "../skills/visibility.js";
@@ -83,14 +84,16 @@ export type CacheOrderedSkillSections = {
   agentSpecific: string;
 };
 
+/**
+ * Through the canon API: the parent is `<workspaceDir>/skills` built from the
+ * workspace handed to the prompt build, while a skill's own path comes from the
+ * catalog's source roots (`<configHome>/skills`, `~/.agents/skills`, configured
+ * extra dirs, plugin dirs). Two routes to one tree; raw, an agent-owned skill
+ * was silently reclassified as shared and the cache-ordered prompt prefix moved
+ * with it.
+ */
 function isPathInside(parent: string, candidate: string): boolean {
-  const relative = nodePath.relative(nodePath.resolve(parent), nodePath.resolve(candidate));
-  return (
-    relative === "" ||
-    (relative !== ".." &&
-      !relative.startsWith(`..${nodePath.sep}`) &&
-      !nodePath.isAbsolute(relative))
-  );
+  return isWithin(parent, candidate);
 }
 
 /**

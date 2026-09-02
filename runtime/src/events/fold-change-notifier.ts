@@ -32,6 +32,7 @@
  */
 
 import * as nodePath from "node:path";
+import { relativeWithin } from "../canon/paths.js";
 import type { PluginLogger } from "../plugins/types.js";
 import { foldNotifyChanges, foldNotifyChangesForMemorySystem } from "../knowledge/fold-manager.js";
 import { workspaceGet } from "../workspaces/manager.js";
@@ -163,8 +164,19 @@ export function createFoldChangeNotifier(logger?: PluginLogger) {
     batch.debounceTimer = setTimeout(() => flush(batch.key), DEBOUNCE_MS);
   }
 
+  /**
+   * Through the canon API: `indexedRoot` comes off a PERSISTED
+   * `workspaces.localPath` or `memory_systems.system_root`, while
+   * `absolutePath` is a chokidar event path spelled by the watcher root. Raw,
+   * a spelling mismatch produced `../...`, the caller's bail dropped the
+   * notification and Fold never reindexed. The remainder is sent to Fold
+   * verbatim, so it must be the one measured against the spelling that
+   * matched. `null` (outside) is returned as `".."` so the existing bail
+   * still fires.
+   */
   function toRelativePath(absolutePath: string, indexedRoot: string): string {
-    return nodePath.relative(indexedRoot, absolutePath).replace(/\\/g, "/");
+    const rel = relativeWithin(indexedRoot, absolutePath);
+    return rel === null ? ".." : rel.replace(/\\/g, "/");
   }
 
   /** Shared record path. `rel` is already project-root-relative. */
@@ -216,6 +228,8 @@ export function createFoldChangeNotifier(logger?: PluginLogger) {
     kind: "changed" | "removed",
   ): void {
     const rel = toRelativePath(absolutePath, indexedRoot);
+    // path-comparison-allow: `rel` is the remainder `toRelativePath` already
+    // measured through the canon API; `".."` is its "outside" sentinel.
     if (!rel || rel.startsWith("..")) return;
     // Never send job data to Fold -- it should not be indexed
     if (rel.startsWith("jobs/") || rel === "jobs") return;

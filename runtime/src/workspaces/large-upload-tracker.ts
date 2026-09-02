@@ -29,6 +29,7 @@
  */
 
 import * as path from "node:path";
+import { isWithin } from "../canon/paths.js";
 
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
@@ -154,8 +155,13 @@ export function getPendingLargeUploadsForDir(agentDir: string | undefined): Larg
       else store.map.set(workspaceId, fresh);
     }
     for (const item of fresh) {
+      // Through the canon API, in both directions as before: the recorded
+      // root came off the workspace record at upload time, the queried one is
+      // the agent's current working directory. Raw, the prompt hook stopped
+      // surfacing pending uploads once the two spelled the config home
+      // differently.
       const root = normalisePath(item.workspaceRoot);
-      if (root === norm || root.startsWith(norm + path.sep) || norm.startsWith(root + path.sep)) {
+      if (isWithin(norm, root) || isWithin(root, norm)) {
         out.push(item);
       }
     }

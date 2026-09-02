@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { isWithin } from "../canon/paths.js";
 import {
   ensureAgentRuntimePrincipal,
   type CanonicalCliCredential,
@@ -94,10 +95,16 @@ function canonicalDir(value: string): string {
   }
 }
 
+/**
+ * Through the canon API: the parent is the agent workspace the principal was
+ * granted (resolver family) and the child is the caller- or session-supplied
+ * run directory. The hand-rolled realpath pair above is what this file used to
+ * need for the `/home/node/.openclaw/workspaces` vs `/data/workspaces`
+ * divergence its own comment names; the API owns that now, and the two
+ * spellings of the config home with it.
+ */
 function isInside(parent: string, child: string): boolean {
-  const from = canonicalDir(parent);
-  const to = canonicalDir(child);
-  return to === from || to.startsWith(from.endsWith(path.sep) ? from : `${from}${path.sep}`);
+  return isWithin(canonicalDir(parent), canonicalDir(child));
 }
 
 export type PreparedAgentExecRuntime =

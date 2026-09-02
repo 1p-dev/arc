@@ -3,6 +3,7 @@ import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 import { easyStatePath as statePath } from "../../canon/paths.js";
+import { relativeWithin } from "../../canon/paths.js";
 import type { FlowArtifactSpec } from "./artifact-spec.js";
 
 export interface StagedFlowBuildArtifact {
@@ -325,16 +326,14 @@ export function removeFlowBuildArtifactDirectory(directory: string): void {
 
 export function isImmutableFlowBuildArtifactDirectory(value: string | undefined): boolean {
   if (!value?.trim()) return false;
-  const root = nodePath.resolve(flowBuildArtifactRoot());
-  const candidate = nodePath.resolve(value);
-  const relative = nodePath.relative(root, candidate);
-  return Boolean(
-    relative &&
-    relative !== ".." &&
-    !relative.startsWith(`..${nodePath.sep}`) &&
-    !nodePath.isAbsolute(relative) &&
-    relative.split(nodePath.sep)[0]?.startsWith("flow_build_"),
-  );
+  // The root is derived from the state dir; `value` is a PERSISTED build cwd.
+  // Raw, a promoted build recorded before the 2026-09-02 spelling flip stopped
+  // reading as immutable, the read-only workspace guard came off, and the run
+  // fell back to mutating its own source tree. The first segment must come
+  // from the SAME call as the containment answer -- measured against the
+  // spelling that matched, not the one asked for.
+  const relative = relativeWithin(flowBuildArtifactRoot(), value);
+  return Boolean(relative && relative.split(nodePath.sep)[0]?.startsWith("flow_build_"));
 }
 
 function shouldCopyCandidatePath(sourceRoot: string, source: string): boolean {
@@ -365,9 +364,13 @@ function rebasePathInsideDirectory(value: string, sourceCwd: string, targetCwd: 
   if (!nodePath.isAbsolute(value)) return value;
   const resolved = nodePath.resolve(value);
   const relative = nodePath.relative(sourceCwd, resolved);
+  // path-comparison-allow: `sourceCwd` against a path from the SAME build
+  // record, rebased together by `rebaseFlowArtifact`; one record, one spelling.
   if (
     relative === "" ||
+    // path-comparison-allow: one build record, one spelling (see above).
     relative === ".." ||
+    // path-comparison-allow: one build record, one spelling (see above).
     relative.startsWith(`..${nodePath.sep}`) ||
     nodePath.isAbsolute(relative)
   ) {
@@ -606,10 +609,14 @@ function chmodBestEffort(path: string, mode: number): void {
 }
 
 function isPathInsideOrEqual(parent: string, child: string): boolean {
+  // path-comparison-allow: both sides come from one artifact record (its cwd
+  // and a path built onto that cwd in the same call), never two routes.
   const relative = nodePath.relative(nodePath.resolve(parent), nodePath.resolve(child));
   return (
     relative === "" ||
+    // path-comparison-allow: one artifact record, one spelling (see above).
     (relative !== ".." &&
+      // path-comparison-allow: one artifact record, one spelling (see above).
       !relative.startsWith(`..${nodePath.sep}`) &&
       !nodePath.isAbsolute(relative))
   );

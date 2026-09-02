@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { resolveDefaultAgentWorkspaceDir } from "../agents/workspace.js";
-import { isWithinAnyHomeSpelling } from "../canon/path-spellings.js";
+import { isWithin } from "../canon/paths.js";
 import type { EasyConfig } from "../config/config.js";
 import type { RuntimeEnv } from "../runtime.js";
 import { resolveHomeDir, resolveUserPath, shortenHomeInString } from "../utils.js";
@@ -60,8 +60,8 @@ export function buildCleanupPlan(params: {
   // `isPathWithin` itself stays a plain lexical test: its other callers are the
   // backup archive-containment checks, which were not part of this census.
   return {
-    configInsideState: isWithinAnyHomeSpelling(params.stateDir, params.configPath),
-    oauthInsideState: isWithinAnyHomeSpelling(params.stateDir, params.oauthDir),
+    configInsideState: isWithin(params.stateDir, params.configPath),
+    oauthInsideState: isWithin(params.stateDir, params.oauthDir),
     workspaceDirs: collectWorkspaceDirs(params.cfg),
   };
 }

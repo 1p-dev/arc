@@ -1,4 +1,5 @@
 import path from "node:path";
+import { isWithin } from "../canon/paths.js";
 
 export const AVATAR_MAX_BYTES = 2 * 1024 * 1024;
 
@@ -62,12 +63,14 @@ export function isWorkspaceRelativeAvatarPath(value: string): boolean {
   return true;
 }
 
+/**
+ * Through the canon API: the root is the agent workspace as the resolver
+ * answers it, and the target is the CONFIGURED `identity.avatar` expanded
+ * through `resolveUserPath`. Raw, an avatar configured under one spelling
+ * stopped being recognised as living in the workspace under the other.
+ */
 export function isPathWithinRoot(rootDir: string, targetPath: string): boolean {
-  const relative = path.relative(rootDir, targetPath);
-  if (relative === "") {
-    return true;
-  }
-  return !relative.startsWith("..") && !path.isAbsolute(relative);
+  return isWithin(rootDir, targetPath);
 }
 
 export function looksLikeAvatarPath(value: string): boolean {

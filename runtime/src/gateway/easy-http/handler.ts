@@ -1,5 +1,9 @@
-import { isWithinAnyHomeSpelling } from "../../canon/path-spellings.js";
-import { easyStatePath, resolveEasyConfigPath, resolveEasyStateDir } from "../../canon/paths.js";
+import {
+  easyStatePath,
+  isWithin,
+  resolveEasyConfigPath,
+  resolveEasyStateDir,
+} from "../../canon/paths.js";
 import { createOcVaultManageTool } from "../../agents/tools/oc-vault-manage-tool.js";
 import { issueDeviceBootstrapToken } from "../../infra/device-bootstrap.js";
 import { resolveManagedEasyTmpDir } from "../../infra/managed-temp.js";
@@ -1047,7 +1051,7 @@ async function handleMediaFile(req: any, res: any, url: URL): Promise<void> {
   // is the root directory itself.
   const mediaRoot = resolve(statePath("media"));
   const abs = resolve(filePath);
-  if (abs === mediaRoot || !isWithinAnyHomeSpelling(mediaRoot, abs)) {
+  if (abs === mediaRoot || !isWithin(mediaRoot, abs)) {
     res.writeHead(403, { ...CORS_HEADERS, "Content-Type": "text/plain" });
     res.end("Forbidden");
     return;

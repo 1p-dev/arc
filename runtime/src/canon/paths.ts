@@ -41,13 +41,17 @@
 
 import os from "node:os";
 import path from "node:path";
+import { resolvePathViaExistingAncestorSync } from "../infra/boundary-path.js";
 import { resolveRequiredHomeDir } from "../infra/home-dir.js";
+import { normalizeWindowsPathForComparison } from "../infra/path-guards.js";
 import {
+  EASY_STATE_DIRNAME,
+  LEGACY_STATE_DIRNAMES,
+  NEW_STATE_DIRNAME,
   resolveCanonicalConfigPath,
   resolvePreferredConfigHome,
   resolveStateDir,
 } from "./config-path.js";
-import { stripHomeSpellingPrefix } from "./path-spellings.js";
 
 type Env = NodeJS.ProcessEnv;
 
@@ -204,4 +208,241 @@ export function toFoldPath(localPath: string, env: Env = process.env): string {
   if (relative === undefined) return localPath;
 
   return path.posix.join(foldPrefix, relative);
+}
+
+/* ------------------------------------------------------------------------- *
+ * The two spellings of one tree, and the comparison API built on them.
+ *
+ * ONE API, because the fleet had about fifty of them. Every module that needed
+ * to ask "is this path inside that root" grew its own three-line helper --
+ * `isPathInside`, `pathIsWithin`, `isInside`, `isInsideDirectory`,
+ * `relativePathInside`, `comparablePath`, `normaliseLocalPath`, `samePath`, a
+ * bare `startsWith(root + sep)` -- and each answered a slightly different
+ * question. Deploy 93 (mai, 2026-09-02) is what that costs: the gateway
+ * refused to start because ONE of them compared
+ * `/home/.../.openclaw/hooks/transforms` against
+ * `/home/.../.easy/hooks/transforms` and called them different directories.
+ *
+ * They are not different directories. Since the 2026-09-02 resolver ruling the
+ * Easy name wins wherever it exists, and on every migrated host `~/.openclaw`
+ * is a symlink onto `~/.easy`. So the config home has TWO SPELLINGS: a path
+ * persisted or configured before the flip carries the old one, anything
+ * derived now carries the new one, and comparing those as bytes is the bug.
+ *
+ * THE CONTRACT. Each comparison answers in three steps and stops at the first
+ * that succeeds:
+ *
+ *   1. LEXICAL, on `path.resolve`d inputs. Byte-for-byte what the fifty local
+ *      helpers did, so every answer they gave, this gives -- and where they
+ *      returned a remainder, this returns the same remainder.
+ *   2. HOME SPELLINGS. The base is retried under every other spelling of the
+ *      config home. This applies ONLY to a path under `<home>/<state-dirname>`:
+ *      a tenant's `/data/state`, a `WORKSPACE_BASE_PATH` override, a workspace
+ *      on its own volume and every unrelated root have exactly one spelling and
+ *      behave as they always did.
+ *   3. REALPATH, only when the first two failed AND both sides resolve on
+ *      disk, through `infra/boundary-path.ts`'s segment walk -- the one that
+ *      keeps working when the tail of the path does not exist yet, which is
+ *      what `agent-protected-path.ts` relies on. It can only ever turn a "no"
+ *      into a "yes", and only when the two paths name literally the same entry:
+ *      another symlink, a bind mount, a `/var` that is really `/private/var`.
+ *      A caller for which that is wrong passes `{ realpath: false }`; a caller
+ *      that already canonicalised both sides gets this step as a no-op.
+ *
+ * The order is what keeps the hot paths cheap: no syscall is made unless a
+ * comparison was about to fail.
+ *
+ * NOT FOR TRAVERSAL GUARDS, where both sides come from one string in one call
+ * -- a caller-supplied relative path joined onto a root the same function just
+ * built. Those ask "did this input escape", not "are these two routes to one
+ * tree", and they stay strict and lexical. `pnpm lint:path-comparison` allows
+ * those by name.
+ *
+ * AND: take the remainder from `relativeWithin`, never from `isWithin` plus a
+ * separate `path.relative`. Asking twice gives a correct "yes" and a remainder
+ * that climbs out of the tree -- containment matched the twin spelling, the
+ * remainder was measured against the original, and the caller receives
+ * `../../.openclaw/workspaces/bay/notes.txt`.
+ *
+ * ## What must NOT be normalised: `toFoldPath`'s OUTPUT
+ *
+ * Every comparison here is spelling-safe. `toFoldPath` below is not a
+ * comparison: its result is a WIRE VALUE, written into Fold as a project's
+ * `root_path` and held there. Normalising the output -- picking one spelling
+ * for a host with no `FOLD_WORKSPACE_PREFIX`, where the local path is returned
+ * verbatim today -- would make every binding Fold already holds read as a
+ * root that moved, and the heal would relocate and re-index the world. That is
+ * the precise failure this module exists to prevent, so the asymmetry is
+ * deliberate: the OUTPUT stays byte-identical, and the CONSUMERS
+ * (`knowledge/fold-manager.ts` foldPathEquals / foldPathContains,
+ * `knowledge/fold-heal.ts`) compare it through the API in both modes.
+ * Approved by the coordinator, 2026-09-02. Do not "fix" it.
+ * ------------------------------------------------------------------------- */
+
+/** Every dirname the config home has ever had, Easy first. */
+const STATE_DIRNAMES: readonly string[] = [
+  EASY_STATE_DIRNAME,
+  NEW_STATE_DIRNAME,
+  ...LEGACY_STATE_DIRNAMES,
+];
+
+/**
+ * The same path written under each spelling of the config home, the given one
+ * first. A path that is not under `<home>/<state-dirname>` has exactly one
+ * spelling and is returned alone.
+ */
+export function homeSpellingVariants(
+  target: string,
+  env: NodeJS.ProcessEnv = process.env,
+  homedir: () => string = os.homedir,
+): string[] {
+  const home = resolveRequiredHomeDir(env, homedir);
+  for (const dirname of STATE_DIRNAMES) {
+    const root = path.join(home, dirname);
+    if (target !== root && !target.startsWith(root + path.sep)) {
+      continue;
+    }
+    const rest = target.slice(root.length);
+    return [
+      target,
+      ...STATE_DIRNAMES.filter((other) => other !== dirname).map(
+        (other) => path.join(home, other) + rest,
+      ),
+    ];
+  }
+  return [target];
+}
+
+/**
+ * `candidate` with `base` (in EITHER spelling) removed from the front, or
+ * `undefined` when it is under neither.
+ *
+ * The given spelling is tried first and byte-for-byte as it always was -- a
+ * plain `startsWith` with no separator guard -- so every path that matched
+ * before this module existed matches identically now, and the remainder it
+ * returns is the same string. The twin spellings are tried only afterwards,
+ * which makes this purely additive: the only new answers are for paths that
+ * used to be missed.
+ */
+export function stripHomeSpellingPrefix(
+  base: string,
+  candidate: string,
+  env: NodeJS.ProcessEnv = process.env,
+  homedir: () => string = os.homedir,
+): string | undefined {
+  for (const spelling of homeSpellingVariants(base, env, homedir)) {
+    if (candidate.startsWith(spelling)) {
+      return candidate.slice(spelling.length);
+    }
+  }
+  return undefined;
+}
+
+export type PathCompareOptions = {
+  env?: NodeJS.ProcessEnv;
+  homedir?: () => string;
+  /**
+   * Consult the filesystem when the lexical and spelling steps both fail
+   * (default true). Set false for a comparison that must stay pure string --
+   * a decision about how a path was WRITTEN rather than where it points.
+   */
+  realpath?: boolean;
+};
+
+const comparingOnWindows = process.platform === "win32";
+
+/** Resolve for comparison; case-folded and separator-normalised on Windows. */
+function comparablePath(value: string): string {
+  return comparingOnWindows
+    ? normalizeWindowsPathForComparison(path.win32.resolve(value))
+    : path.resolve(value);
+}
+
+/** The remainder of `candidate` under `base`, or null when it is not under it. */
+function lexicalRelative(base: string, candidate: string): string | null {
+  const relative = comparingOnWindows
+    ? path.win32.relative(base, candidate)
+    : path.relative(base, candidate);
+  if (relative === "") {
+    return "";
+  }
+  const absolute = comparingOnWindows ? path.win32.isAbsolute(relative) : path.isAbsolute(relative);
+  if (absolute) {
+    return null;
+  }
+  const sep = comparingOnWindows ? "\\" : path.sep;
+  return relative === ".." || relative.startsWith(`..${sep}`) ? null : relative;
+}
+
+/**
+ * `candidate` relative to `base`, matching `base` in either spelling of the
+ * config home and, failing that, through the filesystem. `""` means the
+ * candidate IS the base; `null` means it is not inside it.
+ */
+export function relativeWithin(
+  base: string,
+  candidate: string,
+  options: PathCompareOptions = {},
+): string | null {
+  const env = options.env ?? process.env;
+  const homedir = options.homedir ?? os.homedir;
+  const target = comparablePath(candidate);
+
+  const direct = lexicalRelative(comparablePath(base), target);
+  if (direct !== null) {
+    return direct;
+  }
+
+  for (const spelling of homeSpellingVariants(path.resolve(base), env, homedir)) {
+    const viaSpelling = lexicalRelative(comparablePath(spelling), target);
+    if (viaSpelling !== null) {
+      return viaSpelling;
+    }
+  }
+
+  if (options.realpath === false) {
+    return null;
+  }
+  const baseCanonical = resolvePathViaExistingAncestorSync(base);
+  const candidateCanonical = resolvePathViaExistingAncestorSync(candidate);
+  return lexicalRelative(comparablePath(baseCanonical), comparablePath(candidateCanonical));
+}
+
+/** Is `candidate` `base` itself, or inside it? */
+export function isWithin(
+  base: string,
+  candidate: string,
+  options: PathCompareOptions = {},
+): boolean {
+  return relativeWithin(base, candidate, options) !== null;
+}
+
+/** Are `a` and `b` the same path? */
+export function isSamePath(a: string, b: string, options: PathCompareOptions = {}): boolean {
+  return relativeWithin(a, b, options) === "";
+}
+
+/**
+ * The root that contains `candidate`, with the remainder measured against it.
+ *
+ * The LONGEST containing root wins, which is what makes a nested Workspace own
+ * its own subtree instead of the parent claiming it. The root comes back as it
+ * was given, never rewritten: a persisted row keeps its own spelling.
+ */
+export function findContaining(
+  roots: readonly string[],
+  candidate: string,
+  options: PathCompareOptions = {},
+): { root: string; relative: string } | null {
+  let best: { root: string; relative: string } | null = null;
+  for (const root of roots) {
+    const relative = relativeWithin(root, candidate, options);
+    if (relative === null) {
+      continue;
+    }
+    if (!best || comparablePath(root).length > comparablePath(best.root).length) {
+      best = { root, relative };
+    }
+  }
+  return best;
 }

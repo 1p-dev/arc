@@ -31,6 +31,7 @@ import {
   writeFileSync,
 } from "fs";
 import { join, basename, dirname, isAbsolute, relative, resolve, sep } from "path";
+import { isSamePath, relativeWithin } from "../canon/paths.js";
 import { getFoldSource } from "../context-sources/store.js";
 import {
   MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY,
@@ -216,6 +217,7 @@ function zoneForPath(
           !!candidate.path &&
           (candidate.path === "*" ||
             target === candidate.path ||
+            // path-comparison-allow: two zone-RELATIVE paths from one binding.
             target.startsWith(`${candidate.path}/`)),
       )
       .sort(
@@ -589,6 +591,19 @@ function comparableFsPath(value: string): string {
   return process.platform === "win32" ? resolved.toLowerCase() : resolved;
 }
 
+/**
+ * Do two memory-system roots name the same directory?
+ *
+ * Through the canon API, because `memory_systems.system_root` is PERSISTED
+ * while the proposed root is derived from a workspace path resolved now. Raw,
+ * the uniqueness guard stopped seeing a conflict it should refuse, and the
+ * primary-agent backfill stopped matching a row to the agent workspace that
+ * owns it, once the two sides spelled the config home differently.
+ */
+function sameFsPath(left: string, right: string): boolean {
+  return isSamePath(left, right);
+}
+
 function physicalMemorySystemRoot(systemRoot: string): string {
   try {
     const physical = realpathSync.native(resolve(systemRoot));
@@ -599,9 +614,15 @@ function physicalMemorySystemRoot(systemRoot: string): string {
   }
 }
 
+/**
+ * Through the canon API: both roots are PERSISTED `memory_systems.system_root`
+ * values, written at different times and so possibly under different spellings
+ * of the config home. The returned remainder is the nested-root list itself, so
+ * it must come from the same call as the containment answer.
+ */
 function targetRelativeRoot(root: string, candidate: string): string | null {
-  const rel = relative(root, candidate);
-  if (!rel || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return null;
+  const rel = relativeWithin(root, candidate);
+  if (!rel) return null;
   return rel.replaceAll("\\", "/");
 }
 
@@ -649,7 +670,7 @@ function assertMemorySystemPhysicalRootUnique(slug: string, systemRoot: string):
   for (const candidate of listMemorySystems()) {
     if (candidate.slug === slug) continue;
     const candidateLexical = comparableFsPath(candidate.system_root);
-    if (candidateLexical === proposedLexical) {
+    if (candidateLexical === proposedLexical || sameFsPath(candidate.system_root, systemRoot)) {
       throw new Error(`memory_system_physical_root_conflict:${candidate.slug}`);
     }
     try {
@@ -1082,6 +1103,7 @@ function parseZonesForSleep(raw: unknown): MemoryZone[] | null {
     if (!ancestorUntouched) continue;
     for (const descendant of zones) {
       if (
+        // path-comparison-allow: two zone-RELATIVE paths from one policy list.
         descendant.path.startsWith(`${ancestor.path}/`) &&
         !descendant.mount &&
         descendant.policy !== "untouched"
@@ -1275,8 +1297,8 @@ export function backfillPrimaryAgentMemoryMetadata(): PrimaryAgentMemoryBackfill
     const exactAgents = agentWorkspaces
       .filter(
         (workspace) =>
-          comparablePath(row.workspace_path) === comparablePath(workspace.localPath) &&
-          comparablePath(row.system_root) === comparablePath(join(workspace.localPath, "memory")),
+          sameFsPath(row.workspace_path, workspace.localPath) &&
+          sameFsPath(row.system_root, join(workspace.localPath, "memory")),
       )
       .map((workspace) => workspace.agentId);
     const uniqueExactAgents = [...new Set(exactAgents)];
@@ -1592,7 +1614,11 @@ function listZoneFilesRel(
 }
 
 function isContainedPath(root: string, candidate: string): boolean {
+  // path-comparison-allow: the boundary root against a path resolved onto it
+  // in the same call -- the symlink/traversal half of `resolveSafeExistingPath`.
   const rel = relative(root, candidate);
+  // path-comparison-allow: the boundary root against a path resolved onto it in
+  // the same call -- the traversal half of `resolveSafeExistingPath`.
   return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
@@ -1778,6 +1804,7 @@ function targetPathIsExcluded(
   if (!target) return false;
   return excludedRoots.some((rootValue) => {
     const root = normaliseTargetRelativePath(rootValue);
+    // path-comparison-allow: two already-normalised target-RELATIVE strings.
     return !!root && (target === root || target.startsWith(`${root}/`));
   });
 }

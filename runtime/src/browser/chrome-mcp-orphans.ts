@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { isWithin } from "../canon/paths.js";
 
 /**
  * Reap Chromium left behind by the `chrome-devtools-mcp` path.
@@ -151,13 +152,12 @@ export function extractBrowserUserDataDir(cmdline: string[]): string | null {
  * mistaken for a child.
  */
 export function isInsideDirectory(root: string, candidate: string): boolean {
-  const resolvedRoot = path.resolve(root);
-  const resolvedCandidate = path.resolve(candidate);
-  if (resolvedCandidate === resolvedRoot) {
-    return true;
-  }
-  const relative = path.relative(resolvedRoot, resolvedCandidate);
-  return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
+  // Through the canon API: the managed root is derived
+  // (`<configHome>/browser`) while `userDataDir` is PERSISTED in the browser
+  // profile and, for any install created before the 2026-09-02 spelling flip,
+  // carries the old name. Raw, the sweeper stopped recognising its own
+  // browsers and left every orphaned Chrome running.
+  return isWithin(root, candidate);
 }
 
 const BROWSER_EXECUTABLE_PATTERN =

@@ -13,7 +13,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import JSON5 from "json5";
-import { isWithinAnyHomeSpelling } from "../canon/path-spellings.js";
+import { isWithin } from "../canon/paths.js";
 import { canUseBoundaryFileOpen, openBoundaryFileSync } from "../infra/boundary-file-read.js";
 import { isPathInside } from "../security/scan-paths.js";
 import { isPlainObject } from "../utils.js";
@@ -204,7 +204,7 @@ class IncludeProcessor {
     // directory" for a file sitting in that very directory (deploy 93's
     // class). The realpath re-check below is unaffected and still runs; it was
     // simply unreachable behind the raw test.
-    if (!isWithinAnyHomeSpelling(this.rootDir, normalized)) {
+    if (!isWithin(this.rootDir, normalized)) {
       throw new ConfigIncludeError(
         `Include path escapes config directory: ${includePath} (root: ${this.rootDir})`,
         includePath,

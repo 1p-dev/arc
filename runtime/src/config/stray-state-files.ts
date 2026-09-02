@@ -16,7 +16,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { CONFIG_FILENAME } from "../canon/config-path.js";
-import { isSameHomeSpellingPath } from "../canon/path-spellings.js";
+import { isSamePath } from "../canon/paths.js";
 import { resolveEasyConfigHome, resolveEasyStateDir } from "../canon/paths.js";
 
 export type StrayStateFileKind =
@@ -60,7 +60,7 @@ function isConfigRingMember(name: string): boolean {
  * whole backup ring and every real database as strays "nothing reads".
  */
 function samePath(a: string, b: string): boolean {
-  return isSameHomeSpellingPath(a, b);
+  return isSamePath(a, b);
 }
 
 function listRoot(root: string): fs.Dirent[] {
