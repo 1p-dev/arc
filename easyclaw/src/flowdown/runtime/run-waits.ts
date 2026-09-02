@@ -94,6 +94,25 @@ export function listOpenWaits(filter: { runId?: string; limit?: number } = {}): 
   return rows.map(rowToWait);
 }
 
+/**
+ * EVERY wait for a run, whatever its status.
+ *
+ * Boot rehydration needs the consumed ones as well as the open ones: a
+ * non-terminal run with no OPEN wait but a `matched` or `timed_out` one had a
+ * wake taken by the dispatcher and handed to a process that is now gone, and
+ * that is a different interruption from one that never had a wake at all
+ * (run-rehydration.ts). `listOpenWaits` cannot tell the two apart -- both read
+ * as zero.
+ */
+export function listWaitsForRun(runId: string, limit = 500): FlowRunWait[] {
+  const rows = getDb()
+    .prepare(
+      `SELECT * FROM flow_run_waits WHERE runId = ? ORDER BY createdAt LIMIT ${Math.min(Math.max(limit, 1), 5000)}`,
+    )
+    .all(runId) as Row[];
+  return rows.map(rowToWait);
+}
+
 // ---------------------------------------------------------------------------
 // Resolution
 // ---------------------------------------------------------------------------

@@ -100,7 +100,6 @@ import { registerFlowProviderGateway } from "./flowProviderRuntime.js";
 import { startFlowCronScheduler } from "./flowCronScheduler.js";
 import { bindEventBus as bindEventBusV4 } from "../../flowdown/runtime/event-bus.js";
 import { getRuntimeCapabilities as getRuntimeCapabilitiesV4, listFeatureStatuses as listFeatureStatusesV4 } from "../../flowdown/runtime/capabilities.js";
-import { reconcileOrphanedRunsOnBoot } from "../../flowdown/runtime/artifact-runner.js";
 import { registerWebhookVerbs } from "./webhooks/webhookVerbs.js";
 import { registerWebhookIngressRoute } from "./webhooks/webhookIngress.js";
 import { startDispatcher as startDispatcherV4 } from "./runtime/dispatcher.js";
@@ -423,27 +422,42 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
     registerWebhookIngressRoute(api);
     startDispatcherV4(api);
 
-    // §15 lifecycle: recover runs orphaned by a restart (left `running` with no
-    // live process). Best-effort, fire-and-forget so boot is never blocked.
-    // Guarded once-per-process + routed through the boot limiter: recovering
-    // orphaned runs from ~7 concurrent register contexts races on the same runs,
-    // and unbounded it piled onto the boot-contention wave (#89, ~38s in trace).
-    if (!(globalThis as any).__orphanRunsReconciled) {
-      (globalThis as any).__orphanRunsReconciled = true;
-      void bootRun("flow:reconcile-orphans", () => reconcileOrphanedRunsOnBoot())
-        .then((r) => {
-          if (r.suspended.length || r.failed.length) {
-            api.logger?.info?.(
-              `[flow-boot-reconcile] recovered orphaned runs: suspended=${r.suspended.length} failed=${r.failed.length}`,
-            );
-          }
-        })
-        .catch((err) =>
-          api.logger?.warn?.(
-            `[flow-boot-reconcile] ${err instanceof Error ? err.message : String(err)}`,
-          ),
+    // §15 lifecycle: rehydrate the runs a restart interrupted (operator ruling,
+    // 2026-09-02 -- flow runs must survive a platform restart). Suspended runs
+    // holding a persisted continuation come back; only a run with nothing
+    // outstanding is settled, and loudly.
+    //
+    // SCHEDULED, not raced. It used to run here, inside the boot window,
+    // through `bootRun` -- nine lines after `startDispatcherV4` had already
+    // started the 10s sweep, so the two competed over the same rows. It waits
+    // for ready and then for a quiet loop now, both capped, on the same
+    // `waitForBootWindowToClear` the sandbox jail sweep uses (#669). Its own
+    // process-global gate handles the ~7 register contexts, and it degrades
+    // loudly rather than throwing: a gateway that cannot rehydrate flow runs
+    // must still serve chat.
+    //
+    // No `bootTime`/`bootRun` wrapper: those print `[boot] start` at CALL time
+    // and pass through once boot winds down, so wrapping deferred work
+    // announces a span that has not begun and then never records it. The sweep
+    // logs its own elapsed time and how long it waited.
+    (async () => {
+      try {
+        const { scheduleFlowRunRehydrationAfterBoot } =
+          await import("../../flowdown/runtime/run-rehydration.js");
+        const { hasActiveArtifact } = await import("../../flowdown/runtime/artifact-runner.js");
+        await scheduleFlowRunRehydrationAfterBoot(
+          {
+            info: (m: string) => api.logger?.info?.(m),
+            warn: (m: string) => api.logger?.warn?.(m),
+          },
+          { hasActiveArtifact },
         );
-    }
+      } catch (err) {
+        api.logger?.warn?.(
+          `[flow-rehydrate] ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    })();
 
     // Contacts directory mutation tool. The agent runs all CRUD over
     // contacts + their channel rows through this single tool; reads

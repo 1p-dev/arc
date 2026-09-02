@@ -8,7 +8,7 @@
  * are contract.
  *
  * Existing suites (`resume-lifecycle`, `flow-artifact-runner`,
- * `flow-runtime-asks`, `flow-orphan-reconcile`) drive create/markMatched
+ * `flow-runtime-asks`, `flow-run-rehydration`) drive create/markMatched
  * through the runtime; nothing pinned `markOrphaned`, `findDueWakes`, the
  * `listOpenWaits` limit clamp, or the `awakeAt` derivation directly.
  *

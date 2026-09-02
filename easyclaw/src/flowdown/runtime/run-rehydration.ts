@@ -1,0 +1,349 @@
+/**
+ * Flow-run rehydration: what happens to a run that was in flight when the
+ * runtime restarted (operator ruling, 2026-09-02 -- "flow runs must survive a
+ * platform restart").
+ *
+ * ---------------------------------------------------------------------------
+ * The reaper this replaces, and why it existed
+ * ---------------------------------------------------------------------------
+ * An artifact is a CHILD PROCESS. It does not survive a gateway restart, so a
+ * `flow_runs` row still reading `running` after a boot names a process that no
+ * longer exists and that nothing will ever finish. Leaving it alone would show
+ * a dead run as live for ever, so `reconcileOrphanedRunsOnBoot` settled it: open
+ * waits -> `suspended`, no open waits -> `failed` (`orphaned_on_boot`). That
+ * reasoning is sound and is kept.
+ *
+ * Its defect was the RESUMABILITY TEST, not the reaping. It asked exactly one
+ * question -- "does this run have an open `flow_run_waits` row?" -- and so:
+ *
+ *   1. it never looked at `pending_asks`, the table that holds every quorum,
+ *      approval and human wait with its own absolute idle+hard deadlines and
+ *      its own sweep. A run interrupted between `rt.askHuman` and the
+ *      `rt.await` that subscribes to it holds a fully durable, fully
+ *      answerable question -- and was failed as unrecoverable;
+ *   2. it never looked at `suspended` runs at all. A run whose wake was
+ *      CONSUMED by the dispatcher (`markMatched` is terminal; no sweep reopens
+ *      it) and whose resume process then died with the gateway sits `suspended`
+ *      with nothing outstanding: not reaped, but never resumed either, counted
+ *      as live for ever and visible to nobody. The silent twin of the reap.
+ *
+ * ---------------------------------------------------------------------------
+ * The two classes, and what each gets
+ * ---------------------------------------------------------------------------
+ * REHYDRATE -- the run holds a live continuation: an open wait, an open ask, or
+ * a non-terminal child. Nothing was executing; the whole continuation is on
+ * disk. Status is normalised to `suspended` and the existing DB-derived
+ * machinery drives it from there. Nothing needs re-arming in memory, and that
+ * is the property worth naming: the dispatcher re-reads `listOpenWaits` on
+ * every event (there is no in-memory subscription to lose) and the sweep
+ * re-derives every deadline from a persisted ABSOLUTE wallclock
+ * (`flow_run_waits.awakeAt`, `pending_asks.idleDeadline` / `hardDeadline`)
+ * against `now` -- never from an elapsed-relative timer -- so a deadline that
+ * expired during the downtime fires on the first tick after boot instead of
+ * restarting its clock. The one thing that DOES need re-arming is (1) above:
+ * an open ask with no wait listening to it gets its correlation wait
+ * re-registered here.
+ *
+ * FAIL, LOUDLY, WITH A MARKER -- nothing is outstanding. Crash consistency
+ * mid-step is a bigger contract than this change takes on, so these still
+ * settle `failed` with `terminalReason: "orphaned_on_boot"` (unchanged, so
+ * nothing keyed on that value moves). What changes is that the `run_interrupted`
+ * event now says WHICH kind of interruption it was and whether the work is
+ * recoverable in principle:
+ *   - a `matched` / `timed_out` wait exists -> a wake was consumed and handed
+ *     to a process that is gone. `resumable: true`, with the wait that was
+ *     consumed and when.
+ *   - nothing consumed either -> genuinely mid-step. `resumable: false`.
+ * A `suspended` run in this state used to get nothing at all.
+ *
+ * ---------------------------------------------------------------------------
+ * When it runs
+ * ---------------------------------------------------------------------------
+ * AFTER the boot window, on the `waitForBootWindowToClear` precedent the
+ * sandbox jail sweep set (#669): wait for ready, then for a run of quiet event
+ * loop samples, both capped. Never inside the boot window, where it used to sit
+ * -- fired from `register()` through `bootRun`, nine lines after the dispatcher
+ * had already started the 10s sweep it races. And never fatally: a failure
+ * marks the boot degraded and is swallowed, because a gateway that cannot
+ * rehydrate flow runs must still serve chat.
+ *
+ * Running after boot means the dispatcher is already live, so a run this
+ * process has ALREADY touched must not be classified: the `updatedAt` guard
+ * below is what makes that safe.
+ */
+
+import { getActiveRuns, applyTransition, getChildRunIds, getRun } from "../store/runs.js";
+import { listWaitsForRun, createWait } from "./run-waits.js";
+import { listAsks } from "./pending-asks.js";
+import { waitForBootWindowToClear, type BootWindowWait } from "../../infra/boot-window.js";
+import { markStartupDegraded } from "../../infra/startup-degraded.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import type { FlowRun } from "../lib/types.js";
+
+const TERMINAL_STATUSES = new Set(["completed", "failed", "stopped", "cancelled"]);
+
+/**
+ * ONE rehydration gate across BOTH module graphs, and across the passes of
+ * `register()`. Same reason as the sandbox sweep's: the plugin loader evaluates
+ * this module a second time, and a per-graph flag would let the sweep run
+ * twice. Scheduling and doing are gated separately so the extra contexts do not
+ * each sit through the boot-window wait before finding the work already done.
+ */
+const gate = resolveGlobalSingleton(
+  Symbol.for("easy.flowdown.run-rehydration"),
+  () => ({ done: false, scheduled: false }),
+) as { done: boolean; scheduled: boolean };
+
+/**
+ * Reopen the gate. `vi.resetModules()` hands a test a fresh module but the SAME
+ * singleton, so a suite that needs more than one pass has to say so. Not on any
+ * seam; test-only.
+ */
+export function resetFlowRunRehydrationGateForTests(): void {
+  gate.done = false;
+  gate.scheduled = false;
+}
+
+export type RehydrationVerdict =
+  | { action: "rehydrate"; reason: "open_wait" | "open_ask" | "live_child"; rearmAsk?: string }
+  | { action: "fail"; reason: "wake_consumed" | "mid_step"; consumedWaitId?: string; consumedAt?: string }
+  | { action: "skip"; reason: "terminal" | "active_process" | "touched_this_process" };
+
+export type RehydrationDeps = {
+  /** True when THIS process is already running an artifact for the run. */
+  hasActiveArtifact?: (runId: string) => boolean;
+  /** ISO instant this process started; runs touched after it are this process's. */
+  processStartedAt?: string;
+  waitForBootWindow?: () => Promise<BootWindowWait>;
+};
+
+export type RehydrationResult = {
+  rehydrated: string[];
+  failed: string[];
+  rearmedAsks: number;
+};
+
+/**
+ * The instant this OS process began.
+ *
+ * The right anchor rather than a convenient one: artifacts are child processes
+ * of this one, so they die exactly when it does, which makes process start the
+ * instant `activeArtifacts` stopped being able to lie. It is deliberately NOT
+ * the instant the gateway last booted -- an in-process restart (SIGUSR1) re-runs
+ * boot inside a living process, where the artifact children and the map that
+ * tracks them both survive, so there is nothing to rehydrate and the older
+ * anchor correctly skips everything.
+ */
+export function processStartIso(): string {
+  return new Date(Date.now() - Math.floor(process.uptime() * 1000)).toISOString();
+}
+
+/**
+ * Decide what boot owes one non-terminal run. Pure over its reads so every row
+ * of the matrix is drivable from a fixture.
+ *
+ * The `touched_this_process` arm is load-bearing now that rehydration runs
+ * after the boot window rather than inside it: the dispatcher's sweep has been
+ * live for seconds by then and may legitimately have consumed a wait and
+ * spawned a resume. A run whose `updatedAt` is newer than this process's start
+ * is being driven by this process, and classifying it would fail a run that is
+ * actively resuming. `activeArtifacts` alone does not cover it -- there is a
+ * window between the transition to `running` and the spawn.
+ */
+export function classifyRunOnBoot(
+  run: FlowRun,
+  deps: { hasActiveArtifact?: (runId: string) => boolean; processStartedAt: string },
+): RehydrationVerdict {
+  if (TERMINAL_STATUSES.has(run.status)) return { action: "skip", reason: "terminal" };
+  if (deps.hasActiveArtifact?.(run.id)) return { action: "skip", reason: "active_process" };
+  if (run.updatedAt && run.updatedAt >= deps.processStartedAt) {
+    return { action: "skip", reason: "touched_this_process" };
+  }
+
+  const waits = listWaitsForRun(run.id);
+  if (waits.some((w) => w.status === "open")) {
+    return { action: "rehydrate", reason: "open_wait" };
+  }
+
+  // The ask table, which the old reaper never read. An open ask is a durable,
+  // answerable question with its own absolute deadlines; the only thing missing
+  // is the correlation wait that subscribes to its answer, and re-registering
+  // that is what "the subscription re-registers" means here.
+  //
+  // Only for a run that can actually be resumed. `resumeSpawnedArtifactRun`
+  // refuses a run with no artifact snapshot, and the dispatcher CONSUMES the
+  // wait before it calls resume -- so re-arming one for a run that cannot be
+  // spawned would take the loud failure below and turn it into the silent
+  // strand this whole module exists to end.
+  const openAsk = run.artifactSnapshot
+    ? listAsks({ ownerRunId: run.id, status: "open" })[0]
+    : undefined;
+  if (openAsk) {
+    return { action: "rehydrate", reason: "open_ask", rearmAsk: openAsk.correlationId };
+  }
+
+  // A parent that is genuinely waiting on a child keeps waiting: the child's
+  // own terminal transition publishes the event that wakes it.
+  const liveChild = getChildRunIds(run.id).some((childId) => {
+    const child = getRun(childId);
+    return !!child && !TERMINAL_STATUSES.has(child.status);
+  });
+  if (liveChild) return { action: "rehydrate", reason: "live_child" };
+
+  // Nothing outstanding. Was a wake consumed and lost, or was the artifact
+  // genuinely mid-step? `matched` and `timed_out` are both consumed: the
+  // dispatcher took the wait and no sweep will ever reopen it.
+  const consumed = waits
+    .filter((w) => w.status === "matched" || w.status === "timed_out")
+    .sort((a, b) => String(a.resolvedAt ?? "").localeCompare(String(b.resolvedAt ?? "")))
+    .pop();
+  if (consumed) {
+    return {
+      action: "fail",
+      reason: "wake_consumed",
+      consumedWaitId: consumed.waitId,
+      ...(consumed.resolvedAt ? { consumedAt: consumed.resolvedAt } : {}),
+    };
+  }
+  return { action: "fail", reason: "mid_step" };
+}
+
+/**
+ * Classify and settle every non-terminal run. Best-effort per run: one bad row
+ * must never abort recovery of the rest, which is why each run is its own try.
+ */
+export async function rehydrateFlowRunsOnBoot(
+  deps: RehydrationDeps = {},
+): Promise<RehydrationResult> {
+  const result: RehydrationResult = { rehydrated: [], failed: [], rearmedAsks: 0 };
+  const processStartedAt = deps.processStartedAt ?? processStartIso();
+  let runs: FlowRun[];
+  try {
+    runs = getActiveRuns();
+  } catch {
+    return result;
+  }
+
+  for (const run of runs) {
+    let verdict: RehydrationVerdict;
+    try {
+      verdict = classifyRunOnBoot(run, {
+        hasActiveArtifact: deps.hasActiveArtifact,
+        processStartedAt,
+      });
+    } catch {
+      continue;
+    }
+    if (verdict.action === "skip") continue;
+
+    try {
+      if (verdict.action === "rehydrate") {
+        if (verdict.rearmAsk) {
+          // The subscription the interrupted artifact never got to register.
+          // Bounded by the ask's own hard deadline: if nobody answers, the ask
+          // sweep publishes `ask.timeout` on this same correlationId and this
+          // wait matches that too, so the run ends rather than hanging.
+          createWait({
+            runId: run.id,
+            invocationId: `boot_rehydrate_${verdict.rearmAsk}`,
+            matcher: { kind: "correlation", id: verdict.rearmAsk },
+            timeoutMs: null,
+          });
+          result.rearmedAsks++;
+        }
+        await applyTransition(run.id, (current) => {
+          if (TERMINAL_STATUSES.has(current.status) || current.status === "suspended") {
+            return { runAfter: current, events: [] };
+          }
+          return {
+            runAfter: { ...current, status: "suspended" },
+            events: [
+              {
+                kind: "artifact_yielded",
+                payload: { reason: `rehydrated_on_boot_${verdict.reason}` },
+                triggeredBy: "runtime",
+              },
+            ],
+          };
+        });
+        result.rehydrated.push(run.id);
+        continue;
+      }
+
+      await applyTransition(run.id, (current) => {
+        if (TERMINAL_STATUSES.has(current.status)) return { runAfter: current, events: [] };
+        return {
+          runAfter: {
+            ...current,
+            status: "failed",
+            completedAt: new Date().toISOString(),
+            // Unchanged on purpose: the discrimination belongs in the event,
+            // not in a persisted value other surfaces may key on.
+            terminalReason: "orphaned_on_boot",
+          },
+          events: [
+            {
+              kind: "run_interrupted",
+              payload: {
+                reason: "orphaned_on_boot",
+                interruption: verdict.reason,
+                // The marker the ruling asks for: loud beats silent, and a run
+                // whose wake was merely consumed is recoverable in principle
+                // even though this pass does not re-deliver it.
+                resumable: verdict.reason === "wake_consumed",
+                ...(verdict.consumedWaitId ? { consumedWaitId: verdict.consumedWaitId } : {}),
+                ...(verdict.consumedAt ? { consumedAt: verdict.consumedAt } : {}),
+                statusBefore: run.status,
+              },
+              triggeredBy: "runtime",
+            },
+          ],
+        };
+      });
+      result.failed.push(run.id);
+    } catch {
+      // best-effort per run
+    }
+  }
+  return result;
+}
+
+/**
+ * The boot call site. Waits for the boot window to clear, then rehydrates.
+ * Never throws: a rehydration failure marks the boot degraded and the gateway
+ * carries on serving.
+ */
+export async function scheduleFlowRunRehydrationAfterBoot(
+  logger: { info: (m: string) => void; warn: (m: string) => void },
+  deps: RehydrationDeps = {},
+): Promise<void> {
+  if (gate.scheduled || gate.done) return;
+  gate.scheduled = true;
+  let waited: BootWindowWait | undefined;
+  try {
+    waited = await (deps.waitForBootWindow ?? (() => waitForBootWindowToClear()))();
+  } catch {
+    waited = undefined;
+  }
+  if (gate.done) return;
+  gate.done = true;
+  try {
+    const result = await rehydrateFlowRunsOnBoot(deps);
+    if (result.rehydrated.length || result.failed.length) {
+      const deferral = waited ? `, deferred ${waited.waitedMs}ms (${waited.reason})` : "";
+      logger.info(
+        `[flow-rehydrate] rehydrated=${result.rehydrated.length} failed=${result.failed.length} ` +
+          `re-armed asks=${result.rearmedAsks}${deferral}`,
+      );
+    }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    // Loud, and on the health surface: a tenant whose multi-day campaigns did
+    // not come back must be able to tell that from a tenant that had none.
+    markStartupDegraded({
+      code: "FLOW_RUN_REHYDRATION_FAILED",
+      message: `flow runs were not rehydrated after this boot: ${message}`,
+    });
+    logger.warn(`[flow-rehydrate] ${message}`);
+  }
+}
