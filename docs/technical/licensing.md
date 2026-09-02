@@ -21,7 +21,7 @@ Nothing here is legal advice. A licence appears on this page only where a file i
 | The `claw` coding CLI | `services/claw-code/` | None in this repository | A git submodule recorded in `.gitmodules`, pointing at `https://github.com/ultraworkers/claw-code.git`. Its licence is declared in that repository, not this one, and the licence audit does not cover it |
 | Test harness and repository tooling | `tests/`, `scripts/`, `plugin/` | None | No `LICENSE` file, and the manifests carry no `license` field |
 
-There is no `LICENSE`, `NOTICE` or `THIRD-PARTY-LICENSES` file at the root of the repository. The only tracked licence files are `runtime/LICENSE`, `runtime/extensions/open-prose/skills/prose/LICENSE` and `ui/src/lib/pipecat-ws/LICENSE`.
+The repository root carries `LICENSE`, the MIT licence for Easy itself (copyright 2026 Easy), and `NOTICE`, which names the projects Easy is derived from or built on and where their notices live. There is no `THIRD-PARTY-LICENSES` file. The other tracked licence files are `runtime/LICENSE`, `runtime/extensions/open-prose/skills/prose/LICENSE` and `ui/src/lib/pipecat-ws/LICENSE`.
 
 Two files in the pinned tree state different things and are best read together. `runtime/package.json` declares `"license": "MIT"` for the package that contains the fork and the platform's changes to it. The licence section of `runtime/README.md` states that the upstream project is MIT-licensed, that its licence and copyright notice are preserved in `runtime/LICENSE`, and that modifications made for the Easy platform are proprietary and not published under an open-source licence.
 
@@ -40,6 +40,10 @@ The grant and the condition, as the licence text states them:
 The licence then disclaims all warranties and limits the liability of the authors and copyright holders, in the standard MIT wording. Read `runtime/LICENSE` for the full text; the paragraphs above are quoted from it and are not a summary of its effect.
 
 `runtime/README.md` names the upstream project and states that the notice must travel with this code wherever it is copied or distributed, including published container images.
+
+## Pi, the embedded runner
+
+Every agent turn executes on the Pi packages (`@earendil-works/pi-ai`, `pi-agent-core`, `pi-coding-agent` and `pi-tui`), declared in `runtime/package.json` at version 0.82.0, MIT licensed, by Mario Zechner and contributors, from [github.com/earendil-works/pi](https://github.com/earendil-works/pi). Two of them carry source patches recorded under `runtime/patches/` and applied at install. `NOTICE` credits the project; the package manifests declare the licence.
 
 ## Vendored third-party source in the tree
 

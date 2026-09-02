@@ -1,0 +1,23 @@
+Easy
+Copyright (c) 2026 Easy
+Released under the MIT licence; see LICENSE.
+
+This product includes software derived from the following projects, whose
+copyright and licence notices travel with the parts derived from them.
+
+OpenClaw
+  Copyright (c) 2025 Peter Steinberger
+  MIT licence. The runtime under runtime/ began as a fork of OpenClaw at
+  upstream tag v2026.3.23 and has since diverged. The original notice and
+  licence text are preserved in runtime/LICENSE.
+
+Pi
+  Copyright (c) Mario Zechner and contributors
+  MIT licence. https://github.com/earendil-works/pi
+  The runtime embeds the Pi packages (@earendil-works/pi-ai,
+  pi-agent-core, pi-coding-agent and pi-tui) as the runner every agent
+  turn executes on, pinned to a fixed version and carried with small
+  source patches recorded in runtime/patches/.
+
+Further third-party components and the licences they declare are recorded in
+docs/technical/licensing.md.

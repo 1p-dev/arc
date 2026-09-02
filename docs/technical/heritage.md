@@ -6,7 +6,9 @@ We then built Easy around the work our own business does every day: teams of age
 
 The fork has since diverged substantially. Easy is not an OpenClaw distribution and is not compatible with it: skills, plugins, configuration and stored state do not transfer, and we do not track upstream releases. For anyone moving across, we provide a one-way migration tool that imports what it can and reports what it cannot.
 
-OpenClaw is MIT licensed, and its copyright and licence notices travel with the parts of Easy derived from it.
+Underneath both sits Pi, the open-source coding agent by Mario Zechner ([github.com/earendil-works/pi](https://github.com/earendil-works/pi)). Every agent turn in Easy executes on the embedded Pi runner, pinned to a fixed version and carried with small source patches of our own. It is an integral part of the system rather than a dependency in the background.
+
+OpenClaw is MIT licensed, and its copyright and licence notices travel with the parts of Easy derived from it. Pi is MIT licensed too, and is credited in `NOTICE`.
 
 Easy is released under the MIT licence. Portions derived from OpenClaw remain under the original OpenClaw MIT licence and copyright; see `LICENSE` and `NOTICE`.
 
