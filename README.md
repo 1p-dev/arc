@@ -3,7 +3,7 @@
   <img src="docs/images/easy-logo-black.svg" alt="Easy" width="340">
 </picture>
 
-<br>
+<br><br>
 
 [![Checks](https://github.com/agency-agent/agency-agent/actions/workflows/checks.yml/badge.svg)](https://github.com/agency-agent/agency-agent/actions/workflows/checks.yml)
 [![Runtime image](https://img.shields.io/github/actions/workflow/status/agency-agent/agency-agent/gateway-build.yml?event=push&label=runtime%20image)](https://github.com/agency-agent/agency-agent/actions/workflows/gateway-build.yml)
