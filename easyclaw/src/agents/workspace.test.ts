@@ -32,14 +32,45 @@ beforeAll(async () => {
   }
 });
 
+// The workspace dir hangs off the config home (`resolveEasyConfigHome`), so it
+// follows the config-home ladder exactly. 03652c89d ("feat(canon): [BEHAVIOUR]
+// fresh installs are born on the Easy names") flipped the neither-exists end of
+// that ladder: a FRESH home is born on `.easy`, while an existing `.openclaw`
+// still wins and is never moved. Both ends are pinned below against real
+// directories -- the fresh case needs a home that provably has no `.openclaw`
+// in it, which a literal path on the test host cannot promise.
 describe("resolveDefaultAgentWorkspaceDir", () => {
-  it("uses EASY_HOME for default workspace resolution", () => {
-    const dir = resolveDefaultAgentWorkspaceDir({
-      EASY_HOME: "/srv/openclaw-home",
-      HOME: "/home/other",
-    } as NodeJS.ProcessEnv);
+  it("uses EASY_HOME for default workspace resolution, born on the Easy name", async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "easy-workspace-fresh-"));
+    try {
+      const dir = resolveDefaultAgentWorkspaceDir({
+        EASY_HOME: home,
+        HOME: "/home/other",
+      } as NodeJS.ProcessEnv);
 
-    expect(dir).toBe(path.join(path.resolve("/srv/openclaw-home"), ".openclaw", "workspace"));
+      expect(dir).toBe(path.join(path.resolve(home), ".easy", "workspace"));
+    } finally {
+      await fs.rm(home, { recursive: true, force: true });
+    }
+  });
+
+  // The other end of the same ladder, and the reason the fresh default is safe:
+  // an existing install keeps its old name for ever. Without this case the flip
+  // left the resolver's old-wins branch unpinned here.
+  it("uses EASY_HOME and keeps an existing .openclaw for default workspace resolution", async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "easy-workspace-existing-"));
+    try {
+      await fs.mkdir(path.join(home, ".openclaw"), { recursive: true });
+
+      const dir = resolveDefaultAgentWorkspaceDir({
+        EASY_HOME: home,
+        HOME: "/home/other",
+      } as NodeJS.ProcessEnv);
+
+      expect(dir).toBe(path.join(path.resolve(home), ".openclaw", "workspace"));
+    } finally {
+      await fs.rm(home, { recursive: true, force: true });
+    }
   });
 });
 

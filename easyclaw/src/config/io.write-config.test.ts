@@ -353,9 +353,16 @@ describe("config io write", () => {
     });
   });
 
+  // The only case in this file that is a genuine FIRST write: `withSuiteHome`
+  // hands back a barren home, where every sibling case seeds
+  // `.openclaw/openclaw.json` through `writeConfigAndCreateIo` first. Since
+  // 03652c89d ("feat(canon): [BEHAVIOUR] fresh installs are born on the Easy
+  // names") a first write on a barren home creates `.easy/easy.json`; the
+  // twenty seeded cases around it are the standing control that an existing
+  // old-named install still resolves and is written on its old name.
   it("does not mutate caller config when unsetPaths is applied on first write", async () => {
     await withSuiteHome(async (home) => {
-      const configPath = path.join(home, ".openclaw", "openclaw.json");
+      const configPath = path.join(home, ".easy", "easy.json");
       const io = createConfigIO({
         env: {} as NodeJS.ProcessEnv,
         homedir: () => home,
