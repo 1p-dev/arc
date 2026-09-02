@@ -18,7 +18,6 @@ Easy is released under the MIT licence. Portions derived from OpenClaw remain un
 - **12 March 2026.** The submodule is removed. For the next three months the runtime runs as installed upstream releases with source patches applied at deploy time.
 - **24 March 2026.** The source fork is cut from upstream tag `v2026.3.23` in a separate repository, and every patch becomes a commit on it. The fork carries 215 commits after that tag: 54 upstream correction picks and 161 changes of our own.
 - **11 June 2026.** The fork is vendored into this repository as one import, with no per-commit history, and stops tracking upstream. The archived fork repository keeps the history older than the import.
-- **September 2026.** The directory is renamed `runtime/` and the product name in prose is Easy.
 
 Because OpenClaw arrived as a submodule and later as a single import, none of its commits are in this repository's history. Attribution is documentary: this page, `LICENSE`, `NOTICE` and `runtime/LICENSE`, which carries the upstream copyright and permission notice as required by the MIT licence.
 
