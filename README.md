@@ -1,6 +1,6 @@
 # Easy
 
-Easy is a self-hosted agentic platform: a runtime that turns language models into a working team of agents with durable memory, tools, skills, channels, scheduled work and compiled business processes, plus a web application to run it from. Each installation is a customer's own, with its own state, its own connected AI accounts and its own data.
+Easy is a self-hosted agentic platform, based on proto-holographic memory: a runtime that turns language models into a working team of agents with durable memory, tools, skills, channels, scheduled work and compiled business processes, plus a web application to run it from. Each installation is a customer's own, with its own state, its own connected AI accounts and its own data.
 
 Easy is provider-agnostic. An installation connects the AI accounts it is given, whether subscription sign-ins or API keys, and routes every turn through a catalogue-driven router with failover across accounts and models. Nothing in the platform is tied to one model vendor.
 
