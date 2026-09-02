@@ -41,7 +41,7 @@ export default function AdminSite() {
           titleAction={(
             <AssistExplainButton
               prompt="Explain the Branding page: where the name, logo and colours actually show up, and who sees them."
-              title="Ask Easy Support about branding"
+              title="Help with branding"
             />
           )}
           description="The name, logo and colours this instance shows everyone."

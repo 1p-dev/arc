@@ -235,7 +235,7 @@ export default function Skills() {
           titleAction={(
             <AssistExplainButton
               prompt="Explain skills: what a skill gives an agent, how a loaded skill changes what an agent can do, and where installed skills come from."
-              title="Ask Easy Support about skills"
+              title="Help with skills"
             />
           )}
           description="Browse built-in and shared skills. Skills owned by the current project are managed under Project > Manage > Skills."

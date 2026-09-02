@@ -352,7 +352,7 @@ function ResolvedCronJobs() {
           titleAction={(
             <AssistExplainButton
               prompt="Explain what scheduled jobs are in Easy: how a schedule is set, what happens when one fires, and how I check whether last night's run worked."
-              title="Ask Easy Support about scheduled jobs"
+              title="Help with scheduled jobs"
             />
           )}
           actions={

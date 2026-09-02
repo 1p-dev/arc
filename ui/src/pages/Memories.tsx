@@ -496,7 +496,7 @@ export default function Memories() {
           titleAction={
             <AssistExplainButton
               prompt="Explain what Memory Spaces are in Easy: what they store, how internal and public memories differ, and when I should make a new one."
-              title="Ask Easy Support about memories"
+              title="Help with memories"
             />
           }
         />
@@ -2262,7 +2262,7 @@ export function SleepEditor({
             and a pill dropped mid-sentence breaks the line it sits on. */}
         <AssistExplainButton
           prompt={`Explain how sleep works for the ${slug} Memory Space, including when it runs and what its safety controls mean.`}
-          title="Ask Easy Support about this Memory Space's sleep"
+          title="Help with this Memory Space's sleep"
           className="assist-shine mt-2 inline-flex h-8 items-center gap-1.5 rounded-full border border-primary/30 bg-background px-3 text-xs font-medium text-primary transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           How sleep works

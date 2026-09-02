@@ -254,7 +254,7 @@ export default function AdminSearch() {
           titleAction={(
             <AssistExplainButton
               prompt={TAB_PROMPTS[tab]}
-              title="Ask Easy Support about the chat index"
+              title="Help with the chat index"
             />
           )}
           actions={(

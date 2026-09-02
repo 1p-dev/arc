@@ -136,7 +136,7 @@ export default function Backups() {
           titleAction={(
             <AssistExplainButton
               prompt={`Explain the ${TABS.find(([value]) => value === tab)?.[1] ?? "Export / Import"} tab on the backups page: what a file from here contains, what is left out of it, and what happens when I bring one back in.`}
-              title="Ask Easy Support about backups"
+              title="Help with backups"
             />
           )}
           description={BACKUP_TAB_DESCRIPTIONS[tab] ?? "Take a copy of your work out of Easy, or bring one back in. Importing shows you exactly what it will add or change before anything is written."}

@@ -120,7 +120,7 @@ export function AssistExplainButton({
   return (
     <AssistPromptButton
       prompt={`${prompt.trimEnd()}${EXPLAIN_FOLLOW_UP}`}
-      title={title ?? "Ask Easy Support about this page"}
+      title={title ?? "Help with this page"}
       icon={<Sparkles aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />}
       className={className ?? ASSIST_PILL_CLASS}
     >

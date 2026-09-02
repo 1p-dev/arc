@@ -44,7 +44,7 @@ function isOpenChatNudge(req: OperatorRequest): boolean {
   return req.action?.kind === "open_chat";
 }
 
-/** Critical nudge whose click opens Easy Support with a repair prompt. */
+/** Critical nudge whose click opens Help with a repair prompt. */
 function isSiteAssistNudge(req: OperatorRequest): boolean {
   return req.action?.kind === "site_assist";
 }
@@ -612,7 +612,7 @@ export default function OperatorInbox() {
         if (claimToken && !finalised) {
           await releaseAction(req.id, claimToken).catch(() => {});
         }
-        toast.error(error instanceof Error ? error.message : "Could not open Easy Support.");
+        toast.error(error instanceof Error ? error.message : "Could not open Help.");
       } finally {
         setOpeningRequestId(null);
       }
@@ -924,7 +924,7 @@ export default function OperatorInbox() {
                 {group.requests.length > 0 ? (
                   <div className="border-b border-border">
                     {group.requests.map((req) => {
-                      // Critical repair nudge: open Easy Support and send the repair
+                      // Critical repair nudge: open Help and send the repair
                       // request. It stays red because background services are down.
                       if (isSiteAssistNudge(req)) {
                         const action = req.action!;
@@ -949,7 +949,7 @@ export default function OperatorInbox() {
                                   }}
                                   disabled={openingRequestId === req.id}
                                   className="mt-1.5 inline-flex items-center gap-1 rounded-xl border border-destructive/40 bg-destructive/10 px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-destructive/20 disabled:opacity-50"
-                                  title="Open Easy Support and send this repair request"
+                                  title="Open Help and send this repair request"
                                 >
                                   <MessageSquarePlus className="h-3 w-3" />
                                   {action.label || "Fix with Easy"}

@@ -363,7 +363,7 @@ function ResolvedJobSelector() {
       titleAction={(
         <AssistExplainButton
           prompt="Explain what jobs are in Easy: what runs a job, how the team of agents behind one works, and when I should start one instead of just asking in chat."
-          title="Ask Easy Support about jobs"
+          title="Help with jobs"
         />
       )}
     />

@@ -613,7 +613,7 @@ function ResolvedAgents() {
           titleAction={(
             <AssistExplainButton
               prompt="Explain what agents are in Easy: what training one for a particular job means, how its own process, experience and knowledge build up over time, and when I should make a new one."
-              title="Ask Easy Support about agents"
+              title="Help with agents"
             />
           )}
           actions={(

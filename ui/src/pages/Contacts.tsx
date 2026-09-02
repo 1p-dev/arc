@@ -300,7 +300,7 @@ export default function Contacts() {
           titleAction={
             <AssistExplainButton
               prompt="Explain what Contacts are in Easy: what a contact and a contact list are for, how agents reach people over channels, and how identities link to them."
-              title="Ask Easy Support about contacts"
+              title="Help with contacts"
             />
           }
           actions={activeList ? (

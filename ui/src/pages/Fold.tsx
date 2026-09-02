@@ -672,7 +672,7 @@ export default function Fold() {
           titleAction={(
             <AssistExplainButton
               prompt="Explain Fold: what indexing does for my chats and files, what pausing an index means, and when I would rebuild one."
-              title="Ask Easy Support about Fold"
+              title="Help with Fold"
             />
           )}
           description="Search indexing and token usage"

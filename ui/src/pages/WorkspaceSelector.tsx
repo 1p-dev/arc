@@ -894,7 +894,7 @@ export default function WorkspaceSelector() {
           titleAction={(
             <AssistExplainButton
               prompt="Explain what workspaces are in Easy: what they are for, how an agent's own workspace differs from the shared one, and when I should make a new one."
-              title="Ask Easy Support about workspaces"
+              title="Help with workspaces"
             />
           )}
         />

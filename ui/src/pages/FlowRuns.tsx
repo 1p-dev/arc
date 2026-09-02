@@ -130,7 +130,7 @@ export default function FlowRuns() {
           titleAction={(
             <AssistExplainButton
               prompt="Explain what flows are in Easy: what a flow describes, how it differs from a job, and when I should build one."
-              title="Ask Easy Support about flows"
+              title="Help with flows"
             />
           )}
           description={tab === "providers"

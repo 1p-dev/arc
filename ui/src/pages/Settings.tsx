@@ -396,7 +396,7 @@ export default function Settings({ tab: activeTab }: SettingsSurfaceProps) {
           titleAction={activeTab !== "Providers" && PAGE_PROMPTS[activeTab] ? (
             <AssistExplainButton
               prompt={PAGE_PROMPTS[activeTab]!}
-              title={`Ask Easy Support about ${header.title}`}
+              title={`Help with ${header.title}`}
             />
           ) : undefined}
           underDescription={activeTab === "Providers" ? <ProvidersHeaderActions /> : undefined}

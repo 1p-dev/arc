@@ -333,8 +333,8 @@ export default function SiteAssistPanel() {
           the rest of the border is. */}
       <button
         onClick={close}
-        title="Close Easy Support"
-        aria-label="Close Easy Support"
+        title="Close Help"
+        aria-label="Close Help"
         className={`absolute left-0 ${EDGE_TAB_OFFSET} z-30 -translate-x-1/2 rounded-lg ${EDGE_TAB_BASE}`}
       >
         <ChevronRight className="h-4 w-4" strokeWidth={3.5} />

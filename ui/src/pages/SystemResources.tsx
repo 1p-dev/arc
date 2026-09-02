@@ -1100,7 +1100,7 @@ export default function SystemResources() {
   const explainAction = (
     <AssistExplainButton
       prompt="Explain this Resources page: what the pressure states mean, what I should do when memory is high, and what is safe to leave alone."
-      title="Ask Easy Support about resources"
+      title="Help with resources"
     />
   );
 

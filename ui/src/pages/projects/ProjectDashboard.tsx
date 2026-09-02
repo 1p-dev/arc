@@ -1292,7 +1292,7 @@ function ProjectHeaderEditor({
             ) : null}
             <AssistExplainButton
               prompt={`Explain what a project is in Easy, using "${project.name}" as the example: what it groups together, what changes while it is selected, and when I should make another one.`}
-              title={`Ask Easy Support about ${project.name}`}
+              title={`Help with ${project.name}`}
             />
           </div>
         )}

@@ -40,8 +40,8 @@ export default function SiteAssistButton() {
     return (
       <button
         onClick={open}
-        title={`Easy Support: ${activeDefinition.title}`}
-        aria-label="Open Easy Support"
+        title={`Help: ${activeDefinition.title}`}
+        aria-label="Open Help"
         className={`fixed right-0 ${EDGE_TAB_OFFSET} z-40 rounded-l-lg rounded-r-none ${EDGE_TAB_BASE}`}
       >
         <ChevronLeft className="h-4 w-4" strokeWidth={3.5} />
@@ -56,7 +56,7 @@ export default function SiteAssistButton() {
   return (
     <button
       onClick={open}
-      title={covered ? `Easy Support: ${activeDefinition.title}` : "Easy Support"}
+      title={covered ? `Help: ${activeDefinition.title}` : "Help"}
       // !fixed: search-border-glow sets `position: relative` (it relies on
       // its host being positioned) and, being later in the cascade, it beats
       // the plain `fixed` utility -- which knocked the FAB out of fixed

@@ -310,7 +310,7 @@ export default function Devices() {
           titleAction={(
             <AssistExplainButton
               prompt="Explain devices in Easy: what pairing a device does, what a paired device can reach, and what revoking one stops."
-              title="Ask Easy Support about devices"
+              title="Help with devices"
             />
           )}
           description={`Devices paired with this instance, including protected system connections.${

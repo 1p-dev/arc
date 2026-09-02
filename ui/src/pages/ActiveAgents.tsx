@@ -561,7 +561,7 @@ function ResolvedActiveAgents() {
           titleAction={(
             <AssistExplainButton
               prompt="Explain the Active Agents page: what counts as an active conversation, how it differs from the recent chats in the sidebar, and what stopping one does."
-              title="Ask Easy Support about active agents"
+              title="Help with active agents"
             />
           )}
           actions={

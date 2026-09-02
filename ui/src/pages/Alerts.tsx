@@ -389,7 +389,7 @@ export default function Alerts() {
           titleAction={(
             <AssistExplainButton
               prompt={alertHeader.prompt}
-              title="Ask Easy Support about alerts"
+              title="Help with alerts"
             />
           )}
           description={alertHeader.description}

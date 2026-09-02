@@ -277,7 +277,7 @@ export default function Webhooks() {
           titleAction={(
             <AssistExplainButton
               prompt="Explain webhooks: what an inbound webhook is for, what happens when one fires, and how I keep it from being triggered by anyone."
-              title="Ask Easy Support about webhooks"
+              title="Help with webhooks"
             />
           )}
           description="Public endpoints other services can call to trigger your agents. Manage active webhooks and their bindings."

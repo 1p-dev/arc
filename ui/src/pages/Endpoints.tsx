@@ -202,7 +202,7 @@ export default function Endpoints() {
           titleAction={(
             <AssistExplainButton
               prompt="Explain LLM endpoints: what the OpenAI-compatible endpoint is for, and how to connect an external app to it."
-              title="Ask Easy Support about LLM endpoints"
+              title="Help with LLM endpoints"
             />
           )}
           description="OpenAI-compatible endpoints for external apps. They provide raw model streams from your registered providers, not Easy agents or their sandboxed sessions."

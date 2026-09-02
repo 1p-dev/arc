@@ -42,7 +42,7 @@ export default function AdminUser() {
           titleAction={(
             <AssistExplainButton
               prompt="Explain the User page: where my name, role and picture appear, who sees them, and what the theme changes."
-              title="Ask Easy Support about your user settings"
+              title="Help with your user settings"
             />
           )}
           description="Your own name, role and picture, as they appear to the people and agents you work with, and the light or dark theme for this browser."

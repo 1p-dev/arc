@@ -145,7 +145,7 @@ export default function EngramCoordinator() {
           titleAction={(
             <AssistExplainButton
               prompt={TAB_PROMPTS[tab]}
-              title="Ask Easy Support about Engram"
+              title="Help with Engram"
             />
           )}
           description={TAB_DESCRIPTIONS[tab]}

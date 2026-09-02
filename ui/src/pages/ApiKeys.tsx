@@ -364,7 +364,7 @@ export default function ApiKeys() {
           titleAction={
             <AssistExplainButton
               prompt="Explain API keys here: what one lets an external app do, how expiry and revocation work, and what I should do if one leaks."
-              title="Ask Easy Support about API keys"
+              title="Help with API keys"
             />
           }
           description="The credentials external apps use to reach this instance. Each is shown in full exactly once, when you create it."

@@ -2109,7 +2109,7 @@ export function useJobsApi() {
 
 /**
  * Optional one-click action carried by a request. An action opens either a
- * fresh chat or Easy Support and auto-sends `prompt`. Mirrors
+ * fresh chat or Help and auto-sends `prompt`. Mirrors
  * OperatorRequestAction in the plugin.
  */
 export type OperatorRequestAction =

@@ -146,7 +146,7 @@ export default function Vault() {
           titleAction={(
             <AssistExplainButton
               prompt={VAULT_TAB_PROMPTS[listTab]}
-              title="Ask Easy Support about the vault"
+              title="Help with the vault"
             />
           )}
           description={VAULT_TAB_DESCRIPTIONS[listTab]}

@@ -441,7 +441,7 @@ export default function Usage() {
       title={TAB_TITLES[tab]}
       description={TAB_DESCRIPTIONS[tab]}
       titleAction={
-        <AssistExplainButton prompt={TAB_PROMPTS[tab]} title="Ask Easy Support about usage" />
+        <AssistExplainButton prompt={TAB_PROMPTS[tab]} title="Help with usage" />
       }
     />
   );
