@@ -23,7 +23,7 @@ You're an agent running inside the gateway container. You do not have the source
 
 | Path | What's there |
 | --- | --- |
-| The State directory in your system prompt (`$OPENCLAW_STATE_DIR` when set) | Gateway runtime: config, sessions, transcripts, jobs DB, plugin state and cron state. On k8s this is commonly a different mount from `$HOME/.openclaw`; treat it as authoritative. |
+| The State directory in your system prompt (`$EASY_STATE_DIR` when set) | Gateway runtime: config, sessions, transcripts, jobs DB, plugin state and cron state. On k8s this is commonly a different mount from `$HOME/.openclaw`; treat it as authoritative. |
 | `$HOME/.openclaw` | Intentional home-managed data such as workspaces, installed skills and the canonical auth store, plus legacy copies awaiting checked recovery. Never keep using a legacy copy after recovering a missing file into its resolved location. |
 | Workspace dirs under `$HOME/.openclaw/workspaces/` | Per-workspace files, attachments, `.prompt-capture.json` |
 | `localhost:18789` (gateway) | The gateway WS endpoint (your own process) |
@@ -93,7 +93,7 @@ Source of truth for content (transcripts, config, auth, snapshots). Use when an 
 **Session transcripts:**
 
 ```
-$OPENCLAW_STATE_DIR/agents/<agentId>/sessions/<sessionId>.jsonl
+$EASY_STATE_DIR/agents/<agentId>/sessions/<sessionId>.jsonl
                                               <sessionId>.jsonl.reset.<ISO>     -- archived after /reset
                                               <sessionId>.jsonl.deleted.<ts>   -- archived after delete
 ```
@@ -103,19 +103,19 @@ JSONL: first line is the `type: "session"` header (with `id` and `createdAt`), t
 **The gateway session store:**
 
 ```
-$OPENCLAW_STATE_DIR/sessions.db
+$EASY_STATE_DIR/sessions.db
 ```
 
 Table `sessions` is keyed by `agent_id` plus `session_key`. Its `data_json` object holds `sessionId`, `sessionFile`, `updatedAt`, `skillsSnapshot`, `systemPromptReport` and telemetry. The gateway resolves sessionKey to JSONL through this shared database. `skillsSnapshot` here is the cause of stale skill catalogues after a deploy. See dev-skills/operations/SKILL.md.
 
 **State-dir sanity check:**
 
-If a scan says many sessions point at missing JSONLs, first confirm it opened the live `$OPENCLAW_STATE_DIR/sessions.db` and transcript root. On k8s, `$HOME/.openclaw` can be a different tree from `$OPENCLAW_STATE_DIR`; an empty or newly-created database under the wrong root produces false ‘missing JSONL’ evidence. Verify the file exists before opening it and use read-only mode for diagnostics so SQLite cannot create a zero-byte database at a guessed path.
+If a scan says many sessions point at missing JSONLs, first confirm it opened the live `$EASY_STATE_DIR/sessions.db` and transcript root. On k8s, `$HOME/.openclaw` can be a different tree from `$EASY_STATE_DIR`; an empty or newly-created database under the wrong root produces false ‘missing JSONL’ evidence. Verify the file exists before opening it and use read-only mode for diagnostics so SQLite cannot create a zero-byte database at a guessed path.
 
 **Auth profiles:**
 
 ```
-$OPENCLAW_STATE_DIR/agents/<agentId>/agent/auth-profiles.json
+$EASY_STATE_DIR/agents/<agentId>/agent/auth-profiles.json
 ```
 
 Auth profiles hold account metadata, expiry and native vault references. Legacy profiles may still contain plaintext while compatibility consumers remain; that is expected and must be labelled, not scrubbed during diagnosis. A stale `expires`, missing reference or locked vault can explain a silent provider failure. In Docker deploys two tree copies are symlinked to one canonical file; divergent copies mean startup unification was bypassed.
@@ -126,7 +126,7 @@ Auth profiles hold account metadata, expiry and native vault references. Legacy 
 <stateDir>/openclaw.json
 ```
 
-The actual path is in the "System paths" block of your prompt. On k8s tenants the state dir is `OPENCLAW_STATE_DIR=/data/state`; on bare metal it is `~/.openclaw`. Channels, providers, schedules and plugin entries live here. Invalid keys can leave warm-up `/health` failing after a SIGUSR1 reload. Check the gateway logs for the rejected key.
+The actual path is in the "System paths" block of your prompt. On k8s tenants the state dir is `EASY_STATE_DIR=/data/state`; on bare metal it is `~/.openclaw`. Channels, providers, schedules and plugin entries live here. Invalid keys can leave warm-up `/health` failing after a SIGUSR1 reload. Check the gateway logs for the rejected key.
 
 **Never print `openclaw.json`, `auth-profiles.json` or vault files. Use structural checks and the redacted vault/provider tools. A legacy copy may still contain credentials.**
 
@@ -153,18 +153,18 @@ Structured indexes. Read with `sqlite3` — never mutate from here.
 
 Tables to know:
 
-- `session_index` — sessionKey → sessionId, title, messageCount, createdAt, updatedAt, deletedAt. Cross-check against `$OPENCLAW_STATE_DIR/sessions.db`; disagreement on `sessionId` is a chat-history fault (see `heal-chat-history`).
+- `session_index` — sessionKey → sessionId, title, messageCount, createdAt, updatedAt, deletedAt. Cross-check against `$EASY_STATE_DIR/sessions.db`; disagreement on `sessionId` is a chat-history fault (see `heal-chat-history`).
 - Sidebar recents are served from `session_index.list`. Search results are served from the search-indexer DB. If Search finds a chat that the sidebar omits, first open it and check whether **Unhide** shows that it was intentionally hidden. If the sidebar still shows only a few unexplained chats, inspect the `session_index.list` window before assuming transcripts are missing; hidden system sessions can consume the limited first page.
 - `jobs`, `runs`, `tasks`, `activities` — what `debug_job_trace` reads. Useful directly for "show me every task claimed by worker X" / "list active jobs by status".
 
 Common quick checks:
 
 ```
-sqlite3 -header "${OPENCLAW_STATE_DIR:-$HOME/.openclaw}/jobs/orchestration.db" \
+sqlite3 -header "${EASY_STATE_DIR:-$HOME/.openclaw}/jobs/orchestration.db" \
   "SELECT sessionKey, sessionId, messageCount, datetime(updatedAt) updated, deletedAt
    FROM session_index WHERE sessionKey LIKE '%<fragment>%';"
 
-sqlite3 -header "${OPENCLAW_STATE_DIR:-$HOME/.openclaw}/jobs/orchestration.db" \
+sqlite3 -header "${EASY_STATE_DIR:-$HOME/.openclaw}/jobs/orchestration.db" \
   "SELECT id, status, datetime(createdAt) created FROM jobs ORDER BY createdAt DESC LIMIT 20;"
 ```
 
@@ -226,7 +226,7 @@ This is the critical "passthrough vs full agent" question. Three things to check
 To confirm what the LLM actually saw on a given cron run:
 
 - Find the run in `runs/<jobId>.jsonl` → grab the `sessionKey` and `sessionId`. The sessionKey is canonical (`cron:<jobId>` for isolated, the named form for custom, the main key for `main`).
-- The matching `sessions.data_json.systemPromptReport` in `$OPENCLAW_STATE_DIR/sessions.db` is the highest-signal persisted surface:
+- The matching `sessions.data_json.systemPromptReport` in `$EASY_STATE_DIR/sessions.db` is the highest-signal persisted surface:
   - `systemPromptReport.skills.entries` — the actual skills the runtime loaded into this session's prompt. **An empty array is the smoking gun** for "the cron ran without skills".
   - `systemPromptReport.injectedWorkspaceFiles` — confirms whether `lightContext` was on (empty list) or off (AGENTS.md, ROLE.md, etc.).
   - `systemPromptReport.tools.entries` — the tools advertised by prompt construction. Compare it with the runner's live visibility log before concluding that the provider received callable schemas.
@@ -275,7 +275,7 @@ A rough router — pick the smallest surface that can answer the question, then 
 
 | Symptom | Start with |
 | --- | --- |
-| "Chat URL loads to empty / spinner" | `$OPENCLAW_STATE_DIR/sessions.db` + `session_index` (group 3 + 4). See `heal-chat-history`. |
+| "Chat URL loads to empty / spinner" | `$EASY_STATE_DIR/sessions.db` + `session_index` (group 3 + 4). See `heal-chat-history`. |
 | "History gone after a reset" | session_index `createdAt`, JSONL `.reset.<ts>` archives (group 3 + 4) |
 | "Messages appear then vanish on refresh" | `sessions.data_json.sessionFile` vs `<sessionId>.jsonl` agreement (group 3). Recovery uses `oc_sessions_repoint` + `oc_sessions_reload` tools (toolset `temp-session-recovery-74`), with no gateway restart. See `heal-chat-history`. |
 | "Gateway alive, every request 502 / WS 1006" | Process logs for invalid config, draining or OOM (group 1); compare `/health` warm-up with `/healthz` liveness (group 5) |
@@ -285,7 +285,7 @@ A rough router — pick the smallest surface that can answer the question, then 
 | "Unknown model: `<provider>/<id>`" / retired model still in picker / refreshed token not taking effect / catalogue edit not showing | `openclaw.json` `models.providers` + `agents.defaults.model` (group 3) for stale rows/pins; the in-memory + `easy-models` disk caches for staleness. Flush is the non-destructive fix; remove stale config rows first if the truth itself is wrong. See `heal-models-providers`. |
 | "Fold not indexing" | fold log + `/providers/embedding` (group 1 + 5) |
 | "Session spawn fails 1006 but other RPCs work" | workspace attachments size (group 3); event-loop blockage during the spawn (group 1 + 2) |
-| "Skill list is stale after a deploy" | `sessions.data_json.skillsSnapshot` in `$OPENCLAW_STATE_DIR/sessions.db` (group 3). See dev-skills/operations/SKILL.md ‘stale skill snapshots’. |
+| "Skill list is stale after a deploy" | `sessions.data_json.skillsSnapshot` in `$EASY_STATE_DIR/sessions.db` (group 3). See dev-skills/operations/SKILL.md ‘stale skill snapshots’. |
 | "Scheduled task didn't fire" | `jobs.json` (enabled? next fire? stagger?) + cron service log lines (group 1). Re-read the cron expression directly if it is suspect. |
 | "Scheduled task fired but ran wrong / no answer / wrong tools" | `runs/<jobId>.jsonl` for `sessionKey` and `status` / `error`; then `debug_session_read(sessionKey: ...)` for the actual transcript and `.prompt-capture.json` for the literal prompt + tool list. See `cron-scheduling`. |
 | "Scheduled task ran as a 'limited' / generic agent" | `jobs.json[<jobId>].agentId` (correct? exists in `openclaw.json`?) and `payload.lightContext` (true skips workspace bootstrap). |

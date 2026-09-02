@@ -173,7 +173,7 @@ Before shipping:
 
 ## Disabling the gate
 
-Some installs don't want the automatic prompt -- local dev boxes, shared staging, etc. Those set `OPENCLAW_UPDATE_GATE=off` (or `skip|disabled|false|0`) in their gateway env. The reading agent still has access to this folder; operators there can ask main "walk me through the platform updates" for a manual run.
+Some installs don't want the automatic prompt -- local dev boxes, shared staging, etc. Those set `EASY_UPDATE_GATE=off` (or `skip|disabled|false|0`) in their gateway env. The reading agent still has access to this folder; operators there can ask main "walk me through the platform updates" for a manual run.
 
 See [dev-skills/setup/SKILL.md -- Platform update gate](../../dev-skills/setup/SKILL.md#platform-update-gate-openclaw_update_gate).
 

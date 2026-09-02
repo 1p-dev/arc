@@ -42,11 +42,11 @@ Flow artifact                                       External service (Stripe, et
            happens IN the artifact — every provider signs differently.
 ```
 
-The URL is `${OPENCLAW_PUBLIC_URL}/webhooks/{name}`. `name` is a 22-char URL-safe random token; the URL itself is unguessable, so the path acts as the secret. Anyone who has the URL can deliver one callback. Default expiry is whatever the artifact passes; hard-capped to 24h.
+The URL is `${EASY_PUBLIC_URL}/webhooks/{name}`. `name` is a 22-char URL-safe random token; the URL itself is unguessable, so the path acts as the secret. Anyone who has the URL can deliver one callback. Default expiry is whatever the artifact passes; hard-capped to 24h.
 
 ## Is the feature available?
 
-Webhooks need the gateway to know its own externally-reachable URL. If the operator has not set `OPENCLAW_PUBLIC_URL`, registration returns a structured failure rather than throwing, and the gateway logs one warning at boot (look for `[runtime] feature "webhooks" is unavailable`).
+Webhooks need the gateway to know its own externally-reachable URL. If the operator has not set `EASY_PUBLIC_URL`, registration returns a structured failure rather than throwing, and the gateway logs one warning at boot (look for `[runtime] feature "webhooks" is unavailable`).
 
 To check from any context:
 
@@ -164,7 +164,7 @@ registerSubscription({
   ownerTag: "oauth-plugin",   // optional; used for bulk cleanup
 });
 
-// Hand https://${OPENCLAW_PUBLIC_URL}/webhooks/oauth-callback-prod
+// Hand https://${EASY_PUBLIC_URL}/webhooks/oauth-callback-prod
 // to the OAuth provider as the redirect URI.
 ```
 
@@ -231,7 +231,7 @@ Compiler emits triggerSubscriptions:
 
 flow.build registers the subscription into flow_trigger_state.
 
-Operator copies https://${OPENCLAW_PUBLIC_URL}/webhooks/github-push
+Operator copies https://${EASY_PUBLIC_URL}/webhooks/github-push
 into GitHub's webhook config. The signing item grants `use` to
 `flow-webhook:<workspaceId>:<flowName>:github-push`.
 
@@ -303,10 +303,10 @@ Three places to look when a webhook didn't fire:
 
 | Symptom | Where to look |
 |---|---|
-| Artifact never resumed | `sqlite3 "${OPENCLAW_STATE_DIR:-$HOME/.openclaw}/jobs/orchestration.db" "SELECT name, runId, expiresAt, revokedAt, revokedReason, fireCount, lastFiredAt FROM webhook_registrations WHERE runId='<runId>';"` — was the row created? Is it revoked already? |
+| Artifact never resumed | `sqlite3 "${EASY_STATE_DIR:-$HOME/.openclaw}/jobs/orchestration.db" "SELECT name, runId, expiresAt, revokedAt, revokedReason, fireCount, lastFiredAt FROM webhook_registrations WHERE runId='<runId>';"` — was the row created? Is it revoked already? |
 | External service POSTed but row didn't see it | `logs_query` filtered to the delivery window, looking for `[runtime webhook]` and the `name`. The handler logs every call. `journalctl` is not available on container tenants. Also check Traefik / reverse-proxy logs to confirm the request actually reached the gateway. |
-| `register()` returned `{ok:false}` | Read `result.error` and `result.reason`. `feature_unavailable` means `OPENCLAW_PUBLIC_URL` isn't set; `invalid_input` means `expiryMs` was missing/invalid; `name_in_use` is essentially impossible (collision on 16 bytes of entropy) but indicates retry. |
+| `register()` returned `{ok:false}` | Read `result.error` and `result.reason`. `feature_unavailable` means `EASY_PUBLIC_URL` isn't set; `invalid_input` means `expiryMs` was missing/invalid; `name_in_use` is essentially impossible (collision on 16 bytes of entropy) but indicates retry. |
 
 ## Operator-facing reference
 
-For the operator: webhooks let flows say "call this URL when you're done" and have the flow resume on its own. They cost nothing to use. The only deployment requirement is that the gateway knows its own public URL — the operator sets `OPENCLAW_PUBLIC_URL` once per deployment (see `dev-skills/operations/SKILL.md` → Public URL configuration). After that, any flow that needs a callback works.
+For the operator: webhooks let flows say "call this URL when you're done" and have the flow resume on its own. They cost nothing to use. The only deployment requirement is that the gateway knows its own public URL — the operator sets `EASY_PUBLIC_URL` once per deployment (see `dev-skills/operations/SKILL.md` → Public URL configuration). After that, any flow that needs a callback works.

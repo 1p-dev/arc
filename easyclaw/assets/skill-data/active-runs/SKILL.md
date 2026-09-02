@@ -18,7 +18,7 @@ disable-model-invocation: true
 ## What's available
 
 - **The in-flight set.** The gateway records every chat run it starts in a small
-  file, `$OPENCLAW_STATE_DIR/active-runs.json`, and removes it when the run ends
+  file, `$EASY_STATE_DIR/active-runs.json`, and removes it when the run ends
   (success, error, or abort). Each entry: `sessionKey`, `runId`, `startedAt`, and
   the `instanceId` of the gateway process that started it. Each gateway process
   gets a fresh `instanceId` at boot.

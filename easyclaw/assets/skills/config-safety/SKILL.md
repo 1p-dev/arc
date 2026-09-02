@@ -38,7 +38,7 @@ This is GitHub issue [#63](https://github.com/agency-agent/agency-agent/issues/6
 
 The sanctioned general config writer is `site_admin`. It takes a per-request lock, validates against the strict schema, snapshots the live file into `config-backups/<ts>.bak.json`, atomically rewrites the target (resolving the state-dir symlink), and returns the before -> after diff. Per-agent tool policy is the exception: operators manage it in **Agents > Advanced > Tools** through `agent.tools.set`, and `site_admin` rejects agent `tools` and `tools.*` fields. **Direct file writes to `openclaw.json` are blocked** at the tool layer (since v0.2.29).
 
-The actual config file path is shown in the System paths block of your system prompt -- you don't need to hardcode it, and it differs between k8s tenants (`OPENCLAW_STATE_DIR/openclaw.json`) and bare-metal installs (`~/.openclaw/openclaw.json`). Use `site_admin` actions and the gateway looks the file up correctly.
+The actual config file path is shown in the System paths block of your system prompt -- you don't need to hardcode it, and it differs between k8s tenants (`EASY_STATE_DIR/openclaw.json`) and bare-metal installs (`~/.openclaw/openclaw.json`). Use `site_admin` actions and the gateway looks the file up correctly.
 
 | Surface | When | Validation | Notes |
 |---|---|---|---|
