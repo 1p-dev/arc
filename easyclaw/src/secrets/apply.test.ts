@@ -80,8 +80,8 @@ async function createApplyFixture(): Promise<ApplyFixture> {
   return {
     ...paths,
     env: {
-      OPENCLAW_STATE_DIR: paths.stateDir,
-      OPENCLAW_CONFIG_PATH: paths.configPath,
+      EASY_STATE_DIR: paths.stateDir,
+      EASY_CONFIG_PATH: paths.configPath,
       OPENCLAW_AGENT_FILES: "0",
       OPENAI_API_KEY: "sk-live-env", // pragma: allowlist secret
     },

@@ -37,7 +37,7 @@ beforeEach(() => {
   env = {
     HOME: path.join(root, "home", "node"),
     OPENCLAW_BUNDLED_PLUGIN_ROOT: bundledRoot,
-    OPENCLAW_STATE_DIR: path.join(root, "state"),
+    EASY_STATE_DIR: path.join(root, "state"),
   };
 });
 
@@ -113,7 +113,7 @@ describe("container config bootstrap", () => {
     writePluginManifest(path.join(bundledRoot, "dist", "extensions", "easy-models"), "easy-models");
     const aliasIds = ["team-orchestration", "email", "easy-models"] as const;
     const stateExtensionPaths = aliasIds.map((id) =>
-      path.join(env.OPENCLAW_STATE_DIR!, "extensions", id),
+      path.join(env.EASY_STATE_DIR!, "extensions", id),
     );
     for (const retiredPath of stateExtensionPaths) {
       expect(fs.existsSync(retiredPath)).toBe(false);
@@ -209,7 +209,7 @@ describe("container config bootstrap", () => {
     writePluginManifest(path.join(bundledRoot, "dist", "extensions", "email"), "email");
     const customEmailCopy = path.join(root, "custom", "email-plugin");
     writePluginManifest(customEmailCopy, "email");
-    const stateAlias = path.join(env.OPENCLAW_STATE_DIR!, "extensions", "email");
+    const stateAlias = path.join(env.EASY_STATE_DIR!, "extensions", "email");
 
     const applied = applyContainerConfigBootstrap(
       { plugins: { load: { paths: [stateAlias, customEmailCopy, userPluginRoot] } } },
@@ -527,8 +527,8 @@ describe("container config bootstrap", () => {
       ...env,
       VITEST: "true",
       OPENCLAW_AGENT_FILES: "0",
-      OPENCLAW_CONFIG_PATH: configPath,
-      OPENCLAW_CONFIG_RECOVERY: "0",
+      EASY_CONFIG_PATH: configPath,
+      EASY_CONFIG_RECOVERY: "0",
       OPENCLAW_DISABLE_CONFIG_CACHE: "1",
     };
     const logger = { info: () => {}, warn: () => {} };
@@ -584,8 +584,8 @@ describe("container config bootstrap", () => {
       ...env,
       VITEST: "true",
       OPENCLAW_AGENT_FILES: "only",
-      OPENCLAW_CONFIG_PATH: configPath,
-      OPENCLAW_CONFIG_RECOVERY: "0",
+      EASY_CONFIG_PATH: configPath,
+      EASY_CONFIG_RECOVERY: "0",
       OPENCLAW_DISABLE_CONFIG_CACHE: "1",
     };
     const logger = { info: () => {}, warn: () => {} };
@@ -644,8 +644,8 @@ describe("container config bootstrap", () => {
       ...env,
       VITEST: "true",
       OPENCLAW_AGENT_FILES: "only",
-      OPENCLAW_CONFIG_PATH: configPath,
-      OPENCLAW_CONFIG_RECOVERY: "1",
+      EASY_CONFIG_PATH: configPath,
+      EASY_CONFIG_RECOVERY: "1",
       OPENCLAW_DISABLE_CONFIG_CACHE: "1",
     };
     const logger = { info: () => {}, warn: () => {} };
@@ -782,8 +782,8 @@ describe("container config bootstrap", () => {
     const runtimeEnv = {
       ...env,
       VITEST: "true",
-      OPENCLAW_CONFIG_PATH: configPath,
-      OPENCLAW_CONFIG_RECOVERY: "0",
+      EASY_CONFIG_PATH: configPath,
+      EASY_CONFIG_RECOVERY: "0",
       OPENCLAW_DISABLE_CONFIG_CACHE: "1",
     };
 

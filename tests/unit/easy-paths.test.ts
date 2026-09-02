@@ -28,28 +28,28 @@ import { resolveCanonicalConfigPath, resolveStateDir } from "../../easyclaw/src/
  * The last block is the parity pin: every old name answers exactly as the
  * canon and as the gateway's own resolvers (`config/paths.ts`).
  *
- *   bare metal (mai, host.example.com): no OPENCLAW_STATE_DIR -- the state dir IS the config
+ *   bare metal (mai, host.example.com): no EASY_STATE_DIR -- the state dir IS the config
  *                           home, `~/.openclaw`.
- *   k8s tenant:             OPENCLAW_STATE_DIR is a separate PVC mount
+ *   k8s tenant:             EASY_STATE_DIR is a separate PVC mount
  *                           (`/data/state`) and the config home stays under
  *                           HOME (`/home/node/.openclaw`).
  *
  * Every layout is driven through the environment, never through an `os` mock:
- * OPENCLAW_HOME is honoured by the plugin and the gateway alike, so it is the
+ * EASY_HOME is honoured by the plugin and the gateway alike, so it is the
  * one knob that puts both resolvers in the same temp home. The last block pins
- * the OPENCLAW_STATE_DIR / OPENCLAW_CONFIG_PATH semantic the plugin shares with
+ * the EASY_STATE_DIR / EASY_CONFIG_PATH semantic the plugin shares with
  * the gateway since #647: trimmed, `~`-expanded, resolved.
  */
 
-const ENV_KEYS = ["OPENCLAW_HOME", "OPENCLAW_STATE_DIR", "OPENCLAW_CONFIG_PATH"] as const;
+const ENV_KEYS = ["EASY_HOME", "EASY_STATE_DIR", "EASY_CONFIG_PATH"] as const;
 const saved: Record<string, string | undefined> = {};
 let root: string;
 let home: string;
 
 function layoutBareMetal(): { configHome: string } {
-  delete process.env.OPENCLAW_STATE_DIR;
-  delete process.env.OPENCLAW_CONFIG_PATH;
-  process.env.OPENCLAW_HOME = home;
+  delete process.env.EASY_STATE_DIR;
+  delete process.env.EASY_CONFIG_PATH;
+  process.env.EASY_HOME = home;
   const configHome = path.join(home, ".openclaw");
   fs.mkdirSync(configHome, { recursive: true });
   return { configHome };
@@ -59,7 +59,7 @@ function layoutK8s(): { configHome: string; stateDir: string } {
   const { configHome } = layoutBareMetal();
   const stateDir = path.join(root, "data", "state");
   fs.mkdirSync(stateDir, { recursive: true });
-  process.env.OPENCLAW_STATE_DIR = stateDir;
+  process.env.EASY_STATE_DIR = stateDir;
   return { configHome, stateDir };
 }
 
@@ -110,7 +110,7 @@ describe("bare metal: the state dir is the config home", () => {
 });
 
 describe("k8s: the state dir is a separate mount, the config home stays under HOME", () => {
-  it("runtime state resolves to OPENCLAW_STATE_DIR", () => {
+  it("runtime state resolves to EASY_STATE_DIR", () => {
     const { stateDir } = layoutK8s();
     // A provisioned tenant: the seed config exists under the old name.
     fs.writeFileSync(path.join(stateDir, "openclaw.json"), "{}\n", "utf-8");
@@ -140,35 +140,35 @@ describe("k8s: the state dir is a separate mount, the config home stays under HO
 });
 
 describe("explicit overrides", () => {
-  it("OPENCLAW_CONFIG_PATH names the config file without moving the state dir", () => {
+  it("EASY_CONFIG_PATH names the config file without moving the state dir", () => {
     const { stateDir } = layoutK8s();
     const explicit = path.join(root, "elsewhere", "openclaw.json");
-    process.env.OPENCLAW_CONFIG_PATH = explicit;
+    process.env.EASY_CONFIG_PATH = explicit;
     expect(getConfigPath()).toBe(explicit);
     expect(getStateDir()).toBe(stateDir);
   });
 
-  it("OPENCLAW_HOME moves the config home, including a ~-prefixed value", () => {
+  it("EASY_HOME moves the config home, including a ~-prefixed value", () => {
     layoutBareMetal();
     // Barren homes under the override answer the Easy name since the
     // amended 1.1 ruling: a fresh location is born on ~/.easy.
-    process.env.OPENCLAW_HOME = "/opt/oc-home";
+    process.env.EASY_HOME = "/opt/oc-home";
     expect(getConfigHome()).toBe(path.join("/opt/oc-home", ".easy"));
-    process.env.OPENCLAW_HOME = "~/nested";
+    process.env.EASY_HOME = "~/nested";
     expect(getConfigHome()).toBe(path.join(os.homedir(), "nested", ".easy"));
   });
 
-  it('a blank, "undefined" or "null" OPENCLAW_HOME falls back to the OS home', () => {
+  it('a blank, "undefined" or "null" EASY_HOME falls back to the OS home', () => {
     layoutBareMetal();
     for (const junk of ["  ", "undefined", "null"]) {
-      process.env.OPENCLAW_HOME = junk;
+      process.env.EASY_HOME = junk;
       expect(getConfigHome()).toBe(path.join(os.homedir(), ".openclaw"));
     }
   });
 
-  it("the OS home is the default when OPENCLAW_HOME is unset (HOME is set on every host)", () => {
+  it("the OS home is the default when EASY_HOME is unset (HOME is set on every host)", () => {
     layoutBareMetal();
-    delete process.env.OPENCLAW_HOME;
+    delete process.env.EASY_HOME;
     expect(getConfigHome()).toBe(path.join(os.homedir(), ".openclaw"));
   });
 });
@@ -183,40 +183,40 @@ describe("workspace-state path", () => {
 
 // The drift the config-write audit recorded (planning/single-source-of-truth/
 // config-write-map.md, defect candidate 2; #647): the gateway reads
-// OPENCLAW_STATE_DIR and OPENCLAW_CONFIG_PATH trimmed, `~`-expanded and
+// EASY_STATE_DIR and EASY_CONFIG_PATH trimmed, `~`-expanded and
 // resolved; the plugin read the raw string. One padded override sent the two
 // halves of one process to different files. The cases below are the gateway's
 // semantic, which the plugin now shares.
 describe("env overrides are read the gateway's way (trim, ~-expand, resolve)", () => {
-  it("OPENCLAW_STATE_DIR is trimmed", () => {
+  it("EASY_STATE_DIR is trimmed", () => {
     const { stateDir } = layoutK8s();
-    process.env.OPENCLAW_STATE_DIR = `  ${stateDir}  `;
+    process.env.EASY_STATE_DIR = `  ${stateDir}  `;
     expect(getStateDir()).toBe(stateDir);
   });
 
-  it("OPENCLAW_STATE_DIR is ~-expanded against the effective home", () => {
+  it("EASY_STATE_DIR is ~-expanded against the effective home", () => {
     layoutBareMetal();
-    process.env.OPENCLAW_STATE_DIR = "~/state";
+    process.env.EASY_STATE_DIR = "~/state";
     expect(getStateDir()).toBe(path.join(home, "state"));
   });
 
-  it("OPENCLAW_CONFIG_PATH is trimmed", () => {
+  it("EASY_CONFIG_PATH is trimmed", () => {
     layoutK8s();
     const explicit = path.join(root, "cfg", "openclaw.json");
-    process.env.OPENCLAW_CONFIG_PATH = `  ${explicit}  `;
+    process.env.EASY_CONFIG_PATH = `  ${explicit}  `;
     expect(getConfigPath()).toBe(explicit);
   });
 
-  it("OPENCLAW_CONFIG_PATH is ~-expanded against the effective home", () => {
+  it("EASY_CONFIG_PATH is ~-expanded against the effective home", () => {
     layoutBareMetal();
-    process.env.OPENCLAW_CONFIG_PATH = "~/cfg/openclaw.json5";
+    process.env.EASY_CONFIG_PATH = "~/cfg/openclaw.json5";
     expect(getConfigPath()).toBe(path.join(home, "cfg", "openclaw.json5"));
   });
 
-  it("a blank OPENCLAW_CONFIG_PATH is ignored", () => {
+  it("a blank EASY_CONFIG_PATH is ignored", () => {
     const { stateDir } = layoutK8s();
     fs.writeFileSync(path.join(stateDir, "openclaw.json"), "{}\n", "utf-8");
-    process.env.OPENCLAW_CONFIG_PATH = "   ";
+    process.env.EASY_CONFIG_PATH = "   ";
     expect(getConfigPath()).toBe(path.join(stateDir, "openclaw.json"));
   });
 });
@@ -248,8 +248,8 @@ describe("parity: the plugin's names, the canon and the gateway's resolvers agre
 
   it("with the env overrides padded and ~-valued", () => {
     layoutK8s();
-    process.env.OPENCLAW_STATE_DIR = "  ~/state  ";
-    process.env.OPENCLAW_CONFIG_PATH = " ~/cfg/openclaw.json ";
+    process.env.EASY_STATE_DIR = "  ~/state  ";
+    process.env.EASY_CONFIG_PATH = " ~/cfg/openclaw.json ";
     expect(getStateDir()).toBe(resolveStateDir());
     expect(getConfigPath()).toBe(resolveCanonicalConfigPath());
   });

@@ -26,7 +26,7 @@ describe("extractConfigSummary", () => {
         gateway: {
           auth: {
             mode: "token",
-            token: { source: "env", provider: "default", id: "OPENCLAW_GATEWAY_TOKEN" },
+            token: { source: "env", provider: "default", id: "EASY_GATEWAY_TOKEN" },
             password: { source: "env", provider: "default", id: "OPENCLAW_GATEWAY_PASSWORD" },
           },
           remote: {
@@ -108,7 +108,7 @@ describe("resolveAuthForTarget", () => {
   it("resolves local auth token SecretRef before probing local targets", async () => {
     await withEnvAsync(
       {
-        OPENCLAW_GATEWAY_TOKEN: undefined,
+        EASY_GATEWAY_TOKEN: undefined,
         OPENCLAW_GATEWAY_PASSWORD: undefined,
         LOCAL_GATEWAY_TOKEN: "resolved-local-token",
       },

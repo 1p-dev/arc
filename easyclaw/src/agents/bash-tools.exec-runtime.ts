@@ -645,14 +645,14 @@ export async function runExecProcess(opts: {
     OPENCLAW_SHELL: "exec",
   };
   // Expose the calling cron job id to shell watchers (gap G1) so a shell-driven
-  // poll can self-disable with `openclaw cron edit "$OPENCLAW_CRON_JOB_ID"
+  // poll can self-disable with `openclaw cron edit "$EASY_CRON_JOB_ID"
   // --disable` instead of hardcoding its id. Derived from the run's own session
   // key (`agent:<agentId>:cron:<jobId>`); empty for non-cron runs. Injected after
   // env sanitization like OPENCLAW_SHELL -- the value is gateway-derived, not
-  // caller-supplied, and OPENCLAW_CRON_JOB_ID is not a blocked env name.
+  // caller-supplied, and EASY_CRON_JOB_ID is not a blocked env name.
   const cronJobId = extractCronJobIdFromSessionKey(opts.sessionKey);
   if (cronJobId) {
-    shellRuntimeEnv.OPENCLAW_CRON_JOB_ID = cronJobId;
+    shellRuntimeEnv.EASY_CRON_JOB_ID = cronJobId;
   }
   const session: ProcessSession = {
     id: sessionId,

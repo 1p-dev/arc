@@ -11,7 +11,7 @@ describe("provider environment migration discovery", () => {
         OPENROUTER_API_KEY: "shared-router-secret", // secret-scan-ok
         UNKNOWN_SERVICE_TOKEN: "unknown-secret", // secret-scan-ok
         GROQ_API_KEY: "managed-infrastructure-secret", // secret-scan-ok
-        OPENCLAW_GATEWAY_TOKEN: "must-never-be-imported", // secret-scan-ok
+        EASY_GATEWAY_TOKEN: "must-never-be-imported", // secret-scan-ok
         OPENCLAW_VAULT_KEY: "must-never-be-imported", // secret-scan-ok
       },
       config: {
@@ -52,7 +52,7 @@ describe("provider environment migration discovery", () => {
     expect(serialized).not.toContain("GROQ_API_KEY");
     expect(serialized).not.toContain("must-never-be-imported");
     expect(serialized).not.toContain("OPENCLAW_VAULT_KEY");
-    expect(serialized).not.toContain("OPENCLAW_GATEWAY_TOKEN");
+    expect(serialized).not.toContain("EASY_GATEWAY_TOKEN");
   });
 
   it("marks identical values as duplicates without merging candidates", () => {

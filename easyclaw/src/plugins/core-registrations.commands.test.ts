@@ -26,7 +26,7 @@ import { resetPluginRuntimeStateForTest } from "./runtime.js";
 const EMPTY_PLUGIN_SCHEMA = { type: "object", additionalProperties: false, properties: {} };
 
 let root: string;
-const previousBundledDir = process.env.OPENCLAW_BUNDLED_PLUGINS_DIR;
+const previousBundledDir = process.env.EASY_BUNDLED_PLUGINS_DIR;
 
 function writeCommandPlugin(dir: string, id: string, commandName: string): { file: string } {
   fs.mkdirSync(dir, { recursive: true });
@@ -59,7 +59,7 @@ function specFor(name: string): { pluginId: string } | undefined {
 
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "core-commands-"));
-  process.env.OPENCLAW_BUNDLED_PLUGINS_DIR = "/nonexistent/bundled/plugins";
+  process.env.EASY_BUNDLED_PLUGINS_DIR = "/nonexistent/bundled/plugins";
   clearPluginLoaderCache();
   clearPluginCommands();
   clearCoreCommandsForTest();
@@ -73,8 +73,8 @@ afterEach(() => {
   clearCoreCommandsForTest();
   resetGlobalHookRunner();
   resetPluginRuntimeStateForTest();
-  if (previousBundledDir === undefined) delete process.env.OPENCLAW_BUNDLED_PLUGINS_DIR;
-  else process.env.OPENCLAW_BUNDLED_PLUGINS_DIR = previousBundledDir;
+  if (previousBundledDir === undefined) delete process.env.EASY_BUNDLED_PLUGINS_DIR;
+  else process.env.EASY_BUNDLED_PLUGINS_DIR = previousBundledDir;
   fs.rmSync(root, { recursive: true, force: true });
 });
 

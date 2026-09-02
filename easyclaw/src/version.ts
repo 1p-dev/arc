@@ -110,9 +110,9 @@ export function resolveRuntimeServiceVersion(
 
   return (
     firstNonEmpty(
-      env["OPENCLAW_VERSION"],
+      env["EASY_VERSION"],
       runtimeVersion,
-      env["OPENCLAW_SERVICE_VERSION"],
+      env["EASY_SERVICE_VERSION"],
       env["npm_package_version"],
     ) ?? fallback
   );

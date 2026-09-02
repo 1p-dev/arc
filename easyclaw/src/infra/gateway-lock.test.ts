@@ -25,8 +25,8 @@ async function makeEnv() {
   await fs.writeFile(configPath, "{}", "utf8");
   return {
     ...process.env,
-    OPENCLAW_STATE_DIR: dir,
-    OPENCLAW_CONFIG_PATH: configPath,
+    EASY_STATE_DIR: dir,
+    EASY_CONFIG_PATH: configPath,
   };
 }
 

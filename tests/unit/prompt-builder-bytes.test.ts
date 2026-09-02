@@ -773,7 +773,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   process.env.TZ = "UTC";
-  process.env.OPENCLAW_PUBLIC_URL = "https://easy.example/";
+  process.env.EASY_PUBLIC_URL = "https://easy.example/";
   delete process.env.EASY_TOOLS;
   delete process.env.OPENCLAW_HIDE_PERSISTENCE_NOTE;
   delete process.env.OPENCLAW_HIDE_PROMPT_CATALOGUES;
@@ -991,7 +991,7 @@ describe("custom mode: every section, in order, byte for byte", () => {
     fullFixture();
     state.stateDir = "/home/x/.openclaw";
     state.configFile = "/etc/easy/openclaw.json";
-    delete process.env.OPENCLAW_PUBLIC_URL;
+    delete process.env.EASY_PUBLIC_URL;
     const result = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
 
     expect(result.systemPrompt).toContain(
@@ -1001,7 +1001,7 @@ describe("custom mode: every section, in order, byte for byte", () => {
         "State dir (gateway runtime; read freely; do NOT write `openclaw.json` directly, use `site_admin` action=`update_config` or `update_agent`): `/home/x/.openclaw`",
         "  openclaw.json (gateway config), agents/ (per-agent runtime state), config-backups/ (atomic .bak ring), engram/ (platform memory), services.json (registered services), models.json (auto), jobs/ (flow runs)",
         "",
-        "Config file (single source of truth, explicit override via OPENCLAW_CONFIG_PATH): `/etc/easy/openclaw.json`",
+        "Config file (single source of truth, explicit override via EASY_CONFIG_PATH): `/etc/easy/openclaw.json`",
         "Keep runtime state in the State directory, your own files in the Workspace directory, and skills or credentials in their platform-managed locations. If a required file is missing, check its old location once, recover and verify it in the resolved location, then remove the old copy; never keep using a legacy path, and preserve the old copy if recovery is uncertain.",
         "",
         COMPONENT_VERSIONS,

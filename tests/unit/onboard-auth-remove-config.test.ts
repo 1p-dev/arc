@@ -198,16 +198,16 @@ describe("removal's effect on gateway config", () => {
     for (const key of [
       "HOME",
       "USERPROFILE",
-      "OPENCLAW_STATE_DIR",
-      "OPENCLAW_CONFIG_PATH",
+      "EASY_STATE_DIR",
+      "EASY_CONFIG_PATH",
       "OPENCLAW_AUTH_SINGLE_STORE",
     ]) {
       savedEnv.set(key, process.env[key]);
     }
     process.env.HOME = rootDir;
     process.env.USERPROFILE = rootDir;
-    process.env.OPENCLAW_STATE_DIR = stateDir;
-    process.env.OPENCLAW_CONFIG_PATH = paths.configPath;
+    process.env.EASY_STATE_DIR = stateDir;
+    process.env.EASY_CONFIG_PATH = paths.configPath;
     process.env.OPENCLAW_AUTH_SINGLE_STORE = "1";
 
     configRuntime.writeConfigFile.mockImplementation(async (config: unknown) => {

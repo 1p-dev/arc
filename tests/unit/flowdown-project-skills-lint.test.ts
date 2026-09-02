@@ -86,8 +86,8 @@ beforeEach(() => {
   workspace = join(directory, "workspace");
   flowFile = join(workspace, "flows", "project-skill-lint", "FLOW.md");
   mkdirSync(join(workspace, "flows", "project-skill-lint"), { recursive: true });
-  previousStateDir = process.env.OPENCLAW_STATE_DIR;
-  process.env.OPENCLAW_STATE_DIR = join(directory, "state");
+  previousStateDir = process.env.EASY_STATE_DIR;
+  process.env.EASY_STATE_DIR = join(directory, "state");
   setEasyDbPathForTests(join(directory, "easy.db"));
   setDbPathForTests(join(directory, "plugin.db"));
 });
@@ -97,8 +97,8 @@ afterEach(() => {
   setDbPathForTests(null);
   closeEasyDb();
   setEasyDbPathForTests(null);
-  if (previousStateDir === undefined) delete process.env.OPENCLAW_STATE_DIR;
-  else process.env.OPENCLAW_STATE_DIR = previousStateDir;
+  if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
+  else process.env.EASY_STATE_DIR = previousStateDir;
   rmSync(directory, { recursive: true, force: true });
 });
 describe("project-aware Flowdown skill linting", () => {

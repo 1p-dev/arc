@@ -50,8 +50,8 @@ describe("secure vault agent tools", () => {
 
   beforeEach(() => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "vault-tools-"));
-    previousConfigPath = process.env.OPENCLAW_CONFIG_PATH;
-    process.env.OPENCLAW_CONFIG_PATH = path.join(root, "openclaw.json");
+    previousConfigPath = process.env.EASY_CONFIG_PATH;
+    process.env.EASY_CONFIG_PATH = path.join(root, "openclaw.json");
     config = {
       agents: {
         list: [
@@ -79,7 +79,7 @@ describe("secure vault agent tools", () => {
       ["project-b", "project-b"],
       ["Project B", "project-b"],
     ]);
-    fs.writeFileSync(process.env.OPENCLAW_CONFIG_PATH, JSON.stringify(config));
+    fs.writeFileSync(process.env.EASY_CONFIG_PATH, JSON.stringify(config));
     invalidateSandboxCache();
     setVaultRuntimeOptionsForTests({
       dbPath: path.join(root, "vault.db"),
@@ -95,8 +95,8 @@ describe("secure vault agent tools", () => {
     closeVaultRuntimeForTests();
     vaultClear();
     invalidateSandboxCache();
-    if (previousConfigPath === undefined) delete process.env.OPENCLAW_CONFIG_PATH;
-    else process.env.OPENCLAW_CONFIG_PATH = previousConfigPath;
+    if (previousConfigPath === undefined) delete process.env.EASY_CONFIG_PATH;
+    else process.env.EASY_CONFIG_PATH = previousConfigPath;
     fs.rmSync(root, { recursive: true, force: true });
   });
 

@@ -170,11 +170,11 @@ async function createContainerFixture(
     env: {
       HOME: root,
       OPENCLAW_BUNDLED_PLUGIN_ROOT: imageRoot,
-      OPENCLAW_CONFIG_PATH: configPath,
-      OPENCLAW_CONFIG_RECOVERY: "0",
+      EASY_CONFIG_PATH: configPath,
+      EASY_CONFIG_RECOVERY: "0",
       OPENCLAW_DISABLE_CONFIG_CACHE: "1",
       OPENCLAW_HIDE_BANNER: "1",
-      OPENCLAW_STATE_DIR: stateDir,
+      EASY_STATE_DIR: stateDir,
       OPENCLAW_TEST_FAST: "1",
     },
   };

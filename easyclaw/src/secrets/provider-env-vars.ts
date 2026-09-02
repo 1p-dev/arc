@@ -52,7 +52,7 @@ export function getProviderRotationEnvSpec(providerId: string): {
   const base = provider === "google" ? "GEMINI" : provider.toUpperCase().replace(/-/gu, "_");
   if (provider === "anthropic") {
     return {
-      liveSingle: "OPENCLAW_LIVE_ANTHROPIC_KEY",
+      liveSingle: "EASY_LIVE_ANTHROPIC_KEY",
       listVar: "OPENCLAW_LIVE_ANTHROPIC_KEYS",
       prefix: "ANTHROPIC_API_KEY_",
     };

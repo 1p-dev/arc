@@ -20,16 +20,16 @@ let previousStateDir: string | undefined;
 
 beforeEach(async () => {
   fixtureRoot = await mkdtemp(path.join(os.tmpdir(), "skill-note-overlay-"));
-  previousStateDir = process.env.OPENCLAW_STATE_DIR;
-  process.env.OPENCLAW_STATE_DIR = path.join(fixtureRoot, "state");
+  previousStateDir = process.env.EASY_STATE_DIR;
+  process.env.EASY_STATE_DIR = path.join(fixtureRoot, "state");
   setEasyDbPathForTests(path.join(fixtureRoot, "easy.db"));
 });
 
 afterEach(async () => {
   closeEasyDb();
   setEasyDbPathForTests(null);
-  if (previousStateDir === undefined) delete process.env.OPENCLAW_STATE_DIR;
-  else process.env.OPENCLAW_STATE_DIR = previousStateDir;
+  if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
+  else process.env.EASY_STATE_DIR = previousStateDir;
   await rm(fixtureRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 10 });
 });
 

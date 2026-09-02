@@ -21,7 +21,7 @@ const IMAGE_OWNED_PLUGIN_IDS = [] as const;
 // bundled-extension list below there is no dist-tree presence to gate on;
 // this build itself is the proof of retirement. The loader's own
 // RETIRED_PLUGIN_IDS refusal backstops configs this scrub never sees
-// (bare metal, explicit OPENCLAW_CONFIG_PATH layouts).
+// (bare metal, explicit EASY_CONFIG_PATH layouts).
 const RETIRED_PLUGIN_IDS = ["team-orchestration"] as const;
 // Bundled gateway extensions whose OLD `<bundledRoot>/<id>` load-path root is
 // retired: when the image carries the extension under `dist/extensions/<id>`
@@ -213,7 +213,7 @@ export function applyContainerConfigBootstrap(
   const plugins = ensureObject(config, "plugins");
   const load = ensureObject(plugins, "load");
   const quarantinedDiscoveryRoots = new Set([path.join(stateDir, "extensions")]);
-  const explicitConfigPath = env.OPENCLAW_CONFIG_PATH?.trim();
+  const explicitConfigPath = env.EASY_CONFIG_PATH?.trim();
   if (explicitConfigPath) {
     quarantinedDiscoveryRoots.add(path.join(path.dirname(explicitConfigPath), "extensions"));
   }
@@ -252,7 +252,7 @@ export function applyContainerConfigBootstrap(
     changes.push("enabled device authentication");
   }
   const desiredOrigins = [EASY_RIDER_ORIGIN];
-  const publicUrlRaw = env.OPENCLAW_GATEWAY_PUBLIC_URL || env.OPENCLAW_GATEWAY_URL;
+  const publicUrlRaw = env.EASY_GATEWAY_PUBLIC_URL || env.OPENCLAW_GATEWAY_URL;
   if (publicUrlRaw) {
     try {
       const url = new URL(publicUrlRaw);

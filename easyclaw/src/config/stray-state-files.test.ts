@@ -136,7 +136,7 @@ describe("k8s: the state dir and the config home are separate mounts", () => {
     const copy = touch(path.join(home, ".openclaw", "openclaw.json"), "{}");
     fs.mkdirSync(stateDir, { recursive: true });
     const findings = listStrayStateFiles({
-      env: { HOME: home, OPENCLAW_STATE_DIR: stateDir } as NodeJS.ProcessEnv,
+      env: { HOME: home, EASY_STATE_DIR: stateDir } as NodeJS.ProcessEnv,
       now: NOW,
     });
     expect(findings.map((f) => f.path)).toEqual([copy]);

@@ -8,7 +8,7 @@ import { AUTH_PROFILE_FILENAME, LEGACY_AUTH_FILENAME, log } from "./constants.js
 /**
  * The auth store's CANONICAL path: HOME-relative
  * (`$HOME/.openclaw/agents/default/agent/auth-profiles.json`), independent of
- * `OPENCLAW_STATE_DIR`. The dir is the canon's (`canon/paths.ts`); every
+ * `EASY_STATE_DIR`. The dir is the canon's (`canon/paths.ts`); every
  * agent's per-agent `auth-profiles.json` symlinks to this file. Reading and
  * writing this one file directly (no symlink, no per-agent copy) is the
  * single-store end state.

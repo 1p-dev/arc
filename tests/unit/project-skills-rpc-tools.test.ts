@@ -27,8 +27,8 @@ let previousStateDir: string | undefined;
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "project-skills-rpc-"));
-  previousStateDir = process.env.OPENCLAW_STATE_DIR;
-  process.env.OPENCLAW_STATE_DIR = join(directory, "state");
+  previousStateDir = process.env.EASY_STATE_DIR;
+  process.env.EASY_STATE_DIR = join(directory, "state");
   // The skill change route reads the agent's tool ceiling from the config, and
   // an unreadable config fails closed to "no tools at all" -- which reads as an
   // agent that cannot edit anything. `main` here carries no tool policy, which
@@ -44,8 +44,8 @@ beforeEach(() => {
 afterEach(() => {
   closeEasyDb();
   setEasyDbPathForTests(null);
-  if (previousStateDir === undefined) delete process.env.OPENCLAW_STATE_DIR;
-  else process.env.OPENCLAW_STATE_DIR = previousStateDir;
+  if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
+  else process.env.EASY_STATE_DIR = previousStateDir;
   rmSync(directory, { recursive: true, force: true });
 });
 
@@ -112,7 +112,7 @@ describe("project skill RPCs and tools", () => {
       },
     });
     expect(searchResponse.payload.results[0]).not.toHaveProperty("path");
-    expect(JSON.stringify(searchResponse.payload.results[0])).not.toContain(process.env.OPENCLAW_STATE_DIR);
+    expect(JSON.stringify(searchResponse.payload.results[0])).not.toContain(process.env.EASY_STATE_DIR);
     const fileListResponse = await call("skills.files", {
       name: "alpha-skill",
       scope: { kind: "project", projectId: project.id, library: "skills" },
@@ -176,7 +176,7 @@ describe("project skill RPCs and tools", () => {
       library: "skills",
     });
     expect(result).not.toHaveProperty("path");
-    expect(JSON.stringify(result)).not.toContain(process.env.OPENCLAW_STATE_DIR);
+    expect(JSON.stringify(result)).not.toContain(process.env.EASY_STATE_DIR);
 
     const loaded = await createSkillsLoadTool(bundledRoots, undefined, "main", sessionKey)
       .execute("load", { skill: "agent-created" });
@@ -187,7 +187,7 @@ describe("project skill RPCs and tools", () => {
     expect(loaded).toContain('save_memory({ skill: "agent-created", notes: "<full text to keep>" })');
     expect(loaded.indexOf("Source:")).toBeLessThan(loaded.indexOf("Saving changes:"));
     expect(loaded.indexOf("Saving changes:")).toBeLessThan(loaded.indexOf("---\nname: agent-created"));
-    expect(loaded).not.toContain(process.env.OPENCLAW_STATE_DIR);
+    expect(loaded).not.toContain(process.env.EASY_STATE_DIR);
 
     const preview = await createSkillsLoadTool(bundledRoots, undefined, "main", sessionKey)
       .execute("preview", { skill: "agent-created", preview: true });
@@ -195,12 +195,12 @@ describe("project skill RPCs and tools", () => {
     expect(preview).toContain("Saving changes: this skill can be updated with `project_skills_admin`");
     expect(preview.indexOf("Source:")).toBeLessThan(preview.indexOf("Saving changes:"));
     expect(preview.indexOf("Saving changes:")).toBeLessThan(preview.indexOf("---\nname: agent-created"));
-    expect(preview).not.toContain(process.env.OPENCLAW_STATE_DIR);
+    expect(preview).not.toContain(process.env.EASY_STATE_DIR);
 
     const suggestions = await createSkillsLoadTool(bundledRoots, undefined, "main", sessionKey)
       .execute("suggest", { skill: "agent-creatd" });
     expect(suggestions).toContain(`Project ${project.id} · skills`);
-    expect(suggestions).not.toContain(process.env.OPENCLAW_STATE_DIR);
+    expect(suggestions).not.toContain(process.env.EASY_STATE_DIR);
 
   });
 });

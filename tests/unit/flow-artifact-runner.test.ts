@@ -539,7 +539,7 @@ describe("flow artifact runner", () => {
     const scriptPath = nodePath.join(tmpDir, "print-legacy-env.js");
     nodeFs.writeFileSync(
       scriptPath,
-      `console.log(JSON.stringify({ legacy: process.env.${sentinelName}, gateway: Boolean(process.env.EASY_GATEWAY_TOKEN), declaredControl: Boolean(process.env.OPENCLAW_GATEWAY_TOKEN) }));`,
+      `console.log(JSON.stringify({ legacy: process.env.${sentinelName}, gateway: Boolean(process.env.EASY_GATEWAY_TOKEN), declaredControl: Boolean(process.env.EASY_GATEWAY_TOKEN) }));`,
     );
 
     try {
@@ -551,7 +551,7 @@ describe("flow artifact runner", () => {
           command: process.execPath,
           args: [scriptPath],
           cwd: tmpDir,
-          env: { OPENCLAW_GATEWAY_TOKEN: "declared-platform-control-value" }, // secret-scan-ok
+          env: { EASY_GATEWAY_TOKEN: "declared-platform-control-value" }, // secret-scan-ok
         },
       });
       if (!started.ok) throw new Error(JSON.stringify(started.payload));

@@ -49,8 +49,8 @@ describe("Fold source credentials", () => {
     previousVaultProfile = process.env.EASY_VAULT_INSTALLATION_PROFILE;
     process.env.EASY_VAULT_INSTALLATION_PROFILE = "vault-native";
     stateDir = await mkdtemp(path.join(os.tmpdir(), "easy-fold-source-credentials-"));
-    previousStateDir = process.env.OPENCLAW_STATE_DIR;
-    process.env.OPENCLAW_STATE_DIR = stateDir;
+    previousStateDir = process.env.EASY_STATE_DIR;
+    process.env.EASY_STATE_DIR = stateDir;
     resetFoldSourceCredentialStoreForTests();
     setVaultRuntimeOptionsForTests({
       dbPath: path.join(stateDir, "vault.db"),
@@ -63,8 +63,8 @@ describe("Fold source credentials", () => {
   });
 
   afterEach(async () => {
-    if (previousStateDir === undefined) delete process.env.OPENCLAW_STATE_DIR;
-    else process.env.OPENCLAW_STATE_DIR = previousStateDir;
+    if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
+    else process.env.EASY_STATE_DIR = previousStateDir;
     if (previousVaultProfile === undefined) {
       delete process.env.EASY_VAULT_INSTALLATION_PROFILE;
     } else {

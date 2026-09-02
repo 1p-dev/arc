@@ -48,7 +48,7 @@ repos:
           - --exclude-lines
           - 'typeof remote\?\.password === "string"'
           - --exclude-lines
-          - "OPENCLAW_DOCKER_GPG_FINGERPRINT="
+          - "EASY_DOCKER_GPG_FINGERPRINT="
           - --exclude-lines
           - '"secretShape": "(secret_input|sibling_ref)"'
           - --exclude-lines

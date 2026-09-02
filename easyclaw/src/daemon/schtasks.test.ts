@@ -17,11 +17,11 @@ describe("scheduled task service environment", () => {
       programArguments: ["openclaw", "gateway"],
       environment: {
         OPENCLAW_VAULT_KEY: "raw-key-material",
-        OPENCLAW_VAULT_KEY_FILE: "C:\\ProgramData\\Easy\\vault-keyring.json",
+        EASY_VAULT_KEY_FILE: "C:\\ProgramData\\Easy\\vault-keyring.json",
       },
     });
     expect(script).not.toContain("raw-key-material");
-    expect(script).toContain("OPENCLAW_VAULT_KEY_FILE");
+    expect(script).toContain("EASY_VAULT_KEY_FILE");
   });
 });
 
@@ -142,27 +142,27 @@ describe("scheduled task runtime derivation", () => {
 describe("resolveTaskScriptPath", () => {
   it.each([
     {
-      name: "uses default path when OPENCLAW_PROFILE is unset",
+      name: "uses default path when EASY_PROFILE is unset",
       env: { USERPROFILE: "C:\\Users\\test" },
       expected: path.join("C:\\Users\\test", ".openclaw", "gateway.cmd"),
     },
     {
-      name: "uses profile-specific path when OPENCLAW_PROFILE is set to a custom value",
-      env: { USERPROFILE: "C:\\Users\\test", OPENCLAW_PROFILE: "jbphoenix" },
+      name: "uses profile-specific path when EASY_PROFILE is set to a custom value",
+      env: { USERPROFILE: "C:\\Users\\test", EASY_PROFILE: "jbphoenix" },
       expected: path.join("C:\\Users\\test", ".openclaw-jbphoenix", "gateway.cmd"),
     },
     {
-      name: "prefers OPENCLAW_STATE_DIR over profile-derived defaults",
+      name: "prefers EASY_STATE_DIR over profile-derived defaults",
       env: {
         USERPROFILE: "C:\\Users\\test",
-        OPENCLAW_PROFILE: "rescue",
-        OPENCLAW_STATE_DIR: "C:\\State\\openclaw",
+        EASY_PROFILE: "rescue",
+        EASY_STATE_DIR: "C:\\State\\openclaw",
       },
       expected: path.join("C:\\State\\openclaw", "gateway.cmd"),
     },
     {
       name: "falls back to HOME when USERPROFILE is not set",
-      env: { HOME: "/home/test", OPENCLAW_PROFILE: "default" },
+      env: { HOME: "/home/test", EASY_PROFILE: "default" },
       expected: path.join("/home/test", ".openclaw", "gateway.cmd"),
     },
   ])("$name", ({ env, expected }) => {
@@ -185,7 +185,7 @@ describe("readScheduledTaskCommand", () => {
       const extraEnv = typeof options.env === "function" ? options.env(tmpDir) : options.env;
       const env = {
         USERPROFILE: tmpDir,
-        OPENCLAW_PROFILE: "default",
+        EASY_PROFILE: "default",
         ...extraEnv,
       };
       if (options.scriptLines) {
@@ -307,10 +307,10 @@ describe("readScheduledTaskCommand", () => {
     );
   });
 
-  it("reads script from OPENCLAW_STATE_DIR override", async () => {
+  it("reads script from EASY_STATE_DIR override", async () => {
     await withScheduledTaskScript(
       {
-        env: (tmpDir) => ({ OPENCLAW_STATE_DIR: path.join(tmpDir, "custom-state") }),
+        env: (tmpDir) => ({ EASY_STATE_DIR: path.join(tmpDir, "custom-state") }),
         scriptLines: ["@echo off", "node gateway.js --from-state-dir"],
       },
       async (env) => {

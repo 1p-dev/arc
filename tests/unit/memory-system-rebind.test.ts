@@ -28,11 +28,11 @@ const savedEnv: Record<string, string | undefined> = {};
 // One state dir for the whole file: db.ts caches its handle per process.
 beforeAll(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "mem-rebind-"));
-  for (const k of ["OPENCLAW_STATE_DIR", "OPENCLAW_CONFIG_PATH", "FOLD_URL", "FOLD_WORKSPACE_PREFIX"]) {
+  for (const k of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "FOLD_URL", "FOLD_WORKSPACE_PREFIX"]) {
     savedEnv[k] = process.env[k];
   }
-  process.env.OPENCLAW_STATE_DIR = stateDir;
-  delete process.env.OPENCLAW_CONFIG_PATH;
+  process.env.EASY_STATE_DIR = stateDir;
+  delete process.env.EASY_CONFIG_PATH;
   delete process.env.FOLD_WORKSPACE_PREFIX;
   process.env.FOLD_URL = "http://fold.test.invalid:3030";
 });

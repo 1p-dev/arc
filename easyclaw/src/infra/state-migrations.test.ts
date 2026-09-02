@@ -32,7 +32,7 @@ function createConfig(): OpenClawConfig {
 function createEnv(stateDir: string): NodeJS.ProcessEnv {
   return {
     ...process.env,
-    OPENCLAW_STATE_DIR: stateDir,
+    EASY_STATE_DIR: stateDir,
   };
 }
 
@@ -140,7 +140,7 @@ describe("state migrations", () => {
       env,
       homedir: () => root,
     });
-    // runLegacyStateMigrations refuses to run unless OPENCLAW_STATE_DIR is set, so the
+    // runLegacyStateMigrations refuses to run unless EASY_STATE_DIR is set, so the
     // migration target is chosen deliberately rather than defaulting to $HOME/.openclaw.
     const result = await runLegacyStateMigrations({
       detected,

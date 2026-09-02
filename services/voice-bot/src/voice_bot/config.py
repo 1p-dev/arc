@@ -93,7 +93,7 @@ class AppConfig:
 
 
 def load_config() -> AppConfig:
-    openclaw_gateway_token = os.getenv("OPENCLAW_GATEWAY_TOKEN")
+    openclaw_gateway_token = os.getenv("EASY_GATEWAY_TOKEN")
 
     runtime = RuntimeConfig(
         host=os.getenv("VOICE_BOT_HOST", "0.0.0.0"),

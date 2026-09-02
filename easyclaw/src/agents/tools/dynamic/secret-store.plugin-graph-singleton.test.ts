@@ -31,7 +31,7 @@ const slot = (): SecretStoreState | undefined =>
   (globalThis as Record<symbol, unknown>)[STATE_KEY] as SecretStoreState | undefined;
 
 let dir: string;
-const savedStateDir = process.env.OPENCLAW_STATE_DIR;
+const savedStateDir = process.env.EASY_STATE_DIR;
 
 describe("dynamic-tool secret store across plugin loader module graphs", () => {
   let pluginGraph: typeof import("../../../agents/tools/dynamic/secret-store.js");
@@ -45,7 +45,7 @@ describe("dynamic-tool secret store across plugin loader module graphs", () => {
       JSON.stringify({ version: 1, profile: "vault-native", source: "managed-first-boot" }),
       { mode: 0o600 },
     );
-    process.env.OPENCLAW_STATE_DIR = dir;
+    process.env.EASY_STATE_DIR = dir;
 
     const aliasMap = buildPluginLoaderAliasMap(fileURLToPath(import.meta.url));
     expect(aliasMap["easy/plugin-sdk/config-runtime"]?.replace(/\\/g, "/")).toMatch(
@@ -61,8 +61,8 @@ describe("dynamic-tool secret store across plugin loader module graphs", () => {
   }, 120_000);
 
   afterAll(() => {
-    if (savedStateDir === undefined) delete process.env.OPENCLAW_STATE_DIR;
-    else process.env.OPENCLAW_STATE_DIR = savedStateDir;
+    if (savedStateDir === undefined) delete process.env.EASY_STATE_DIR;
+    else process.env.EASY_STATE_DIR = savedStateDir;
     resetDynamicToolSecretStoreForTests();
     fs.rmSync(dir, { recursive: true, force: true });
   });

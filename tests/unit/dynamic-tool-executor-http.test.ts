@@ -78,9 +78,9 @@ function auditRows(): Array<Record<string, unknown>> {
 
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "dyn-exec-"));
-  for (const k of ["OPENCLAW_STATE_DIR", "OPENCLAW_CONFIG_PATH"]) savedEnv[k] = process.env[k];
-  process.env.OPENCLAW_STATE_DIR = dir;
-  delete process.env.OPENCLAW_CONFIG_PATH;
+  for (const k of ["EASY_STATE_DIR", "EASY_CONFIG_PATH"]) savedEnv[k] = process.env[k];
+  process.env.EASY_STATE_DIR = dir;
+  delete process.env.EASY_CONFIG_PATH;
   fs.writeFileSync(
     path.join(dir, "openclaw.json"),
     JSON.stringify({ agents: { list: [{ id: "jailbot", sandbox: { mode: "all" } }] } }),

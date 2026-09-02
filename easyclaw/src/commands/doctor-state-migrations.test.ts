@@ -47,12 +47,12 @@ async function runTelegramAllowFromMigration(params: { root: string; cfg: OpenCl
   writeLegacyTelegramAllowFromStore(oauthDir);
   const detected = await detectLegacyStateMigrations({
     cfg: params.cfg,
-    env: { OPENCLAW_STATE_DIR: params.root } as NodeJS.ProcessEnv,
+    env: { EASY_STATE_DIR: params.root } as NodeJS.ProcessEnv,
   });
   const result = await runLegacyStateMigrations({
     detected,
     now: () => 123,
-    env: { OPENCLAW_STATE_DIR: params.root } as NodeJS.ProcessEnv,
+    env: { EASY_STATE_DIR: params.root } as NodeJS.ProcessEnv,
   });
   return { oauthDir, detected, result };
 }
@@ -93,12 +93,12 @@ async function detectAndRunMigrations(params: {
 }) {
   const detected = await detectLegacyStateMigrations({
     cfg: params.cfg,
-    env: { OPENCLAW_STATE_DIR: params.root } as NodeJS.ProcessEnv,
+    env: { EASY_STATE_DIR: params.root } as NodeJS.ProcessEnv,
   });
   await runLegacyStateMigrations({
     detected,
     now: params.now,
-    env: { OPENCLAW_STATE_DIR: params.root } as NodeJS.ProcessEnv,
+    env: { EASY_STATE_DIR: params.root } as NodeJS.ProcessEnv,
   });
 }
 
@@ -160,7 +160,7 @@ async function runAutoMigrateLegacyStateWithLog(params: {
   const log = { info: vi.fn(), warn: vi.fn() };
   const result = await autoMigrateLegacyState({
     cfg: params.cfg,
-    env: { OPENCLAW_STATE_DIR: params.root } as NodeJS.ProcessEnv,
+    env: { EASY_STATE_DIR: params.root } as NodeJS.ProcessEnv,
     log,
     now: params.now,
   });
@@ -215,12 +215,12 @@ describe("doctor legacy state migrations", () => {
 
     const detected = await detectLegacyStateMigrations({
       cfg,
-      env: { OPENCLAW_STATE_DIR: root } as NodeJS.ProcessEnv,
+      env: { EASY_STATE_DIR: root } as NodeJS.ProcessEnv,
     });
     const result = await runLegacyStateMigrations({
       detected,
       now: () => 123,
-      env: { OPENCLAW_STATE_DIR: root } as NodeJS.ProcessEnv,
+      env: { EASY_STATE_DIR: root } as NodeJS.ProcessEnv,
     });
 
     expect(result.warnings).toEqual([]);
@@ -365,7 +365,7 @@ describe("doctor legacy state migrations", () => {
     });
   });
 
-  it("refuses to migrate when OPENCLAW_STATE_DIR is not set", async () => {
+  it("refuses to migrate when EASY_STATE_DIR is not set", async () => {
     // Without the override the target defaults to $HOME/.openclaw. In a managed
     // container that is not where state lives, so migrating there would build a
     // second, empty state tree beside the real one. Fail instead of guessing.
@@ -373,12 +373,12 @@ describe("doctor legacy state migrations", () => {
     const cfg: OpenClawConfig = {};
     const detected = await detectLegacyStateMigrations({
       cfg,
-      env: { OPENCLAW_STATE_DIR: root } as NodeJS.ProcessEnv,
+      env: { EASY_STATE_DIR: root } as NodeJS.ProcessEnv,
     });
 
     await expect(
       runLegacyStateMigrations({ detected, env: {} as NodeJS.ProcessEnv }),
-    ).rejects.toThrow(/OPENCLAW_STATE_DIR is not set/);
+    ).rejects.toThrow(/EASY_STATE_DIR is not set/);
   });
 
   it("no-ops when nothing detected", async () => {
@@ -386,11 +386,11 @@ describe("doctor legacy state migrations", () => {
     const cfg: OpenClawConfig = {};
     const detected = await detectLegacyStateMigrations({
       cfg,
-      env: { OPENCLAW_STATE_DIR: root } as NodeJS.ProcessEnv,
+      env: { EASY_STATE_DIR: root } as NodeJS.ProcessEnv,
     });
     const result = await runLegacyStateMigrations({
       detected,
-      env: { OPENCLAW_STATE_DIR: root } as NodeJS.ProcessEnv,
+      env: { EASY_STATE_DIR: root } as NodeJS.ProcessEnv,
     });
     expect(result.changes).toEqual([]);
   });
@@ -525,7 +525,7 @@ describe("doctor legacy state migrations", () => {
     fs.mkdirSync(legacyDir, { recursive: true });
 
     const result = await runStateDirMigration(root, {
-      OPENCLAW_STATE_DIR: "/custom/state",
+      EASY_STATE_DIR: "/custom/state",
     } as NodeJS.ProcessEnv);
 
     expect(result.skipped).toBe(true);

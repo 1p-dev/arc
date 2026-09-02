@@ -47,9 +47,9 @@ beforeAll(async () => {
   // The speak-back cases reach the real session store through the canon. Point
   // it at a scratch directory so the proof cannot read or write this machine's
   // own state.
-  previousStateDir = process.env.OPENCLAW_STATE_DIR;
+  previousStateDir = process.env.EASY_STATE_DIR;
   stateDir = mkdtempSync(join(tmpdir(), "voice-two-graph-"));
-  process.env.OPENCLAW_STATE_DIR = stateDir;
+  process.env.EASY_STATE_DIR = stateDir;
 
   const modulePath = fileURLToPath(import.meta.url);
   const aliasMap = buildPluginLoaderAliasMap(modulePath);
@@ -82,8 +82,8 @@ beforeAll(async () => {
 });
 
 afterAll(() => {
-  if (previousStateDir === undefined) delete process.env.OPENCLAW_STATE_DIR;
-  else process.env.OPENCLAW_STATE_DIR = previousStateDir;
+  if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
+  else process.env.EASY_STATE_DIR = previousStateDir;
   rmSync(stateDir, { recursive: true, force: true });
 });
 

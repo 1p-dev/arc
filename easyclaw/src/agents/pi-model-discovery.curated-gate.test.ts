@@ -16,7 +16,7 @@ const FILE_KEY = "test-file-cloud-ollama"; // secret-scan-ok: fixture
 const CONFIG_KEY = "test-config-cloud-ollama"; // secret-scan-ok: fixture
 
 const created: string[] = [];
-const savedEnv = { state: process.env.OPENCLAW_STATE_DIR, profile: process.env.EASY_VAULT_INSTALLATION_PROFILE };
+const savedEnv = { state: process.env.EASY_STATE_DIR, profile: process.env.EASY_VAULT_INSTALLATION_PROFILE };
 
 function makeDirs(): { agentDir: string; stateDir: string } {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "r2-curated-gate-"));
@@ -25,7 +25,7 @@ function makeDirs(): { agentDir: string; stateDir: string } {
   const stateDir = path.join(root, "state");
   fs.mkdirSync(agentDir, { recursive: true });
   fs.mkdirSync(stateDir, { recursive: true });
-  process.env.OPENCLAW_STATE_DIR = stateDir;
+  process.env.EASY_STATE_DIR = stateDir;
   return { agentDir, stateDir };
 }
 
@@ -56,9 +56,9 @@ afterEach(async () => {
   } catch {
     // never written in this case
   }
-  process.env.OPENCLAW_STATE_DIR = savedEnv.state;
+  process.env.EASY_STATE_DIR = savedEnv.state;
   process.env.EASY_VAULT_INSTALLATION_PROFILE = savedEnv.profile;
-  if (savedEnv.state === undefined) delete process.env.OPENCLAW_STATE_DIR;
+  if (savedEnv.state === undefined) delete process.env.EASY_STATE_DIR;
   if (savedEnv.profile === undefined) delete process.env.EASY_VAULT_INSTALLATION_PROFILE;
   for (const dir of created.splice(0)) await fsp.rm(dir, { recursive: true, force: true });
 });

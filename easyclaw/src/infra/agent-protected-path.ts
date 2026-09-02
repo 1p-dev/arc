@@ -224,7 +224,7 @@ function buildDefaultProtectedPathSpecs(params: {
     legacyHomeDir: params.homedir(),
   });
   const canonicalAuthDir = path.join(params.homedir(), ".openclaw", "agents", "default", "agent");
-  const explicitVaultKey = params.env.OPENCLAW_VAULT_KEY_FILE?.trim();
+  const explicitVaultKey = params.env.EASY_VAULT_KEY_FILE?.trim();
   const vaultKeyPath = explicitVaultKey
     ? resolveInputPath(explicitVaultKey, process.cwd(), params.homedir)
     : path.join(stateDir, "vault-keys", "keyring.json");

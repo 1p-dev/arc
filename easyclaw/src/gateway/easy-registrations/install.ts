@@ -764,7 +764,7 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
       // re-register, so running this on every register() pass is safe.
       // The backup layer resolves its own skill roots from the canon now. This
       // used to hand it `os.homedir()` + a hard-coded `.openclaw`, which is the
-      // wrong answer wherever EASY_HOME or OPENCLAW_HOME is set or `~/.easy`
+      // wrong answer wherever EASY_HOME or EASY_HOME is set or `~/.easy`
       // exists. Shared-skill export/import targets custom-skills ONLY — bundled
       // system skills are never exported. System notes (NOTES.md): harvested
       // from the bundled dirs on legacy (pre two-home migration) instances, but

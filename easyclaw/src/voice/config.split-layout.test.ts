@@ -3,8 +3,8 @@
  * exposed it: a state directory and a config home that are not the same place.
  *
  * That is not an exotic layout, it is every tenant. On k8s the state directory
- * is a mounted volume (`OPENCLAW_STATE_DIR=/data/state`) and the live config is
- * addressed by `OPENCLAW_CONFIG_PATH` elsewhere. The old code did neither of
+ * is a mounted volume (`EASY_STATE_DIR=/data/state`) and the live config is
+ * addressed by `EASY_CONFIG_PATH` elsewhere. The old code did neither of
  * these things through the right authority:
  *
  * 1. It read `path.join(stateDir, "openclaw.json")` instead of the canon's
@@ -52,8 +52,8 @@ beforeEach(() => {
   stateDir = mkdtempSync(path.join(tmpdir(), "easy-voice-state-"));
   configHome = mkdtempSync(path.join(tmpdir(), "easy-voice-confighome-"));
   // The k8s shape: state on a mounted volume, config addressed elsewhere.
-  setEnv("OPENCLAW_STATE_DIR", stateDir);
-  setEnv("OPENCLAW_CONFIG_PATH", path.join(configHome, "openclaw.json"));
+  setEnv("EASY_STATE_DIR", stateDir);
+  setEnv("EASY_CONFIG_PATH", path.join(configHome, "openclaw.json"));
 });
 
 afterEach(() => {
@@ -69,7 +69,7 @@ describe("the config file is the canon's, not <stateDir>/openclaw.json", () => {
   it("reads the agent's workspace from the config the canon names", () => {
     const live = path.join(configHome, "ws-from-live-config");
     const decoy = path.join(stateDir, "ws-from-decoy");
-    // The live config, where OPENCLAW_CONFIG_PATH says it is.
+    // The live config, where EASY_CONFIG_PATH says it is.
     writeConfigAt(path.join(configHome, "openclaw.json"), {
       agents: { list: [{ id: AGENT, workspace: live }] },
     });
@@ -147,9 +147,9 @@ describe("the workspace is the authority's, never workspaces/<agentId>", () => {
 describe("the unsplit layout is unchanged", () => {
   it("answers exactly as before when the config sits under the state dir", () => {
     // This is mai, and it is why the fix is invisible there: with no
-    // OPENCLAW_CONFIG_PATH the canon resolves to <stateDir>/openclaw.json,
+    // EASY_CONFIG_PATH the canon resolves to <stateDir>/openclaw.json,
     // which is the path the old code built by hand.
-    setEnv("OPENCLAW_CONFIG_PATH", undefined);
+    setEnv("EASY_CONFIG_PATH", undefined);
     const ws = path.join(stateDir, "ws-plain");
     writeConfigAt(path.join(stateDir, "openclaw.json"), {
       agents: { list: [{ id: AGENT, workspace: ws }] },

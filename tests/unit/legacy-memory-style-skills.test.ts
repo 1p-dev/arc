@@ -33,7 +33,7 @@ const NAMES = [
 
 /**
  * The config home is chosen by the canon resolver, and the canon reads
- * `EASY_HOME`/`OPENCLAW_HOME` first, then `HOME`, then `USERPROFILE`, and only
+ * `EASY_HOME`/`EASY_HOME` first, then `HOME`, then `USERPROFILE`, and only
  * then `os.homedir()`. Mocking `node:os` therefore never bit here: the test
  * process already has `HOME` set, so the resolver answered the real `~`, where
  * no child skill had been written. Steer the home through the env pair the

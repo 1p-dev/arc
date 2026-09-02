@@ -96,18 +96,18 @@ beforeAll(async () => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "sessions-two-graphs-"));
   for (const name of [
     "EASY_STATE_DIR",
-    "OPENCLAW_STATE_DIR",
-    "OPENCLAW_CONFIG_PATH",
+    "EASY_STATE_DIR",
+    "EASY_CONFIG_PATH",
     "EASY_CONFIG_PATH",
   ]) {
     previousEnv[name] = process.env[name];
   }
   process.env.EASY_STATE_DIR = path.join(root, "state");
-  delete process.env.OPENCLAW_STATE_DIR;
-  process.env.OPENCLAW_CONFIG_PATH = path.join(root, "openclaw.json");
+  delete process.env.EASY_STATE_DIR;
+  process.env.EASY_CONFIG_PATH = path.join(root, "openclaw.json");
   delete process.env.EASY_CONFIG_PATH;
   fs.mkdirSync(process.env.EASY_STATE_DIR, { recursive: true });
-  fs.writeFileSync(process.env.OPENCLAW_CONFIG_PATH, "{}\n");
+  fs.writeFileSync(process.env.EASY_CONFIG_PATH, "{}\n");
 
   const modulePath = fileURLToPath(import.meta.url);
   const aliasMap = buildPluginLoaderAliasMap(modulePath);

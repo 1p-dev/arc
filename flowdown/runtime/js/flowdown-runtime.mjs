@@ -393,7 +393,7 @@ export class FlowdownRuntime {
   /** WEBHOOK — register a one-shot URL the artifact can hand to an external
    *  service. Resolves with `{ok:true, name, url, correlationId, expiresAt}`
    *  on success, or `{ok:false, error, reason, feature?}` on failure (e.g.
-   *  OPENCLAW_PUBLIC_URL not configured on this gateway).
+   *  EASY_PUBLIC_URL not configured on this gateway).
    *
    *  Caller-supplied `correlationId` is what the matching `await({kind:"webhook",
    *  correlationId})` registers against. The runtime publishes a

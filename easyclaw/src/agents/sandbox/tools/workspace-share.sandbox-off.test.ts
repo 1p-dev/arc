@@ -45,11 +45,11 @@ async function share(agentId: string): Promise<ToolReply> {
 beforeEach(() => {
   directory = fs.mkdtempSync(path.join(os.tmpdir(), "sandbox-share-off-"));
   configPath = path.join(directory, "openclaw.json");
-  previousConfigPath = process.env.OPENCLAW_CONFIG_PATH;
-  previousStateDir = process.env.OPENCLAW_STATE_DIR;
+  previousConfigPath = process.env.EASY_CONFIG_PATH;
+  previousStateDir = process.env.EASY_STATE_DIR;
   previousAgentFiles = process.env.OPENCLAW_AGENT_FILES;
-  process.env.OPENCLAW_CONFIG_PATH = configPath;
-  process.env.OPENCLAW_STATE_DIR = directory;
+  process.env.EASY_CONFIG_PATH = configPath;
+  process.env.EASY_STATE_DIR = directory;
   writeConfig([
     { id: "main", default: true },
     { id: "plain" },
@@ -60,8 +60,8 @@ beforeEach(() => {
 
 afterEach(() => {
   for (const [name, value] of [
-    ["OPENCLAW_CONFIG_PATH", previousConfigPath],
-    ["OPENCLAW_STATE_DIR", previousStateDir],
+    ["EASY_CONFIG_PATH", previousConfigPath],
+    ["EASY_STATE_DIR", previousStateDir],
     ["OPENCLAW_AGENT_FILES", previousAgentFiles],
   ] as const) {
     if (value === undefined) delete process.env[name];

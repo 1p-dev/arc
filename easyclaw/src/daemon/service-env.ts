@@ -268,20 +268,20 @@ export function buildServiceEnvironment(params: {
     extraPathDirs,
     params.execPath,
   );
-  const profile = env.OPENCLAW_PROFILE;
+  const profile = env.EASY_PROFILE;
   const resolvedLaunchdLabel =
     launchdLabel || (platform === "darwin" ? resolveGatewayLaunchAgentLabel(profile) : undefined);
   const systemdUnit = `${resolveGatewaySystemdServiceName(profile)}.service`;
   return {
     ...buildCommonServiceEnvironment(env, sharedEnv),
-    OPENCLAW_PROFILE: profile,
+    EASY_PROFILE: profile,
     OPENCLAW_GATEWAY_PORT: String(port),
-    OPENCLAW_LAUNCHD_LABEL: resolvedLaunchdLabel,
-    OPENCLAW_SYSTEMD_UNIT: systemdUnit,
-    OPENCLAW_WINDOWS_TASK_NAME: resolveGatewayWindowsTaskName(profile),
-    OPENCLAW_SERVICE_MARKER: GATEWAY_SERVICE_MARKER,
-    OPENCLAW_SERVICE_KIND: GATEWAY_SERVICE_KIND,
-    OPENCLAW_SERVICE_VERSION: VERSION,
+    EASY_LAUNCHD_LABEL: resolvedLaunchdLabel,
+    EASY_SYSTEMD_UNIT: systemdUnit,
+    EASY_WINDOWS_TASK_NAME: resolveGatewayWindowsTaskName(profile),
+    EASY_SERVICE_MARKER: GATEWAY_SERVICE_MARKER,
+    EASY_SERVICE_KIND: GATEWAY_SERVICE_KIND,
+    EASY_SERVICE_VERSION: VERSION,
   };
 }
 
@@ -299,18 +299,18 @@ export function buildNodeServiceEnvironment(params: {
     extraPathDirs,
     params.execPath,
   );
-  const gatewayToken = env.OPENCLAW_GATEWAY_TOKEN?.trim() || undefined;
+  const gatewayToken = env.EASY_GATEWAY_TOKEN?.trim() || undefined;
   return {
     ...buildCommonServiceEnvironment(env, sharedEnv),
-    OPENCLAW_GATEWAY_TOKEN: gatewayToken,
-    OPENCLAW_LAUNCHD_LABEL: resolveNodeLaunchAgentLabel(),
-    OPENCLAW_SYSTEMD_UNIT: resolveNodeSystemdServiceName(),
-    OPENCLAW_WINDOWS_TASK_NAME: resolveNodeWindowsTaskName(),
+    EASY_GATEWAY_TOKEN: gatewayToken,
+    EASY_LAUNCHD_LABEL: resolveNodeLaunchAgentLabel(),
+    EASY_SYSTEMD_UNIT: resolveNodeSystemdServiceName(),
+    EASY_WINDOWS_TASK_NAME: resolveNodeWindowsTaskName(),
     OPENCLAW_TASK_SCRIPT_NAME: NODE_WINDOWS_TASK_SCRIPT_NAME,
     OPENCLAW_LOG_PREFIX: "node",
-    OPENCLAW_SERVICE_MARKER: NODE_SERVICE_MARKER,
-    OPENCLAW_SERVICE_KIND: NODE_SERVICE_KIND,
-    OPENCLAW_SERVICE_VERSION: VERSION,
+    EASY_SERVICE_MARKER: NODE_SERVICE_MARKER,
+    EASY_SERVICE_KIND: NODE_SERVICE_KIND,
+    EASY_SERVICE_VERSION: VERSION,
   };
 }
 

@@ -30,16 +30,16 @@ const previous: Record<string, string | undefined> = {};
 
 beforeAll(async () => {
   directory = fs.mkdtempSync(path.join(os.tmpdir(), "owner-only-s6-"));
-  for (const key of ["OPENCLAW_STATE_DIR", "OPENCLAW_CONFIG_PATH"]) previous[key] = process.env[key];
-  process.env.OPENCLAW_STATE_DIR = directory;
-  process.env.OPENCLAW_CONFIG_PATH = path.join(directory, "openclaw.json");
+  for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH"]) previous[key] = process.env[key];
+  process.env.EASY_STATE_DIR = directory;
+  process.env.EASY_CONFIG_PATH = path.join(directory, "openclaw.json");
   // A managed agent with no policy: the allowlist is null, so the owner-only
   // gate is the only thing between the load and the persisted deadlock.
-  fs.writeFileSync(process.env.OPENCLAW_CONFIG_PATH, JSON.stringify({ agents: { list: [{ id: AGENT }] } }));
+  fs.writeFileSync(process.env.EASY_CONFIG_PATH, JSON.stringify({ agents: { list: [{ id: AGENT }] } }));
 });
 
 afterAll(() => {
-  for (const key of ["OPENCLAW_STATE_DIR", "OPENCLAW_CONFIG_PATH"]) {
+  for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH"]) {
     if (previous[key] === undefined) delete process.env[key];
     else process.env[key] = previous[key];
   }

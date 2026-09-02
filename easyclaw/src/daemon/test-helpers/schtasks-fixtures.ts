@@ -21,7 +21,7 @@ export async function withWindowsEnv(
   const env = {
     USERPROFILE: tmpDir,
     APPDATA: path.join(tmpDir, "AppData", "Roaming"),
-    OPENCLAW_PROFILE: "default",
+    EASY_PROFILE: "default",
     OPENCLAW_GATEWAY_PORT: "18789",
   };
   try {

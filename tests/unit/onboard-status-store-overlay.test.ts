@@ -73,8 +73,8 @@ describe("checkOnboardStatus -- providers-store overlay (#94)", () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "onboard-store-"));
     saved.clear();
     for (const k of [
-      "OPENCLAW_STATE_DIR",
-      "OPENCLAW_CONFIG_PATH",
+      "EASY_STATE_DIR",
+      "EASY_CONFIG_PATH",
       "OPENCLAW_AUTH_SINGLE_STORE",
       "HOME",
       "USERPROFILE",
@@ -82,9 +82,9 @@ describe("checkOnboardStatus -- providers-store overlay (#94)", () => {
     ]) {
       stash(k);
     }
-    process.env.OPENCLAW_STATE_DIR = dir;
+    process.env.EASY_STATE_DIR = dir;
     process.env.OPENCLAW_AUTH_SINGLE_STORE = "1";
-    delete process.env.OPENCLAW_CONFIG_PATH; // resolve <dir>/openclaw.json
+    delete process.env.EASY_CONFIG_PATH; // resolve <dir>/openclaw.json
     process.env.HOME = dir;
     process.env.USERPROFILE = dir;
     for (const k of LLM_ENV_VARS) delete process.env[k];

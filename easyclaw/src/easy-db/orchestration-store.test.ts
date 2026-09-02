@@ -28,7 +28,7 @@ import {
 
 let dir: string;
 let dbFile: string;
-const savedStateDir = process.env.OPENCLAW_STATE_DIR;
+const savedStateDir = process.env.EASY_STATE_DIR;
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "easy-orchestration-store-"));
@@ -40,9 +40,9 @@ afterEach(() => {
   closeOrchestrationDb();
   setOrchestrationDbPathForTests(null);
   if (savedStateDir === undefined) {
-    delete process.env.OPENCLAW_STATE_DIR;
+    delete process.env.EASY_STATE_DIR;
   } else {
-    process.env.OPENCLAW_STATE_DIR = savedStateDir;
+    process.env.EASY_STATE_DIR = savedStateDir;
   }
   rmSync(dir, { recursive: true, force: true });
 });
@@ -65,7 +65,7 @@ describe("orchestration store: where the file is", () => {
   it("resolves under the state dir's jobs directory, from the canon and nowhere else", () => {
     setOrchestrationDbPathForTests(null);
     const stateDir = join(dir, "state");
-    process.env.OPENCLAW_STATE_DIR = stateDir;
+    process.env.EASY_STATE_DIR = stateDir;
 
     const expected = join(stateDir, "jobs", "orchestration.db");
     expect(resolveOrchestrationDbPath()).toBe(expected);

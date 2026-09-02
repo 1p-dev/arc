@@ -84,7 +84,7 @@ describe("gateway tool", () => {
 
     try {
       await withEnvAsync(
-        { OPENCLAW_STATE_DIR: stateDir, OPENCLAW_PROFILE: "isolated" },
+        { EASY_STATE_DIR: stateDir, EASY_PROFILE: "isolated" },
         async () => {
           const tool = requireGatewayTool();
 

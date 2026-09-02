@@ -195,8 +195,8 @@ describe("channel plugin catalog", () => {
     const entry = listChannelPluginCatalogEntries({
       env: {
         ...process.env,
-        OPENCLAW_STATE_DIR: stateDir,
-        OPENCLAW_BUNDLED_PLUGINS_DIR: "/nonexistent/bundled/plugins",
+        EASY_STATE_DIR: stateDir,
+        EASY_BUNDLED_PLUGINS_DIR: "/nonexistent/bundled/plugins",
       },
     }).find((item) => item.id === "demo-channel");
 
@@ -234,7 +234,7 @@ describe("channel plugin catalog", () => {
       env: {
         ...process.env,
         OPENCLAW_PLUGIN_CATALOG_PATHS: "~/catalog.json",
-        OPENCLAW_HOME: home,
+        EASY_HOME: home,
         HOME: home,
       },
     }).map((entry) => entry.id);
@@ -272,7 +272,7 @@ describe("channel plugin catalog", () => {
     const ids = listChannelPluginCatalogEntries({
       env: {
         ...process.env,
-        OPENCLAW_STATE_DIR: stateDir,
+        EASY_STATE_DIR: stateDir,
       },
     }).map((entry) => entry.id);
 
@@ -320,7 +320,7 @@ describe("channel plugin catalog", () => {
     const entry = listChannelPluginCatalogEntries({
       env: {
         ...process.env,
-        OPENCLAW_BUNDLED_PLUGINS_DIR: path.join(packageRoot, "dist", "extensions"),
+        EASY_BUNDLED_PLUGINS_DIR: path.join(packageRoot, "dist", "extensions"),
       },
     }).find((item) => item.id === "whatsapp");
 
@@ -360,7 +360,7 @@ describe("channel plugin catalog", () => {
     const entry = listChannelPluginCatalogEntries({
       env: {
         ...process.env,
-        OPENCLAW_BUNDLED_PLUGINS_DIR: "/nonexistent/bundled/plugins",
+        EASY_BUNDLED_PLUGINS_DIR: "/nonexistent/bundled/plugins",
       },
       officialCatalogPaths: [catalogPath],
     }).find((item) => item.id === "whatsapp");
@@ -446,7 +446,7 @@ describe("channel plugin catalog", () => {
       officialCatalogPaths: [officialCatalogPath],
       env: {
         ...process.env,
-        OPENCLAW_BUNDLED_PLUGINS_DIR: path.join(dir, "dist", "extensions"),
+        EASY_BUNDLED_PLUGINS_DIR: path.join(dir, "dist", "extensions"),
       },
     }).find((item) => item.id === "whatsapp");
 
@@ -517,9 +517,9 @@ describe("channel plugin catalog", () => {
       catalogPaths: [catalogPath],
       env: {
         ...process.env,
-        OPENCLAW_STATE_DIR: stateDir,
+        EASY_STATE_DIR: stateDir,
         CLAWDBOT_STATE_DIR: undefined,
-        OPENCLAW_BUNDLED_PLUGINS_DIR: "/nonexistent/bundled/plugins",
+        EASY_BUNDLED_PLUGINS_DIR: "/nonexistent/bundled/plugins",
       },
     }).find((item) => item.id === "demo-channel");
 

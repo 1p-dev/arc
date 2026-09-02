@@ -205,7 +205,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
       stateDir,
       configFile,
       workspaceDir,
-      publicUrl: process.env.OPENCLAW_PUBLIC_URL?.trim().replace(/\/+$/, ""),
+      publicUrl: process.env.EASY_PUBLIC_URL?.trim().replace(/\/+$/, ""),
       toolsDir: process.env.EASY_TOOLS?.trim() || nodePath.join(stateDir, "tools"),
       showPersistenceNote: stateDir.startsWith("/data") && !persistenceNoteOff,
     });

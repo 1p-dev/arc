@@ -44,7 +44,7 @@ type ModelSelectionState = {
 };
 
 function shouldLogModelSelectionTiming(): boolean {
-  return process.env.OPENCLAW_DEBUG_INGRESS_TIMING === "1";
+  return process.env.EASY_DEBUG_INGRESS_TIMING === "1";
 }
 
 let modelCatalogRuntimePromise:

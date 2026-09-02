@@ -108,8 +108,8 @@ describe("resolution and the migration report", () => {
   let configPath: string;
   const savedEnv: Record<string, string | undefined> = {};
   const ENV_NAMES = [
-    "OPENCLAW_STATE_DIR",
-    "OPENCLAW_CONFIG_PATH",
+    "EASY_STATE_DIR",
+    "EASY_CONFIG_PATH",
     "EASY_VAULT_INSTALLATION_PROFILE",
     "FOLD_URL",
     "FOLD_TOKEN",
@@ -120,8 +120,8 @@ describe("resolution and the migration report", () => {
     stateDir = await mkdtemp(path.join(os.tmpdir(), "easy-fold-endpoint-identity-"));
     configPath = path.join(stateDir, "openclaw.json");
     for (const name of ENV_NAMES) savedEnv[name] = process.env[name];
-    process.env.OPENCLAW_STATE_DIR = stateDir;
-    process.env.OPENCLAW_CONFIG_PATH = configPath;
+    process.env.EASY_STATE_DIR = stateDir;
+    process.env.EASY_CONFIG_PATH = configPath;
     process.env.EASY_VAULT_INSTALLATION_PROFILE = "vault-native";
     delete process.env.FOLD_URL;
     delete process.env.FOLD_TOKEN;

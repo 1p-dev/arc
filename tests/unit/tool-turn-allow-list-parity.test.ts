@@ -66,9 +66,9 @@ describe("the turn allow-list decider equals the resolver the hook used to call"
 
   beforeEach(() => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "turn-allow-list-parity-"));
-    previousConfigPath = process.env.OPENCLAW_CONFIG_PATH;
+    previousConfigPath = process.env.EASY_CONFIG_PATH;
     configPath = path.join(directory, "openclaw.json");
-    process.env.OPENCLAW_CONFIG_PATH = configPath;
+    process.env.EASY_CONFIG_PATH = configPath;
     speakBackEnabled = false;
     injectedLoadedTools = [];
     __clearAllowlistCache();
@@ -76,8 +76,8 @@ describe("the turn allow-list decider equals the resolver the hook used to call"
 
   afterEach(() => {
     __clearAllowlistCache();
-    if (previousConfigPath === undefined) delete process.env.OPENCLAW_CONFIG_PATH;
-    else process.env.OPENCLAW_CONFIG_PATH = previousConfigPath;
+    if (previousConfigPath === undefined) delete process.env.EASY_CONFIG_PATH;
+    else process.env.EASY_CONFIG_PATH = previousConfigPath;
     fs.rmSync(directory, { recursive: true, force: true });
   });
 

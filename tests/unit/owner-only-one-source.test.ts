@@ -40,18 +40,18 @@ const previous: Record<string, string | undefined> = {};
 
 beforeAll(() => {
   directory = fs.mkdtempSync(path.join(os.tmpdir(), "owner-only-one-source-"));
-  for (const key of ["OPENCLAW_STATE_DIR", "OPENCLAW_CONFIG_PATH"]) previous[key] = process.env[key];
-  process.env.OPENCLAW_STATE_DIR = directory;
-  process.env.OPENCLAW_CONFIG_PATH = path.join(directory, "openclaw.json");
+  for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH"]) previous[key] = process.env[key];
+  process.env.EASY_STATE_DIR = directory;
+  process.env.EASY_CONFIG_PATH = path.join(directory, "openclaw.json");
   fs.writeFileSync(
-    process.env.OPENCLAW_CONFIG_PATH,
+    process.env.EASY_CONFIG_PATH,
     JSON.stringify({ agents: { list: [{ id: UNMANAGED }, { id: WORKER }] } }),
   );
   __clearAllowlistCache();
 });
 
 afterAll(() => {
-  for (const key of ["OPENCLAW_STATE_DIR", "OPENCLAW_CONFIG_PATH"]) {
+  for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH"]) {
     if (previous[key] === undefined) delete process.env[key];
     else process.env[key] = previous[key];
   }

@@ -93,9 +93,9 @@ async function withFixture<T>(
   const env: NodeJS.ProcessEnv = {
     VITEST: "true",
     OPENCLAW_AGENT_FILES: options.agentFilesMode ?? "0",
-    OPENCLAW_CONFIG_PATH: configPath,
-    OPENCLAW_CONFIG_RECOVERY: "0",
-    OPENCLAW_STATE_DIR: root,
+    EASY_CONFIG_PATH: configPath,
+    EASY_CONFIG_RECOVERY: "0",
+    EASY_STATE_DIR: root,
     OPENCLAW_TEST_FAST: "1",
     ...(options.cache ? {} : { OPENCLAW_DISABLE_CONFIG_CACHE: "1" }),
   };
@@ -616,7 +616,7 @@ describe("config transaction revision identity", () => {
       await fs.writeFile(otherPath, raw, "utf-8");
       const otherIo = createConfigIO({
         configPath: otherPath,
-        env: { ...env, OPENCLAW_CONFIG_PATH: otherPath },
+        env: { ...env, EASY_CONFIG_PATH: otherPath },
         homedir: () => root,
         logger: quietLogger,
       });
@@ -1573,7 +1573,7 @@ describe("config transaction locking", () => {
         await fs.symlink(configPath, aliasPath);
         const aliasIo = createConfigIO({
           configPath: aliasPath,
-          env: { ...env, OPENCLAW_CONFIG_PATH: aliasPath },
+          env: { ...env, EASY_CONFIG_PATH: aliasPath },
           homedir: () => root,
           logger: quietLogger,
         });
@@ -1910,7 +1910,7 @@ describe("config transaction side-effect boundary", () => {
       const observedInvalidRead = new Promise<void>((resolve) => {
         signalObserved = resolve;
       });
-      const recoveryEnv = { ...env, OPENCLAW_CONFIG_RECOVERY: "1" };
+      const recoveryEnv = { ...env, EASY_CONFIG_RECOVERY: "1" };
       const recoveryIo = createConfigIO({
         configPath,
         env: recoveryEnv,
@@ -1954,7 +1954,7 @@ describe("config transaction side-effect boundary", () => {
       const hooked = createFsWithRecoveryTempHook({ configPath, repairedRaw });
       const recoveryIo = createConfigIO({
         configPath,
-        env: { ...env, OPENCLAW_CONFIG_RECOVERY: "1" },
+        env: { ...env, EASY_CONFIG_RECOVERY: "1" },
         fs: hooked.fsModule,
         homedir: () => root,
         logger: quietLogger,
@@ -2749,10 +2749,10 @@ describe("raw structural config transaction durability", () => {
       env: {
         VITEST: "true",
         OPENCLAW_AGENT_FILES: "0",
-        OPENCLAW_CONFIG_PATH: configPath,
-        OPENCLAW_CONFIG_RECOVERY: "0",
+        EASY_CONFIG_PATH: configPath,
+        EASY_CONFIG_RECOVERY: "0",
         OPENCLAW_DISABLE_CONFIG_CACHE: "1",
-        OPENCLAW_STATE_DIR: root,
+        EASY_STATE_DIR: root,
       },
       fs: fsModule,
       homedir: () => root,
@@ -2817,10 +2817,10 @@ describe("raw structural config transaction durability", () => {
       env: {
         VITEST: "true",
         OPENCLAW_AGENT_FILES: "0",
-        OPENCLAW_CONFIG_PATH: configPath,
-        OPENCLAW_CONFIG_RECOVERY: "0",
+        EASY_CONFIG_PATH: configPath,
+        EASY_CONFIG_RECOVERY: "0",
         OPENCLAW_DISABLE_CONFIG_CACHE: "1",
-        OPENCLAW_STATE_DIR: root,
+        EASY_STATE_DIR: root,
       },
       fs: fsModule,
       homedir: () => root,

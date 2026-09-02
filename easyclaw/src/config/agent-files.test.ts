@@ -58,7 +58,7 @@ function baseConfig(): OpenClawConfig {
 
 beforeEach(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-files-test-"));
-  env = { OPENCLAW_AGENT_FILES: "1", OPENCLAW_STATE_DIR: tmpDir };
+  env = { OPENCLAW_AGENT_FILES: "1", EASY_STATE_DIR: tmpDir };
 });
 
 afterEach(() => {
@@ -944,7 +944,7 @@ describe("deletion tombstone", () => {
 describe("agentsDirFingerprint", () => {
   it("changes when an agent is created or removed", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agents-fingerprint-"));
-    const env = { OPENCLAW_STATE_DIR: dir, OPENCLAW_TEST_FAST: "1", OPENCLAW_AGENT_FILES: "only" };
+    const env = { EASY_STATE_DIR: dir, OPENCLAW_TEST_FAST: "1", OPENCLAW_AGENT_FILES: "only" };
     try {
       fs.mkdirSync(path.join(dir, "agents"), { recursive: true });
       const empty = agentsDirFingerprint(env);
@@ -969,7 +969,7 @@ describe("agentsDirFingerprint", () => {
 describe("deleteAgentEntryFile removes the capability card", () => {
   it("deletes profile.json so a recreated agent cannot inherit it", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-delete-card-"));
-    const env = { OPENCLAW_STATE_DIR: dir, OPENCLAW_TEST_FAST: "1", OPENCLAW_AGENT_FILES: "only" };
+    const env = { EASY_STATE_DIR: dir, OPENCLAW_TEST_FAST: "1", OPENCLAW_AGENT_FILES: "only" };
     try {
       const agentDir = path.join(dir, "agents", "wanda");
       fs.mkdirSync(agentDir, { recursive: true });
@@ -995,7 +995,7 @@ describe("deleteAgentEntryFile removes the capability card", () => {
 
   it("is a no-op when the agent carries no card", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-delete-nocard-"));
-    const env = { OPENCLAW_STATE_DIR: dir, OPENCLAW_TEST_FAST: "1", OPENCLAW_AGENT_FILES: "only" };
+    const env = { EASY_STATE_DIR: dir, OPENCLAW_TEST_FAST: "1", OPENCLAW_AGENT_FILES: "only" };
     try {
       fs.mkdirSync(path.join(dir, "agents", "wanda"), { recursive: true });
       expect(() => deleteAgentEntryFile("wanda", env)).not.toThrow();

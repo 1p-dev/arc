@@ -42,7 +42,7 @@ let pluginGraph: PluginSdkFold;
 let stateDir: string;
 let configPath: string;
 const savedEnv: Record<string, string | undefined> = {};
-const ENV_KEYS = ["FOLD_URL", "EASY_CONFIG_PATH", "OPENCLAW_CONFIG_PATH"] as const;
+const ENV_KEYS = ["FOLD_URL", "EASY_CONFIG_PATH", "EASY_CONFIG_PATH"] as const;
 
 beforeAll(async () => {
   for (const key of ENV_KEYS) {

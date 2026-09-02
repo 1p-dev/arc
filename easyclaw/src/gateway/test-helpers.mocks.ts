@@ -302,7 +302,7 @@ const testConfigRoot = resolveGlobalSingleton(GATEWAY_TEST_CONFIG_ROOT_KEY, () =
 
 export const setTestConfigRoot = (root: string) => {
   testConfigRoot.value = root;
-  process.env.OPENCLAW_CONFIG_PATH = path.join(root, "openclaw.json");
+  process.env.EASY_CONFIG_PATH = path.join(root, "openclaw.json");
 };
 
 export const testTailnetIPv4 = hoisted.testTailnetIPv4;
@@ -798,6 +798,6 @@ vi.mock("/src/plugins/runtime/runtime-whatsapp-boundary.js", () => ({
 }));
 
 process.env.OPENCLAW_SKIP_CHANNELS = "1";
-process.env.OPENCLAW_SKIP_CRON = "1";
+process.env.EASY_SKIP_CRON = "1";
 process.env.OPENCLAW_SKIP_CHANNELS = "1";
-process.env.OPENCLAW_SKIP_CRON = "1";
+process.env.EASY_SKIP_CRON = "1";

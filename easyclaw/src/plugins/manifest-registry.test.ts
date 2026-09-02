@@ -676,14 +676,14 @@ describe("loadPluginManifestRegistry", () => {
       cache: true,
       env: {
         ...process.env,
-        OPENCLAW_BUNDLED_PLUGINS_DIR: bundledA,
+        EASY_BUNDLED_PLUGINS_DIR: bundledA,
       },
     });
     const second = loadPluginManifestRegistry({
       cache: true,
       env: {
         ...process.env,
-        OPENCLAW_BUNDLED_PLUGINS_DIR: bundledB,
+        EASY_BUNDLED_PLUGINS_DIR: bundledB,
       },
     });
 
@@ -729,8 +729,8 @@ describe("loadPluginManifestRegistry", () => {
       env: {
         ...process.env,
         HOME: homeA,
-        OPENCLAW_HOME: undefined,
-        OPENCLAW_STATE_DIR: path.join(homeA, ".state"),
+        EASY_HOME: undefined,
+        EASY_STATE_DIR: path.join(homeA, ".state"),
       },
     });
     const second = loadPluginManifestRegistry({
@@ -739,8 +739,8 @@ describe("loadPluginManifestRegistry", () => {
       env: {
         ...process.env,
         HOME: homeB,
-        OPENCLAW_HOME: undefined,
-        OPENCLAW_STATE_DIR: path.join(homeB, ".state"),
+        EASY_HOME: undefined,
+        EASY_STATE_DIR: path.join(homeB, ".state"),
       },
     });
 
@@ -761,9 +761,9 @@ describe("clearPluginManifestRegistryCache", () => {
     const pluginPath = path.join(globalExt, "cached.ts");
     fs.writeFileSync(pluginPath, "export default function () {}", "utf-8");
     const env: NodeJS.ProcessEnv = {
-      OPENCLAW_STATE_DIR: stateDir,
-      OPENCLAW_HOME: undefined,
-      OPENCLAW_BUNDLED_PLUGINS_DIR: "/nonexistent/bundled/plugins",
+      EASY_STATE_DIR: stateDir,
+      EASY_HOME: undefined,
+      EASY_BUNDLED_PLUGINS_DIR: "/nonexistent/bundled/plugins",
       OPENCLAW_PLUGIN_DISCOVERY_CACHE_MS: "60000",
     };
 

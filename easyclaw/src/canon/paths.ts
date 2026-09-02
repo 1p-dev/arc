@@ -3,7 +3,7 @@
  *
  * Easy keeps two roots on purpose, and they coincide only on bare metal:
  *
- *   the STATE DIR   -- `EASY_STATE_DIR` (or `OPENCLAW_STATE_DIR`), else the
+ *   the STATE DIR   -- `EASY_STATE_DIR` (or `EASY_STATE_DIR`), else the
  *                      config home. Mutable runtime state: the live config
  *                      file, per-agent registration and session stores, the
  *                      databases. `/data/state` on a k8s tenant, the config
@@ -13,7 +13,7 @@
  *                      both present -> `.openclaw`, and a migrated install's
  *                      `~/.easy` is a symlink AT the real `~/.openclaw`, so
  *                      either answer reaches one tree). Under the effective
- *                      home (`EASY_HOME`, or `OPENCLAW_HOME`, else HOME). The
+ *                      home (`EASY_HOME`, or `EASY_HOME`, else HOME). The
  *                      intentionally HOME-managed trees: workspaces, synced
  *                      and custom skills, skill-data, agent templates,
  *                      extensions, the canonical auth store.
@@ -27,7 +27,7 @@
  * consumer, gateway or plugin, picks the root its artefact actually lives in
  * through the resolvers here; nothing else derives `~/.openclaw` or
  * `<stateDir>/...` on its own. The 2026-06-14 incident (the plugin resolved
- * `os.homedir()` where the gateway read `OPENCLAW_STATE_DIR`, and put its
+ * `os.homedir()` where the gateway read `EASY_STATE_DIR`, and put its
  * database in a different tree on k8s) and the 2026-08-17 one (two writes to a
  * same-named config under the config home that the gateway never reads) are
  * both this fact restated by hand.
@@ -61,7 +61,7 @@ export const WORKSPACE_STATE_DIRNAME = ".openclaw";
 export const WORKSPACE_STATE_FILENAME = "workspace-state.json";
 
 /**
- * The state dir: `OPENCLAW_STATE_DIR` (trimmed, `~`-expanded, resolved), else
+ * The state dir: `EASY_STATE_DIR` (trimmed, `~`-expanded, resolved), else
  * an existing `~/.openclaw`, else an existing legacy dir, else `~/.openclaw`.
  * Delegates to the config-location fact; kept here as the one Easy-named entry.
  */
@@ -75,7 +75,7 @@ export function easyStatePath(...segments: string[]): string {
 }
 
 /**
- * The live config file: `OPENCLAW_CONFIG_PATH` (trimmed, `~`-expanded,
+ * The live config file: `EASY_CONFIG_PATH` (trimmed, `~`-expanded,
  * resolved), else `<stateDir>/openclaw.json`. This is the canonical answer;
  * the gateway's existing-candidate preference (`resolveConfigPathCandidate`,
  * which also honours legacy filenames and dirs) gives the same answer on every
@@ -86,7 +86,7 @@ export function resolveEasyConfigPath(env: Env = process.env): string {
 }
 
 /**
- * The config home under the effective home (`EASY_HOME`, else `OPENCLAW_HOME`,
+ * The config home under the effective home (`EASY_HOME`, else `EASY_HOME`,
  * else HOME, else the OS home): an existing `~/.openclaw` first, else
  * `~/.easy` (the fresh-install default; `config-path.ts`'s
  * resolvePreferredConfigHome). NOT the state dir: on a k8s tenant the two

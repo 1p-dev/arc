@@ -94,15 +94,15 @@ function parse(result: { content: Array<{ text: string }> }) {
 
 beforeAll(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-create-config-transaction-"));
-  for (const key of ["OPENCLAW_STATE_DIR", "OPENCLAW_CONFIG_PATH", "OPENCLAW_AGENT_FILES", "HOME"]) {
+  for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "OPENCLAW_AGENT_FILES", "HOME"]) {
     savedEnv[key] = process.env[key];
   }
-  process.env.OPENCLAW_STATE_DIR = stateDir;
+  process.env.EASY_STATE_DIR = stateDir;
   // Workspaces resolve under resolveEasyConfigHome(), which derives from HOME
-  // -- OPENCLAW_STATE_DIR alone leaves them in the real ~/.openclaw.
+  // -- EASY_STATE_DIR alone leaves them in the real ~/.openclaw.
   process.env.HOME = stateDir;
   process.env.OPENCLAW_AGENT_FILES = "only";
-  delete process.env.OPENCLAW_CONFIG_PATH;
+  delete process.env.EASY_CONFIG_PATH;
 });
 
 beforeEach(() => {

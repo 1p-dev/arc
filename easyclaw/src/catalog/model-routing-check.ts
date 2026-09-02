@@ -192,7 +192,7 @@ export async function checkAndFixModelRouting(params: {
 
   // Locked read-modify-write with a runtime snapshot refresh (#139):
   // mutateConfigFile resolves the config via the central path (so
-  // OPENCLAW_CONFIG_PATH wins -- params.stateDir is retained on the signature
+  // EASY_CONFIG_PATH wins -- params.stateDir is retained on the signature
   // for logging/scoping), reads fresh under the shared lock, composes the
   // per-agent registration files, and persists via the SDK writeConfigFile so
   // the running gateway sees the rewritten pins immediately. The raw write it

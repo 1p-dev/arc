@@ -47,8 +47,8 @@ const envSnapshot = {
   USERPROFILE: process.env.USERPROFILE,
   HOMEDRIVE: process.env.HOMEDRIVE,
   HOMEPATH: process.env.HOMEPATH,
-  OPENCLAW_HOME: process.env.OPENCLAW_HOME,
-  OPENCLAW_STATE_DIR: process.env.OPENCLAW_STATE_DIR,
+  EASY_HOME: process.env.EASY_HOME,
+  EASY_STATE_DIR: process.env.EASY_STATE_DIR,
 } as const;
 
 function restoreSnapshotEnv() {

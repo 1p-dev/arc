@@ -38,8 +38,8 @@ function writeConfig(value: unknown): void {
 
 beforeEach(() => {
   root = mkdtempSync(path.join(tmpdir(), "easy-voice-config-"));
-  setEnv("OPENCLAW_STATE_DIR", root);
-  setEnv("OPENCLAW_CONFIG_PATH", undefined);
+  setEnv("EASY_STATE_DIR", root);
+  setEnv("EASY_CONFIG_PATH", undefined);
   setEnv("VOICE_BOT_URL", undefined);
   setEnv("VOICE_BOT_PUBLIC_URL", undefined);
   resetVoiceBotUrlCacheForTests();

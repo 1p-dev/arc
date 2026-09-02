@@ -26,7 +26,7 @@ describe("agent protected path operations", () => {
     env = {
       HOME: homeDir,
       USERPROFILE: homeDir,
-      OPENCLAW_STATE_DIR: stateDir,
+      EASY_STATE_DIR: stateDir,
       OPENCLAW_TEST_FAST: "1",
     };
   });

@@ -351,7 +351,7 @@ function providerEnv(provider: OAuthProvider): { clientId: string; clientSecret:
 }
 
 function resolveGatewayBaseUrl(): string {
-  const publicBase = optionalEnv("OPENCLAW_GATEWAY_PUBLIC_URL");
+  const publicBase = optionalEnv("EASY_GATEWAY_PUBLIC_URL");
   const base = publicBase ?? requiredEnv("OPENCLAW_GATEWAY_URL");
   let parsed: URL;
   try {
@@ -743,7 +743,7 @@ export function parseSyncError(error: unknown): string {
     case "invalid_gateway_url":
       return "OPENCLAW_GATEWAY_URL must be a valid https URL.";
     case "invalid_gateway_public_url":
-      return "OPENCLAW_GATEWAY_PUBLIC_URL must be a valid https URL.";
+      return "EASY_GATEWAY_PUBLIC_URL must be a valid https URL.";
     case "invalid_relay_callback_url":
       return "RELAY_CALLBACK_URL must be a valid https URL.";
     case "invalid_rclone_rc_url":

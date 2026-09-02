@@ -89,7 +89,7 @@ describe("fetchBrowserJson loopback auth", () => {
     vi.resetModules();
     ({ fetchBrowserJson } = await import("./client-fetch.js"));
     vi.restoreAllMocks();
-    vi.stubEnv("OPENCLAW_GATEWAY_TOKEN", "loopback-token");
+    vi.stubEnv("EASY_GATEWAY_TOKEN", "loopback-token");
     mocks.loadConfig.mockClear();
     mocks.loadConfig.mockReturnValue({
       gateway: {

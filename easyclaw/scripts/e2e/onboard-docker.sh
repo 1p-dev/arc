@@ -223,10 +223,10 @@ TRASH
   set_isolated_openclaw_env() {
     local home_dir="$1"
     export HOME="$home_dir"
-    export OPENCLAW_HOME="$home_dir"
-    export OPENCLAW_STATE_DIR="$home_dir/.openclaw"
-    export OPENCLAW_CONFIG_PATH="$OPENCLAW_STATE_DIR/openclaw.json"
-    mkdir -p "$OPENCLAW_STATE_DIR"
+    export EASY_HOME="$home_dir"
+    export EASY_STATE_DIR="$home_dir/.openclaw"
+    export EASY_CONFIG_PATH="$EASY_STATE_DIR/openclaw.json"
+    mkdir -p "$EASY_STATE_DIR"
   }
 
   assert_file() {
@@ -313,9 +313,9 @@ TRASH
       --skip-health
 
     # Assert config + workspace scaffolding.
-    workspace_dir="$OPENCLAW_STATE_DIR/workspace"
-    config_path="$OPENCLAW_CONFIG_PATH"
-    sessions_dir="$OPENCLAW_STATE_DIR/agents/main/sessions"
+    workspace_dir="$EASY_STATE_DIR/workspace"
+    config_path="$EASY_CONFIG_PATH"
+    sessions_dir="$EASY_STATE_DIR/agents/main/sessions"
 
     assert_file "$config_path"
     assert_dir "$sessions_dir"
@@ -384,7 +384,7 @@ NODE
       --skip-skills \
       --skip-health
 
-    config_path="$OPENCLAW_CONFIG_PATH"
+    config_path="$EASY_CONFIG_PATH"
     assert_file "$config_path"
 
     CONFIG_PATH="$config_path" node --input-type=module - <<'"'"'NODE'"'"'
@@ -419,7 +419,7 @@ NODE
     home_dir="$(make_home reset-config)"
     set_isolated_openclaw_env "$home_dir"
     # Seed a remote config to exercise reset path.
-	    cat > "$OPENCLAW_CONFIG_PATH" <<'"'"'JSON'"'"'
+	    cat > "$EASY_CONFIG_PATH" <<'"'"'JSON'"'"'
 {
   "meta": {},
   "agents": { "defaults": { "workspace": "/root/old" } },
@@ -442,7 +442,7 @@ JSON
       --skip-ui \
       --skip-health
 
-    config_path="$OPENCLAW_CONFIG_PATH"
+    config_path="$EASY_CONFIG_PATH"
     assert_file "$config_path"
 
     CONFIG_PATH="$config_path" node --input-type=module - <<'"'"'NODE'"'"'
@@ -475,7 +475,7 @@ NODE
 	    # Channels-only configure flow.
 	    run_wizard_cmd channels "$home_dir" "node \"$OPENCLAW_ENTRY\" configure --section channels" send_channels_flow
 
-    config_path="$OPENCLAW_CONFIG_PATH"
+    config_path="$EASY_CONFIG_PATH"
     assert_file "$config_path"
 
     CONFIG_PATH="$config_path" node --input-type=module - <<'"'"'NODE'"'"'
@@ -514,7 +514,7 @@ NODE
     home_dir="$(make_home skills)"
     set_isolated_openclaw_env "$home_dir"
     # Seed skills config to ensure it survives the wizard.
-	    cat > "$OPENCLAW_CONFIG_PATH" <<'"'"'JSON'"'"'
+	    cat > "$EASY_CONFIG_PATH" <<'"'"'JSON'"'"'
 {
   "meta": {},
   "skills": {
@@ -526,7 +526,7 @@ JSON
 
 	    run_wizard_cmd skills "$home_dir" "node \"$OPENCLAW_ENTRY\" configure --section skills" send_skills_flow
 
-    config_path="$OPENCLAW_CONFIG_PATH"
+    config_path="$EASY_CONFIG_PATH"
     assert_file "$config_path"
 
     CONFIG_PATH="$config_path" node --input-type=module - <<'"'"'NODE'"'"'

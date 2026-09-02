@@ -70,13 +70,13 @@ function parse(result: { content: Array<{ type: string; text?: string }> }): any
 
 beforeAll(() => {
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "site-admin-result-"));
-  for (const key of ["OPENCLAW_STATE_DIR", "OPENCLAW_CONFIG_PATH", "OPENCLAW_AGENT_FILES"]) {
+  for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "OPENCLAW_AGENT_FILES"]) {
     savedEnv[key] = process.env[key];
   }
-  process.env.OPENCLAW_STATE_DIR = tempDir;
-  process.env.OPENCLAW_CONFIG_PATH = path.join(tempDir, "openclaw.json");
+  process.env.EASY_STATE_DIR = tempDir;
+  process.env.EASY_CONFIG_PATH = path.join(tempDir, "openclaw.json");
   process.env.OPENCLAW_AGENT_FILES = "only";
-  runtime.configPath = process.env.OPENCLAW_CONFIG_PATH;
+  runtime.configPath = process.env.EASY_CONFIG_PATH;
   runtime.stateDir = tempDir;
 });
 

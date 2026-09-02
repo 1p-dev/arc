@@ -320,7 +320,7 @@ function runCli(stateDir: string, extraArgs: string[] = []): TextSpawnResult {
     {
       cwd: repoRoot,
       encoding: "utf8",
-      env: { ...process.env, OPENCLAW_STATE_DIR: stateDir, OPENCLAW_HOME: stateDir },
+      env: { ...process.env, EASY_STATE_DIR: stateDir, EASY_HOME: stateDir },
     },
   ) as TextSpawnResult;
 }

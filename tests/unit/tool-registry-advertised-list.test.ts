@@ -84,15 +84,15 @@ describe("advertised tool list is byte-identical per agent kind for a fixed cata
   beforeEach(() => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "tool-registry-advertised-"));
     configPath = path.join(directory, "openclaw.json");
-    previousConfigPath = process.env.OPENCLAW_CONFIG_PATH;
-    process.env.OPENCLAW_CONFIG_PATH = configPath;
+    previousConfigPath = process.env.EASY_CONFIG_PATH;
+    process.env.EASY_CONFIG_PATH = configPath;
     __clearAllowlistCache();
   });
 
   afterEach(() => {
     __clearAllowlistCache();
-    if (previousConfigPath === undefined) delete process.env.OPENCLAW_CONFIG_PATH;
-    else process.env.OPENCLAW_CONFIG_PATH = previousConfigPath;
+    if (previousConfigPath === undefined) delete process.env.EASY_CONFIG_PATH;
+    else process.env.EASY_CONFIG_PATH = previousConfigPath;
     fs.rmSync(directory, { recursive: true, force: true });
   });
 

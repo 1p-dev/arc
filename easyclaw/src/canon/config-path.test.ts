@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import * as oldHome from "../config/paths.js";
+import { EASY_CONFIG_PATH_ENV, EASY_STATE_DIR_ENV } from "./env-names.js";
 import {
   CONFIG_FILENAME,
   EASY_CONFIG_FILENAME,
@@ -66,7 +67,7 @@ describe("canon config-path: the old home re-exports the canon fact", () => {
 describe("canon config-path: pre-canon behaviour pinned", () => {
   it("state dir: env override is trimmed and ~-expanded", () => {
     const home = makeTempHome();
-    const env = envWithHome(home, { OPENCLAW_STATE_DIR: "  ~/state  " });
+    const env = envWithHome(home, { EASY_STATE_DIR: "  ~/state  " });
     expect(resolveStateDir(env)).toBe(path.resolve(home, "state"));
   });
 
@@ -87,16 +88,16 @@ describe("canon config-path: pre-canon behaviour pinned", () => {
     expect(resolveStateDir(env)).toBe(newDir);
   });
 
-  it("canonical config path: OPENCLAW_CONFIG_PATH is trimmed and ~-expanded (the gateway semantic)", () => {
+  it("canonical config path: EASY_CONFIG_PATH is trimmed and ~-expanded (the gateway semantic)", () => {
     const home = makeTempHome();
-    const env = envWithHome(home, { OPENCLAW_CONFIG_PATH: "  ~/cfg/openclaw.json5  " });
+    const env = envWithHome(home, { EASY_CONFIG_PATH: "  ~/cfg/openclaw.json5  " });
     expect(resolveCanonicalConfigPath(env)).toBe(path.resolve(home, "cfg", "openclaw.json5"));
   });
 
   it("canonical config path: openclaw.json where it exists, easy.json for a first write", () => {
     const home = makeTempHome();
     const stateDir = path.join(home, "state");
-    const env = envWithHome(home, { OPENCLAW_STATE_DIR: stateDir });
+    const env = envWithHome(home, { EASY_STATE_DIR: stateDir });
     // Empty state dir: a first write creates the Easy name (amended 1.1).
     fs.mkdirSync(stateDir, { recursive: true });
     expect(resolveCanonicalConfigPath(env)).toBe(
@@ -113,7 +114,7 @@ describe("canon config-path: pre-canon behaviour pinned", () => {
     const home = makeTempHome();
     const stateDir = path.join(home, "state");
     fs.mkdirSync(stateDir, { recursive: true });
-    const env = envWithHome(home, { OPENCLAW_STATE_DIR: stateDir });
+    const env = envWithHome(home, { EASY_STATE_DIR: stateDir });
 
     const legacyFile = path.join(stateDir, LEGACY_CONFIG_FILENAMES[0]);
     fs.writeFileSync(legacyFile, "{}\n", "utf-8");
@@ -130,12 +131,12 @@ describe("canon config-path: pre-canon behaviour pinned", () => {
   it("candidate order: explicit env path short-circuits; state-dir candidates precede default dirs", () => {
     const home = makeTempHome();
     const stateDir = path.join(home, "state");
-    const explicitEnv = envWithHome(home, { OPENCLAW_CONFIG_PATH: "/explicit/openclaw.json" });
+    const explicitEnv = envWithHome(home, { EASY_CONFIG_PATH: "/explicit/openclaw.json" });
     expect(resolveDefaultConfigCandidates(explicitEnv)).toEqual([
       path.resolve("/explicit/openclaw.json"),
     ]);
 
-    const env = envWithHome(home, { OPENCLAW_STATE_DIR: stateDir });
+    const env = envWithHome(home, { EASY_STATE_DIR: stateDir });
     const resolvedState = path.resolve(stateDir);
     // R1 stage 1 appends the Easy names at the END of both axes: an older name
     // present always wins, so a stray `~/.easy` or `easy.json` cannot displace
@@ -163,12 +164,12 @@ describe("canon config-path: container preflight source pin", () => {
 
   it("agrees on the config filename and the env variable names", () => {
     expect(source).toContain(
-      `process.env.OPENCLAW_CONFIG_PATH || path.join(STATE_DIR, "${CONFIG_FILENAME}")`,
+      `process.env.EASY_CONFIG_PATH || path.join(STATE_DIR, "${CONFIG_FILENAME}")`,
     );
   });
 
   it('PINNED DIVERGENCE: defaults the state dir to "/data/state" (the gateway default is home-derived)', () => {
-    expect(source).toContain('process.env.OPENCLAW_STATE_DIR || "/data/state"');
+    expect(source).toContain('process.env.EASY_STATE_DIR || "/data/state"');
   });
 
   it("PINNED DIVERGENCE: knows no legacy state dirs or config filenames", () => {
@@ -177,15 +178,18 @@ describe("canon config-path: container preflight source pin", () => {
     }
   });
 
-  it("PINNED DIVERGENCE: knows only the OpenClaw spellings, and runs after start.sh maps them", () => {
-    // R1 stage 1: the preflight has no Easy names of its own. It does not need
-    // them -- ops/deploy/start.sh exports OPENCLAW_STATE_DIR and
-    // OPENCLAW_CONFIG_PATH from the Easy spellings before invoking it, and the
-    // start.sh env-mapping harness proves that. If the preflight is ever
+  it("PINNED DIVERGENCE: knows only the Easy spellings, and runs after start.sh maps them", () => {
+    // 1.2 flip (2026-09-02): the preflight asks for the Easy names and has no
+    // legacy spellings of its own. It does not need them -- ops/deploy/start.sh
+    // maps the OpenClaw spellings onto the Easy names before invoking it, and
+    // the start.sh env-mapping harness proves that. If the preflight is ever
     // invoked from somewhere that has not mapped, this pin is the reminder.
-    for (const easyName of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", EASY_CONFIG_FILENAME]) {
-      expect(source).not.toContain(easyName);
+    // (Names composed from the canon pairs so no legacy literal lands here for
+    // a future sweep to flip.)
+    for (const legacyName of [EASY_STATE_DIR_ENV.legacy, EASY_CONFIG_PATH_ENV.legacy]) {
+      expect(source).not.toContain(legacyName);
     }
+    expect(source).not.toContain(EASY_CONFIG_FILENAME);
     expect(readRepoFile("ops/deploy/start.sh")).toContain("docker-setup.mjs");
   });
 });

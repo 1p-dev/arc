@@ -39,7 +39,7 @@ type PluginSdkSearch = typeof import("./init.js");
 let pluginGraph: PluginSdkSearch;
 let stateDir: string;
 const savedEnv: Record<string, string | undefined> = {};
-const ENV_KEYS = ["EASY_CONFIG_PATH", "OPENCLAW_CONFIG_PATH", "OPENCLAW_STATE_DIR", "HOME", "SEARCH_INDEXER_URL"] as const;
+const ENV_KEYS = ["EASY_CONFIG_PATH", "EASY_CONFIG_PATH", "EASY_STATE_DIR", "HOME", "SEARCH_INDEXER_URL"] as const;
 
 const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
 const api = { logger } as never;
@@ -51,7 +51,7 @@ beforeAll(async () => {
   // not about the watchers, and neither watcher can be cleaned up from here.
   process.env.HOME = stateDir;
   process.env.EASY_CONFIG_PATH = path.join(stateDir, "absent", "easy.json");
-  process.env.OPENCLAW_CONFIG_PATH = process.env.EASY_CONFIG_PATH;
+  process.env.EASY_CONFIG_PATH = process.env.EASY_CONFIG_PATH;
   delete process.env.SEARCH_INDEXER_URL;
   await writeFile(path.join(stateDir, ".keep"), "", "utf8");
 

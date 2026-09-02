@@ -369,7 +369,7 @@ export async function createBackupArchive(
       excludedSourcePaths.add(canonicalizePathForArchiveFilter(candidate));
     }
   }
-  const configuredKeyPath = process.env.OPENCLAW_VAULT_KEY_FILE?.trim();
+  const configuredKeyPath = process.env.EASY_VAULT_KEY_FILE?.trim();
   excludedSourcePaths.add(
     canonicalizePathForArchiveFilter(resolveDefaultVaultKeyRingPath(plan.stateDir)),
   );

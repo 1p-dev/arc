@@ -45,14 +45,14 @@ function layouts(home: string): Array<{ name: string; env: NodeJS.ProcessEnv }> 
   fs.mkdirSync(stateDir, { recursive: true });
   return [
     { name: "bare metal", env: { HOME: home } as NodeJS.ProcessEnv },
-    { name: "k8s", env: { HOME: home, OPENCLAW_STATE_DIR: stateDir } as NodeJS.ProcessEnv },
+    { name: "k8s", env: { HOME: home, EASY_STATE_DIR: stateDir } as NodeJS.ProcessEnv },
   ];
 }
 
 /** Run a body with process.env replaced, restoring exactly what was there. */
 function withProcessEnv(env: NodeJS.ProcessEnv, body: () => void): void {
   const saved = new Map<string, string | undefined>();
-  const keys = ["HOME", "OPENCLAW_HOME", "EASY_HOME", "OPENCLAW_STATE_DIR", "OPENCLAW_PROFILE"];
+  const keys = ["HOME", "EASY_HOME", "EASY_HOME", "EASY_STATE_DIR", "EASY_PROFILE"];
   for (const key of keys) {
     saved.set(key, process.env[key]);
     const value = env[key];
@@ -88,14 +88,14 @@ describe("the default agent workspace hangs off the canon's config home", () => 
 
   it("follows the effective home, and keeps the profile suffix", () => {
     const scoped = makeHome();
-    const env = { HOME: makeHome(), OPENCLAW_HOME: scoped } as NodeJS.ProcessEnv;
+    const env = { HOME: makeHome(), EASY_HOME: scoped } as NodeJS.ProcessEnv;
     const configHome = resolveEasyConfigHome(env);
     expect(configHome).toBe(path.join(scoped, ".openclaw"));
     expect(resolveDefaultAgentWorkspaceDir(env)).toBe(path.join(configHome, "workspace"));
-    expect(resolveDefaultAgentWorkspaceDir({ ...env, OPENCLAW_PROFILE: "work" })).toBe(
+    expect(resolveDefaultAgentWorkspaceDir({ ...env, EASY_PROFILE: "work" })).toBe(
       path.join(configHome, "workspace-work"),
     );
-    expect(resolveDefaultAgentWorkspaceDir({ ...env, OPENCLAW_PROFILE: "  Default " })).toBe(
+    expect(resolveDefaultAgentWorkspaceDir({ ...env, EASY_PROFILE: "  Default " })).toBe(
       path.join(configHome, "workspace"),
     );
   });
@@ -122,7 +122,7 @@ describe("the disk sampler measures the canon's config home", () => {
 
   it("follows the effective home", () => {
     const scoped = makeHome();
-    withProcessEnv({ HOME: makeHome(), OPENCLAW_HOME: scoped }, () => {
+    withProcessEnv({ HOME: makeHome(), EASY_HOME: scoped }, () => {
       const roots = resolveDefaultDiskTargets()
         .filter((target) => target.label === "workspace")
         .map((target) => target.path);
@@ -135,8 +135,8 @@ describe("resolveConfigDir is the canon's config home, plus the state override",
   it("agrees with the canon on both layouts", () => {
     const home = makeHome();
     for (const layout of layouts(home)) {
-      const expected = layout.env.OPENCLAW_STATE_DIR
-        ? path.resolve(layout.env.OPENCLAW_STATE_DIR)
+      const expected = layout.env.EASY_STATE_DIR
+        ? path.resolve(layout.env.EASY_STATE_DIR)
         : resolveEasyConfigHome(layout.env);
       expect(`${layout.name}: ${resolveConfigDir(layout.env)}`).toBe(
         `${layout.name}: ${expected}`,
@@ -146,10 +146,10 @@ describe("resolveConfigDir is the canon's config home, plus the state override",
 
   it("follows the effective home, and takes the Easy state override too", () => {
     const scoped = makeHome();
-    const env = { HOME: makeHome(), OPENCLAW_HOME: scoped } as NodeJS.ProcessEnv;
+    const env = { HOME: makeHome(), EASY_HOME: scoped } as NodeJS.ProcessEnv;
     expect(resolveConfigDir(env)).toBe(path.join(scoped, ".openclaw"));
     const override = path.join(scoped, "state");
-    expect(resolveConfigDir({ ...env, OPENCLAW_STATE_DIR: override })).toBe(override);
+    expect(resolveConfigDir({ ...env, EASY_STATE_DIR: override })).toBe(override);
     expect(resolveConfigDir({ ...env, EASY_STATE_DIR: override })).toBe(override);
   });
 
@@ -171,7 +171,7 @@ describe("the legacy credentials root hangs off the canon's config home", () => 
     const handed = makeHome();
     const env = {
       HOME: makeHome(),
-      OPENCLAW_HOME: makeHome(),
+      EASY_HOME: makeHome(),
       EASY_HOME: makeHome(),
     } as NodeJS.ProcessEnv;
     const layout = resolveCredentialLayout({ env, legacyHomeDir: handed });
@@ -207,7 +207,7 @@ describe("the legacy sessions dir hangs off the canon's config home", () => {
 
   it("follows the effective home", () => {
     const scoped = makeHome();
-    withProcessEnv({ HOME: makeHome(), OPENCLAW_HOME: scoped }, () => {
+    withProcessEnv({ HOME: makeHome(), EASY_HOME: scoped }, () => {
       const candidates = resolveSessionTranscriptCandidates("abc123", undefined);
       expect(candidates.join("|")).toContain(path.join(scoped, ".openclaw", "sessions"));
     });

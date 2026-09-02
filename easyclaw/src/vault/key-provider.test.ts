@@ -89,7 +89,7 @@ describe("vault key providers", () => {
     );
 
     const provider = loadVaultKeyProviderFromEnvironment(
-      { OPENCLAW_VAULT_KEY_FILE: keyPath },
+      { EASY_VAULT_KEY_FILE: keyPath },
       { stateDir: root, vaultDbPath: path.join(root, "vault.db") },
     ) as VaultKeyProvider;
 
@@ -115,7 +115,7 @@ describe("vault key providers", () => {
     );
 
     // Loose permissions load anyway, and say so at ERROR level.
-    const provider = loadVaultKeyProviderFromEnvironment({ OPENCLAW_VAULT_KEY_FILE: keyPath });
+    const provider = loadVaultKeyProviderFromEnvironment({ EASY_VAULT_KEY_FILE: keyPath });
     expect(provider).toBeTruthy();
   });
 
@@ -177,7 +177,7 @@ describe("vault key providers", () => {
     const keyPath = path.join(root, "keys", "vault-key.json");
 
     const provider = loadVaultKeyProviderFromEnvironment({
-      OPENCLAW_VAULT_KEY_FILE: keyPath,
+      EASY_VAULT_KEY_FILE: keyPath,
     }) as VaultKeyProvider;
 
     expect(provider.protection).toBe("mounted-file");
@@ -194,7 +194,7 @@ describe("vault key providers", () => {
     const options = { stateDir: root, vaultDbPath: path.join(root, "vault.db") };
     expect(
       loadVaultKeyProviderFromEnvironment(
-        { OPENCLAW_VAULT_KEY: encoded, OPENCLAW_VAULT_AUTO_INIT: "0" },
+        { OPENCLAW_VAULT_KEY: encoded, EASY_VAULT_AUTO_INIT: "0" },
         options,
       ),
     ).toBeUndefined();
@@ -227,7 +227,7 @@ describe("vault key providers", () => {
     fs.symlinkSync(target, keyPath);
 
     expect(() =>
-      loadVaultKeyProviderFromEnvironment({ OPENCLAW_VAULT_KEY_FILE: keyPath }),
+      loadVaultKeyProviderFromEnvironment({ EASY_VAULT_KEY_FILE: keyPath }),
     ).toThrow();
   });
 
@@ -267,7 +267,7 @@ describe("vault key providers", () => {
 
     expect(
       loadVaultKeyProviderFromEnvironment(
-        { OPENCLAW_VAULT_AUTO_INIT: "0" },
+        { EASY_VAULT_AUTO_INIT: "0" },
         { stateDir: root, vaultDbPath: path.join(root, "vault.db") },
       ),
     ).toBeUndefined();

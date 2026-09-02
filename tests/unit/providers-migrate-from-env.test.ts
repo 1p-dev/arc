@@ -87,8 +87,8 @@ beforeEach(() => {
   connectThrows = null;
   onboardProviders = [];
   for (const key of [
-    "OPENCLAW_STATE_DIR",
-    "OPENCLAW_CONFIG_PATH",
+    "EASY_STATE_DIR",
+    "EASY_CONFIG_PATH",
     "OPENCLAW_AGENT_FILES",
     "OPENAI_API_KEY",
     "HOME",
@@ -96,8 +96,8 @@ beforeEach(() => {
   ]) {
     savedEnv.set(key, process.env[key]);
   }
-  process.env.OPENCLAW_STATE_DIR = stateDir;
-  process.env.OPENCLAW_CONFIG_PATH = configPath;
+  process.env.EASY_STATE_DIR = stateDir;
+  process.env.EASY_CONFIG_PATH = configPath;
   process.env.OPENCLAW_AGENT_FILES = "off";
   process.env.HOME = tmpDir;
   process.env.USERPROFILE = tmpDir;

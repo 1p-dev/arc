@@ -47,7 +47,7 @@ export const systemHandlers: GatewayRequestHandlers = {
             // env.vars changes match no reload rule, so they trigger a full gateway restart
             config.env ??= {};
             config.env.vars ??= {};
-            config.env.vars.OPENCLAW_RESTART_AT = new Date().toISOString();
+            config.env.vars.EASY_RESTART_AT = new Date().toISOString();
             return true;
           },
           { label: "gateway-restart-touch" },

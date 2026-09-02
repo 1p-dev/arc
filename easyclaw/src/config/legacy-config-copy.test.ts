@@ -25,14 +25,14 @@ function expectLiveTargetRefused(targetPath: string): void {
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "legacy-config-writer-"));
   paths.configPath = path.join(root, "openclaw.json");
-  savedConfigPath = process.env.OPENCLAW_CONFIG_PATH;
-  process.env.OPENCLAW_CONFIG_PATH = paths.configPath;
+  savedConfigPath = process.env.EASY_CONFIG_PATH;
+  process.env.EASY_CONFIG_PATH = paths.configPath;
   fs.writeFileSync(paths.configPath, '{"winner":"live"}\n', "utf8");
 });
 
 afterEach(() => {
-  if (savedConfigPath === undefined) delete process.env.OPENCLAW_CONFIG_PATH;
-  else process.env.OPENCLAW_CONFIG_PATH = savedConfigPath;
+  if (savedConfigPath === undefined) delete process.env.EASY_CONFIG_PATH;
+  else process.env.EASY_CONFIG_PATH = savedConfigPath;
   fs.rmSync(root, { recursive: true, force: true });
 });
 

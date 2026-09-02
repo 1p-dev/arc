@@ -58,8 +58,8 @@ describe("dynamic-tool vault secrets", () => {
 
   beforeEach(async () => {
     root = await mkdtemp(path.join(os.tmpdir(), "easy-dynamic-vault-"));
-    savedStateDir = process.env.OPENCLAW_STATE_DIR;
-    process.env.OPENCLAW_STATE_DIR = root;
+    savedStateDir = process.env.EASY_STATE_DIR;
+    process.env.EASY_STATE_DIR = root;
     resetDynamicToolSecretStoreForTests();
     setVaultRuntimeOptionsForTests({
       dbPath: path.join(root, "vault.db"),
@@ -72,8 +72,8 @@ describe("dynamic-tool vault secrets", () => {
   });
 
   afterEach(async () => {
-    if (savedStateDir === undefined) delete process.env.OPENCLAW_STATE_DIR;
-    else process.env.OPENCLAW_STATE_DIR = savedStateDir;
+    if (savedStateDir === undefined) delete process.env.EASY_STATE_DIR;
+    else process.env.EASY_STATE_DIR = savedStateDir;
     resetDynamicToolSecretStoreForTests();
     closeVaultRuntimeForTests();
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 10 });

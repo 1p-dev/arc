@@ -143,9 +143,9 @@ const GATEWAY_URL_ENV_NAMES = [
 ] as const;
 
 const PUBLIC_GATEWAY_URL_ENV_NAMES = [
-  "OPENCLAW_GATEWAY_PUBLIC_URL",
+  "EASY_GATEWAY_PUBLIC_URL",
   "OPENCLAW_GATEWAY_URL",
-  "OPENCLAW_PUBLIC_URL",
+  "EASY_PUBLIC_URL",
 ] as const;
 
 function readFirstEnvironmentValue(

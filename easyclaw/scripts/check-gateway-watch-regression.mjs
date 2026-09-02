@@ -219,7 +219,7 @@ function buildTimedWatchCommand(pidFilePath, timeFilePath, isolatedHomeDir) {
   const env = {
     OPENCLAW_WATCH_PID_FILE: pidFilePath,
     HOME: isolatedHomeDir,
-    OPENCLAW_HOME: isolatedHomeDir,
+    EASY_HOME: isolatedHomeDir,
   };
 
   if (process.platform === "darwin") {

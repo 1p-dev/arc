@@ -100,13 +100,13 @@ beforeEach(() => {
   fs.mkdirSync(sessionsDir, { recursive: true });
   fs.mkdirSync(homeDir, { recursive: true });
   originalEnvironment = {
-    OPENCLAW_STATE_DIR: process.env.OPENCLAW_STATE_DIR,
-    OPENCLAW_HOME: process.env.OPENCLAW_HOME,
+    EASY_STATE_DIR: process.env.EASY_STATE_DIR,
+    EASY_HOME: process.env.EASY_HOME,
     HOME: process.env.HOME,
     USERPROFILE: process.env.USERPROFILE,
   };
-  process.env.OPENCLAW_STATE_DIR = stateDir;
-  process.env.OPENCLAW_HOME = homeDir;
+  process.env.EASY_STATE_DIR = stateDir;
+  process.env.EASY_HOME = homeDir;
   process.env.HOME = homeDir;
   process.env.USERPROFILE = homeDir;
 });

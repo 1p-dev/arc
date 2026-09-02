@@ -299,7 +299,7 @@ export function loadVaultKeyProviderFromEnvironment(
   env: NodeJS.ProcessEnv | Record<string, string | undefined> = process.env,
   options: LoadVaultKeyProviderOptions = {},
 ): VaultKeyProvider | undefined {
-  const explicitFilePath = env.OPENCLAW_VAULT_KEY_FILE?.trim();
+  const explicitFilePath = env.EASY_VAULT_KEY_FILE?.trim();
   const encodedKey = env.OPENCLAW_VAULT_KEY?.trim();
   if (!explicitFilePath && encodedKey && env.OPENCLAW_VAULT_ALLOW_ENV_KEY === "1") {
     const keyId = env.OPENCLAW_VAULT_KEY_ID?.trim() || "environment-v1";
@@ -315,7 +315,7 @@ export function loadVaultKeyProviderFromEnvironment(
   const vaultDbPath = options.vaultDbPath ?? path.join(stateDir, "vault.db");
   const filePath = explicitFilePath || resolveDefaultVaultKeyRingPath(stateDir);
   if (!fs.existsSync(filePath)) {
-    const autoInitEnabled = env.OPENCLAW_VAULT_AUTO_INIT?.trim() !== "0";
+    const autoInitEnabled = env.EASY_VAULT_AUTO_INIT?.trim() !== "0";
     if (!autoInitEnabled || fs.existsSync(vaultDbPath)) return undefined;
     initializeVaultKeyRingFile(filePath);
   }

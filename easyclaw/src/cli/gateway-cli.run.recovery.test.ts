@@ -72,9 +72,9 @@ describe("gateway CLI config recovery", () => {
     try {
       await withEnvAsync(
         {
-          OPENCLAW_CONFIG_PATH: configPath,
-          OPENCLAW_CONFIG_RECOVERY: undefined,
-          OPENCLAW_STATE_DIR: root,
+          EASY_CONFIG_PATH: configPath,
+          EASY_CONFIG_RECOVERY: undefined,
+          EASY_STATE_DIR: root,
           OPENCLAW_TEST_FAST: "1",
           VITEST: "true",
         },

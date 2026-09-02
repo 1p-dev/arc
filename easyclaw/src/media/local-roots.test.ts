@@ -21,7 +21,7 @@ describe("local media roots", () => {
 
   it("keeps temp, media cache, and workspace roots by default", () => {
     const stateDir = path.join("/tmp", "openclaw-media-roots-state");
-    vi.stubEnv("OPENCLAW_STATE_DIR", stateDir);
+    vi.stubEnv("EASY_STATE_DIR", stateDir);
 
     const roots = getDefaultMediaLocalRoots();
     const normalizedRoots = roots.map(normalizeHostPath);
@@ -35,7 +35,7 @@ describe("local media roots", () => {
 
   it("adds the active agent workspace without re-opening broad agent state roots", () => {
     const stateDir = path.join("/tmp", "openclaw-agent-media-roots-state");
-    vi.stubEnv("OPENCLAW_STATE_DIR", stateDir);
+    vi.stubEnv("EASY_STATE_DIR", stateDir);
 
     const roots = getAgentScopedMediaLocalRoots({}, "ops");
     const normalizedRoots = roots.map(normalizeHostPath);
@@ -60,7 +60,7 @@ describe("media local roots on disk", () => {
 
   it("creates the missing roots, privately", () => {
     const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-ensure-roots-"));
-    vi.stubEnv("OPENCLAW_STATE_DIR", stateDir);
+    vi.stubEnv("EASY_STATE_DIR", stateDir);
     try {
       expect(fs.existsSync(path.join(stateDir, "workspace"))).toBe(false);
       expect(fs.existsSync(path.join(stateDir, "sandboxes"))).toBe(false);
@@ -81,7 +81,7 @@ describe("media local roots on disk", () => {
 
   it("leaves an existing root's permissions alone", () => {
     const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-ensure-keep-"));
-    vi.stubEnv("OPENCLAW_STATE_DIR", stateDir);
+    vi.stubEnv("EASY_STATE_DIR", stateDir);
     const existing = path.join(stateDir, "media");
     fs.mkdirSync(existing, { mode: 0o755 });
     fs.chmodSync(existing, 0o755);
@@ -104,7 +104,7 @@ describe("media local roots on disk", () => {
     // rather than returning EACCES, which wedges the whole run.
     const blocker = path.join(os.tmpdir(), `openclaw-not-a-dir-${process.pid}`);
     fs.writeFileSync(blocker, "");
-    vi.stubEnv("OPENCLAW_STATE_DIR", path.join(blocker, "state"));
+    vi.stubEnv("EASY_STATE_DIR", path.join(blocker, "state"));
     try {
       expect(() => ensureMediaLocalRoots()).not.toThrow();
     } finally {
@@ -114,7 +114,7 @@ describe("media local roots on disk", () => {
 
   it("still returns every root for the access check, present or not", () => {
     const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-roots-complete-"));
-    vi.stubEnv("OPENCLAW_STATE_DIR", stateDir);
+    vi.stubEnv("EASY_STATE_DIR", stateDir);
     try {
       const roots = getDefaultMediaLocalRoots().map(normalizeHostPath);
       // The workspace root is load-bearing even when absent: assertLocalMediaAllowed

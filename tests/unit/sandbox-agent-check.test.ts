@@ -80,9 +80,9 @@ function identityStatus(params: {
     `agent_sandbox_identity_status ${shellQuote(bashPath(params.configPath))} sandbox-test ${shellQuote(bashPath(keyDir))} ${shellQuote(bashPath(gatewayHome))}`,
   ].join("; ");
   const env = { ...process.env };
-  delete env.OPENCLAW_STATE_DIR;
+  delete env.EASY_STATE_DIR;
   if (params.stateDir) {
-    env.OPENCLAW_STATE_DIR = bashPath(params.stateDir);
+    env.EASY_STATE_DIR = bashPath(params.stateDir);
   }
   const result = spawnSync(bash, ["-lc", command], { encoding: "utf8", env });
   expect(result.status, result.stderr).toBe(0);
@@ -152,13 +152,13 @@ function runSandboxCli(
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     GATEWAY_USER: "gateway",
-    OPENCLAW_CONFIG_PATH: bashPath(configPath),
+    EASY_CONFIG_PATH: bashPath(configPath),
     SANDBOX_KEY_DIR: bashPath(keyDir),
     UNREADABLE_IDENTITY: opts.unreadableIdentity ? bashPath(opts.unreadableIdentity) : "",
   };
-  delete env.OPENCLAW_STATE_DIR;
+  delete env.EASY_STATE_DIR;
   if (opts.stateDir) {
-    env.OPENCLAW_STATE_DIR = bashPath(opts.stateDir);
+    env.EASY_STATE_DIR = bashPath(opts.stateDir);
   }
   const result = spawnSync(bash, ["-lc", command], { encoding: "utf8", env });
   expect(result.status, result.stderr).toBe(0);
@@ -332,7 +332,7 @@ describe("sandbox-agent check SSH identity resolution", () => {
 
     const result = identityStatus({ configPath, stateDir: "relative-state" });
     expect(result.status).toBe("config");
-    expect(result.value).toContain("OPENCLAW_STATE_DIR is relative");
+    expect(result.value).toContain("EASY_STATE_DIR is relative");
   });
 
   it.each([

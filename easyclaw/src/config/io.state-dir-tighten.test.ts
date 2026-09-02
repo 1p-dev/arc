@@ -42,7 +42,7 @@ describe("config io state dir tighten", () => {
 
   const stateDir = path.join(os.tmpdir(), "openclaw-state-tighten-fixture");
   const configPath = path.join(stateDir, "openclaw.json");
-  const env = { OPENCLAW_STATE_DIR: stateDir } as NodeJS.ProcessEnv;
+  const env = { EASY_STATE_DIR: stateDir } as NodeJS.ProcessEnv;
   const homedir = () => os.tmpdir();
 
   async function runTighten(params: {

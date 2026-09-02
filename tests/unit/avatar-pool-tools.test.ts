@@ -69,12 +69,12 @@ async function browse(params: Record<string, unknown> = {}) {
 
 beforeAll(() => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), "avatar-pool-"));
-  for (const key of ["HOME", "OPENCLAW_STATE_DIR", "OPENCLAW_CONFIG_PATH"]) {
+  for (const key of ["HOME", "EASY_STATE_DIR", "EASY_CONFIG_PATH"]) {
     savedEnv[key] = process.env[key];
   }
   process.env.HOME = home;
-  process.env.OPENCLAW_STATE_DIR = path.join(home, ".openclaw");
-  delete process.env.OPENCLAW_CONFIG_PATH;
+  process.env.EASY_STATE_DIR = path.join(home, ".openclaw");
+  delete process.env.EASY_CONFIG_PATH;
   fs.mkdirSync(path.join(home, ".openclaw"), { recursive: true });
 });
 

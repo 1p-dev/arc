@@ -6,7 +6,7 @@
 // either:
 //   1. Use `flowdown rpc flow.build` — which fails from worker context
 //      because the CLI's auto-discovery of EASY_GATEWAY_URL +
-//      OPENCLAW_GATEWAY_TOKEN doesn't fire there;
+//      EASY_GATEWAY_TOKEN doesn't fire there;
 //   2. Hand-roll a WebSocket gateway client at /tmp/easy-rpc.mjs or
 //      /tmp/gateway-rpc.mjs, copying the UI's Ed25519 device-pairing
 //      handshake — see the worker session traces under

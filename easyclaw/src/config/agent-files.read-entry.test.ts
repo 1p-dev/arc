@@ -22,11 +22,11 @@ const savedEnv: Record<string, string | undefined> = {};
 
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-entry-file-"));
-  for (const k of ["OPENCLAW_STATE_DIR", "OPENCLAW_CONFIG_PATH"]) {
+  for (const k of ["EASY_STATE_DIR", "EASY_CONFIG_PATH"]) {
     savedEnv[k] = process.env[k];
   }
-  process.env.OPENCLAW_STATE_DIR = dir;
-  delete process.env.OPENCLAW_CONFIG_PATH;
+  process.env.EASY_STATE_DIR = dir;
+  delete process.env.EASY_CONFIG_PATH;
 });
 
 afterEach(() => {

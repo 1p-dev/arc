@@ -66,11 +66,11 @@ vi.mock("../../easyclaw/src/agents/registry/create.js", async (importOriginal) =
 
 beforeAll(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-delete-"));
-  for (const k of ["OPENCLAW_STATE_DIR", "OPENCLAW_CONFIG_PATH", "OPENCLAW_AGENT_FILES"]) {
+  for (const k of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "OPENCLAW_AGENT_FILES"]) {
     savedEnv[k] = process.env[k];
   }
-  process.env.OPENCLAW_STATE_DIR = stateDir;
-  delete process.env.OPENCLAW_CONFIG_PATH;
+  process.env.EASY_STATE_DIR = stateDir;
+  delete process.env.EASY_CONFIG_PATH;
   // Vitest defaults agentFilesMode() to "off"; force the real default ("only")
   // so the file-layer deletion path is what's under test.
   process.env.OPENCLAW_AGENT_FILES = "only";

@@ -32,7 +32,7 @@ import {
 let bundled: string;
 let home: string;
 const saved: Record<string, string | undefined> = {};
-const ENV = ["AGENCY_BUNDLED_TEMPLATES_DIR", "EASY_HOME", "OPENCLAW_HOME"] as const;
+const ENV = ["AGENCY_BUNDLED_TEMPLATES_DIR", "EASY_HOME", "EASY_HOME"] as const;
 
 function writeTemplate(dir: string, id: string, title: string): void {
   mkdirSync(dir, { recursive: true });
@@ -70,7 +70,7 @@ beforeEach(() => {
   for (const key of ENV) saved[key] = process.env[key];
   process.env.AGENCY_BUNDLED_TEMPLATES_DIR = bundled;
   process.env.EASY_HOME = home;
-  process.env.OPENCLAW_HOME = home;
+  process.env.EASY_HOME = home;
 
   // Two packs on disk; the gallery index admits only one. This is the shape a
   // tenant is in after a deploy that culled a pack: the directory survives.

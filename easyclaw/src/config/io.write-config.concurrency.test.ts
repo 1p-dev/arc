@@ -61,7 +61,7 @@ describe("config io write concurrency", () => {
         env: {
           ...process.env,
           OPENCLAW_AGENT_FILES: "0",
-          OPENCLAW_STATE_DIR: root,
+          EASY_STATE_DIR: root,
           OPENCLAW_TEST_FAST: "1",
         },
         logger: { warn: () => {}, error: () => {} },

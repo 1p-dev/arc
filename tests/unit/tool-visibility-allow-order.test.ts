@@ -82,9 +82,9 @@ describe("allow-list order stays byte-identical for every group x sandbox x spea
 
   beforeEach(() => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "tool-visibility-allow-order-"));
-    previousConfigPath = process.env.OPENCLAW_CONFIG_PATH;
+    previousConfigPath = process.env.EASY_CONFIG_PATH;
     configPath = path.join(directory, "openclaw.json");
-    process.env.OPENCLAW_CONFIG_PATH = configPath;
+    process.env.EASY_CONFIG_PATH = configPath;
     speakBackEnabled = false;
     injectedLoadedTools = [];
     __clearAllowlistCache();
@@ -92,8 +92,8 @@ describe("allow-list order stays byte-identical for every group x sandbox x spea
 
   afterEach(() => {
     __clearAllowlistCache();
-    if (previousConfigPath === undefined) delete process.env.OPENCLAW_CONFIG_PATH;
-    else process.env.OPENCLAW_CONFIG_PATH = previousConfigPath;
+    if (previousConfigPath === undefined) delete process.env.EASY_CONFIG_PATH;
+    else process.env.EASY_CONFIG_PATH = previousConfigPath;
     fs.rmSync(directory, { recursive: true, force: true });
   });
 

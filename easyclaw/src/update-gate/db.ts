@@ -47,7 +47,7 @@ export async function writeUpdateDb(dbPath: string, db: UpdateDb): Promise<void>
  * failing on towards a visible update is the safe direction.
  */
 export function envOverride(): string | null {
-  const raw = process.env.OPENCLAW_UPDATE_GATE;
+  const raw = process.env.EASY_UPDATE_GATE;
   if (!raw) return null;
   const v = raw.trim().toLowerCase();
   if (v === "off" || v === "skip" || v === "disabled" || v === "false" || v === "0") {

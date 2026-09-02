@@ -64,16 +64,16 @@ beforeEach(() => {
   // one deliberately yields reserved system agents only, so main would not
   // exist. Without an explicit state dir this resolved against the developer's
   // own machine and passed or failed by accident of what was installed there.
-  previousStateDir = process.env.OPENCLAW_STATE_DIR;
-  previousConfigPath = process.env.OPENCLAW_CONFIG_PATH;
-  process.env.OPENCLAW_STATE_DIR = directory;
-  process.env.OPENCLAW_CONFIG_PATH = join(directory, "openclaw.json");
+  previousStateDir = process.env.EASY_STATE_DIR;
+  previousConfigPath = process.env.EASY_CONFIG_PATH;
+  process.env.EASY_STATE_DIR = directory;
+  process.env.EASY_CONFIG_PATH = join(directory, "openclaw.json");
   mkdirSync(join(directory, "agents", "main"), { recursive: true });
   writeFileSync(
     join(directory, "agents", "main", "agent.json"),
     `${JSON.stringify({ schemaVersion: 1, agent: { id: "main" } })}\n`,
   );
-  writeFileSync(process.env.OPENCLAW_CONFIG_PATH, "{}\n");
+  writeFileSync(process.env.EASY_CONFIG_PATH, "{}\n");
   clearAgentProfileCache();
   // The wiring is a global singleton now, so a service built against an earlier
   // case's temp state dir would otherwise be handed to this one.
@@ -86,10 +86,10 @@ afterEach(() => {
   setDbPathForTests(null);
   setEasyDbPathForTests(null);
   clearAgentProfileCache();
-  if (previousStateDir === undefined) delete process.env.OPENCLAW_STATE_DIR;
-  else process.env.OPENCLAW_STATE_DIR = previousStateDir;
-  if (previousConfigPath === undefined) delete process.env.OPENCLAW_CONFIG_PATH;
-  else process.env.OPENCLAW_CONFIG_PATH = previousConfigPath;
+  if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
+  else process.env.EASY_STATE_DIR = previousStateDir;
+  if (previousConfigPath === undefined) delete process.env.EASY_CONFIG_PATH;
+  else process.env.EASY_CONFIG_PATH = previousConfigPath;
   rmSync(directory, { recursive: true, force: true });
 });
 
@@ -139,7 +139,7 @@ function registerAgentFixture(
  *  notice a rewrite inside the same millisecond. */
 function writeConfig(): void {
   writeFileSync(
-    process.env.OPENCLAW_CONFIG_PATH!,
+    process.env.EASY_CONFIG_PATH!,
     `${JSON.stringify({
       agents: { list: [{ id: "main", name: "main" }, ...registeredAgents.values()] },
     })}\n`,

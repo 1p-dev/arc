@@ -3646,7 +3646,7 @@ describe("agentCommand", () => {
       }) => Promise<T>,
     ): Promise<T> {
       return await withTempHome(async (home) => {
-        const stateDir = process.env.OPENCLAW_STATE_DIR ?? path.join(home, ".openclaw");
+        const stateDir = process.env.EASY_STATE_DIR ?? path.join(home, ".openclaw");
         fs.mkdirSync(stateDir, { recursive: true });
         setEasyDbPathForTests(path.join(stateDir, "easy.db"));
         try {

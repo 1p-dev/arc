@@ -42,10 +42,10 @@ describe("buildSystemdUnit", () => {
       programArguments: ["/usr/bin/openclaw", "gateway"],
       environment: {
         OPENCLAW_VAULT_KEY: "raw-key-material",
-        OPENCLAW_VAULT_KEY_FILE: "/run/credentials/easy-vault",
+        EASY_VAULT_KEY_FILE: "/run/credentials/easy-vault",
       },
     });
     expect(unit).not.toContain("raw-key-material");
-    expect(unit).toContain("OPENCLAW_VAULT_KEY_FILE=/run/credentials/easy-vault");
+    expect(unit).toContain("EASY_VAULT_KEY_FILE=/run/credentials/easy-vault");
   });
 });

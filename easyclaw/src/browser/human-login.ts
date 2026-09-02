@@ -286,8 +286,8 @@ function serveBrowserLoginDownload(
 
 function resolvePublicLoginUrl(path: string): string {
   const candidates = [
-    process.env.OPENCLAW_PUBLIC_URL,
-    process.env.OPENCLAW_GATEWAY_PUBLIC_URL,
+    process.env.EASY_PUBLIC_URL,
+    process.env.EASY_GATEWAY_PUBLIC_URL,
     process.env.OPENCLAW_GATEWAY_URL,
     process.env.EASY_GATEWAY_URL,
   ];

@@ -20,8 +20,8 @@ let originalStateDir: string | undefined;
 
 beforeEach(() => {
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "locator-catchup-"));
-  originalStateDir = process.env.OPENCLAW_STATE_DIR;
-  process.env.OPENCLAW_STATE_DIR = tempDir;
+  originalStateDir = process.env.EASY_STATE_DIR;
+  process.env.EASY_STATE_DIR = tempDir;
   setEasyDbPathForTests(path.join(tempDir, "easy.db"));
   resetSessionLocatorCatchupRuntimeForTests();
   resetCompactionReportsStoreForTest();
@@ -33,9 +33,9 @@ afterEach(() => {
   closeEasyDb();
   setEasyDbPathForTests(null);
   if (originalStateDir === undefined) {
-    delete process.env.OPENCLAW_STATE_DIR;
+    delete process.env.EASY_STATE_DIR;
   } else {
-    process.env.OPENCLAW_STATE_DIR = originalStateDir;
+    process.env.EASY_STATE_DIR = originalStateDir;
   }
   fs.rmSync(tempDir, { recursive: true, force: true });
 });

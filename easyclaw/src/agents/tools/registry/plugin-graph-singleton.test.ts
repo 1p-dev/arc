@@ -63,8 +63,8 @@ beforeAll(async () => {
 
 beforeEach(() => {
   directory = fs.mkdtempSync(path.join(os.tmpdir(), "tool-registry-plugin-graph-"));
-  previousStateDir = process.env.OPENCLAW_STATE_DIR;
-  process.env.OPENCLAW_STATE_DIR = directory;
+  previousStateDir = process.env.EASY_STATE_DIR;
+  process.env.EASY_STATE_DIR = directory;
   fs.writeFileSync(
     path.join(directory, "plugin-state.json"),
     `${JSON.stringify({ toolConfigVersion: 13, toolConfig: { primed: { group: "worker", alsoAllow: [], deny: [] } } })}\n`,
@@ -74,9 +74,9 @@ beforeEach(() => {
 
 afterEach(() => {
   if (previousStateDir === undefined) {
-    delete process.env.OPENCLAW_STATE_DIR;
+    delete process.env.EASY_STATE_DIR;
   } else {
-    process.env.OPENCLAW_STATE_DIR = previousStateDir;
+    process.env.EASY_STATE_DIR = previousStateDir;
   }
   fs.rmSync(directory, { recursive: true, force: true });
 });

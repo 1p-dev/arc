@@ -160,10 +160,10 @@ describe.skipIf(!identity.available)("runCliAgent bundle MCP e2e", () => {
       const binDir = path.join(tempHome, "bin");
       const serverScriptPath = path.join(tempHome, "mcp", "bundle-probe.mjs");
       const fakeClaudePath = path.join(binDir, "fake-claude.mjs");
-      // Discovery scans OPENCLAW_STATE_DIR, which the identity helper pins to a
+      // Discovery scans EASY_STATE_DIR, which the identity helper pins to a
       // persistent location, so the bundle fixture must live there rather than
       // in the throwaway HOME. Removed in the finally below.
-      const stateDir = process.env.OPENCLAW_STATE_DIR ?? path.join(tempHome, ".openclaw");
+      const stateDir = process.env.EASY_STATE_DIR ?? path.join(tempHome, ".openclaw");
       const pluginRoot = path.join(stateDir, "extensions", "bundle-probe");
       await fs.mkdir(workspaceDir, { recursive: true });
       await writeBundleProbeMcpServer(serverScriptPath);

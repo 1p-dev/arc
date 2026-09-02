@@ -44,9 +44,9 @@ const savedEnv: Record<string, string | undefined> = {};
 
 beforeAll(() => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), "session-directives-"));
-  for (const key of ["HOME", "OPENCLAW_STATE_DIR"]) savedEnv[key] = process.env[key];
+  for (const key of ["HOME", "EASY_STATE_DIR"]) savedEnv[key] = process.env[key];
   process.env.HOME = home;
-  process.env.OPENCLAW_STATE_DIR = home;
+  process.env.EASY_STATE_DIR = home;
 });
 
 afterAll(() => {

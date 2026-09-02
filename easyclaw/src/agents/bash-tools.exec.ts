@@ -705,7 +705,7 @@ export function createExecTool(
         const runtimeEnv: Record<string, string> = { ...env, OPENCLAW_SHELL: "exec" };
         const cronJobId = extractCronJobIdFromSessionKey(notifySessionKey);
         if (cronJobId) {
-          runtimeEnv.OPENCLAW_CRON_JOB_ID = cronJobId;
+          runtimeEnv.EASY_CRON_JOB_ID = cronJobId;
         }
         const shell = getShellConfig();
         const runtime = await prepareAgentExecRuntime({
@@ -868,7 +868,7 @@ export function createExecTool(
             const runtimeEnv: Record<string, string> = { ...env, OPENCLAW_SHELL: "exec" };
             const cronJobId = extractCronJobIdFromSessionKey(notifySessionKey);
             if (cronJobId) {
-              runtimeEnv.OPENCLAW_CRON_JOB_ID = cronJobId;
+              runtimeEnv.EASY_CRON_JOB_ID = cronJobId;
             }
             const shell = getShellConfig();
             const runtimeShell =

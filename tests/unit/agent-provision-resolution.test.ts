@@ -47,14 +47,14 @@ const savedEnv = new Map<string, string | undefined>();
 
 beforeEach(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "lane13-provision-"));
-  for (const key of ["OPENCLAW_STATE_DIR", "OPENCLAW_CONFIG_PATH", "HOME", "USERPROFILE"]) {
+  for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "HOME", "USERPROFILE"]) {
     savedEnv.set(key, process.env[key]);
   }
-  process.env.OPENCLAW_STATE_DIR = stateDir;
-  process.env.OPENCLAW_CONFIG_PATH = path.join(stateDir, "openclaw.json");
+  process.env.EASY_STATE_DIR = stateDir;
+  process.env.EASY_CONFIG_PATH = path.join(stateDir, "openclaw.json");
   process.env.HOME = stateDir;
   process.env.USERPROFILE = stateDir;
-  fs.writeFileSync(process.env.OPENCLAW_CONFIG_PATH, "{}\n", "utf-8");
+  fs.writeFileSync(process.env.EASY_CONFIG_PATH, "{}\n", "utf-8");
   // The stored-override cache is a process-global (resolveGlobalSingleton), so
   // a case that seeds one must not leak into the next: reload it from the
   // fresh, empty state dir every time.

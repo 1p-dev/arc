@@ -5,7 +5,7 @@ import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { clearPluginLoaderCache, loadOpenClawPlugins } from "./loader.js";
 
 const EMPTY_PLUGIN_SCHEMA = { type: "object", additionalProperties: false, properties: {} };
-const previousBundledDir = process.env.OPENCLAW_BUNDLED_PLUGINS_DIR;
+const previousBundledDir = process.env.EASY_BUNDLED_PLUGINS_DIR;
 const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-utility-loader-"));
 let fixtureIndex = 0;
 
@@ -28,7 +28,7 @@ function loadRegistry(
   plugins: TempPlugin[],
   options: { onlyPluginIds?: string[]; throwOnLoadError?: boolean } = {},
 ) {
-  process.env.OPENCLAW_BUNDLED_PLUGINS_DIR = "/nonexistent/bundled/plugins";
+  process.env.EASY_BUNDLED_PLUGINS_DIR = "/nonexistent/bundled/plugins";
   return loadOpenClawPlugins({
     cache: false,
     onlyPluginIds: options.onlyPluginIds,
@@ -49,9 +49,9 @@ afterEach(() => {
 afterAll(() => {
   fs.rmSync(fixtureRoot, { recursive: true, force: true });
   if (previousBundledDir === undefined) {
-    delete process.env.OPENCLAW_BUNDLED_PLUGINS_DIR;
+    delete process.env.EASY_BUNDLED_PLUGINS_DIR;
   } else {
-    process.env.OPENCLAW_BUNDLED_PLUGINS_DIR = previousBundledDir;
+    process.env.EASY_BUNDLED_PLUGINS_DIR = previousBundledDir;
   }
 });
 

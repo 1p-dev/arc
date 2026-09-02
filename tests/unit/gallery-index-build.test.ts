@@ -70,7 +70,7 @@ describe("the gallery index build", () => {
       env: {
         ...process.env,
         EASY_HOME: home,
-        OPENCLAW_HOME: home,
+        EASY_HOME: home,
         AGENCY_BUNDLED_TEMPLATES_DIR: bundled,
         AGENCY_GALLERY_INDEX_OUT: indexOut,
       },

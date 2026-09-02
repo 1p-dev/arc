@@ -60,7 +60,7 @@ beforeEach(() => {
   vaultReleaseCalls = [];
   vaultBrokerRegistrations = [];
   vaultBrokerRevocations = [];
-  vi.stubEnv("OPENCLAW_GATEWAY_TOKEN", "broad-gateway-secret");
+  vi.stubEnv("EASY_GATEWAY_TOKEN", "broad-gateway-secret");
   vi.stubEnv("OPENAI_API_KEY", "provider-secret");
   const vaultService = {
     async openUseSession(context: Record<string, unknown>, input: { bindingId: string }) {
@@ -634,7 +634,7 @@ describe("flow provider runtime", () => {
       "  providerId: process.env.FLOWDOWN_PROVIDER_ID,",
       "  providerGrant: Boolean(process.env.FLOWDOWN_PROVIDER_GRANT),",
       "  runtimeCapability: Boolean(process.env.EASY_RUNTIME_GATEWAY_CAPABILITY),",
-      "  broadGatewayToken: Boolean(process.env.OPENCLAW_GATEWAY_TOKEN),",
+      "  broadGatewayToken: Boolean(process.env.EASY_GATEWAY_TOKEN),",
       "  providerApiKey: Boolean(process.env.OPENAI_API_KEY)",
       "}));",
     ].join("\n"));
@@ -667,7 +667,7 @@ describe("flow provider runtime", () => {
       requireIsolation: true,
       argv: [process.execPath, expect.stringMatching(/provider\.mjs$/u), "--dry-run"],
     });
-    expect(prepared?.env.OPENCLAW_GATEWAY_TOKEN).toBeUndefined();
+    expect(prepared?.env.EASY_GATEWAY_TOKEN).toBeUndefined();
     expect(prepared?.env.OPENAI_API_KEY).toBe("provider-secret");
     expect(issuedProviderCapabilities.at(-1)).toMatchObject({
       agentId: `flow-provider:ws_test:${provider.id}`,

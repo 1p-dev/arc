@@ -25,7 +25,7 @@ const previous: Record<string, string | undefined> = {};
 
 beforeEach(() => {
   directory = fs.mkdtempSync(path.join(os.tmpdir(), "agent-tool-config-canon-"));
-  for (const name of ["EASY_STATE_DIR", "OPENCLAW_STATE_DIR"]) {
+  for (const name of ["EASY_STATE_DIR", "EASY_STATE_DIR"]) {
     previous[name] = process.env[name];
     delete process.env[name];
   }

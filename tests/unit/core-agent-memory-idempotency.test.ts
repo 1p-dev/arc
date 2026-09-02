@@ -61,13 +61,13 @@ const log = { info: vi.fn(), warn: vi.fn() };
 
 beforeEach(() => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), "core-memory-"));
-  for (const key of ["HOME", "OPENCLAW_STATE_DIR", "EASY_HOME", "OPENCLAW_HOME"]) {
+  for (const key of ["HOME", "EASY_STATE_DIR", "EASY_HOME", "EASY_HOME"]) {
     savedEnv.set(key, process.env[key]);
   }
   delete process.env.EASY_HOME;
-  delete process.env.OPENCLAW_HOME;
+  delete process.env.EASY_HOME;
   process.env.HOME = home;
-  process.env.OPENCLAW_STATE_DIR = path.join(home, ".openclaw");
+  process.env.EASY_STATE_DIR = path.join(home, ".openclaw");
   mem.config = {};
   log.info.mockReset();
   log.warn.mockReset();

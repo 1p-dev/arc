@@ -235,7 +235,7 @@ export function buildGatewayConnectionDetails(
       : cliUrlOverride
         ? undefined
         : trimToUndefined(process.env.OPENCLAW_GATEWAY_URL);
-  const allowPrivateWs = process.env.OPENCLAW_ALLOW_INSECURE_PRIVATE_WS === "1";
+  const allowPrivateWs = process.env.EASY_ALLOW_INSECURE_PRIVATE_WS === "1";
   // OPENCLAW_GATEWAY_URL is the gateway's PUBLIC origin, set on every deployment so
   // the UI/sidecar and external links can reach the gateway. It must NOT be used as a
   // self-connection target: embedded agents and plugins run inside the gateway process
@@ -290,7 +290,7 @@ export function buildGatewayConnectionDetails(
         "- or use Tailscale Serve/Funnel for HTTPS remote access",
         allowPrivateWs
           ? undefined
-          : "Break-glass (trusted private networks only): set OPENCLAW_ALLOW_INSECURE_PRIVATE_WS=1",
+          : "Break-glass (trusted private networks only): set EASY_ALLOW_INSECURE_PRIVATE_WS=1",
 
         "Docs: https://docs.openclaw.ai/gateway/remote",
       ].join("\n"),

@@ -51,8 +51,8 @@ let previousStateDir: string | undefined;
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "project-skill-notes-"));
   testPaths.customSkillsDir = join(directory, "custom-skills");
-  previousStateDir = process.env.OPENCLAW_STATE_DIR;
-  process.env.OPENCLAW_STATE_DIR = join(directory, "state");
+  previousStateDir = process.env.EASY_STATE_DIR;
+  process.env.EASY_STATE_DIR = join(directory, "state");
   setEasyDbPathForTests(join(directory, "easy.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
 });
@@ -63,8 +63,8 @@ afterEach(() => {
   closeEasyDb();
   setDbPathForTests(null);
   setEasyDbPathForTests(null);
-  if (previousStateDir === undefined) delete process.env.OPENCLAW_STATE_DIR;
-  else process.env.OPENCLAW_STATE_DIR = previousStateDir;
+  if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
+  else process.env.EASY_STATE_DIR = previousStateDir;
   rmSync(directory, { recursive: true, force: true });
 });
 

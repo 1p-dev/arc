@@ -33,8 +33,8 @@ let savedStateDir: string | undefined;
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "fold-source-client-cache-"));
-  savedStateDir = process.env.OPENCLAW_STATE_DIR;
-  process.env.OPENCLAW_STATE_DIR = directory;
+  savedStateDir = process.env.EASY_STATE_DIR;
+  process.env.EASY_STATE_DIR = directory;
   setEasyDbPathForTests(join(directory, "easy.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
   resetFoldSourceCredentialStoreForTests();
@@ -49,8 +49,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  if (savedStateDir === undefined) delete process.env.OPENCLAW_STATE_DIR;
-  else process.env.OPENCLAW_STATE_DIR = savedStateDir;
+  if (savedStateDir === undefined) delete process.env.EASY_STATE_DIR;
+  else process.env.EASY_STATE_DIR = savedStateDir;
   clearFoldSourceClientCache("manual-fold:cache-test");
   resetFoldSourceCredentialStoreForTests();
   closeVaultRuntimeForTests();

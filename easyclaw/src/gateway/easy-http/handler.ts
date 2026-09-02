@@ -136,7 +136,7 @@ function getGatewayToken(): string | undefined {
   // so the supervisor's `pnpm gateway:dev` (which doesn't export the token
   // env var) can still serve /__jobs__/* uploads without manual env setup.
   return (
-    process.env.OPENCLAW_GATEWAY_TOKEN?.trim() ||
+    process.env.EASY_GATEWAY_TOKEN?.trim() ||
     process.env.CLAWDBOT_GATEWAY_TOKEN?.trim() ||
     readGatewayTokenFromConfig() ||
     undefined

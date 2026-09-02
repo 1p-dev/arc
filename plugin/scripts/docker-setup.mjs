@@ -11,16 +11,16 @@
  * before this script is invoked).
  *
  * STATE DIR vs CONFIG FILE (read this before touching paths):
- *   - The "state dir" is OPENCLAW_STATE_DIR (=/data/state in the image). It is
+ *   - The "state dir" is EASY_STATE_DIR (=/data/state in the image). It is
  *     the root for gateway-owned runtime state: the config file, devices/,
  *     agents/, state credentials, canvas/, cron/, identity/, sessions, etc.
  *     Workspaces, installed skills, canonical auth and legacy user-prompt
  *     credentials have intentional HOME/platform-resolved locations.
  *   - The config file openclaw.json lives INSIDE the state dir. openclaw resolves
- *     it as OPENCLAW_CONFIG_PATH ?? $OPENCLAW_STATE_DIR/openclaw.json ??
+ *     it as EASY_CONFIG_PATH ?? $EASY_STATE_DIR/openclaw.json ??
  *     $HOME/.openclaw/openclaw.json (openclaw/src/config/paths.ts).
  *   This script used to write the config under $HOME/.openclaw while the gateway
- *   read it from $OPENCLAW_STATE_DIR -- two divergent files. CONFIG_FILE below now
+ *   read it from $EASY_STATE_DIR -- two divergent files. CONFIG_FILE below now
  *   mirrors openclaw's resolution; mergeStateTreesOnce() reconciles the legacy
  *   home path with the authoritative state copy once. NEVER hardcode
  *   $HOME/.openclaw/openclaw.json.
@@ -43,14 +43,14 @@ import {
 
 const HOME = process.env.HOME || "/home/node";
 const CONFIG_DIR = path.join(HOME, ".openclaw");
-const STATE_DIR = process.env.OPENCLAW_STATE_DIR || "/data/state";
-// The gateway (openclaw) resolves its config to $OPENCLAW_STATE_DIR/openclaw.json
+const STATE_DIR = process.env.EASY_STATE_DIR || "/data/state";
+// The gateway (openclaw) resolves its config to $EASY_STATE_DIR/openclaw.json
 // (see openclaw src/config/paths.ts -> resolveCanonicalConfigPath, which honours
-// OPENCLAW_CONFIG_PATH then falls back to $OPENCLAW_STATE_DIR/openclaw.json).
+// EASY_CONFIG_PATH then falls back to $EASY_STATE_DIR/openclaw.json).
 // docker-setup MUST read/write that SAME file. It historically wrote
 // $HOME/.openclaw/openclaw.json, which the gateway never reads when
-// OPENCLAW_STATE_DIR is set -- the root cause of the two divergent config trees.
-const CONFIG_FILE = process.env.OPENCLAW_CONFIG_PATH || path.join(STATE_DIR, "openclaw.json");
+// EASY_STATE_DIR is set -- the root cause of the two divergent config trees.
+const CONFIG_FILE = process.env.EASY_CONFIG_PATH || path.join(STATE_DIR, "openclaw.json");
 // Legacy home-tree config path. Kept only so the one-time reconciliation can
 // preserve or promote it when needed, then leave a symlink for straggler readers.
 const HOME_CONFIG_FILE = path.join(CONFIG_DIR, "openclaw.json");
@@ -359,12 +359,12 @@ const BUNDLED_PLUGIN_ROOTS = [
   path.join(BUNDLED_PLUGIN_ROOT, "dist", "extensions", "easy-models"),
 ];
 // The single directory openclaw auto-discovers as "global" origin. It mirrors
-// openclaw resolveConfigDir(): $OPENCLAW_STATE_DIR/extensions when the state dir
+// openclaw resolveConfigDir(): $EASY_STATE_DIR/extensions when the state dir
 // is set (containers -> /data/state/extensions), else $HOME/.openclaw/extensions.
 // Tracking that resolution exactly means we only ever quarantine a copy in the
 // dir the gateway would actually load from, never an unrelated tree.
 const OPENCLAW_GLOBAL_EXTENSIONS = path.join(
-  process.env.OPENCLAW_STATE_DIR?.trim() || CONFIG_DIR,
+  process.env.EASY_STATE_DIR?.trim() || CONFIG_DIR,
   "extensions",
 );
 const EXTENSION_DISCOVERY_ROOTS = [OPENCLAW_GLOBAL_EXTENSIONS];
@@ -379,7 +379,7 @@ function pinBundledPluginsForThisHost() {
 // ── One-time state-tree merge ──────────────────────────────────────
 //
 // Historically docker-setup wrote the gateway config to
-// $HOME/.openclaw/openclaw.json while the gateway (with OPENCLAW_STATE_DIR set)
+// $HOME/.openclaw/openclaw.json while the gateway (with EASY_STATE_DIR set)
 // reads $STATE_DIR/openclaw.json -- two divergent config files that drifted.
 // This one-time, gated, non-destructive reconciliation keeps an existing
 // state-dir config wholly authoritative, backs up both originals, and leaves a
@@ -433,7 +433,7 @@ export function mergeStateTreesOnce(options = {}) {
   let complete = true;
 
   // No divergence to fix when the home path and the resolved config path are the
-  // same file (e.g. OPENCLAW_STATE_DIR unset). Just stamp the marker.
+  // same file (e.g. EASY_STATE_DIR unset). Just stamp the marker.
   const sameTarget = path.resolve(homeConfigFile) === path.resolve(configFile);
   if (!sameTarget) {
     const homeExists = fs.existsSync(homeConfigFile);
@@ -556,7 +556,7 @@ export function mergeStateTreesOnce(options = {}) {
 // ── One-time historical-path recovery sweep ──────────────────────
 //
 // Several older callers wrote a small number of durable files under
-// $HOME/.openclaw even when OPENCLAW_STATE_DIR pointed elsewhere. Recover only
+// $HOME/.openclaw even when EASY_STATE_DIR pointed elsewhere. Recover only
 // paths whose old writer and new reader are both known. In particular, do not
 // copy transient active-run state, authoritative gateway databases, agent
 // sessions, or the intentional HOME credential/workspace/skills trees: doing so
@@ -697,7 +697,7 @@ function recoverHistoricalPathsOnce() {
 // One-time recovery of the plugin's orchestration.db (jobs, session_index,
 // the chat-history byte-offset index, pinned sessions, nudge state) from the
 // legacy $HOME/.openclaw/jobs tree into the state dir the plugin now resolves
-// via statePath(). Hosts where $HOME/.openclaw != OPENCLAW_STATE_DIR (every k8s
+// via statePath(). Hosts where $HOME/.openclaw != EASY_STATE_DIR (every k8s
 // tenant) otherwise kept this DB in a different tree from everything else the
 // gateway persists. A SQLite backup snapshot folds any committed WAL contents
 // into one verified database file, publishes it without clobbering a target,

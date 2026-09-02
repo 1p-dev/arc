@@ -38,7 +38,7 @@ type FoldClientModule = typeof import("../../easyclaw/src/knowledge/fold-client.
 
 let stateDir: string;
 let configPath: string;
-const ENV_KEYS = ["FOLD_URL", "EASY_CONFIG_PATH", "OPENCLAW_CONFIG_PATH"] as const;
+const ENV_KEYS = ["FOLD_URL", "EASY_CONFIG_PATH", "EASY_CONFIG_PATH"] as const;
 const saved: Record<string, string | undefined> = {};
 
 beforeEach(async () => {

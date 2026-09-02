@@ -101,7 +101,7 @@ describe("host-app supervisor", () => {
   });
 
   it("uses the owner principal, exact transport argv and a clean environment", async () => {
-    vi.stubEnv("OPENCLAW_GATEWAY_TOKEN", "broad-gateway-secret");
+    vi.stubEnv("EASY_GATEWAY_TOKEN", "broad-gateway-secret");
     vi.stubEnv("OPENAI_API_KEY", "provider-secret");
     const child = new FakeChild();
     const h = harness([child]);
@@ -152,7 +152,7 @@ describe("host-app supervisor", () => {
     );
     const preparedEnv = prepareLaunch.mock.calls[0]?.[0].env;
     expect(preparedEnv.APP_MODE).toBe("production");
-    expect(preparedEnv.OPENCLAW_GATEWAY_TOKEN).toBeUndefined();
+    expect(preparedEnv.EASY_GATEWAY_TOKEN).toBeUndefined();
     expect(preparedEnv.OPENAI_API_KEY).toBeUndefined();
     expect(spawn).toHaveBeenCalledWith(
       ["ssh", "easy_alpha@127.0.0.1", "remote-command"],
@@ -166,7 +166,7 @@ describe("host-app supervisor", () => {
       }),
     );
     const spawnedEnv = spawn.mock.calls[0]?.[1].env;
-    expect(spawnedEnv?.OPENCLAW_GATEWAY_TOKEN).toBeUndefined();
+    expect(spawnedEnv?.EASY_GATEWAY_TOKEN).toBeUndefined();
     expect(spawnedEnv?.OPENAI_API_KEY).toBeUndefined();
   });
 
@@ -175,7 +175,7 @@ describe("host-app supervisor", () => {
     const mount = appMount({
       app: {
         argv: ["node", "server.js"],
-        env: { OPENCLAW_GATEWAY_TOKEN: "requested-secret" },
+        env: { EASY_GATEWAY_TOKEN: "requested-secret" },
         port: 5173,
         autostart: true,
         respawn: { maxRetries: 3, windowMs: 600_000 },
@@ -183,7 +183,7 @@ describe("host-app supervisor", () => {
     });
 
     await expect(launchApp(mount, h.deps)).resolves.toEqual({
-      error: expect.stringContaining("OPENCLAW_GATEWAY_TOKEN"),
+      error: expect.stringContaining("EASY_GATEWAY_TOKEN"),
     });
     expect(h.spawnCount()).toBe(0);
     expect(h.states.at(-1)?.status).toBe("failed");

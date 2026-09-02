@@ -23,9 +23,9 @@ import {
 
 const previousEnvironment = {
   home: process.env.HOME,
-  openClawHome: process.env.OPENCLAW_HOME,
+  openClawHome: process.env.EASY_HOME,
   singleStore: process.env.OPENCLAW_AUTH_SINGLE_STORE,
-  stateDir: process.env.OPENCLAW_STATE_DIR,
+  stateDir: process.env.EASY_STATE_DIR,
 };
 process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
 
@@ -46,8 +46,8 @@ describe("auth profile centralisation locking", () => {
     stateDir = path.join(root, "z-state");
     homeDir = path.join(root, "a-home");
     process.env.HOME = homeDir;
-    process.env.OPENCLAW_HOME = homeDir;
-    process.env.OPENCLAW_STATE_DIR = stateDir;
+    process.env.EASY_HOME = homeDir;
+    process.env.EASY_STATE_DIR = stateDir;
     process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
   });
 
@@ -64,10 +64,10 @@ describe("auth profile centralisation locking", () => {
         key === "home"
           ? "HOME"
           : key === "openClawHome"
-            ? "OPENCLAW_HOME"
+            ? "EASY_HOME"
             : key === "singleStore"
               ? "OPENCLAW_AUTH_SINGLE_STORE"
-              : "OPENCLAW_STATE_DIR";
+              : "EASY_STATE_DIR";
       if (value === undefined) {
         delete process.env[envKey];
       } else {

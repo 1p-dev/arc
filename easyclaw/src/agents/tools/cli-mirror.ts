@@ -245,7 +245,7 @@ export function createCliMirrorTool(context: CliMirrorContext) {
               });
               gatewayCapabilityId = issued.capability.capabilityId;
               const childEnv = { ...env };
-              delete childEnv.OPENCLAW_GATEWAY_TOKEN;
+              delete childEnv.EASY_GATEWAY_TOKEN;
               delete childEnv.FLOWDOWN_AGENT_GATEWAY_TOKEN;
               return {
                 ...childEnv,

@@ -68,9 +68,9 @@ const savedEnv = new Map<string, string | undefined>();
 const ENV_KEYS = [
   "HOME",
   "USERPROFILE",
-  "OPENCLAW_CONFIG_PATH",
   "EASY_CONFIG_PATH",
-  "OPENCLAW_STATE_DIR",
+  "EASY_CONFIG_PATH",
+  "EASY_STATE_DIR",
 ] as const;
 let result: { methodNames: string[] };
 let toolsBefore: number;
@@ -86,9 +86,9 @@ beforeAll(async () => {
   writeFileSync(configPath, JSON.stringify({ agents: { list: [] } }), "utf-8");
   process.env.HOME = root;
   process.env.USERPROFILE = root;
-  process.env.OPENCLAW_CONFIG_PATH = configPath;
   process.env.EASY_CONFIG_PATH = configPath;
-  process.env.OPENCLAW_STATE_DIR = join(root, "state");
+  process.env.EASY_CONFIG_PATH = configPath;
+  process.env.EASY_STATE_DIR = join(root, "state");
 
   resetCoreRegistrationsForTests();
   toolsBefore = coreToolFactories().length;

@@ -34,7 +34,7 @@ import {
 
 /**
  * The layout fact on the two layouts the platform runs. Every case builds its
- * env by hand: HOME for the effective home, OPENCLAW_STATE_DIR for the k8s
+ * env by hand: HOME for the effective home, EASY_STATE_DIR for the k8s
  * split. Nothing here mocks `os`.
  */
 
@@ -70,7 +70,7 @@ function k8s(): { env: NodeJS.ProcessEnv; home: string; configHome: string; stat
   return {
     ...bare,
     stateDir,
-    env: { ...bare.env, OPENCLAW_STATE_DIR: stateDir } as NodeJS.ProcessEnv,
+    env: { ...bare.env, EASY_STATE_DIR: stateDir } as NodeJS.ProcessEnv,
   };
 }
 
@@ -98,7 +98,7 @@ describe("canon paths: bare metal, where the state dir is the config home", () =
 });
 
 describe("canon paths: k8s, where the state dir is a separate mount", () => {
-  it("runtime state follows OPENCLAW_STATE_DIR", () => {
+  it("runtime state follows EASY_STATE_DIR", () => {
     const { env, stateDir } = k8s();
     // A provisioned tenant: the seed config exists under the old name.
     fs.writeFileSync(path.join(stateDir, CONFIG_FILENAME), "{}\n", "utf-8");
@@ -128,21 +128,21 @@ describe("canon paths: k8s, where the state dir is a separate mount", () => {
 
   it("the state override is read trimmed and ~-expanded", () => {
     const { env, home } = k8s();
-    expect(resolveEasyStateDir({ ...env, OPENCLAW_STATE_DIR: "  ~/state  " })).toBe(
+    expect(resolveEasyStateDir({ ...env, EASY_STATE_DIR: "  ~/state  " })).toBe(
       path.join(home, "state"),
     );
   });
 });
 
 describe("canon paths: the effective home", () => {
-  it("OPENCLAW_HOME moves the config home, and with it the default state dir", () => {
+  it("EASY_HOME moves the config home, and with it the default state dir", () => {
     const { env } = bareMetal();
     const scoped = makeTempRoot();
     // An existing install under the scoped home: this pin is about the
     // override relocating resolution. The barren-home answer is ~/.easy
     // since the fresh-default flip, pinned in dual-names.
     fs.mkdirSync(path.join(scoped, ".openclaw"), { recursive: true });
-    const scopedEnv = { ...env, OPENCLAW_HOME: scoped } as NodeJS.ProcessEnv;
+    const scopedEnv = { ...env, EASY_HOME: scoped } as NodeJS.ProcessEnv;
     expect(resolveEasyConfigHome(scopedEnv)).toBe(path.join(scoped, ".openclaw"));
     expect(resolveEasyStateDir(scopedEnv)).toBe(path.join(scoped, ".openclaw"));
   });
@@ -150,11 +150,11 @@ describe("canon paths: the effective home", () => {
   it("the process-env conveniences join under the same roots", () => {
     const { home, configHome } = bareMetal();
     const savedHome = process.env.HOME;
-    const savedState = process.env.OPENCLAW_STATE_DIR;
-    const savedOpenclawHome = process.env.OPENCLAW_HOME;
+    const savedState = process.env.EASY_STATE_DIR;
+    const savedOpenclawHome = process.env.EASY_HOME;
     process.env.HOME = home;
-    delete process.env.OPENCLAW_STATE_DIR;
-    delete process.env.OPENCLAW_HOME;
+    delete process.env.EASY_STATE_DIR;
+    delete process.env.EASY_HOME;
     try {
       expect(easyStatePath("jobs", "orchestration.db")).toBe(
         path.join(configHome, "jobs", "orchestration.db"),
@@ -164,10 +164,10 @@ describe("canon paths: the effective home", () => {
       );
     } finally {
       process.env.HOME = savedHome;
-      if (savedState === undefined) delete process.env.OPENCLAW_STATE_DIR;
-      else process.env.OPENCLAW_STATE_DIR = savedState;
-      if (savedOpenclawHome === undefined) delete process.env.OPENCLAW_HOME;
-      else process.env.OPENCLAW_HOME = savedOpenclawHome;
+      if (savedState === undefined) delete process.env.EASY_STATE_DIR;
+      else process.env.EASY_STATE_DIR = savedState;
+      if (savedOpenclawHome === undefined) delete process.env.EASY_HOME;
+      else process.env.EASY_HOME = savedOpenclawHome;
     }
   });
 });

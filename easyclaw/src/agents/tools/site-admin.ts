@@ -31,7 +31,7 @@ import {
 } from "./config-diff.js";
 
 // The config path is resolved lazily through the gateway canon so it honours
-// OPENCLAW_CONFIG_PATH and OPENCLAW_STATE_DIR (k8s tenants put the real file at
+// EASY_CONFIG_PATH and EASY_STATE_DIR (k8s tenants put the real file at
 // `<state-dir>/openclaw.json`, NOT `~/.openclaw/openclaw.json`). Use the getter
 // at every read/write site, never cache the value.
 import { EASY_CONFIG_PATH_ENV } from "../../canon/env-names.js";
@@ -52,7 +52,7 @@ function backupDir(): string { return path.join(resolveEasyStateDir(), "config-b
  * Validate a config object against the gateway's Zod schema by writing it
  * to a temporary file and running the SDK's snapshot reader against it.
  *
- * Uses OPENCLAW_CONFIG_PATH override so the gateway's reader parses our
+ * Uses EASY_CONFIG_PATH override so the gateway's reader parses our
  * temp file instead of the live config. Returns null if valid, or an
  * array of issue strings if invalid. Falls back gracefully if the SDK
  * import fails (e.g. version mismatch).
@@ -402,7 +402,7 @@ async function writeConfig(
     // Persist via openclaw's writeConfigFile rather than a raw atomic write so
     // the change is visible to the RUNNING gateway immediately -- not just on
     // disk until a restart. writeConfigFile writes atomically to the resolved
-    // config path (the $OPENCLAW_STATE_DIR real file; the ~/.openclaw symlink is
+    // config path (the $EASY_STATE_DIR real file; the ~/.openclaw symlink is
     // left intact, same as the old realpath dance) AND re-pins the in-process
     // runtime config snapshot. A raw file write leaves the edit invisible to the
     // live gateway because loadConfig() serves a pinned snapshot and the
@@ -1230,7 +1230,7 @@ export function createSiteAdminTool(sessionKey?: string) {
           // which of those happened, so the message below can tell the truth:
           // "triggered now" was what this tool said while nothing happened.
           //
-          // The OLD path stamped env.vars.OPENCLAW_RESTART_AT and relied on the
+          // The OLD path stamped env.vars.EASY_RESTART_AT and relied on the
           // config-file watcher to notice and restart -- but that watcher never
           // fires on k8s volumes (atomic writes to /data/state deliver no fs
           // events), so the button returned instantly and did nothing. See

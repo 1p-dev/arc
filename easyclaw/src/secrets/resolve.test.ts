@@ -201,9 +201,9 @@ describe("secret ref resolver", () => {
       JSON.stringify({ apiKey: "legacy-value" }), // secret-scan-ok: synthetic fixture
       0o640,
     );
-    const previousStateDir = process.env.OPENCLAW_STATE_DIR;
+    const previousStateDir = process.env.EASY_STATE_DIR;
     const previousProfile = process.env.EASY_VAULT_INSTALLATION_PROFILE;
-    process.env.OPENCLAW_STATE_DIR = stateDir;
+    process.env.EASY_STATE_DIR = stateDir;
     process.env.EASY_VAULT_INSTALLATION_PROFILE = "legacy-compatible";
     try {
       const value = await resolveSecretRefString(
@@ -217,9 +217,9 @@ describe("secret ref resolver", () => {
       expect(value).toBe("legacy-value");
     } finally {
       if (previousStateDir === undefined) {
-        delete process.env.OPENCLAW_STATE_DIR;
+        delete process.env.EASY_STATE_DIR;
       } else {
-        process.env.OPENCLAW_STATE_DIR = previousStateDir;
+        process.env.EASY_STATE_DIR = previousStateDir;
       }
       if (previousProfile === undefined) {
         delete process.env.EASY_VAULT_INSTALLATION_PROFILE;
@@ -240,10 +240,10 @@ describe("secret ref resolver", () => {
       0o640,
     );
     const previousHome = process.env.HOME;
-    const previousStateDir = process.env.OPENCLAW_STATE_DIR;
+    const previousStateDir = process.env.EASY_STATE_DIR;
     const previousProfile = process.env.EASY_VAULT_INSTALLATION_PROFILE;
     process.env.HOME = homeDir;
-    process.env.OPENCLAW_STATE_DIR = stateDir;
+    process.env.EASY_STATE_DIR = stateDir;
     process.env.EASY_VAULT_INSTALLATION_PROFILE = "legacy-compatible";
     try {
       const value = await resolveSecretRefString(
@@ -262,9 +262,9 @@ describe("secret ref resolver", () => {
         process.env.HOME = previousHome;
       }
       if (previousStateDir === undefined) {
-        delete process.env.OPENCLAW_STATE_DIR;
+        delete process.env.EASY_STATE_DIR;
       } else {
-        process.env.OPENCLAW_STATE_DIR = previousStateDir;
+        process.env.EASY_STATE_DIR = previousStateDir;
       }
       if (previousProfile === undefined) {
         delete process.env.EASY_VAULT_INSTALLATION_PROFILE;

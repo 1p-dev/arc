@@ -60,7 +60,7 @@ const api = { logger } as never;
 
 let directory: string;
 const saved: Record<string, string | undefined> = {};
-const ENV_KEYS = ["SEARCH_INDEXER_URL", "OPENCLAW_CONFIG_PATH", "EASY_CONFIG_PATH", "HOME", "USERPROFILE"] as const;
+const ENV_KEYS = ["SEARCH_INDEXER_URL", "EASY_CONFIG_PATH", "EASY_CONFIG_PATH", "HOME", "USERPROFILE"] as const;
 
 /** A fresh module AND a fresh boot record. The initialised flag lives on a
  *  `resolveGlobalSingleton` slot, so `vi.resetModules()` alone hands back a new
@@ -82,7 +82,7 @@ beforeEach(() => {
   process.env.HOME = directory;
   delete process.env.USERPROFILE;
   process.env.EASY_CONFIG_PATH = join(directory, "config", "easy.json");
-  process.env.OPENCLAW_CONFIG_PATH = join(directory, "config", "easy.json");
+  process.env.EASY_CONFIG_PATH = join(directory, "config", "easy.json");
   delete process.env.SEARCH_INDEXER_URL;
   bus.initializeDomainEventBus.mockClear();
   bus.registerDomainEventSink.mockClear();

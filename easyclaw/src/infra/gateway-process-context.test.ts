@@ -16,11 +16,11 @@ describe("gateway process context", () => {
   it("defaults to unowned regardless of argv or inherited environment hints", () => {
     const originalArgv = process.argv;
     const originalShell = process.env.OPENCLAW_SHELL;
-    const originalNoRespawn = process.env.OPENCLAW_NO_RESPAWN;
+    const originalNoRespawn = process.env.EASY_NO_RESPAWN;
     try {
       process.argv = [...originalArgv, "gateway"];
       process.env.OPENCLAW_SHELL = "exec";
-      process.env.OPENCLAW_NO_RESPAWN = "1";
+      process.env.EASY_NO_RESPAWN = "1";
 
       expect(isGatewayProcess()).toBe(false);
     } finally {
@@ -31,9 +31,9 @@ describe("gateway process context", () => {
         process.env.OPENCLAW_SHELL = originalShell;
       }
       if (originalNoRespawn === undefined) {
-        delete process.env.OPENCLAW_NO_RESPAWN;
+        delete process.env.EASY_NO_RESPAWN;
       } else {
-        process.env.OPENCLAW_NO_RESPAWN = originalNoRespawn;
+        process.env.EASY_NO_RESPAWN = originalNoRespawn;
       }
     }
   });

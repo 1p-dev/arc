@@ -30,7 +30,7 @@ import {
 
 let dir: string;
 const savedEnv: Record<string, string | undefined> = {};
-const ENV_KEYS = ["OPENCLAW_STATE_DIR", "OPENCLAW_CONFIG_PATH", "OPENCLAW_AGENT_FILES"] as const;
+const ENV_KEYS = ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "OPENCLAW_AGENT_FILES"] as const;
 
 function configPath(): string {
   return path.join(dir, "openclaw.json");
@@ -56,8 +56,8 @@ beforeEach(() => {
   resetConfigRuntime();
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "config-write-compose-"));
   for (const key of ENV_KEYS) savedEnv[key] = process.env[key];
-  process.env.OPENCLAW_STATE_DIR = dir;
-  delete process.env.OPENCLAW_CONFIG_PATH;
+  process.env.EASY_STATE_DIR = dir;
+  delete process.env.EASY_CONFIG_PATH;
   process.env.OPENCLAW_AGENT_FILES = "only";
   fs.writeFileSync(configPath(), "{}\n", "utf-8");
 });

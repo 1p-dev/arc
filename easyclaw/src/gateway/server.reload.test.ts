@@ -285,9 +285,9 @@ describe("gateway hot reload", () => {
   }
 
   async function writeConfigFile(config: unknown) {
-    const configPath = process.env.OPENCLAW_CONFIG_PATH;
+    const configPath = process.env.EASY_CONFIG_PATH;
     if (!configPath) {
-      throw new Error("OPENCLAW_CONFIG_PATH is not set");
+      throw new Error("EASY_CONFIG_PATH is not set");
     }
     await fs.writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`, "utf8");
   }
@@ -345,9 +345,9 @@ describe("gateway hot reload", () => {
   }
 
   async function writeDisabledSurfaceRefConfig() {
-    const configPath = process.env.OPENCLAW_CONFIG_PATH;
+    const configPath = process.env.EASY_CONFIG_PATH;
     if (!configPath) {
-      throw new Error("OPENCLAW_CONFIG_PATH is not set");
+      throw new Error("EASY_CONFIG_PATH is not set");
     }
     await fs.writeFile(
       configPath,
@@ -380,9 +380,9 @@ describe("gateway hot reload", () => {
   }
 
   async function writeGatewayTokenRefConfig() {
-    const configPath = process.env.OPENCLAW_CONFIG_PATH;
+    const configPath = process.env.EASY_CONFIG_PATH;
     if (!configPath) {
-      throw new Error("OPENCLAW_CONFIG_PATH is not set");
+      throw new Error("EASY_CONFIG_PATH is not set");
     }
     await fs.writeFile(
       configPath,
@@ -434,9 +434,9 @@ describe("gateway hot reload", () => {
   }
 
   async function writeWebSearchGeminiRefConfig() {
-    const configPath = process.env.OPENCLAW_CONFIG_PATH;
+    const configPath = process.env.EASY_CONFIG_PATH;
     if (!configPath) {
-      throw new Error("OPENCLAW_CONFIG_PATH is not set");
+      throw new Error("EASY_CONFIG_PATH is not set");
     }
     await fs.writeFile(
       configPath,
@@ -747,14 +747,14 @@ describe("gateway hot reload", () => {
   it("replaces an unavailable gateway credential rather than crash-looping", async () => {
     await writeGatewayTraversalExecRefConfig();
     const previousGatewayAuth = testState.gatewayAuth;
-    const previousGatewayTokenEnv = process.env.OPENCLAW_GATEWAY_TOKEN;
+    const previousGatewayTokenEnv = process.env.EASY_GATEWAY_TOKEN;
     testState.gatewayAuth = undefined;
-    delete process.env.OPENCLAW_GATEWAY_TOKEN;
+    delete process.env.EASY_GATEWAY_TOKEN;
     try {
       await expect(withGatewayServer(async () => {})).resolves.toBeUndefined();
-      const configPath = process.env.OPENCLAW_CONFIG_PATH;
+      const configPath = process.env.EASY_CONFIG_PATH;
       if (!configPath) {
-        throw new Error("OPENCLAW_CONFIG_PATH is not set");
+        throw new Error("EASY_CONFIG_PATH is not set");
       }
       const persisted = JSON.parse(await fs.readFile(configPath, "utf8")) as {
         gateway?: { auth?: { mode?: string; token?: unknown } };
@@ -764,9 +764,9 @@ describe("gateway hot reload", () => {
     } finally {
       testState.gatewayAuth = previousGatewayAuth;
       if (previousGatewayTokenEnv === undefined) {
-        delete process.env.OPENCLAW_GATEWAY_TOKEN;
+        delete process.env.EASY_GATEWAY_TOKEN;
       } else {
-        process.env.OPENCLAW_GATEWAY_TOKEN = previousGatewayTokenEnv;
+        process.env.EASY_GATEWAY_TOKEN = previousGatewayTokenEnv;
       }
     }
   });
@@ -1026,9 +1026,9 @@ describe("gateway hot reload", () => {
   });
 
   it("warns and fails the auth token closed when its exec reload fails", async () => {
-    const stateDir = process.env.OPENCLAW_STATE_DIR;
+    const stateDir = process.env.EASY_STATE_DIR;
     if (!stateDir) {
-      throw new Error("OPENCLAW_STATE_DIR is not set");
+      throw new Error("EASY_STATE_DIR is not set");
     }
     const resolverScriptPath = path.join(stateDir, "gateway-auth-token-resolver.cjs");
     const modePath = path.join(stateDir, "gateway-auth-token-resolver.mode");
@@ -1080,9 +1080,9 @@ process.stdin.on("end", () => {
     });
 
     const previousGatewayAuth = testState.gatewayAuth;
-    const previousGatewayTokenEnv = process.env.OPENCLAW_GATEWAY_TOKEN;
+    const previousGatewayTokenEnv = process.env.EASY_GATEWAY_TOKEN;
     testState.gatewayAuth = undefined;
-    delete process.env.OPENCLAW_GATEWAY_TOKEN;
+    delete process.env.EASY_GATEWAY_TOKEN;
 
     const started = await startServerWithClient();
     const { server, ws, envSnapshot } = started;
@@ -1123,9 +1123,9 @@ process.stdin.on("end", () => {
     } finally {
       testState.gatewayAuth = previousGatewayAuth;
       if (previousGatewayTokenEnv === undefined) {
-        delete process.env.OPENCLAW_GATEWAY_TOKEN;
+        delete process.env.EASY_GATEWAY_TOKEN;
       } else {
-        process.env.OPENCLAW_GATEWAY_TOKEN = previousGatewayTokenEnv;
+        process.env.EASY_GATEWAY_TOKEN = previousGatewayTokenEnv;
       }
       envSnapshot.restore();
       ws.close();

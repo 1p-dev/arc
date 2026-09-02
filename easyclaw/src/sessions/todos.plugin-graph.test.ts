@@ -49,11 +49,11 @@ async function seedSession(sessionKey: string, sessionId: string): Promise<void>
 
 beforeAll(async () => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "todos-two-graphs-"));
-  for (const name of ["EASY_STATE_DIR", "OPENCLAW_STATE_DIR"]) {
+  for (const name of ["EASY_STATE_DIR", "EASY_STATE_DIR"]) {
     previousEnv[name] = process.env[name];
   }
   process.env.EASY_STATE_DIR = path.join(root, "state");
-  delete process.env.OPENCLAW_STATE_DIR;
+  delete process.env.EASY_STATE_DIR;
   fs.mkdirSync(process.env.EASY_STATE_DIR, { recursive: true });
 
   const aliasMap = buildPluginLoaderAliasMap(fileURLToPath(import.meta.url));

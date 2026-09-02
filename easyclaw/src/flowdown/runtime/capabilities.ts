@@ -46,7 +46,7 @@ export function getRuntimeCapabilities(): FeatureCapabilities {
  * fail gracefully if absent.
  */
 export function getPublicBaseUrl(): string | null {
-  const raw = process.env.OPENCLAW_PUBLIC_URL?.trim();
+  const raw = process.env.EASY_PUBLIC_URL?.trim();
   if (!raw) return null;
   return raw.replace(/\/+$/, "");
 }
@@ -57,7 +57,7 @@ function computeWebhooksCapability(): FeatureStatus {
     return {
       available: false,
       reason:
-        "OPENCLAW_PUBLIC_URL is not configured on this gateway. " +
+        "EASY_PUBLIC_URL is not configured on this gateway. " +
         "Set it to the gateway's externally-reachable base URL " +
         "(e.g. https://your.host) so webhook URLs can be minted. " +
         "See dev-skills/operations/SKILL.md → Public URL configuration.",

@@ -96,10 +96,10 @@ function metadataOf(row: FlowProvider | undefined): Record<string, unknown> {
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "channel-reconciler-"));
   configPath = join(directory, "openclaw.json");
-  for (const key of ["EASY_CONFIG_PATH", "OPENCLAW_CONFIG_PATH"]) {
+  for (const key of ["EASY_CONFIG_PATH", "EASY_CONFIG_PATH"]) {
     savedEnv.set(key, process.env[key]);
   }
-  delete process.env.OPENCLAW_CONFIG_PATH;
+  delete process.env.EASY_CONFIG_PATH;
   process.env.EASY_CONFIG_PATH = configPath;
   setDbPathForTests(join(directory, "orchestration.db"));
 });

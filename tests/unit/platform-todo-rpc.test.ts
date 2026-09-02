@@ -48,11 +48,11 @@ function literalStorePath(stateDir: string, agentId: string): string {
 
 beforeAll(() => {
   root = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "platform-todo-rpc-"));
-  for (const name of ["EASY_STATE_DIR", "OPENCLAW_STATE_DIR"]) {
+  for (const name of ["EASY_STATE_DIR", "EASY_STATE_DIR"]) {
     previousEnv[name] = process.env[name];
   }
   process.env.EASY_STATE_DIR = nodePath.join(root, "state");
-  delete process.env.OPENCLAW_STATE_DIR;
+  delete process.env.EASY_STATE_DIR;
   nodeFs.mkdirSync(process.env.EASY_STATE_DIR, { recursive: true });
 });
 
