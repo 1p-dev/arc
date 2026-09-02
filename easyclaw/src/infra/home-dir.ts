@@ -30,7 +30,7 @@ export function resolveOsHomeDir(
 }
 
 function resolveRawHomeDir(env: NodeJS.ProcessEnv, homedir: () => string): string | undefined {
-  // EASY_HOME preferred, EASY_HOME accepted -- the canon owns the pair, and
+  // EASY_HOME preferred, the legacy OpenClaw spelling accepted -- the canon owns the pair, and
   // `normalize` (which also rejects the strings "undefined" and "null") decides
   // whether a spelling carries a value, for both of them.
   const explicitHome = readEasyEnv(env, EASY_HOME_ENV, normalize);

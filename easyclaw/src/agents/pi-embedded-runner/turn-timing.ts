@@ -23,6 +23,7 @@
 // different modules in the same process.
 
 import type { StreamFn } from "@earendil-works/pi-agent-core";
+import { EASY_TURN_TIMING_ENV, readEasyEnv } from "../../canon/env-names.js";
 import { log } from "./logger.js";
 
 type TurnTimingMarks = {
@@ -35,8 +36,11 @@ type TurnTimingMarks = {
 const MAX_ENTRIES = 200;
 
 export function turnTimingEnabled(): boolean {
-  const raw = process.env.EASY_TURN_TIMING ?? process.env.OPENCLAW_TURN_TIMING ?? "";
-  return /^(1|true|yes|on)$/i.test(raw.trim());
+  // Through the canon pair (1.2 flip, 2026-09-02): EASY_TURN_TIMING wins, the
+  // legacy spelling stays accepted, and the inline dual-read this replaced is
+  // exactly what the canon-table-only rule forbids.
+  const raw = readEasyEnv(process.env, EASY_TURN_TIMING_ENV) ?? "";
+  return /^(1|true|yes|on)$/i.test(raw);
 }
 
 function getMarks(): Map<string, TurnTimingMarks> {

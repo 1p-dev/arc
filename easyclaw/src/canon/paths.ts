@@ -3,7 +3,7 @@
  *
  * Easy keeps two roots on purpose, and they coincide only on bare metal:
  *
- *   the STATE DIR   -- `EASY_STATE_DIR` (or `EASY_STATE_DIR`), else the
+ *   the STATE DIR   -- `EASY_STATE_DIR` (or its legacy OpenClaw spelling), else the
  *                      config home. Mutable runtime state: the live config
  *                      file, per-agent registration and session stores, the
  *                      databases. `/data/state` on a k8s tenant, the config
@@ -13,7 +13,7 @@
  *                      both present -> `.openclaw`, and a migrated install's
  *                      `~/.easy` is a symlink AT the real `~/.openclaw`, so
  *                      either answer reaches one tree). Under the effective
- *                      home (`EASY_HOME`, or `EASY_HOME`, else HOME). The
+ *                      home (`EASY_HOME`, or its legacy OpenClaw spelling, else HOME). The
  *                      intentionally HOME-managed trees: workspaces, synced
  *                      and custom skills, skill-data, agent templates,
  *                      extensions, the canonical auth store.
@@ -86,7 +86,7 @@ export function resolveEasyConfigPath(env: Env = process.env): string {
 }
 
 /**
- * The config home under the effective home (`EASY_HOME`, else `EASY_HOME`,
+ * The config home under the effective home (`EASY_HOME`, else its legacy OpenClaw spelling,
  * else HOME, else the OS home): an existing `~/.openclaw` first, else
  * `~/.easy` (the fresh-install default; `config-path.ts`'s
  * resolvePreferredConfigHome). NOT the state dir: on a k8s tenant the two

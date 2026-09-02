@@ -163,7 +163,7 @@ export function resolveNewStateDir(homedir: () => string = resolveDefaultHomeDir
 
 /**
  * State directory for mutable data (sessions, logs, caches).
- * Can be overridden via EASY_STATE_DIR, or EASY_STATE_DIR.
+ * Can be overridden via EASY_STATE_DIR (either spelling of the canon pair).
  * Default: an existing ~/.openclaw, else an existing legacy dir, else an
  * existing ~/.easy, else ~/.easy (the fresh-install default since the amended
  * 1.1 ruling: an existing old-named tree always wins and is never moved; a
@@ -197,7 +197,7 @@ function resolveUserPath(
 
 /**
  * Config file path (JSON or JSON5).
- * Can be overridden via EASY_CONFIG_PATH, or EASY_CONFIG_PATH.
+ * Can be overridden via EASY_CONFIG_PATH (either spelling of the canon pair).
  * Default: `<stateDir>/openclaw.json` when an older name is present in the
  * state dir, else `<stateDir>/easy.json` (the fresh-install default).
  */
