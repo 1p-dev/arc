@@ -27,31 +27,31 @@ tc-ui=0
 # under both compilers. A tooling comparison run in a worktree has to check
 # that both sides had the same tree to look at.
 tc-searchidx=0
-# tests/ is 244, and the number is NOT 244 type errors in the tests.
+# platform-tests/ is 244, and the number is NOT 244 type errors in the tests.
 #
 # Measured 2026-08-22, after closing the module-resolution gap this lane used to
 # measure. It was 3,459 at the gate that day and 2,449 when first baselined; the
 # growth was almost entirely the gap widening as more sibling sources came into
 # reach, not tests going wrong: 967 of the 1,006 new errors were in files
-# OUTSIDE tests/, while the real count inside it moved 383 -> 422.
+# OUTSIDE platform-tests/, while the real count inside it moved 383 -> 422.
 #
 # What was wrong with the instrument. runtime's package export map points every
 # `./plugin-sdk/<name>` at `./dist/plugin-sdk/<name>.d.ts`, and that directory
 # holds 157 .js files and no .d.ts at all, so all 103 subpath imports tsc
 # reached were TS2307 and everything downstream of them became implicit `any`.
 # vitest never saw this because it resolves those specifiers through the alias
-# list in tests/vitest.config.ts. tests/tsconfig.json now mirrors that with
+# list in platform-tests/vitest.config.ts. platform-tests/tsconfig.json now mirrors that with
 # `paths`, plus `lib: ES2023` (the suites call toSorted, which Node 22 has and
 # the declared lib did not) and `allowImportingTsExtensions` (runtime compiles
 # its own sources with it, and this lane follows imports into them).
 #
 # The residual half of that gap was closed on 2026-08-29 (521 -> 244) by three
-# more option alignments, all in tests/tsconfig.json and none of them a
+# more option alignments, all in platform-tests/tsconfig.json and none of them a
 # suppression:
 #
 #   * `paths` gained an entry for the BARE `openclaw/plugin-sdk`. `*` does not
 #     match the empty segment, so the bare specifier still fell through to an
-#     ambient shim in tests/types/ whose `OpenClawPluginApi` was
+#     ambient shim in platform-tests/types/ whose `OpenClawPluginApi` was
 #     `[key: string]: unknown`. Every `api.registerGatewayMethod(...)` in the
 #     plugin sources this lane reaches was TS18046 -- 227 of the 521. The shim
 #     is deleted; the lane now checks that code against the SDK type it is
@@ -62,7 +62,7 @@ tc-searchidx=0
 #   * `useDefineForClassFields: false`, which runtime sets, so a class field
 #     that redeclares a base property was 7 TS2612.
 #
-# What the number measures now: 40 real type errors in files under tests/, and
+# What the number measures now: 40 real type errors in files under platform-tests/, and
 # 12 raised in ../plugin, ../runtime and ../flowdown. Removing that last 12
 # would need project references; it is no longer worth it at this size.
 #

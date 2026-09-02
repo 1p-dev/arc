@@ -112,7 +112,7 @@ function fixture(seams: string[]): string {
 
   put(
     root,
-    "tests/vitest.config.ts",
+    "platform-tests/vitest.config.ts",
     [
       `export default {`,
       `  test: {`,
@@ -211,10 +211,10 @@ describe("two lanes registering seams at once", () => {
     // row in the guard (the budget is its own file).
     const root = fixture(["easy-alpha"]);
     const before = {
-      alias: fs.readFileSync(path.join(root, "tests/vitest.config.ts"), "utf8"),
+      alias: fs.readFileSync(path.join(root, "platform-tests/vitest.config.ts"), "utf8"),
     };
     addSeam(root, "easy-alpha");
-    expect(fs.readFileSync(path.join(root, "tests/vitest.config.ts"), "utf8")).toBe(before.alias);
-    expect(git(root, ["status", "--porcelain"])).not.toContain("tests/vitest.config.ts");
+    expect(fs.readFileSync(path.join(root, "platform-tests/vitest.config.ts"), "utf8")).toBe(before.alias);
+    expect(git(root, ["status", "--porcelain"])).not.toContain("platform-tests/vitest.config.ts");
   });
 });

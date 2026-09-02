@@ -14,8 +14,8 @@
  * off one file, and they stay in their own module here for the same reason: the
  * rclone stats shapes below are theirs alone.
  *
- * Pinned by tests/unit/workspace-mount-progress.test.ts (progress) and
- * tests/unit/workspace-mount-history-rpc.test.ts (history and resync, plus the
+ * Pinned by platform-tests/unit/workspace-mount-progress.test.ts (progress) and
+ * platform-tests/unit/workspace-mount-history-rpc.test.ts (history and resync, plus the
  * parameter guard all three share).
  */
 

@@ -33,7 +33,7 @@ runtime/dist-runtime
 runtime/.generated/
 
 # Repo content no image needs
-tests/
+platform-tests/
 engram/
 planning/
 wrapper/
@@ -95,7 +95,7 @@ runtime/vendor/
 # the context exactly as it needs engram's and the compactor's. These come
 # AFTER the `runtime/**/*.png`-style media excludes above deliberately: the
 # last matching rule wins, so the avatar images survive.
-# tests/unit/dockerignore-asset-reincludes.test.ts fails if a build-consumed
+# platform-tests/unit/dockerignore-asset-reincludes.test.ts fails if a build-consumed
 # assets dir loses its re-include.
 !runtime/assets/jobs/
 !runtime/assets/jobs/**

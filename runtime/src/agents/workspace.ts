@@ -28,7 +28,7 @@ export const DEFAULT_ROLE_FILENAME = "ROLE.md";
 export const DEFAULT_USER_FILENAME = "USER.md";
 export const DEFAULT_SENTRY_FILENAME = "SENTRY.md";
 // Deprecated, no longer seeded, read, or runtime-loaded -- kept only so the type
-// union + tests/fixtures below can still name them.
+// union + platform-tests/fixtures below can still name them.
 export const DEFAULT_SOUL_FILENAME = "SOUL.md";
 export const DEFAULT_TOOLS_FILENAME = "TOOLS.md";
 /** Legacy Sentry checklist filename (pre-rename). Still read for back-compat. */

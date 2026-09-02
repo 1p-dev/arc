@@ -100,7 +100,7 @@ function fixture(): string {
   );
   put(
     root,
-    "tests/vitest.config.ts",
+    "platform-tests/vitest.config.ts",
     [
       `export default {`,
       `  test: {`,
@@ -155,7 +155,7 @@ describe("add-seam.mjs", () => {
     // one would put this lane on the same line as every other lane's for no
     // change in resolution. (The ambient d.ts and harness-mock registrations
     // retired with the plugin -- THE FLIP.)
-    const vitestConfig = readText(root, "tests/vitest.config.ts");
+    const vitestConfig = readText(root, "platform-tests/vitest.config.ts");
     expect(vitestConfig).not.toContain("easy-fixture");
     // 4. a MEASURED budget file: the seam module plus its one leaf
     const budget = readJson(root, "runtime/src/plugin-sdk/budgets/easy-fixture.json");
@@ -223,7 +223,7 @@ describe("add-seam.mjs", () => {
     const files = [
       "runtime/scripts/lib/plugin-sdk-entrypoints/easy-fixture.json",
       "runtime/package.json",
-      "tests/vitest.config.ts",
+      "platform-tests/vitest.config.ts",
       "runtime/src/plugin-sdk/budgets/easy-fixture.json",
     ];
     const snapshot = files.map((file) => readText(root, file));
@@ -310,10 +310,10 @@ describe("add-seam.mjs", () => {
     run(root, ["easy-fixture"]);
     expect(run(root, ["--check", "easy-fixture"]).status).toBe(0);
 
-    const config = readText(root, "tests/vitest.config.ts");
+    const config = readText(root, "platform-tests/vitest.config.ts");
     put(
       root,
-      "tests/vitest.config.ts",
+      "platform-tests/vitest.config.ts",
       config.replace(
         "      {\n        // LAST RESORT",
         [

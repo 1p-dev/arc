@@ -17,7 +17,7 @@ import {
  * `protectedToolNames`). #339 happened because this file used to carry a
  * parallel rule body that could diverge from the attachment decision; the
  * truth table both sides must satisfy is pinned in
- * tests/unit/required-runtime-floor.test.ts.
+ * platform-tests/unit/required-runtime-floor.test.ts.
  *
  * Stays a leaf module: imported by pi-tools for the runtime and by the
  * repo-root test lane, which cannot import pi-tools (it pulls the whole

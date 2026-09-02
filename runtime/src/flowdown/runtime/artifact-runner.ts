@@ -187,7 +187,7 @@ const flowVaultInvocations = new Map<string, FlowVaultInvocation>();
  * from `EasyPluginApi["runtime"]["connections"]["catalogue"]`.
  *
  * The two test lanes resolve different plugin-sdk types: under the plugin
- * project `api.runtime` is typed, under `tests/tsconfig.json` it is `unknown`,
+ * project `api.runtime` is typed, under `platform-tests/tsconfig.json` it is `unknown`,
  * so the indexed access compiles in one lane and fails in the other. That split
  * is the #600 lesson -- a green plugin run is not evidence for the tests lane.
  * Naming the two fields this file actually uses is also the honest declaration:

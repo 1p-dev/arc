@@ -13,9 +13,9 @@
  * This is the LAST word before the system prompt is assembled, so its output
  * is prompt-visible content: `getEffectiveSkillsConfig` and
  * `getEffectiveToolsConfig` decide the exact lists a turn is built from.
- * Behaviour is pinned by `tests/unit/prompt-config-precedence.test.ts`
+ * Behaviour is pinned by `platform-tests/unit/prompt-config-precedence.test.ts`
  * (relations plus byte-exact lists for the shipped roles) and
- * `tests/unit/prompt-config-store.test.ts` (the file, the boot strips, the
+ * `platform-tests/unit/prompt-config-store.test.ts` (the file, the boot strips, the
  * cache). Moved out of `plugin/src/prompt-config.ts` by chunk 13; plugin code
  * reaches it through `easy/plugin-sdk/easy-prompt-config`.
  */

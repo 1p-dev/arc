@@ -19,7 +19,7 @@
  * Moved out of `plugin/src/rpc/prompt-config.ts` by chunk 13. Every module it
  * needs is gateway-owned, so it takes no dependencies from the host: the plugin
  * keeps a thin registrar that hands over `api.registerGatewayMethod` and
- * nothing else. Pinned by `tests/unit/prompt-config-rpc-contract.test.ts`.
+ * nothing else. Pinned by `platform-tests/unit/prompt-config-rpc-contract.test.ts`.
  */
 import * as fs from "fs/promises";
 import * as nodePath from "path";

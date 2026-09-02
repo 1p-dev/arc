@@ -264,7 +264,7 @@ describe("exec approvals safe bins", () => {
     });
   }
 
-  it("supports injected trusted safe-bin dirs for tests/callers", () => {
+  it("supports injected trusted safe-bin dirs for platform-tests/callers", () => {
     if (process.platform === "win32") {
       return;
     }

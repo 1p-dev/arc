@@ -111,7 +111,7 @@ export async function resolveAccessibleRef(
  * import from the gateway package". That stopped being true when the tools
  * became gateway code, so it now uses the one implementation everything else
  * uses. The behaviour it has to keep is pinned either side of the collapse by
- * tests/unit/workspace-file-lock-key.test.ts.
+ * platform-tests/unit/workspace-file-lock-key.test.ts.
  *
  * Held on the process rather than in module scope. The plugin reaches these
  * tools through `easy/plugin-sdk/easy-workspaces`, which the plugin loader

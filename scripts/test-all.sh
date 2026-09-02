@@ -37,8 +37,8 @@
 #
 # E2E: `**/*.e2e.test.ts` is excluded from every default config and runs only
 # under vitest.e2e.config.ts. It is NOT part of the default run here: those
-# suites need a live gateway and credentials, and the smoke/e2e layers were
-# quarantined to tests/legacy/ on 2026-08-19 as old and broken. --with-e2e runs
+# suites need a live gateway and credentials. The old smoke/e2e layers were
+# quarantined on 2026-08-19 and DELETED with the tests regroup. --with-e2e runs
 # the runtime e2e lane deliberately. This is stated rather than silently
 # omitted, because an unstated omission is exactly the bug this script fixes.
 #
@@ -95,18 +95,20 @@ LANES=()
 # with 0 failing and exited 0. The fourth kind would have broken it again.
 add_lane() { LANES+=("$1"$'\t'"$2"$'\t'"$3"$'\t'"${4:-tests}"); }
 
-# NOT LANES, and deliberately so: three suites under tests/ are LIVE. They are
-# listed here because their absence is a decision, and an undocumented absence
-# is indistinguishable from an oversight -- which is how tests/agent went
+# NOT LANES, and deliberately so: two suites are LIVE. They are listed here
+# because their absence is a decision, and an undocumented absence is
+# indistinguishable from an oversight -- which is how evals/agent went
 # uncollected long enough for nobody to have a baseline for it.
 #
-#   tests/agent        27 files. Needs a live gateway (OPENCLAW_URL,
-#                      OPENCLAW_TOKEN) plus SSH to the box (GATEWAY_SSH_*), and
-#                      sends REAL prompts to the LLM -- 1-5 minutes per test.
-#   tests/legacy/smoke 28 files. Needs LOCAL_GATEWAY and the same live harness;
-#                      calls tools directly, so it proves plumbing, not behaviour.
-#   tests/legacy/e2e    5 files. Needs OPENCLAW_WS_URL plus real third-party
-#                      accounts (TEST_EMAIL_ADDRESS, TEST_TELEGRAM_CHAT_ID).
+#   evals/agent            27 files. Needs a live gateway (OPENCLAW_URL,
+#                          OPENCLAW_TOKEN) plus SSH to the box (GATEWAY_SSH_*),
+#                          and sends REAL prompts to the LLM -- 1-5 min a test.
+#   platform-tests/smoke    1 file.  Needs a live gateway and the test harness;
+#                          calls tools directly, so it proves plumbing, not
+#                          behaviour.
+#
+# The former tests/legacy/{smoke,e2e} layers are gone: quarantined 2026-08-19,
+# deleted in the tests regroup. Nothing here waits on them.
 #
 # A red in the agent suite is not automatically a code regression: it asserts
 # which tools the model chose, so it can go red because the model chose
@@ -176,7 +178,7 @@ add_lane ui-dev-boot         ui                   "node ../scripts/dev-server-bo
 # (chunk 23): no bundle, no sources, no tsconfig -- plugin/ holds only the
 # container pre-flight scripts, which tests-unit covers.
 add_lane ui                  ui                   "npm test"
-add_lane tests-unit          tests                "npm run test:unit"
+add_lane tests-unit          platform-tests       "npm run test:unit"
 add_lane search-indexer      services/search-indexer "npm test"
 if [ "$WITH_E2E" = "1" ]; then
   add_lane runtime-e2e      runtime "pnpm test:e2e"
@@ -189,7 +191,7 @@ TYPECHECKS=()
 add_tc() { TYPECHECKS+=("$1"$'\t'"$2"$'\t'"$3"); }
 add_tc tc-runtime     runtime             "pnpm tsgo"
 add_tc tc-ui           ui                   "npm run typecheck"
-add_tc tc-tests        tests                "npm run typecheck"
+add_tc tc-tests        platform-tests       "npm run typecheck"
 add_tc tc-searchidx    services/search-indexer "npm run typecheck"
 
 # Some packages are red before anyone arrives. Failing the whole run on a

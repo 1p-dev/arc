@@ -1,0 +1,10 @@
+{
+  "name": "agency-agent-evals",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Model-facing evaluation suites and live scenario drivers. Never part of a battery.",
+  "type": "module",
+  "scripts": {
+    "test": "npm --prefix ../platform-tests run test:evals"
+  }
+}

@@ -1,6 +1,6 @@
 // Characterisation pins for job-plan-progress (chunk 15 series 2).
 //
-// tests/unit/job-plan-completion-gate.test.ts already pins the checkbox parser
+// platform-tests/unit/job-plan-completion-gate.test.ts already pins the checkbox parser
 // through the completion gate. What had no test is the half around it: where
 // the plan file is looked for, the fail-open reads that must never be the
 // reason a finished job cannot close, and the bounded rendering the agent sees.

@@ -45,7 +45,7 @@
  * Usage: node scripts/dev-server-boot-check.mjs   (cwd: ui/)
  * Exit: 0 booted and served, 1 did not.
  *
- * Test seams (used by tests/unit/dev-server-boot-check-child-cleanup.test.ts,
+ * Test seams (used by platform-tests/unit/dev-server-boot-check-child-cleanup.test.ts,
  * which drives a server that never becomes ready): DEV_BOOT_SERVER_CMD is a
  * JSON argv array replacing `npx vite ...`, DEV_BOOT_READY_MS shortens the
  * readiness deadline.

@@ -10,7 +10,7 @@
  *
  * Moved out of `plugin/src/agent-child-runtime.ts` by chunk 13; the two plugin
  * supervisors reach it through `easy/plugin-sdk/easy-agent-child-runtime`.
- * Pinned by `tests/unit/agent-child-runtime.test.ts`, whose six cases are the
+ * Pinned by `platform-tests/unit/agent-child-runtime.test.ts`, whose six cases are the
  * env scrub and the three fail-closed paths.
  */
 import { buildAgentRuntimeBaseEnv } from "../infra/agent-runtime-env.js";

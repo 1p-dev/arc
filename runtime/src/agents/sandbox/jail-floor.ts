@@ -3,7 +3,7 @@
  *
  * The AUTHORITATIVE list is `SANDBOX_BUILTINS` in
  * `runtime/src/agents/tools/policy/agent-groups-access.ts`. This is a mirror,
- * not a second authority: `tests/unit/sandbox-jail-floor-mirror.test.ts`
+ * not a second authority: `platform-tests/unit/sandbox-jail-floor-mirror.test.ts`
  * imports both and fails if they ever differ. Edit the policy list; this one
  * follows.
  *

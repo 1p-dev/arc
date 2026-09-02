@@ -142,7 +142,7 @@ describe("exec project workspace default", () => {
 
   // INVERSION: a session with no project workspace, no change. (A store read
   // that throws resolves to null inside session-project-workspace itself;
-  // tests/unit/session-media-workspace.test.ts pins that.)
+  // platform-tests/unit/session-media-workspace.test.ts pins that.)
   it("leaves every session alone when it has no project workspace", async () => {
     workspaceResolvers.bySession = () => null;
     const result = await runPwd(makeTool(SESSION, agentWorkspace));

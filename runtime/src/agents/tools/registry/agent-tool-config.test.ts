@@ -13,7 +13,7 @@ import {
 /**
  * The per-agent tool-config store's one path fact: plugin-state.json is
  * found through the canon resolver and nothing else. The behaviour of the
- * store itself is pinned in tests/unit/agent-tool-config-store.test.ts; this
+ * store itself is pinned in platform-tests/unit/agent-tool-config-store.test.ts; this
  * file pins what the 2026-06-14 incident class is about -- a path that works
  * on one layout and lands somewhere else on another -- by driving the Easy
  * name the resolver honours and by reading the module's own imports.

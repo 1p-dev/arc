@@ -1,6 +1,6 @@
 // The TASKS half of the orchestration store.
 //
-// tests/unit/task-store-atomic.test.ts already pins the property that makes
+// platform-tests/unit/task-store-atomic.test.ts already pins the property that makes
 // the lost-update clobber impossible (one row per mutation). What is pinned
 // here is everything around it that had no test: the read shapes and their
 // ordering, the status coercion that keeps "completed" out of the column, the

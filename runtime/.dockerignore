@@ -59,7 +59,7 @@ apps/
 # assets: excluded except the trees the build stages into dist and the
 # bundled content the image ships at /app/assets (ruling R4)
 # (mirrors the root .dockerignore; the guard test
-# tests/unit/dockerignore-asset-reincludes.test.ts holds both files).
+# platform-tests/unit/dockerignore-asset-reincludes.test.ts holds both files).
 assets/*
 !assets/engram/
 !assets/engram/**

@@ -14,7 +14,7 @@
   "include": ["src/**/*.ts"],
   // Tests are not part of the shipped build. The Docker image copies only
   // tsconfig.json and src/, so a test importing anything outside src (the
-  // shared wire contract under tests/contracts/) would fail the image build.
+  // shared wire contract under platform-tests/contracts/) would fail the image build.
   // Type coverage for tests is kept by tsconfig.test.json / `npm run typecheck`.
   "exclude": ["src/**/*.test.ts", "src/__tests__/**"]
 }

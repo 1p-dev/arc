@@ -1,9 +1,9 @@
 // Characterisation pins for the untested half of job-safety (chunk 15
 // series 2).
 //
-// tests/unit/job-safety.test.ts covers resolveMaxResumeAttempts,
+// platform-tests/unit/job-safety.test.ts covers resolveMaxResumeAttempts,
 // resumeBudgetExhausted and classifyTerminal's run/task matrix, and
-// tests/unit/clear-operator-attention.test.ts covers clearOperatorAttention.
+// platform-tests/unit/clear-operator-attention.test.ts covers clearOperatorAttention.
 // Three exports had none: clearTerminalNotifications (the stamps a REACTIVATED
 // job must lose, plus the generation bump that makes its next callback a new
 // idempotency key), deriveRunStatus (the display status the coordinator and

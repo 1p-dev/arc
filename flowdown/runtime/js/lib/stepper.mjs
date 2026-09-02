@@ -6,7 +6,7 @@
 //
 // This MIRRORS the gateway-side copies — `flowdown/lib/stepper.ts` (resolveNextIndex,
 // escalationFor) and `buildBranchMap` from `flowdown/lib/stateMachine.ts`. Keep the two
-// in sync; tests/unit/stepper-parity.test.ts asserts they return identical results.
+// in sync; platform-tests/unit/stepper-parity.test.ts asserts they return identical results.
 //
 // The artifact does NOT re-parse the FLOW.md — the gateway parses once at spawn and
 // passes the parsed `steps` (FlowStep[]) in, so only the stepping logic is vendored,

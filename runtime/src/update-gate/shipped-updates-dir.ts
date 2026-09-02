@@ -10,7 +10,7 @@
  * for a fact only the prompt builder reads. While the builder is plugin code
  * the plugin's own function is the right answer; the two agree by
  * construction in every layout, which `shipped-updates-dir.test.ts` pins per
- * layout and `tests/unit/shipped-updates-dir.test.ts` pins against the
+ * layout and `platform-tests/unit/shipped-updates-dir.test.ts` pins against the
  * plugin's answer in a source checkout.
  */
 

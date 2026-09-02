@@ -156,7 +156,7 @@ export function canonicaliseEngramAgentEntry(
  * config that gets written, and a missing key means the sweep DELETES an
  * operator's valid block on the next boot. `sentry` was missing when this
  * became live and would have been the first casualty.
- * `tests/unit/agent-provision-allowed-keys.test.ts` compares the two sets.
+ * `platform-tests/unit/agent-provision-allowed-keys.test.ts` compares the two sets.
  */
 export const ALLOWED_AGENT_KEYS = new Set([
   "id", "default", "name", "workspace", "agentDir", "model",

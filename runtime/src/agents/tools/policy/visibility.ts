@@ -9,7 +9,7 @@
  * registry, speak-back mode) and defers the DECISION to this module through
  * `easy/plugin-sdk/tool-policy`.
  *
- * Behavior is pinned by tests/unit/tool-visibility-allow-order.test.ts (the
+ * Behavior is pinned by platform-tests/unit/tool-visibility-allow-order.test.ts (the
  * allow-list order is a prompt-prefix-cache contract; commit aa2199f3a1) and
  * by three-deciders.test.ts beside this file. Do not reorder anything here
  * without those tests in front of you.
@@ -69,7 +69,7 @@ export function requiresToolLoader(
  * requiredRuntimeToolNames (runtime/src/agents/required-runtime-tools.ts),
  * but that one protects a tool from the gateway's own policy filter and cannot
  * attach a tool this filter dropped -- which is why #339's first fix did not
- * hold. tests/unit/required-runtime-tools-seam.test.ts fails if the two
+ * hold. platform-tests/unit/required-runtime-tools-seam.test.ts fails if the two
  * diverge; stage-one step 2 collapses them onto this module and retires it.
  */
 export function requiresOperatorNotifyTool(

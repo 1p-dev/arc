@@ -12,7 +12,7 @@
  *
  * Both branches are verbatim ports of the hook's former logic. The emitted
  * ORDER is the prompt-prefix-cache contract (commit aa2199f3a1), pinned by
- * tests/unit/tool-visibility-allow-order.test.ts, the tools-phase parity
+ * platform-tests/unit/tool-visibility-allow-order.test.ts, the tools-phase parity
  * test, and the live capture recorded in the chunk 07 LOG. Do not reorder.
  */
 

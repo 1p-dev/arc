@@ -32,7 +32,7 @@ import type { PluginHookRegistration } from "./types.js";
 /**
  * Plugin-migration chunk 22: the three prompt hooks register from core, and
  * the runner appends core registrations AFTER every plugin's typed hooks.
- * tests/unit/hook-order.test.ts pins the per-event order the plugin graph
+ * platform-tests/unit/hook-order.test.ts pins the per-event order the plugin graph
  * produced when plugin/index.ts installed these; this pins that the runner
  * reads the same order now that they come from core.
  */

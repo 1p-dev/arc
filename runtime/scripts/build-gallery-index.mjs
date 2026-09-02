@@ -62,7 +62,7 @@ const tmpFile = path.join(tmpdir(), `agency-gallery-index-${process.pid}-${Date.
 // so a builder's local override would win the merge, arrive tagged `user`, be
 // dropped by the `source === "bundled"` filter below, and take the bundled
 // template it shadowed out of the shipped gallery with it. Nothing would fail.
-// `tests/unit/gallery-index-build.test.ts` builds the index in a temporary home
+// `platform-tests/unit/gallery-index-build.test.ts` builds the index in a temporary home
 // holding exactly that override and fails when this stub is not wired in.
 //
 // The filter matches the canon module by PATH, not the plugin-sdk subpath it

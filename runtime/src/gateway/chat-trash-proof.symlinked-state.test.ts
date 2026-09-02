@@ -18,7 +18,7 @@ import { captureChatTrashProof, type ChatTrashProofSnapshotV1 } from "./chat-tra
  * canonical. Nothing else guarded that; the property was incidental. These pins
  * make it explicit, so an edit that drops the realpath there fails here rather
  * than in the field. The reaper half is in
- * `tests/unit/passthrough-reaper.test.ts`.
+ * `platform-tests/unit/passthrough-reaper.test.ts`.
  */
 
 const SESSION_ID = "11111111-1111-4111-8111-111111111111";

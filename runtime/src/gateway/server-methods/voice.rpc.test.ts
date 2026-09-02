@@ -1,7 +1,7 @@
 /**
  * The `voice.*` handler contract, moved here with the handlers.
  *
- * This was `tests/unit/voice-rpc.test.ts`, driving the plugin's registrar. The
+ * This was `platform-tests/unit/voice-rpc.test.ts`, driving the plugin's registrar. The
  * handlers are core now, so the doubles name the modules `server-methods/voice.ts`
  * actually imports rather than the seam it used to reach them through -- a
  * double aimed at `easy/plugin-sdk/easy-voice` would resolve nothing the code

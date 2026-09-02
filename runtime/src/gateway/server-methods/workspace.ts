@@ -9,7 +9,7 @@
  * rewritten. That matters here more than usual: the UI renders these payloads
  * field by field and shows the refusal MESSAGES (it branches on no error code
  * at all), so the shapes and the sentences are the contract. They are pinned in
- * tests/unit/workspace-rpc-{crud,files,mounts-sync}.test.ts.
+ * platform-tests/unit/workspace-rpc-{crud,files,mounts-sync}.test.ts.
  *
  * Two refusal shapes survive the move unchanged and deliberately: most answer
  * `respond(false, {error, message})` with the message in the PAYLOAD, while the

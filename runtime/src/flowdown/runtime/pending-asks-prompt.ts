@@ -18,7 +18,7 @@
 //
 // Moved out of `plugin/src/runtime/promptHook.ts` by plugin-migration chunk 22
 // (re-homed from chunk 17 by the coordinator's ruling R1, 2026-08-30), body
-// verbatim; its bytes are pinned in tests/unit/pending-asks-prompt-section.test.ts.
+// verbatim; its bytes are pinned in platform-tests/unit/pending-asks-prompt-section.test.ts.
 
 import { listOpenAsksForMediator } from "./pending-asks.js";
 import type { PendingAsk } from "./types.js";

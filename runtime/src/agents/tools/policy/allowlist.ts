@@ -74,7 +74,7 @@ export function toolPolicyFromConfig(
  * runtime/src/agents/required-runtime-tools.ts and the visibility floor were
  * both right, and this reader was the layer the loader asked). The floor
  * predicates in `visibility.ts` decide the same thing for advertisement;
- * change both or neither -- tests/unit/required-runtime-floor.test.ts and
+ * change both or neither -- platform-tests/unit/required-runtime-floor.test.ts and
  * tools-visibility-policy-floor.test.ts fail if they diverge.
  */
 function requiredOrdinaryRuntimeTools(entry: AgentEntry, tools: AgentToolPolicy): Set<string> {

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * lines of validation -- an allow-list, six per-command argument checks, a
  * template-registry lookup and an iframe-embeddability probe -- and their only
  * coverage was one field-shape case each in
- * `tests/unit/plugin-tool-result-contracts.test.ts`.
+ * `platform-tests/unit/plugin-tool-result-contracts.test.ts`.
  *
  * These are the pins for that logic, written before the extraction that gave
  * the two tools their own modules.

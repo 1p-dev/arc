@@ -11,7 +11,7 @@
  * 8b/8c). The allocation mechanism (`chooseOAuthProfileId`) stays in
  * auth-profiles/accounts.ts, store-coupled; the COMPARATORS and the slug
  * derivation live here as the fact's canonical rules, and the seam pins are
- * tests/unit/onboard-second-account-connect.test.ts ("reconnect intent
+ * platform-tests/unit/onboard-second-account-connect.test.ts ("reconnect intent
  * (#485)").
  *
  * Three comparators, three deliberate postures:

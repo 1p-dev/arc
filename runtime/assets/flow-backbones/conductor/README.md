@@ -14,7 +14,7 @@ vendored `flowdown-runtime/stepper`, parity-tested) is spawned by `flow_runs_sta
 working inline llm-stepped e2e (9/9) cannot regress. `flow_step` has a conductor mode (a
 report on a spawned run completes the conductor's open ask → resume), and
 `askHuman deliver:"inject"` delivers each step into the driver session. Live e2e
-`tests/e2e-conductor-cutover.mjs` passes 7/7 (spawn → inject step 1 → flow_step complete
+`evals/drivers/e2e-conductor-cutover.mjs` passes 7/7 (spawn → inject step 1 → flow_step complete
 → resume → step 2 → complete → result).
 
 **Remaining to make it the default:** (a) autonomous-driver skill polish, so a driver

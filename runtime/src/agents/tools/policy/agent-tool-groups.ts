@@ -135,7 +135,7 @@ export const TOOLS_ORCHESTRATION = [
 /**
  * Tools that only the coordinator role should ever have. Spread into
  * COORDINATOR_TOOLS in agent-groups-access.ts; NEVER spread into main or
- * worker. Tests in tests/unit/agent-tool-allowlists.test.ts assert this.
+ * worker. Tests in platform-tests/unit/agent-tool-allowlists.test.ts assert this.
  *
  * Why each is here:
  *   - `task_spawn_worker`  delegated claim+spawn under the coord's own
@@ -506,7 +506,7 @@ export const TOOLS_FLOW_ADMIN = [
  *  missing from this group.
  *
  *  Before adding any flow tool to any group, read
- *  `tests/unit/agent-tool-reachability-inventory.test.ts`. Three of them
+ *  `platform-tests/unit/agent-tool-reachability-inventory.test.ts`. Three of them
  *  (`flow_runs_clear`, `flow_step`, `flow_response`) are ungranted BY POLICY
  *  and that file is where the policy and its reasons live, with an assertion
  *  that fails the moment a listed tool becomes reachable. The policy is not

@@ -17,7 +17,7 @@ import { resolvePluginSdkScopedAliasMap } from "../src/plugins/sdk-alias.js";
  * file per seam. The other two are here, because both were decided by a
  * measurement rather than a preference:
  *
- *   - tests/vitest.config.ts: for a seam that resolves to its gateway SOURCE,
+ *   - platform-tests/vitest.config.ts: for a seam that resolves to its gateway SOURCE,
  *     the explicit alias is exactly what the last-resort catch-all already
  *     produces. Fifty such entries had accumulated. They are gone, and the
  *     redundancy test below is what stops them coming back.
@@ -31,7 +31,7 @@ import { resolvePluginSdkScopedAliasMap } from "../src/plugins/sdk-alias.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, "..", "..");
-const TESTS_VITEST_CONFIG = path.join(REPO_ROOT, "tests/vitest.config.ts");
+const TESTS_VITEST_CONFIG = path.join(REPO_ROOT, "platform-tests/vitest.config.ts");
 
 const created: string[] = [];
 afterEach(() => {
@@ -103,7 +103,7 @@ function pluginSdkSpecifiers(): string[] {
   );
 }
 
-describe("tests/vitest.config.ts plugin-sdk aliases", () => {
+describe("platform-tests/vitest.config.ts plugin-sdk aliases", () => {
   it("resolves every subpath, under either package name, to one file", () => {
     const entries = parseAliasEntries();
     const unresolved: string[] = [];

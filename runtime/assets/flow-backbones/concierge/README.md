@@ -25,7 +25,7 @@ and contacts it needs) is wired onto this artifact as config. See
 ## Status
 
 Proven live end to end (email): single campaign, parallel isolation (no
-cross-talk), and restart recovery — see `tests/concierge-*.mjs` and
+cross-talk), and restart recovery — see `platform-tests/concierge-*.mjs` and
 `planning/concierge/README.md`. The telegram path correlates by sender and uses
 the conversation-lock muzzle (`askHuman` honours `lock`).
 

@@ -77,7 +77,7 @@ const paths = {
   entrypointFile: (name) =>
     path.join(ROOT, "runtime/scripts/lib/plugin-sdk-entrypoints", `${name}.json`),
   packageJson: path.join(ROOT, "runtime/package.json"),
-  testsVitest: path.join(ROOT, "tests/vitest.config.ts"),
+  testsVitest: path.join(ROOT, "platform-tests/vitest.config.ts"),
   budgetDir: path.join(ROOT, "runtime/src/plugin-sdk/budgets"),
   budgetFile: (name) => path.join(ROOT, "runtime/src/plugin-sdk/budgets", `${name}.json`),
 };
@@ -283,9 +283,9 @@ function checkSeam(name, context) {
   if (isMigrationSeam(name)) {
     const alias = aliasCoverage(name);
     if (!alias.covered)
-      gaps.push("tests/vitest.config.ts has no last-resort catch-all -- nothing resolves the seam");
+      gaps.push("platform-tests/vitest.config.ts has no last-resort catch-all -- nothing resolves the seam");
     if (alias.redundant)
-      gaps.push("an explicit tests/vitest.config.ts alias that only restates the catch-all");
+      gaps.push("an explicit platform-tests/vitest.config.ts alias that only restates the catch-all");
     if (!budgetRow(name)) gaps.push(`no budget file src/plugin-sdk/budgets/${name}.json`);
   }
   return { name, gaps, notes };

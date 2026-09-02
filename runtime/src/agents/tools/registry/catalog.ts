@@ -15,7 +15,7 @@
  * every turn (Anthropic native tool calling). For those the catalog seeds a
  * hardcoded mirror with terse descriptions, so search results cover the full
  * surface area. The mirror is data with a contract of its own (the agent sees
- * these strings): it is pinned by tests/unit/tool-registry-catalogue.test.ts
+ * these strings): it is pinned by platform-tests/unit/tool-registry-catalogue.test.ts
  * and differs from `agents/tool-catalog.ts` CORE_TOOL_DEFINITIONS in names
  * and descriptions (mirror-vs-catalog.test.ts measures the difference);
  * collapsing the two is a boundary change awaiting a ruling, not a move.

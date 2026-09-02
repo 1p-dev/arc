@@ -390,7 +390,7 @@ export async function ensureCoreAgents(
       // `agentId` that no call site passed. That guard is armed now (the
       // parameter is required, so the compiler holds all nine sites to it), so
       // nothing seeds the workspace and there is nothing to clean. Pinned by
-      // `tests/unit/passthrough-workspace-stays-bare.test.ts`.
+      // `platform-tests/unit/passthrough-workspace-stays-bare.test.ts`.
       if (def.role === "passthrough") {
         // Ensure tools deny-all is set on existing passthrough agents.
         if (!existing.tools || !Array.isArray(existing.tools.deny) || !existing.tools.deny.includes("*")) {
@@ -773,7 +773,7 @@ export async function ensureCoreAgents(
         // SKIP_WRITE writes -- so without this a `configChanged` flag raised by
         // a repair that turns out to be a no-op against the fresh config still
         // moves the file's bytes and mtime on every boot. That is what
-        // `tests/unit/boot-config-not-rewritten.test.ts` exists to forbid for
+        // `platform-tests/unit/boot-config-not-rewritten.test.ts` exists to forbid for
         // the other boot writers, and this one is now held to it too.
         if (stableStringify(fresh) === before) return SKIP_WRITE;
         return true;

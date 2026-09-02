@@ -8,7 +8,7 @@
  * the build gateway is internal by being absent from THIS surface, so the split
  * needed no per-name judgement about what to hide.
  *
- * The surface below is pinned by tests/unit/flow-build-acceptance-gates.ts. A
+ * The surface below is pinned by platform-tests/unit/flow-build-acceptance-gates.ts. A
  * split loses exports as easily as it gains them, and nothing else in the
  * ladder would see it.
  *

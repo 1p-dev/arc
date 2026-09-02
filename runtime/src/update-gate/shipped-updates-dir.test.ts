@@ -15,7 +15,7 @@ import {
  * SILENTLY -- a missing directory is legitimately "no notes this release" --
  * so both the shape and the real checkout answer are pinned. The tests lane
  * pins the deploy shape against the committed tree
- * (`tests/unit/update-gate.test.ts`).
+ * (`platform-tests/unit/update-gate.test.ts`).
  */
 
 describe("where the shipped release notes are", () => {

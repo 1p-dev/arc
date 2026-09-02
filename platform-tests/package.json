@@ -1,0 +1,25 @@
+{
+  "name": "agency-agent-platform-tests",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Platform test suites: the unit battery, the smoke harness and the shared test fixtures.",
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "test:unit": "vitest run --dir unit",
+    "test:smoke": "vitest run --dir smoke",
+    "test:watch": "vitest",
+    "typecheck": "node ../runtime/node_modules/@typescript/native/bin/tsc -p tsconfig.json",
+    "test:evals": "vitest run --config vitest.evals.config.ts",
+    "postinstall": "node scripts/link-evals-node-modules.mjs"
+  },
+  "dependencies": {
+    "openclaw-test": "file:openclaw-test"
+  },
+  "devDependencies": {
+    "@types/node": "^25.3.3",
+    "dotenv": "^16.4.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
+  }
+}

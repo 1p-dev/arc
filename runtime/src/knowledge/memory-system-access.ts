@@ -115,7 +115,7 @@ export function resolveMemorySystemAccess(
   // conveniences from a jail would hand every project-linked internal memory
   // to the public (the same reasoning as jailReadAccess in
   // sandbox-memory-search.ts, which this must stay in agreement with -- see
-  // tests/unit/memory-system-effective-access.test.ts). It keeps: its own
+  // platform-tests/unit/memory-system-effective-access.test.ts). It keeps: its own
   // primary, explicit named grants, and the `*` fallback for
   // `audience: "public"` systems (read/search only, never write).
   const sandboxed = input.sandboxed ?? isAgentSandboxed(agentId);

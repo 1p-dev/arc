@@ -118,7 +118,7 @@ export function installTestEnv(): { cleanup: () => void; tempHome: string } {
   delete process.env.EASY_CONFIG_PATH;
   // Prefer deriving state dir from HOME so nested tests that change HOME also isolate correctly.
   delete process.env.EASY_STATE_DIR;
-  // Prefer test-controlled ports over developer overrides (avoid port collisions across tests/workers).
+  // Prefer test-controlled ports over developer overrides (avoid port collisions across platform-tests/workers).
   delete process.env.OPENCLAW_GATEWAY_PORT;
   delete process.env.OPENCLAW_BRIDGE_ENABLED;
   delete process.env.OPENCLAW_BRIDGE_HOST;

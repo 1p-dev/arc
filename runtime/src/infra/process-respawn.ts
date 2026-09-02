@@ -22,7 +22,7 @@ function isTruthy(value: string | undefined): boolean {
 /**
  * Attempt to restart this process with a fresh PID.
  * - supervised environments (launchd/systemd/schtasks): caller should exit and let supervisor restart
- * - EASY_NO_RESPAWN=1: caller should keep in-process restart behavior (tests/dev)
+ * - EASY_NO_RESPAWN=1: caller should keep in-process restart behavior (platform-tests/dev)
  * - otherwise: spawn detached child with current argv/execArgv, then caller exits
  */
 export function restartGatewayProcessWithFreshPid(): GatewayRespawnResult {

@@ -324,7 +324,7 @@ export function applyExtraParamsToAgent(
 
   if (!providerWrapperHandled && shouldApplyMoonshotPayloadCompat({ provider, modelId })) {
     // Preserve the legacy Moonshot compatibility path when no plugin wrapper
-    // actually handled the stream function. This covers tests/disabled plugins
+    // actually handled the stream function. This covers platform-tests/disabled plugins
     // and Ollama Cloud Kimi models until they gain a dedicated runtime hook.
     const thinkingType = resolveMoonshotThinkingType({
       configuredThinking: effectiveExtraParams?.thinking,

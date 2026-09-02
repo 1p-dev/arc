@@ -334,7 +334,7 @@ function samePath(left: string, right: string): boolean {
     : leftResolved === rightResolved;
 }
 
-// Exported for unit tests (tests/unit/flowdown-channel-jid-match.test.ts).
+// Exported for unit tests (platform-tests/unit/flowdown-channel-jid-match.test.ts).
 // It is otherwise an internal of dispatchChannelEvent.
 export function channelEventMatches(
   subscription: FlowTriggerSubscription,

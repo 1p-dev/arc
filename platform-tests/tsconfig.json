@@ -1,0 +1,60 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    // The suites call `toSorted`, which is ES2023. Node 22 has it; only the
+    // declared lib did not, so 210 errors were the compiler describing its own
+    // configuration rather than the code. DOM and DOM.Iterable are here for the
+    // same reason one step out: this lane follows imports into runtime and its
+    // extensions, whose own lib list is `["DOM", "DOM.Iterable", "ES2023",
+    // "ScriptHost"]` and whose browser tooling and fetch wrappers name
+    // `document`, `Element`, `RequestInfo` and `BodyInit`. Without them the
+    // lane reported 33 errors that were its own lib list, not the code.
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "noEmit": true,
+    // runtime compiles its own sources with this on, and this lane follows
+    // imports straight into them. Without it, `.ts`-suffixed imports that are
+    // legal in their own package are reported here as errors about ours.
+    "allowImportingTsExtensions": true,
+    "allowJs": true,
+    // Same reason: runtime sets this false, and class fields that redeclare a
+    // base property are legal under it. Left at the default, the lane raised
+    // TS2612 against sources that are clean in their own package.
+    "useDefineForClassFields": false,
+    // vitest resolves `openclaw/plugin-sdk/*` through the alias list in
+    // vitest.config.ts. tsc followed the package export map instead, whose
+    // `types` points at ./dist/plugin-sdk/<name>.d.ts -- and that directory
+    // holds 157 .js files and no .d.ts at all, so every subpath import was
+    // TS2307 and everything downstream of it became implicit `any`. Pointing
+    // at source is what the aliases already do for the resolvable half.
+    // The bare specifier needs its own entry: `*` does not match the empty
+    // segment, so `openclaw/plugin-sdk` fell through to the ambient shim that
+    // used to sit in types/, whose `OpenClawPluginApi` was `[key: string]:
+    // unknown`. Every `api.registerGatewayMethod(...)` in plugin sources was
+    // then TS18046 -- 227 of them. Pointing at the real source checks that code
+    // against the SDK it actually receives.
+    // Both package names, one target: `easy` is the package and `openclaw` is
+    // the name it answered to before the rename, kept for one release (R1
+    // step 4).
+    "paths": {
+      "easy/plugin-sdk": ["../runtime/src/plugin-sdk/index.ts"],
+      "easy/plugin-sdk/*": ["../runtime/src/plugin-sdk/*.ts"],
+      "openclaw/plugin-sdk": ["../runtime/src/plugin-sdk/index.ts"],
+      "openclaw/plugin-sdk/*": ["../runtime/src/plugin-sdk/*.ts"]
+    }
+  },
+  "include": ["**/*.test.ts", "**/*.ts", "types/**/*.d.ts"],
+  "exclude": [
+    "node_modules",
+    "legacy/**",
+    // The RPC framework package type-checks itself with its own tsconfig
+    // (npm run build). It sits here because platform-tests/ is its only consumer, not
+    // because this lane owns its sources.
+    "openclaw-test/**"
+  ]
+}

@@ -3,7 +3,7 @@
 // plugin's own relative imports became this directory's siblings, the shipped release-notes
 // directory comes from the gateway fact (update-gate/shipped-updates-dir.ts, ruling R2) and
 // the disk safeguard is read through jobs/orchestrator/disk-safeguard.ts (chunk 19's module).
-// Its bytes are pinned per section in tests/unit/prompt-builder-bytes.test.ts.
+// Its bytes are pinned per section in platform-tests/unit/prompt-builder-bytes.test.ts.
 import * as nodePath from "path";
 import type { EasyPluginApi } from "../../plugins/types.js";
 import { easyConfigHomePath, resolveEasyConfigPath, resolveEasyStateDir } from "../../canon/paths.js";

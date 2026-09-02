@@ -6,8 +6,8 @@
 // the worker ledger, the workspace settle's four outcomes, the derived counts
 // and the read-time job/session lookup.
 //
-// Not repeated here: the atomic task primitives (tests/unit/task-store-atomic)
-// and the SQL-vs-JS view oracle (tests/unit/jobs-view-sql).
+// Not repeated here: the atomic task primitives (platform-tests/unit/task-store-atomic)
+// and the SQL-vs-JS view oracle (platform-tests/unit/jobs-view-sql).
 
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
