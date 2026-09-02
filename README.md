@@ -1,5 +1,13 @@
 # Easy
 
+[![Checks](https://github.com/agency-agent/agency-agent/actions/workflows/checks.yml/badge.svg)](https://github.com/agency-agent/agency-agent/actions/workflows/checks.yml)
+[![Runtime image](https://github.com/agency-agent/agency-agent/actions/workflows/gateway-build.yml/badge.svg)](https://github.com/agency-agent/agency-agent/actions/workflows/gateway-build.yml)
+[![UI image](https://github.com/agency-agent/agency-agent/actions/workflows/ui-build.yml/badge.svg)](https://github.com/agency-agent/agency-agent/actions/workflows/ui-build.yml)
+[![Release](https://img.shields.io/github/v/tag/agency-agent/agency-agent?filter=v*&label=release&color=0f766e)](https://github.com/agency-agent/agency-agent/tags)
+[![Node](https://img.shields.io/badge/node-%3E%3D22.19.0-339933?logo=node.js&logoColor=white)](.nvmrc)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
+[![Docs](https://img.shields.io/badge/docs-customer%20%26%20technical-6366f1)](docs/README.md)
+
 > Easy is a self-hosted agentic platform, based on proto-holographic memory: a runtime that turns language models into a working team of agents with durable memory, tools, skills, channels, scheduled work and compiled business processes, plus a web application to run it from.
 
 ## Why?
@@ -68,9 +76,11 @@ Reference pages are generated from the source tree: [RPC methods](docs/technical
 - Run an installation: [Operating Easy](docs/technical/operate/README.md), including [the search stack](docs/technical/operate/search.md), [providers](docs/technical/operate/providers.md) and [health](docs/technical/operate/health.md).
 - Call the models an installation has connected from your own software: [The LLM endpoint](docs/technical/reference/llm-endpoint.md).
 
-## Contributing
+## Contributing and security
 
-[Conventions and contributing](docs/technical/develop/contributing.md) covers the toolchain, the tests a change must run, path-scoped staging and the guards that keep a running installation safe. [Testing](docs/technical/develop/testing.md) covers the test tiers.
+[CONTRIBUTING.md](CONTRIBUTING.md) is the short version; [Conventions and contributing](docs/technical/develop/contributing.md) covers the toolchain, the tests a change must run, path-scoped staging and the guards that keep a running installation safe, and [Testing](docs/technical/develop/testing.md) covers the test tiers.
+
+[SECURITY.md](SECURITY.md) describes the trust model, the boundaries the project relies on, what counts as a vulnerability, how to report one privately, and what an operator must do to run an installation safely.
 
 ## Heritage and licence
 
