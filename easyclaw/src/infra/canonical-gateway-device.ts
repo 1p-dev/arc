@@ -1,4 +1,5 @@
 import path from "node:path";
+import { EASY_STATE_DIR_ENV } from "../canon/env-names.js";
 import { resolveStateDir } from "../config/paths.js";
 import { loadDeviceAuthToken } from "./device-auth-store.js";
 import {
@@ -47,7 +48,11 @@ export async function ensureCanonicalGatewayDevicePairing(
   const env = options.env ?? process.env;
   const stateDir = options.stateDir ?? resolveStateDir(env);
   const identity = resolveCanonicalGatewayDeviceIdentity(stateDir);
-  const stateEnv: NodeJS.ProcessEnv = { ...env, OPENCLAW_STATE_DIR: stateDir };
+  // Internal construction pins the resolved state dir under the EASY spelling:
+  // the legacy spelling here made the canon's own read fire the [deprecated-env]
+  // notice on every boot of a clean host, and consumed the once-per-name dedup
+  // slot a genuine host-set legacy pin needed (R1/D1, 2026-09-02).
+  const stateEnv: NodeJS.ProcessEnv = { ...env, [EASY_STATE_DIR_ENV.easy]: stateDir };
   const lookupParams = {
     deviceId: identity.deviceId,
     role: CANONICAL_GATEWAY_DEVICE_ROLE,

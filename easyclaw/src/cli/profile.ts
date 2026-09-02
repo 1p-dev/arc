@@ -1,5 +1,6 @@
 import os from "node:os";
 import path from "node:path";
+import { EASY_CONFIG_PATH_ENV, EASY_STATE_DIR_ENV } from "../canon/env-names.js";
 import { resolveRequiredHomeDir } from "../infra/home-dir.js";
 import { isValidProfileName } from "./profile-utils.js";
 
@@ -112,13 +113,29 @@ export function applyCliProfileEnv(params: {
   // Convenience only: fill defaults, never override explicit env values.
   env.OPENCLAW_PROFILE = profile;
 
-  const stateDir = env.OPENCLAW_STATE_DIR?.trim() || resolveProfileStateDir(profile, env, homedir);
-  if (!env.OPENCLAW_STATE_DIR?.trim()) {
-    env.OPENCLAW_STATE_DIR = stateDir;
+  // An explicit value in EITHER spelling is respected (the canon prefers the
+  // Easy name, so a legacy-spelled default here would silently lose to a
+  // host-set EASY_STATE_DIR and split state). Values the profile DERIVES are
+  // written under BOTH spellings: the Easy name keeps the canon's own read
+  // silent (a legacy-only pin fired a false [deprecated-env] notice, R1/D1
+  // 2026-09-02), the legacy name keeps not-yet-converted direct readers (the
+  // daemon service env snapshot among them) working. A host-set legacy value
+  // is left exactly as found -- copying it to the Easy name would mask the
+  // genuine deprecation notice the straggler grep exists to find.
+  const explicitStateDir =
+    env[EASY_STATE_DIR_ENV.easy]?.trim() || env[EASY_STATE_DIR_ENV.legacy]?.trim();
+  const stateDir = explicitStateDir || resolveProfileStateDir(profile, env, homedir);
+  if (!explicitStateDir) {
+    env[EASY_STATE_DIR_ENV.easy] = stateDir;
+    env[EASY_STATE_DIR_ENV.legacy] = stateDir;
   }
 
-  if (!env.OPENCLAW_CONFIG_PATH?.trim()) {
-    env.OPENCLAW_CONFIG_PATH = path.join(stateDir, "openclaw.json");
+  const explicitConfigPath =
+    env[EASY_CONFIG_PATH_ENV.easy]?.trim() || env[EASY_CONFIG_PATH_ENV.legacy]?.trim();
+  if (!explicitConfigPath) {
+    const configPath = path.join(stateDir, "openclaw.json");
+    env[EASY_CONFIG_PATH_ENV.easy] = configPath;
+    env[EASY_CONFIG_PATH_ENV.legacy] = configPath;
   }
 
   if (profile === "dev" && !env.OPENCLAW_GATEWAY_PORT?.trim()) {

@@ -34,6 +34,7 @@ import {
 // OPENCLAW_CONFIG_PATH and OPENCLAW_STATE_DIR (k8s tenants put the real file at
 // `<state-dir>/openclaw.json`, NOT `~/.openclaw/openclaw.json`). Use the getter
 // at every read/write site, never cache the value.
+import { EASY_CONFIG_PATH_ENV } from "../../canon/env-names.js";
 import { resolveEasyConfigPath, resolveEasyStateDir } from "../../canon/paths.js";
 import { resolveDefaultAgentWorkspaceDirSync } from "../registry/agent-workspace.js";
 import {
@@ -69,9 +70,16 @@ async function validateConfig(config: Record<string, any>): Promise<string[] | n
     // Write candidate config to a temp file
     await fs.writeFile(tmpPath, JSON.stringify(config, null, 2) + "\n", "utf-8");
 
-    // Point the config reader at our temp file
-    const origEnv = process.env.OPENCLAW_CONFIG_PATH;
-    process.env.OPENCLAW_CONFIG_PATH = tmpPath;
+    // Point the config reader at our temp file. Both spellings are pinned:
+    // the EASY name so the canon's own read stays silent (a legacy-only pin
+    // fired a false [deprecated-env] notice and consumed the dedup slot,
+    // R1/D1 2026-09-02) and wins over any host-set env, the legacy name so a
+    // not-yet-converted direct reader in the window sees the same path it
+    // always did. Both are restored.
+    const origEasyEnv = process.env[EASY_CONFIG_PATH_ENV.easy];
+    const origLegacyEnv = process.env[EASY_CONFIG_PATH_ENV.legacy];
+    process.env[EASY_CONFIG_PATH_ENV.easy] = tmpPath;
+    process.env[EASY_CONFIG_PATH_ENV.legacy] = tmpPath;
     try {
       const { snapshot } = await readConfigFileSnapshotForWrite();
       if (snapshot.valid) return null;
@@ -80,10 +88,15 @@ async function validateConfig(config: Record<string, any>): Promise<string[] | n
       );
     } finally {
       // Restore original env
-      if (origEnv === undefined) {
-        delete process.env.OPENCLAW_CONFIG_PATH;
+      if (origEasyEnv === undefined) {
+        delete process.env[EASY_CONFIG_PATH_ENV.easy];
       } else {
-        process.env.OPENCLAW_CONFIG_PATH = origEnv;
+        process.env[EASY_CONFIG_PATH_ENV.easy] = origEasyEnv;
+      }
+      if (origLegacyEnv === undefined) {
+        delete process.env[EASY_CONFIG_PATH_ENV.legacy];
+      } else {
+        process.env[EASY_CONFIG_PATH_ENV.legacy] = origLegacyEnv;
       }
     }
   } catch (err) {

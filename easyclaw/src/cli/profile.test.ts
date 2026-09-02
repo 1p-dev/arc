@@ -1,5 +1,12 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import {
+  EASY_CONFIG_PATH_ENV,
+  EASY_STATE_DIR_ENV,
+  formatLegacyEnvNotice,
+  readEasyEnv,
+  setLegacyEnvNoticeEmitterForTests,
+} from "../canon/env-names.js";
 import { formatCliCommand } from "./command-format.js";
 import { applyCliProfileEnv, parseCliProfileArgs } from "./profile.js";
 
@@ -97,6 +104,65 @@ describe("applyCliProfileEnv", () => {
     expect(env.OPENCLAW_CONFIG_PATH).toBe(
       path.join(resolvedHome, ".openclaw-work", "openclaw.json"),
     );
+  });
+});
+
+/**
+ * R1/D1 (2026-09-02): values the profile DERIVES are internal construction and
+ * land under BOTH spellings -- the Easy name so the canon's own read never
+ * fires the [deprecated-env] notice, the legacy name for not-yet-converted
+ * direct readers. A value the HOST set is left exactly as found in its own
+ * spelling: cross-copying a legacy value to the Easy name would mask the
+ * genuine deprecation notice the straggler grep exists to find.
+ */
+describe("applyCliProfileEnv spelling discipline", () => {
+  it("writes derived defaults under both spellings", () => {
+    const env: Record<string, string | undefined> = {};
+    applyCliProfileEnv({ profile: "dev", env, homedir: () => "/home/peter" });
+
+    const expectedStateDir = path.join(path.resolve("/home/peter"), ".openclaw-dev");
+    const expectedConfigPath = path.join(expectedStateDir, "openclaw.json");
+    expect(env.EASY_STATE_DIR).toBe(expectedStateDir);
+    expect(env.OPENCLAW_STATE_DIR).toBe(expectedStateDir);
+    expect(env.EASY_CONFIG_PATH).toBe(expectedConfigPath);
+    expect(env.OPENCLAW_CONFIG_PATH).toBe(expectedConfigPath);
+  });
+
+  it("respects an explicit EASY_STATE_DIR and derives the config path from it", () => {
+    const env: Record<string, string | undefined> = { EASY_STATE_DIR: "/custom-easy" };
+    applyCliProfileEnv({ profile: "dev", env, homedir: () => "/home/peter" });
+
+    expect(env.EASY_STATE_DIR).toBe("/custom-easy");
+    // Never cross-copied: the host said Easy, the profile invents no legacy pin.
+    expect(env.OPENCLAW_STATE_DIR).toBeUndefined();
+    expect(env.EASY_CONFIG_PATH).toBe(path.join("/custom-easy", "openclaw.json"));
+    expect(env.OPENCLAW_CONFIG_PATH).toBe(path.join("/custom-easy", "openclaw.json"));
+  });
+
+  it("leaves a host-set legacy state dir as found, so the genuine notice survives", () => {
+    const env: Record<string, string | undefined> = { OPENCLAW_STATE_DIR: "/custom" };
+    const captured: string[] = [];
+    setLegacyEnvNoticeEmitterForTests((line) => captured.push(line));
+    try {
+      applyCliProfileEnv({ profile: "dev", env, homedir: () => "/home/peter" });
+
+      expect(env.OPENCLAW_STATE_DIR).toBe("/custom");
+      // No cross-copy of the host's legacy value to the Easy name.
+      expect(env.EASY_STATE_DIR).toBeUndefined();
+      // The derived config path is the profile's own: both spellings.
+      expect(env.EASY_CONFIG_PATH).toBe(path.join("/custom", "openclaw.json"));
+      expect(env.OPENCLAW_CONFIG_PATH).toBe(path.join("/custom", "openclaw.json"));
+
+      // A canon read over this env notices the GENUINE legacy state dir and
+      // only that; the profile's own derivations stay silent.
+      expect(readEasyEnv(env as NodeJS.ProcessEnv, EASY_STATE_DIR_ENV)).toBe("/custom");
+      expect(readEasyEnv(env as NodeJS.ProcessEnv, EASY_CONFIG_PATH_ENV)).toBe(
+        path.join("/custom", "openclaw.json"),
+      );
+      expect(captured).toEqual([formatLegacyEnvNotice(EASY_STATE_DIR_ENV)]);
+    } finally {
+      setLegacyEnvNoticeEmitterForTests(null);
+    }
   });
 });
 

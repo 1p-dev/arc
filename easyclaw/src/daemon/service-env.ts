@@ -5,6 +5,7 @@ import {
   resolveLinuxSystemCaBundle,
 } from "../bootstrap/node-extra-ca-certs.js";
 import { resolveNodeStartupTlsEnvironment } from "../bootstrap/node-startup-env.js";
+import { EASY_CONFIG_PATH_ENV, EASY_STATE_DIR_ENV } from "../canon/env-names.js";
 import { VERSION } from "../version.js";
 import {
   GATEWAY_SERVICE_KIND,
@@ -34,8 +35,10 @@ type BuildServicePathOptions = MinimalServicePathOptions & {
 };
 
 type SharedServiceEnvironmentFields = {
-  stateDir: string | undefined;
-  configPath: string | undefined;
+  easyStateDir: string | undefined;
+  legacyStateDir: string | undefined;
+  easyConfigPath: string | undefined;
+  legacyConfigPath: string | undefined;
   tmpDir: string;
   minimalPath: string | undefined;
   proxyEnv: Record<string, string | undefined>;
@@ -321,9 +324,26 @@ function buildCommonServiceEnvironment(
     ...sharedEnv.proxyEnv,
     NODE_EXTRA_CA_CERTS: sharedEnv.nodeCaCerts,
     NODE_USE_SYSTEM_CA: sharedEnv.nodeUseSystemCa,
-    OPENCLAW_STATE_DIR: sharedEnv.stateDir,
-    OPENCLAW_CONFIG_PATH: sharedEnv.configPath,
+    // Each spelling is passed through AS FOUND in the installing environment,
+    // never cross-copied (R1/D1 class, 2026-09-02): inventing the Easy name
+    // from a host-set legacy value would mask the genuine [deprecated-env]
+    // straggler notice at every boot of the installed service, and inventing
+    // the legacy name from an Easy value would resurrect the old spelling on a
+    // converted host. A profile-derived env carries both spellings already.
+    [EASY_STATE_DIR_ENV.legacy]: sharedEnv.legacyStateDir,
+    [EASY_CONFIG_PATH_ENV.legacy]: sharedEnv.legacyConfigPath,
   };
+  // The Easy names are added only when set: the install plan merges this map
+  // over the durable env layers with Object.assign, where a present-but-
+  // undefined key CLOBBERS a lower layer's value. The legacy keys have always
+  // been present (head behaviour, kept); the Easy keys must not introduce a
+  // new clobber for installs that carry the Easy spelling in config env vars.
+  if (sharedEnv.easyStateDir !== undefined) {
+    serviceEnv[EASY_STATE_DIR_ENV.easy] = sharedEnv.easyStateDir;
+  }
+  if (sharedEnv.easyConfigPath !== undefined) {
+    serviceEnv[EASY_CONFIG_PATH_ENV.easy] = sharedEnv.easyConfigPath;
+  }
   if (sharedEnv.minimalPath) {
     serviceEnv.PATH = sharedEnv.minimalPath;
   }
@@ -336,8 +356,10 @@ function resolveSharedServiceEnvironmentFields(
   extraPathDirs: string[] | undefined,
   execPath?: string,
 ): SharedServiceEnvironmentFields {
-  const stateDir = env.OPENCLAW_STATE_DIR;
-  const configPath = env.OPENCLAW_CONFIG_PATH;
+  const easyStateDir = env[EASY_STATE_DIR_ENV.easy];
+  const legacyStateDir = env[EASY_STATE_DIR_ENV.legacy];
+  const easyConfigPath = env[EASY_CONFIG_PATH_ENV.easy];
+  const legacyConfigPath = env[EASY_CONFIG_PATH_ENV.legacy];
   // Keep a usable temp directory for supervised services even when the host env omits TMPDIR.
   const tmpDir = env.TMPDIR?.trim() || os.tmpdir();
   const proxyEnv = readServiceProxyEnvironment(env);
@@ -351,8 +373,10 @@ function resolveSharedServiceEnvironmentFields(
     execPath,
   });
   return {
-    stateDir,
-    configPath,
+    easyStateDir,
+    legacyStateDir,
+    easyConfigPath,
+    legacyConfigPath,
     tmpDir,
     // On Windows, Scheduled Tasks should inherit the current task PATH instead of
     // freezing the install-time snapshot into gateway.cmd/node-host.cmd.
