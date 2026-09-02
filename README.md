@@ -4,12 +4,21 @@ Easy is a self-hosted agentic platform, based on proto-holographic memory: a run
 
 Easy is provider-agnostic. An installation connects the AI accounts it is given, whether subscription sign-ins or API keys, and routes every turn through a catalogue-driven router with failover across accounts and models. Nothing in the platform is tied to one model vendor.
 
+## Why?
+
+The power of AI should not stay with trillion-dollar companies and private closed-source projects. If it is not accessible, it leaves out nine tenths of the world. Keeping AI decentralised, and putting these systems in everyone's hands, is the reason Easy exists.
+
+That shaped what it is. Easy is a web application, not a terminal tool, and it sits beside the chat products of OpenAI and Anthropic as something a person opens in a browser. It carries the power of an agent harness like OpenClaw to friends and family, colleagues and small businesses, so it is designed interface first: simple, and easy to understand. We put it in front of people early and have been field testing it with real users since March 2026.
+
+Beyond accessibility, the part we approached differently is learning and memory. From the start Easy ran a self-learning loop on two systems of our own. Fold, the memory store, was built in 2025 because the systems that did this well were becoming more closed, and we wanted the opposite. Engram, the curator, classifies and organises what agents remember into a linked graph of knowledge, keeps a recall index that follows how the memory is used, and tends and heals its own structure as it goes. We know of nothing else that does that part.
+
 ## What it consists of
 
 | Component | Location | Role |
 |---|---|---|
 | [Runtime](docs/technical/runtime/README.md) | `runtime/` | One Node process: agents and sessions, prompt assembly, skills, the tool registry and policy, model routing, messaging channels, jobs and orchestration, Flowdown flows, scheduling, projects and workspaces, the vault client, and the WebSocket and HTTP surfaces every client uses |
 | [Fold](docs/technical/memory/fold.md) and Qdrant | deployed beside the runtime | The memory store: an experimental form of proto-holographic memory that extends semantic vector search with an auto-linked knowledge graph (file, semantic, model-suggested and commit links), ACT-R recall-strength decay, structured reconstruction of results under their parent document, and tree-sitter semantic chunking of code and prose. Qdrant is its vector store, and it uses the installation's own model accounts through the runtime's endpoint |
+| [Engram](docs/technical/memory/engram.md) | `runtime/src/engram/` | The memory curator: a reserved agent that classifies what agents write down, consolidates it into an interlinked graph of knowledge per Memory Space, keeps a four-tier recall index that follows use, records dated events with recaps, and heals its own structure under a supervised, circuit-broken scheduler |
 | [Web UI](docs/technical/ui/README.md) | `ui/` | A React and TypeScript single-page application served as a static bundle, talking to the runtime over one WebSocket |
 | [Flowdown](docs/technical/flowdown/README.md) | `flowdown/` | The flow language: a Markdown source format, a linter, an entry-point schema, and the runtime library that compiled flows call back through |
 | [Vault broker](docs/technical/subsystems/vault.md) | `services/vault/` | A Go binary that injects secrets into child processes over a Unix socket, so a credential can be used without entering a model's context |
