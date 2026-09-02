@@ -14,10 +14,10 @@ OpenClaw
 Pi
   Copyright (c) Mario Zechner and contributors
   MIT licence. https://github.com/earendil-works/pi
-  The runtime embeds the Pi packages (@earendil-works/pi-ai,
-  pi-agent-core, pi-coding-agent and pi-tui) as the runner every agent
-  turn executes on, pinned to a fixed version and carried with small
-  source patches recorded in runtime/patches/.
+  The runtime embeds a reduced and modified build of the Pi packages
+  (@earendil-works/pi-ai, pi-agent-core, pi-coding-agent and pi-tui) as
+  the runner every agent turn executes on, pinned to a fixed version and
+  carried with source patches recorded in runtime/patches/.
 
 Further third-party components and the licences they declare are recorded in
 docs/technical/licensing.md.
