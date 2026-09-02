@@ -1,0 +1,90 @@
+# Sessions and chat history
+
+This page explains how [Conversations](../../working/conversations.md) works.
+
+A conversation is not one object. It is a routing record, an append-only file, several caches derived from it, and a durable queue for anything that wants to speak into it. Knowing which is authoritative is most of what a developer needs here.
+
+## Following one message
+
+1. A browser calls `chat.send`, a channel adapter starts a turn, or a trusted caller hands input to `api.runtime.sessionInput.deliver`. All three name a session key.
+2. The runtime resolves that key to a record in `sessions.db`, which names the transcript generation in use.
+3. The turn appends entries to that transcript, a JSONL file, through the run's own session manager. The transcript is the only authority for conversational content.
+4. Append-boundary hooks update the catalogue in `easy.db`, the paging index grows from the same appends, and a targeted `session.message` push carries the entry to the browsers watching that chat.
+5. If the request stops fitting the model, compaction writes a checkpoint entry and the run resumes behind it.
+
+## The session record and its key
+
+`sessionKey` is the stable identity, shaped `agent:<agentId>:<rest>`, for example `agent:main:main` for an agent's main thread. URLs, RPC parameters and every index use it, and the chat route is the same string with colons replaced by slashes: `agent:main:abcd1234` opens at `/chat/agent/main/abcd1234`.
+
+`sessionId` is not stable. It names one transcript generation, and a reset, a `/new` or a channel rotation mints a new one under the same key. Treating the two as interchangeable is the usual cause of a sidebar row that opens an empty chat.
+
+The record lives in `sessions.db` under the state directory: SQLite in WAL mode, one shared file, the runtime process as the single writer, primary key `(agent_id, session_key)`. Beside that sit an indexed `updated_at`, the title-authority columns (`title`, `titleSource`, `titleUpdatedAt`) and the rest of the `SessionEntry` as a `data_json` blob, so a write serialises one small entry rather than the whole store. Access goes through the fail-open `SessionStore` facade in `runtime/src/config/sessions/session-store.ts`. Titles carry provenance (`user`, `auto`, `derived`, `system`, or null for legacy rows), and a machine writer may replace only an absent, `derived` or `system` title.
+
+## The transcript on disk
+
+One generation is one file, `<stateDir>/agents/<agentId>/sessions/<sessionId>.jsonl`, resolved by `runtime/src/config/sessions/paths.ts`, which rejects any path escaping the agent's sessions directory. Archives sit beside it: a reset renames the old generation to `<name>.reset.<timestamp>` and a delete to `<name>.deleted.<timestamp>`, and the recovery procedure for both is in the shipped `heal-chat-history` skill.
+
+The first line is a session header carrying `type`, `version`, the generation `id`, a timestamp, the working directory and, for conversations Easy created, `easySessionVersion`. Every later line is one entry, appended and never rewritten in place. Indexed entries expose `__openclaw { id, seq, ts, turnNo? }`, and a durable reference to a point in a chat is `(sessionKey, entryId, entryTs)`, carried in URLs as `at=<entryId>&att=<epoch-ms>`.
+
+## Indexes, and what they may not decide
+
+Everything derived lives in `easy.db` under the same state directory, and all of it can be rebuilt from the transcripts except the Trash proofs.
+
+| Table | Purpose |
+| --- | --- |
+| `session_index` | The chat catalogue: title mirror, pins, unread count, archived flag, previews, message and token totals, project id. Drives the sidebar and every chat list. |
+| `chat_history_index`, `chat_history_offsets` | Byte offsets per entry, so a page is read without parsing the whole file. |
+| `trash_index` | Immutable snapshots of deleted chats. Not rebuildable. |
+| `session_input_queue`, `session_input_receipts` | The durable input queue. |
+
+`session_index` makes chats listable and filterable without touching a transcript. It never decides routing, and its title mirrors `sessions.db`. Rows arrive through four runtime hooks in `runtime/src/sessions/session-index-hooks.ts` (`session_start`, `before_message_write`, `session_end`, `llm_output`); existing chats are not backfilled at startup, and the rebuild is the manual one on Admin > Chat Index (`/admin/search`). Reads are `session_index.list`, `.get` and `.search`. Beside it, `entry_aliases` maps an entry id rewritten by fork, delete or rewind onto its current identity.
+
+## Reading history
+
+`chat.history`, `chat.history.page` and the HTTP route `/sessions/<sessionKey>/history` share one indexed reader, one sanitiser and one byte policy. The pager cursor is `{ sessionId, lineage, latestSeq, totalCount, rev }`. Lineage survives growth only when the whole prior prefix is proven unchanged; a shrink, rewrite or failed proof rotates it, telling the client to discard the pages it holds. A JSONL row over 128 KiB becomes a placeholder carrying `truncated: true` and `reason: "oversized"`, with tool identity preserved so it renders inside its tool panel.
+
+The display projection is not the transcript: `chat.history` can flatten a typed system entry into a plain system item, so where provenance or delivery metadata matters, read the raw transcript instead. Live delivery is a targeted subscription, installed by `sessions.messages.open` with one bounded page and an activity snapshot; broad `sessions.subscribe` carries only lightweight `sessions.changed` metadata. `chat.fork`, `chat.deleteMessage` and `chat.rewind` rewrite a transcript, serialised in the session lane.
+
+## Delivering input to a running turn
+
+Anything that is not a person typing goes through `api.runtime.sessionInput.deliver`, in `runtime/src/agents/session-input/`: cron callbacks, job completions, teammate wake-ups and voice. The caller supplies a session key, a required idempotency key and either a user entry or a typed system entry.
+
+The queue is FIFO by SQLite insertion order within each canonical session key, one item in flight per chat, at most two chats advancing at once. A claim holds a renewable 30-second lease, so a restart reclaims an abandoned item once it expires. Delivery is attempted three times; a terminal failure appends a `session-input-failed` notice and discards the item, so poison input cannot block the chat behind it.
+
+Where the target already has a streaming run, delivery steers into it rather than queueing a fresh turn, and the item is consumed only once the run reports the message drained. Before any replay the service scans at most the last 1 MiB of the transcript for the idempotency key or client message id, closing the crash window where the write landed but the cleanup did not.
+
+## Compaction
+
+The default path is Easy-owned (`agents.defaults.compaction.mode: "safeguard"`); the mode `"default"` leaves compaction to the embedded agent.
+
+The trigger is demand-driven rather than a percentage of the window: compaction fires when the request genuinely cannot be assembled, on a provider overflow rejection or when the output-allowance guard raises `output_allowance_exhausted`. An estimated early trigger exists only when `agents.defaults.compaction.triggerTokens` is set. The cut lands at a safe seam, because a pending compaction throws `EasyCompactionSafeSeamPause` at the next pre-call boundary.
+
+The compactor is a separate one-shot call on the same model candidate, with no base prompt, no tools and no skills, which is why content that has just overflowed a turn usually fits. Its instructions live under `runtime/assets/compaction/`. It returns one `<easy-checkpoint>`, each factual line carrying an entry-id citation, serving as both the continuation checkpoint and the searchable history of the region. A refusal halves the input and the pieces are concatenated.
+
+Two configuration keys are parsed and ignored: `agents.defaults.compaction.model`, because compaction stays on the active candidate, and `truncateAfterCompaction`, because truncation is permanently disabled. That is the guarantee to remember: compaction replaces older content in the model's working context, while the full transcript stays on disk and entry ids stay stable, so citations survive the boundary. Since August 2026 only compaction, delete and rewind change what the model sees.
+
+Persistence is the embedded agent's native `type: "compaction"` entry, whose `summary` holds the checkpoint and whose `details` hold the operation id and covered range. Lifecycle is separate and durable: one typed status entry per edge, `rollupKey: "compaction:status"`, states `running`, `completed`, `cancelled`, `failed` and `skipped`. The `Compacting the conversation` indicator projects that entry plus a live activity stream, never client state. The boundary is the `Context compacted` divider: collapsed it shows the estimated saving, expanded it adds the older prefix, its replacement and the summary, fetched lazily through `chat.reports.list` and comparing only the replaced prefix with its checkpoint. `/compact` and `/context` are the operator commands.
+
+## Hiding, Trash and deletion
+
+Hiding and deleting are different operations on different stores. **Hide from sidebar** sets `isArchived` through `session_index.archive`: the chat still opens, search still returns it, and the chat menu then offers **Unhide**.
+
+**Delete** moves the chat to Trash (`/trash`) with `trash.move`. The linked child tree moves as one, an immutable snapshot of the generation goes into `trash_index`, and both the runtime row and the transcript files are kept. Catalogue queries hide only the generation the snapshot names, so an older marker cannot hide a newer chat reusing the key. `trash.restore` repoints the captured generations; `trash.purge` proves every one is gone before removing the record. Mutating a catalogue row instead is refused: `session_index.delete` returns `verified_trash_move_required`.
+
+## What is not possible today
+
+There is no chat export. No RPC, page or download produces a conversation as a file, so the JSONL transcript is the only portable form and reading it needs filesystem access to the installation.
+
+One caveat applies to accounting work: a thread has no single token size, because tokeniser families differ by roughly a third for the same text, and the context gauge lags by a turn.
+
+## Related
+
+- [Runtime overview](README.md)
+- [Protocol and connection](protocol.md)
+- [Prompt assembly and instruction scopes](prompt-assembly.md)
+- [Configuration](configuration.md)
+- [Projects](../subsystems/projects.md)
+- [Models, providers and routing](../subsystems/models.md)
+- [Fold, full-text search and context search](../memory/search.md)
+- [Runtime RPC methods](../reference/rpc-methods.md)
+- Customer page: [Conversations](../../working/conversations.md)

@@ -1,0 +1,114 @@
+# Plugin SDK and extensions
+
+An extension is a package the runtime discovers at boot, gates against configuration, and hands a registration API to. Messaging channels, model providers, agent tools, background services, HTTP routes, slash commands and lifecycle hooks all arrive this way. The same shape works for a package shipped outside this repository, so extensions are the supported way to add a capability without editing core code.
+
+## What an extension is made of
+
+The shipped extensions live under `runtime/extensions/`, one directory each.
+
+| File | Required | What it carries |
+|---|---|---|
+| `openclaw.plugin.json` | yes | The manifest. `id` and `configSchema` are mandatory; `name`, `description`, `version`, `kind`, `channels`, `providers`, `skills`, `uiHints`, `enabledByDefault`, `providerAuthEnvVars` and `providerAuthChoices` are optional. |
+| `package.json` | for a packaged extension | The `openclaw.extensions` array lists the entry modules. Dependencies used only by the extension belong here, not in the root manifest. |
+| `index.ts` | yes | The entry module. It default-exports the object returned by `definePluginEntry({ id, name, description, configSchema?, kind?, register })`. |
+| `api.ts` or `runtime-api.ts` | convention | A local barrel that re-exports the SDK subpaths the extension uses, so the rest of the package imports one relative path. |
+| `skills/` | optional | Skill directories named in the manifest `skills` array, attached to agents only while the extension is enabled. |
+
+The manifest filename is fixed at `openclaw.plugin.json` and the `package.json` key at `openclaw` (`PLUGIN_MANIFEST_FILENAME` and `MANIFEST_KEY` in `runtime/src/plugins/manifest.ts`). Where a package lists no entries, discovery falls back to `index.ts`, `index.js`, `index.mjs` or `index.cjs`.
+
+`runtime/extensions/llm-task/` is the whole model in four files: a manifest with a config schema, a `package.json` naming `./index.ts`, an `api.ts` holding `export * from "easy/plugin-sdk/llm-task"`, and an entry module whose register body is one line.
+
+```ts
+export default definePluginEntry({
+  id: "llm-task",
+  name: "LLM Task",
+  description: "Optional tool for structured subtask execution",
+  register(api: EasyPluginApi) {
+    api.registerTool(createLlmTaskTool(api) as unknown as AnyAgentTool, { optional: true });
+  },
+});
+```
+
+## What the SDK lets an extension register
+
+`register(api)` receives an `EasyPluginApi` (`runtime/src/plugins/types.ts`). Alongside the registration calls it carries `api.config` (the whole configuration), `api.pluginConfig` (this extension's validated `plugins.entries.<id>.config`), `api.logger`, `api.runtime` (in-process helpers for memory, subagents, connections and channels), `api.resolvePath` and `api.registrationMode`.
+
+| Call | What it adds |
+|---|---|
+| `registerTool(tool, opts)` | An agent tool, or a factory called per tool context. With `optional: true` the tool stays hidden until an agent's `tools.allow` names the tool, the extension id, or `group:plugins`. |
+| `on(name, handler)` and `registerHook(events, handler)` | Lifecycle hooks. Twenty-five typed names, from `before_model_resolve` and `before_prompt_build` through `before_tool_call`, `message_received`, `session_start` and `gateway_stop`. |
+| `registerGatewayMethod(method, handler)` | One RPC method on the runtime's method table. |
+| `registerHttpRoute({ path, handler, auth, match })` | An HTTP route. `auth` is `gateway` or `plugin`; `match` is `exact` or `prefix`. |
+| `registerService({ id, start, stop })` | A long-lived background service, started after registration with the configuration, workspace directory, state directory and a logger. |
+| `registerChannel` | A messaging channel. Channel entries use `defineChannelPluginEntry` from `easy/plugin-sdk/core` so they inherit the channel wiring. |
+| `registerProvider`, `registerSpeechProvider`, `registerMediaUnderstandingProvider`, `registerImageGenerationProvider`, `registerWebSearchProvider` | The five capability provider families. |
+| `registerCommand` | A slash command handled before the model is called. |
+| `registerCli(registrar)` | Subcommands on the CLI. |
+| `registerContextEngine`, `registerMemoryPromptSection` | Exclusive slots: one holder at a time, chosen by `plugins.slots`. |
+| `registerInteractiveHandler`, `onConversationBindingResolved` | Button callbacks on interactive channels, and binding resolution events. |
+
+Two rules constrain a registration. A method that collides with a core method is refused by name and recorded as an error diagnostic, so an extension cannot shadow core RPC. Prompt-mutating hooks are gated by `plugins.entries.<id>.hooks.allowPromptInjection`: set it to false and `before_prompt_build` is dropped with a warning, while `before_agent_start` keeps only its non-prompt fields.
+
+HTTP routes are first come, first served. A route whose path and match already exist is refused unless the same extension asks for a replacement, and an overlapping path registered with a different `auth` value is denied outright.
+
+## The load sequence
+
+1. The runtime runs its boot sequence, then `installEasyRegistrations` (`runtime/src/gateway/easy-registrations/install.ts`) puts core's own methods, tools, hooks, services and routes in place.
+2. The advertised method list is snapshotted. Anything registered after this point is checked against it.
+3. `loadGatewayPlugins` discovers candidates from four origins: the bundled directory inside the installed package, `<state dir>/extensions` (`~/.easy/extensions` on a fresh install), `<workspace>/.openclaw/extensions`, and every entry in `plugins.load.paths`.
+4. Manifests are read into a registry. Duplicate ids are resolved by ranking origins, and candidates outside a trusted, non-world-writable path are rejected.
+5. Enable state is resolved per candidate.
+6. Each enabled entry module is loaded (TypeScript through jiti) and `register(api)` runs, once per process per generation. Later callers see filtered views of the same entries.
+7. `startPluginServices` starts every registered service, the registry's first and core's after.
+
+## The allow list
+
+`resolveEnableState` in `runtime/src/plugins/config-state.ts` answers in a fixed order: `plugins.enabled: false` stops everything; `plugins.deny` refuses next; `plugins.entries.<id>.enabled: false` refuses; a workspace-origin extension is off unless allow-listed or explicitly enabled; the holder of `plugins.slots.memory` is on; **a non-empty `plugins.allow` refuses anything not listed**, including extensions named in `plugins.load.paths`; `plugins.entries.<id>.enabled: true` turns one on; a bundled extension is on only if its manifest sets `enabledByDefault` or its id sits in `BUNDLED_ENABLED_BY_DEFAULT`; anything left is on.
+
+One exception sits on top. A bundled channel extension whose `channels.<id>.enabled` is true is let through the disabled-by-default and allow-list refusals, so a channel connected after boot starts without a restart. An explicit deny or `enabled: false` still wins.
+
+## Where the boundary lies
+
+Extension production code imports only `easy/plugin-sdk/<subpath>` plus its own local barrels. Core `src/**`, `src/plugin-sdk-internal/**` and another extension's `src/**` are all off limits. The published surface is 155 subpaths declared in `runtime/package.json`; a new seam means a module under `runtime/src/plugin-sdk/`, an entrypoint file, a package export and a graph budget, which `runtime/scripts/add-seam.mjs` registers together.
+
+Nine lint scripts hold the line, among them `lint:extensions:no-src-outside-plugin-sdk`, `lint:extensions:no-plugin-sdk-internal`, `lint:plugins:plugin-sdk-subpaths-exported` and `lint:plugins:no-extension-imports`, which stops core reaching back into an extension. Changing the surface means regenerating the baseline with `pnpm plugin-sdk:api:gen`. Entry modules take `definePluginEntry` from `easy/plugin-sdk/plugin-entry` rather than the heavier `core` barrel, and a guardrail test enforces it. The package is named `easy`; an older import spelling resolves to the same files for one release.
+
+Paths are the other half of the boundary. An extension reads configuration from `api.config` and `api.pluginConfig`, takes the state directory from its service context, and uses `easy/plugin-sdk/state-paths` for anything else. Deriving a location from `os.homedir()` or a hardcoded directory is wrong: the resolver answers differently on a fresh install and an upgraded one. See [The canon: one owner per fact](canon.md) and [Configuration](configuration.md).
+
+## What ships today
+
+Eighty-two directories, of which eighty are extensions and two hold shared helper modules.
+
+| Kind | Count | Notes |
+|---|---|---|
+| Channel extensions | 20 | Each declares `channels` in its manifest and surfaces on Admin > Communications (`/admin/channels`). |
+| Provider extensions | 36 | One per supported provider id, forty-six ids in all. See [Models, providers and routing](../subsystems/models.md). |
+| Web search providers | 6 | Two also register a tool. |
+| Speech and media understanding providers | 4 | Text to speech, and transcription. |
+| Memory extensions | 2 | `kind: "memory"`, competing for the memory slot. |
+| Tool and skill packs | 4 | Including `diffs` (a tool plus an HTTP route plus a shipped skill) and `llm-task`. |
+| Runtime services and commands | 8 | Sandbox and harness backends, device pairing, voice commands, diagnostics. |
+
+Extensions are configured by asking the assistant, which drives the same runtime methods the Admin pages use; Admin > Communications and Admin > Providers (`/admin/providers`) are where the result is checked. The `plugins` CLI group lists, inspects, enables, disables, installs and updates them.
+
+## Testing one
+
+Tests are colocated `*.test.ts` files inside the extension. The usual unit test calls the default export's `register` with a stub API and asserts what came back, building the stub with `createTestPluginApi` from `runtime/test/helpers/extensions/plugin-api.ts`. `pnpm test:extension` runs the suites for changed extensions and `pnpm test:extensions` runs them all. After a manifest change, `pnpm check:bundled-plugin-metadata` confirms the generated snapshot still matches. Loader behaviour, enable rules and collision refusals are covered in `runtime/src/plugins/`. Anything exercising the loader's own paths needs a build first, because those paths execute `dist/extensions/*`.
+
+## The contrast with core
+
+`runtime/src/gateway/easy-registrations/install.ts` uses the same shapes but routes each to a core registry, and `registration-order.json` pins what it produces: 149 methods, 28 hooks, 31 tool factories, three services and one route prefix. That file is why an extension cannot take a core method name. Those registrations arrived when the team orchestration plugin was folded into the runtime, a migration completed on 31 August 2026 and recorded in [Plugin migration status](../develop/plugin-migration.md).
+
+## Related
+
+- [Runtime overview](README.md)
+- [Tools and tool policy](tools.md)
+- [Skills mechanism](skills.md)
+- [Configuration](configuration.md)
+- [The canon: one owner per fact](canon.md)
+- [Protocol and connection](protocol.md)
+- [Channels and communication](../subsystems/channels.md)
+- [Models, providers and routing](../subsystems/models.md)
+- [Plugin migration status](../develop/plugin-migration.md)
+- [Testing](../develop/testing.md)
+- [Runtime RPC methods](../reference/rpc-methods.md)

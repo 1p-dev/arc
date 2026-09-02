@@ -1,0 +1,103 @@
+# Vault
+
+This page explains how [Vault and sandboxing](../../parts/vault.md) works.
+
+Vault answers one question: how does an API key, password or private key reach the process that needs it without passing through a model, a transcript or a log. The answer is a split. Values are encrypted in a database the runtime owns, while everything an agent handles is searchable metadata plus an opaque reference. A native launcher injects the value into one child process as it runs, and strips it out of what that process prints.
+
+The password-manager comparison leaks in one place: a password manager reveals values to whoever unlocks it, where Vault has no reveal surface. A stored value is never displayed after creation, to an agent or to the operator.
+
+## The store
+
+`runtime/src/vault/store.ts` owns an SQLite database at `<stateDir>/vault.db`, currently schema version 8, upgraded in place and set to mode `0600` off Windows.
+
+What is and is not encrypted:
+
+| Encrypted | Stored as ordinary rows |
+|---|---|
+| Each item version's material | Item id, kind, title, description, tags, aliases, provenance, status, version, project, creator, access mode, dates, expiry |
+| The per-database fingerprint key | Grants, access requests, access events, audit records, use bindings, sessions |
+
+Encryption is envelope-shaped. `runtime/src/vault/crypto.ts` mints a random 32-byte data key per record and encrypts with `aes-256-gcm`, binding the vault id, record type, record id and version in as additional authenticated data, then wraps that key through a key provider, so the database never holds its own unlocking key. Providers are tiered `external`, `mounted-file`, `environment` and `memory` (`runtime/src/vault/key-provider.ts`); a normal install auto-creates an owner-only `keyring.json` under the state directory at mode `0600`, and `EASY_VAULT_KEY_FILE` names a mounted file instead. A missing key never generates a replacement: the store reports `locked` and keeps the ciphertext for recovery.
+
+## Items and references
+
+Kinds are `secret-text`, `secure-note`, `api-key`, `private-key`, `certificate`, `password`, `oauth-bundle` and `credential-bundle` (`VAULT_ITEM_KINDS` in `runtime/src/vault/types.ts`).
+
+What an agent holds is a `VaultRef`, `{ source: "vault", provider: "easy", id }`, with a command form `vault:{<item-id>}`. Neither carries the value nor permission to use it, and both survive sharing, rotation and new versions because the item id is immutable. Only a `secure-note` can have its content enter model context, under an explicit `read` grant.
+
+## Grants
+
+A grant names a resource, a principal, an optional project scope, a set of actions, an allow or deny effect and an optional expiry; the evaluator is generic and sits outside Vault at `runtime/src/access-control/evaluator.ts`. Principal types are `operator`, `main-agent`, `agent`, `project`, `trusted-agents` and `integration`; actions are `discover`, `use`, `read`, `manage`, `share` and `delete`.
+
+`authorizeVaultAction` (`runtime/src/vault/policy.ts`) orders its checks.
+
+1. A sandboxed or passthrough agent is refused before any grant is read.
+2. An operator context is allowed.
+3. The main assistant is allowed `discover` in every project, and nothing else globally.
+4. An `integration` principal can only obtain `use`, never a discovery or model-readable surface.
+5. Everything else runs through the evaluator, where a matching deny short-circuits ahead of any allow.
+
+An undefined `projectId` matches every project, which is how global scope works; an agent grant is normally pinned to one project and does not follow the agent elsewhere. Creating an item gives its creator every action in its home project, plus `read` for a secure note. Widening past that is an operator act: `grantProjectId: "all"` is operator-only, and an item set to `operator-managed` (the switch reads "Only operators can share") needs an operator decision for every change.
+
+On an item's page the Share panel renders grants as removable chips, projects in one row and agents grouped by scope project, with an "Anywhere" row for global entries.
+
+## Requests, and the card in chat
+
+An agent without access submits a metadata-only request through `oc_vault` `access_request` and ends its turn. The operator gets a deduplicated notification deep-linking to `/admin/vault?request=<id>`, and the request also lands in the chat that raised it as a `vault-approval` transcript entry (`runtime/src/vault/approval-entries.ts`), on the same append-only lifecycle as command approvals. Simple requests carry inline approve and deny; a scope too wide for a card gets a review link. Deciding it resumes that chat, and `VaultStore.approveAccessRequest` writes the grant, the decision and both access events in one transaction.
+
+Administration is not an agent surface: `oc_vault_manage` is `ownerOnly` and hard-excluded for every agent by `runtime/src/agents/tools/policy/tool-hard-exclusions.ts`, with a second fail-closed gate in `runtime/src/gateway/tools-invoke-http.ts`. See [Tools and tool policy](../runtime/tools.md).
+
+## Secure execution
+
+`createExecTool` (`runtime/src/agents/bash-tools.exec.ts`) recognises four mutually exclusive ways a command can carry Vault authority: literal `vault:{item-id}` references in the top-level command, `exec.vaultBinding` for a destination-scoped HTTP proxy binding, `exec.connectionRef` for a connected account, and `exec.vaultImport` for a credential-generating command.
+
+Any of them requires an agent runtime identity and forces the local `gateway` host under a disjoint OS principal, `vault-secure:<digest>` (`runtime/src/runtime-principals/identity.ts`), which holds none of the ordinary agent identity's file permissions. Binding validation, identity creation and broker registration happen before spawn, so an unauthorised reference fails without running anything, and the broker session closes when the process settles.
+
+The launcher is the Go service under `services/vault/`, installed as `easy-vault` and reaching a broker over `/run/easy-vault/control.sock` on Linux. It takes three shapes:
+
+```
+easy-vault <consumer> --password 'vault:{item-id}'      # into child argv
+easy-vault env NAME='vault:{item-id}' <consumer>        # into that variable
+easy-vault file NAME='vault:{item-id}' -- <consumer>    # a temporary file path
+```
+
+The consumer is a real child process, keeping its terminal, signals and exit status. `services/vault/internal/redact/writer.go` removes exact secret byte sequences from stdout and stderr, replacing them with `[REDACTED]`, and makes no claim about transformed or encoded forms. A granted use replaces generic command approval where every reference stays inside its own `easy-vault` segment; heredocs, redirects, strict inline evaluation and obfuscation fail immediately rather than opening an approval wait. Vault authority does not cross an SSH hop.
+
+## Getting a secret in
+
+Nothing model-authored supplies material. Three write paths:
+
+**Typed into a form.** A `user_prompt` `secret` field renders masked, and the browser posts the value straight to the vault: `POST /__jobs__/vault/capture/begin` returns a one-use upload path, then the raw bytes go by `PUT` to `/__jobs__/vault/capture/<nonce>`. Both calls need bearer authentication, the capture is bound to the authentication fingerprint and origin, and the answer the agent receives is the reference alone. Captures are same-origin unless `EASY_VAULT_ALLOW_LOOPBACK_ORIGINS` is set for local development, which reflects the exact loopback origin and never a wildcard. A `persist: { name, ... }` block adds the "Save permanently" checkbox and makes the item durable; without it it expires.
+
+**Generated.** `oc_vault` `generate` mints a value server-side, 16 to 256 characters (default 32) in `hex`, `base64url`, `alphanumeric` or paste-safe `printable`; reusing a name rotates that item and keeps its reference. `reveal: true` returns the value once in that receipt, and no later read surface exists.
+
+**Produced by a command.** `exec.vaultImport` runs the source under the secure identity, suppresses its output, and uploads the bytes once over a loopback-only capability capped at 1 MiB with a two-minute lifetime. `isDirectLoopbackVaultImport` (`runtime/src/vault/import-http.ts`) demands loopback remote and local addresses, an exact `127.0.0.1:<port>` host, no `Origin` and no forwarding headers.
+
+Provider, voice and channel credentials resolve references server-side under an integration principal derived from the destination.
+
+## The audit trail
+
+Admin > Vault (`/admin/vault`) is path-driven with three tabs: Items (`/admin/vault/items`), Requests (`/admin/vault/requests`) and Activity (`/admin/vault/activity`). One item has the same three views under `/admin/vault/<itemId>`.
+
+Activity holds two append-only records. Access events cover sharing and ownership (`request-created`, `request-approved`, `request-denied`, `grant-created`, `grant-revoked`, `access-mode-changed`) with actor, target, effect and actions. Audit records cover use: timestamp, item, action, principal, consumer, an outcome of `allowed`, `denied` or `error`, and a detail code. Neither carries material; a denial code such as `policy_denied` beside a consumer id names the principal an integration authorises as.
+
+Deletion is binding-aware: the runtime checks broker bindings, live config and auth profiles, and registered plugin references, then fails closed with `VaultItemInUseError` if any remain. Bypassing that needs the audited string `force-delete:<item-id>`. An unresolvable reference never falls back to a plaintext source: that consumer is disabled and reported at startup.
+
+## What leaves the installation
+
+A full backup of the state directory snapshots `vault.db` while the runtime stays online, validated with `PRAGMA quick_check`. The WAL and SHM files and the key ring are excluded, so ciphertext and its unlocking key are never archived together.
+
+A project bundle from Admin > Backups (`/admin/backups`) does not contain the vault database. It carries entity and config payloads, in which secret-named values are replaced by a sentinel unless the export runs with the Secrets option, labelled "credentials and API keys in plain text". It is off by default and asks for confirmation; with it on, those credentials sit in the archive as readable text. See [Backup and restore](backup-restore.md).
+
+## Where the boundary ends
+
+Vault reduces routine exposure; it does not contain a deliberately hostile command. An authorised child can read or transmit whatever value it is handed, and a same-uid or privileged host observer is outside the model. Revoking access blocks future use but cannot recall a value already given to a running process.
+
+## Related
+
+- [Sandboxed agents](sandbox.md)
+- [Projects](projects.md)
+- [Models, providers and routing](models.md)
+- [Backup and restore](backup-restore.md)
+- [Tools and tool policy](../runtime/tools.md)
+- [Vault and sandboxing](../../parts/vault.md), the customer page this explains

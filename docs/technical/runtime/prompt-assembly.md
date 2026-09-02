@@ -1,0 +1,117 @@
+# Prompt assembly and instruction scopes
+
+This page explains how [Agents](../../parts/agents.md) get their standing instructions, and the scopes described in [Projects](../../working/projects.md).
+
+Every turn builds its own system prompt. Nothing is assembled once and reused: files are read from disk, skills and tools resolve for this agent and this session, and the result is ordered so the part shared with every other agent comes first and a provider's prompt cache can reuse it.
+
+## The hook
+
+The runtime fires `before_prompt_build` twice per turn, and one callback handles both phases (`runtime/src/agents/prompt/builder-hook.ts`). Three prompt hooks register themselves onto the runtime's registry from `runtime/src/agents/prompt/register-core-hooks.ts`: the builder, the `agent:bootstrap` file filter and the assistant-image pair. Registration is inverted so that naming the builder in the registry cannot drag its dependency cone into every plugin module.
+
+## The order the code runs
+
+1. Phase `tools`. `buildToolsPhaseResult` gathers the visibility inputs the decider needs and returns them as `toolVisibilityInputs`. It decides nothing; `resolveTurnAllowList` intersects at the attempt site.
+2. Phase `context`. Session facts resolve: agent id, session key, the channel this session is bound to, the prompt source (webchat, voice, channel or subagent) and whether this is the first turn.
+3. The agent's workspace resolves, `prompt-config.json` is read through a five-second cache, and host system paths are built, split into a host-wide block and an agent-workspace block.
+4. Mode `none` returns a single full stop and stops. That is how the passthrough agent is configured.
+5. For the configured default agent only, the update-gate directive and, when the safeguard is active, the low-disk directive with its skill body.
+6. The registered primary Memory Space's `READ.md` is loaded.
+7. `basePrompt.customText`, if set, short-circuits the rest: safeguard, update directive and that text, with the memory section as the terminal block.
+8. Skills resolve into force-loaded, hinted and discoverable tiers, then split into shared, role and agent scopes. Forge, flow-editor, channel and large-attachment injections are added here.
+9. Tool visibility resolves and the hint tables render, empty for a sandboxed agent, which cannot load what they advertise.
+10. Bootstrap files are read through a stat-validated cache; the three instruction scopes are read fresh, in one concurrent batch.
+11. Turn-scoped blocks are collected, then a sandboxed agent's `KNOWLEDGE/*.md` and an orchestration agent's job context.
+12. The builder returns `systemPrompt` (the shared prefix) and `appendFinalSystemContext` (everything else), plus `appendTrailingModelContext` when there is job context.
+13. The runtime composes the final text in `composeSystemPromptTerminalContext` (`runtime/src/agents/pi-embedded-runner/run/attempt.thread-helpers.ts`): shared prefix, its own standing `## Mid-turn messages` guidance, then the terminal block. It skips this for the `engram` agent and for a suppressed prompt, so a section placed only in the terminal block is lost on those paths.
+
+## The sections
+
+| Section | Block | Fed by |
+|---|---|---|
+| Low-disk safeguard directive and skill body | shared | cached safeguard state, default agent only |
+| Force-loaded skill bodies, then `## Available Skills` | shared | skills common to every ordinary role |
+| `## System paths`, `## What survives a restart` | shared | state dir, config file, tools dir, `EASY_PUBLIC_URL` |
+| Component versions | shared | background version refresh |
+| `## Mid-turn messages` | runtime | `buildMidTurnSteeringPromptSection` |
+| Role force-loads, then `## Additional Skills` | terminal | role, project, channel and session skills |
+| Interrupt blocks: loop-break warning, open flow asks, recent large uploads | terminal | the failure-loop tracker, Flowdown pending asks, the large-upload tracker |
+| Update directive | terminal | the update gate, default agent only |
+| `prependText` | terminal | prompt config |
+| Forge and flow-editor directives | terminal | the kind of session |
+| `## Available Tools`, `## Available Toolsets` | terminal | the hinted tier and the toolset registry |
+| Instruction hierarchy | terminal | the three instruction files |
+| Bootstrap files under `## <filename>` | terminal | workspace files enabled in prompt config |
+| `## Agent workspace` | terminal | this agent's workspace path |
+| `[Active surfaces: ...]`, conversation mode | terminal | surface presence and voice modes |
+| `## Runtime` | terminal | agent name and id, workspace, source, channel, timezone |
+| `appendText` | terminal | prompt config |
+| `## Agent Skills` | terminal | skills in `<workspace>/skills/` |
+| `## Primary memory READ.md` | terminal | the registered primary Memory Space |
+| Sandbox knowledge | terminal | `KNOWLEDGE/*.md`, sandboxed agents only |
+| Job context | message tail | the active job, orchestration agents |
+
+Two exceptions. A sandboxed agent's role skills move into the shared block, ahead of host guidance, so the sandbox kernel keeps its authority. Job context stays out of the system prompt altogether: it changes whenever a task transitions, and anything moving inside the cached prefix invalidates everything behind it.
+
+## The three instruction scopes
+
+`runtime/src/agents/prompt-config/instruction-files.ts` renders three scopes in a locked order.
+
+| Scope | File | Location | Read and edited at |
+|---|---|---|---|
+| Site | `ALL-AGENTS.md` | the resolved state dir | Manage > Agents > All agents (`/agents/all`) |
+| Project | `PROJECT-AGENTS.md` | the project content root, keyed by the immutable project id | Manage > Project > Instructions (`/project/instructions`) |
+| Agent | `AGENTS.md` | the agent's workspace | the agent's own files |
+
+None of them overrides another. All three are injected, site first and agent last, each under its own heading with its resolved path. The narrowest scope reads last and so has the final word by position, but there is no merge step and no precedence rule in code: two instructions that contradict each other are left to the model.
+
+Each scope renders its heading and path even when the file does not exist, so an agent asked for a standing rule can write the right file without being told where. Files are read fresh every turn, bypassing the shared file cache, because a stale read silently drops a rule just written and no single writer could be hooked. Each is capped at 20,000 characters, and truncated head-and-tail on render if a longer file reached disk another way. The project scope resolves from the session on every turn, so a chat moved between projects picks up its destination's file next turn; a lookup failure degrades to site-only rather than guessing.
+
+Sandboxed agents and the `engram` agent are excluded and keep only their own `AGENTS.md`. One predicate, `rendersInstructionHierarchy`, governs both the builder and the `agent:bootstrap` filter, so `AGENTS.md` can neither be injected twice nor disappear.
+
+Setting these up is agent-first: ask the assistant for a standing rule and it writes the same file the page writes, through `instructions.get` and `instructions.set` for the site and project scopes, or ordinary file tools for its own. The pages are where the result is read and adjusted.
+
+## prompt-config.json
+
+One file per agent workspace holds the per-agent controls (`runtime/src/agents/prompt-config/config.ts`).
+
+| Field | Effect |
+|---|---|
+| `basePrompt.mode` | `custom` gives the builder the whole prompt; `none` suppresses it. `full` and `minimal` are legacy. |
+| `basePrompt.customText` | Replaces every section except the safeguard, the update directive and primary memory. |
+| `bootstrap.standard` | Per-file toggles. `BOOTSTRAP.md` and `ONBOARDING.md` cannot be disabled; `SOUL.md`, `IDENTITY.md` and `TOOLS.md` are stripped whatever the file says. |
+| `bootstrap.custom` | Extra workspace paths to inject. |
+| `plugin.jobContext` | Job and task context for orchestration agents. |
+| `plugin.skillPreload` | The whole tiered skills block. |
+| `plugin.prependText`, `appendText` | Free text at either end of the terminal block. |
+| `skills.forceLoaded`, `skills.hinted` | Per-agent overrides of the role defaults. |
+| `tools.forceLoaded`, `tools.hinted` | Which allowed tools get a schema or a hint row. |
+
+`readPromptConfig` coerces any stored mode other than `none` to `custom`, and boot rewrites drifted files, so the legacy `appendSystemContext` return is a safety net rather than a live route. The read cache is five seconds, held on a process-wide slot because the plugin loader evaluates the module in a second graph, and invalidated on write. `prompt-config.get`, `.set`, `.defaults`, `.preview`, `.copy`, `.inspect` and `.system-prompt` back the UI.
+
+`tools_manage` is the agent-facing writer for the last row only. Its `force`, `hint`, `remove` and `reset` actions rewrite `tools.forceLoaded` and `tools.hinted` and survive restarts. It decides which of the agent's already-permitted tools get a schema attached, never which tools the agent may call: the agent-wide allow list is the outer gate, and forcing a denied tool has no effect.
+
+## Caching boundaries
+
+The shared skill set is derived, not listed. `getCacheSharedSkillNames` intersects the force-loaded and hinted defaults across every ordinary role, excluding `engram`, `passthrough` and `sandbox`, so cache policy cannot drift from role configuration. A role, project or workspace override of a normally shared skill is kept out of the shared prefix, because its body may differ from the universal copy. System paths split on the same principle.
+
+Two provider families are served by one order. One reuses exact token prefixes, so the longest common prefix wins. The other caches at content-block breakpoints, so the terminal block travels to the provider wrapper on an enumerable symbol (`runtime/src/agents/pi-embedded-runner/system-prompt-cache-context.ts`), which survives the wrapper's clone but never reaches the JSON payload, and is split into its own system block. One limit remains: tool schemas sit ahead of the system block in that hierarchy, so two agents exposing different tool counts cannot share a system cache entry even when their prompt text is byte-identical.
+
+A temporary experiment switch, `OPENCLAW_HIDE_PROMPT_CATALOGUES`, renders every hint table empty and leaves force-loaded content untouched; everything the tables list stays reachable through search.
+
+## Reading a real prompt
+
+Admin > Observe (`/admin/observe`) shows what was actually sent: a read-only trace viewer behind the Development toggle on Admin > Runtime (`/admin/gateway`), with the system prompt, the last user turn, the full tool list and token counts per turn.
+
+Its data comes from the `llm_input` and `llm_output` hooks (`runtime/src/sessions/llm-capture-hooks.ts`), which write `.prompt-capture.json` and one file per session under `captures/` in the agent's workspace, served by `observe.sessions.list` and `observe.session.get`. The Prompt sub-tab on an agent's Advanced tab (`/agents/<name>/advanced`) shows the same capture with per-section estimates. The capture is written twice per turn, so token counts are null on the first write and filled in when the response lands.
+
+## When a prompt is wrong
+
+Read the capture rather than reasoning from the code. A whole section missing usually means the agent never reaches the terminal block. An edit that did not land is a cache question: instruction files are read fresh, bootstrap files and skill bodies go through a stat-validated cache, prompt config has a five-second window. A skill body appearing twice means a higher-precedence copy is shadowing the edited one. When cache reuse drops, compare two captures byte for byte to the first divergence, and check prompt length and process identity before blaming dynamic content.
+
+## Related
+
+- [Runtime overview](README.md), [Sessions and chat history](sessions.md)
+- [Skills mechanism](skills.md), [Tools and tool policy](tools.md), [Configuration](configuration.md)
+- [Agents and Forge](../subsystems/agents.md), [Projects](../subsystems/projects.md), [Sandboxed agents](../subsystems/sandbox.md)
+- [Memory overview](../memory/README.md), [Update gate and release notes](../subsystems/update-gate.md)
+- Customer pages: [Agents](../../parts/agents.md), [Organising with projects](../../working/projects.md)

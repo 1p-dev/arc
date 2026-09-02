@@ -1,0 +1,135 @@
+# Jobs and orchestration
+
+This page explains how [Jobs](../../parts/jobs.md) works.
+
+A job is the unit of coordinated multi-agent work: a brief, a team, a living plan, phases that run in order, and a durable record of what happened. It exists for work that outlives a single chat turn, needs more than one agent, or has to stop and ask a person partway through.
+
+## Vocabulary
+
+A job has **phases**, which run in order, and **tasks**, which run in parallel inside a phase. In code the phase record is called a run: the table is `runs`, the field is `runId`, the tools are `job_run` and `run_complete`. Elsewhere in Easy a run is one execution of a flow or a scheduled task, so read `runId` on a job as "which phase".
+
+## The records
+
+| Record | Holds | Table |
+|---|---|---|
+| `Job` | `title`, `description` (the coordinator's brief), `status`, `workspaces[]`, `team`, `orchestrator`, `runs[]` | `jobs` |
+| `Run` (a phase) | `instruction`, `status`, `tasks[]`, `dependsOn[]`, `order`, `coordinatorSessionKey` | `runs` |
+| `Task` | `title`, `description`, `status`, `assignedTo`, `dependsOn[]`, `sessionKey`, `artifacts[]` | `tasks` |
+| `TaskActivity` | the audit trail, one row per state change | `activities` |
+| `MailboxMessage` | team traffic and operator alerts, with `inputNeeded` | `messages` |
+| `WorkerRun` | the restart-safe worker ledger | `job_worker_runs` |
+
+Types are in `runtime/src/orchestration/types.ts`, the store in `runtime/src/jobs/store/`. All of it is one SQLite database at `<state dir>/jobs/orchestration.db`, resolved by `resolveOrchestrationDbPath` through `easyStatePath`, never from the home directory: on a hosted installation the state directory is not under `$HOME`.
+
+Stored status values, exactly as written:
+
+- Job: `active`, `completed`, `cancelled`, `archived`.
+- Run: `planned`, `pending`, `active`, `done`, `failed`, `cancelled`.
+- Task: `pending`, `planning`, `approved`, `claimed`, `done`, `failed`, `dropped`, `cancelled`.
+- Worker run: `spawning`, `running`, `done`, `failed`, `cancelled`, `retired`, `stale_unknown`.
+
+A job belongs to exactly one project, and the coordinator and worker rosters derive from that project's membership. It carries `createdBySession` (provenance, written once) and `operatorSession`, the chat that last acted on it and therefore the one it now writes back to.
+
+## One job, start to finish
+
+1. A trusted caller calls `job_create` with a `title` and the whole brief in `description`. The tool persists the job and its first phase, resolves the workspace and starts the coordinator before returning; a failed start marks the phase failed and returns a tool error.
+2. The coordinator plans. Its session key is `agent:<coordinatorId>:subagent:job-<jobId>-<runId>`, from `makeCoordinationSessionKey`, so a session always names the phase it belongs to.
+3. It writes the plan to `plan.md` in the job's own directory, `<workspace>/jobs/<year>/<Mon>/<slug>`, and keeps it current.
+4. For each task it calls `task_spawn_worker`, which claims the task and spawns the worker session in one call.
+5. The worker loads the `job-worker` contract skill, calls `task_link_session` to take the claim over, works, and closes with `task_complete` or `task_fail`.
+6. That call wakes the coordinator through `wakeCoordinatorForTaskEvent`, which delivers an `[[oc:task-event]]` turn into its session.
+7. The coordinator verifies, calls `run_complete`, then opens the next phase or finishes.
+8. Once every phase is terminal and clean, the orchestrator sweep flips the job to `completed` and delivers a completion turn to the chat the job answers to.
+
+## The coordinator and the plan document
+
+The coordinator plans, dispatches and checks; it never does task work itself. The task lifecycle is coordinator-owned (claim, spawn, link, then complete or fail), so the activity trail is always populated and sessions are always linked.
+
+The plan is a Markdown file rather than a database column, and its checkboxes are load bearing. `runtime/src/jobs/model/plan-progress.ts` parses them at transition time, so a phase whose board is empty cannot read as "objective met" while the plan still has unchecked stages. Anything but an empty box counts as resolved, and a job with no plan file has nothing outstanding: falsely blocking a finished job is the worse failure.
+
+## Workers, and why the coordinator stops
+
+The coordinator ends its turn after dispatching rather than waiting. That is what makes parallel tasks possible, and why the wake path above exists.
+
+It also creates a trap the runtime handles explicitly. The subagent machinery reads every run end as "subagent task completed", so a coordinator yielding the moment a worker went active used to post a false "Task completed" bubble into the operator's chat. `runtime/src/agents/announce-suppression/worker-inflight.ts` tracks in-flight workers per coordinator session and suppresses that announce until all clear. It is in-memory on purpose, so it fails open: the worst case after a restart is the old behaviour, never a wedged completion.
+
+Worker liveness comes from the ledger, not from inference. The spawn and the ending are both recorded, and that ledger is what cancel, recovery and the stuck-claim classifier read.
+
+## Gated phases
+
+Plan approval is per job, set as `team.config.planApproval` at creation. With it on, `task_claim` refuses a pending task and routes the caller to `task_submit_plan`, which puts the task into `planning`.
+
+The operator approves or rejects on the job page, which calls `job.approvePlan` or `job.rejectPlan`. Approve moves the task to `approved` and stamps `planApprovedBy`. Reject returns it to `pending`, clears the plan and the assignee, and sends the reason back to the submitting agent. Both write an activity row. `runtime/src/jobs/model/plan-routing.ts` owns the refusals and each names the next tool in a machine-readable `nextAction`, because a refusal that says only "wrong status" has stalled a real job.
+
+`requirePlanning` is a separate switch: it tells the coordinator to consult the operator before creating any tasks.
+
+## Needs input against needs attention
+
+Two different states with different owners, and the difference runs all the way to the badge.
+
+**Needs input** is `orchestrator.pendingReview`. The coordinator hit a decision only a person can make and called `job_request_input`, which records a durable summary and questions, delivers a `[[e:job-needs-input]]` card to the chat the job answers to, and ends the turn. While it is set the health check skips the job: no auto-complete, no reap, no resume. `job_provide_input` records the answer, clears the flag and arms a resume carrying the decision. `job.resume` refuses this state, because resuming would drop the answer path.
+
+**Needs attention** is `bailedOutAt` or `needsOperatorAt`: the orchestrator exhausted the resume budget, or the job went terminal with failed work. A dirty job never flips to `completed` on its own. Both flags survive a restart and clear only on an explicit operator action.
+
+Both outrank the stored status when display state is derived, in `ui/src/lib/jobState.ts` and its server mirror `jobInView` in `runtime/src/jobs/store/job-views.ts`. A coordinator that asked a question then closed its phase leaves `pendingReview` on a `completed` row, and the question has to stay answerable.
+
+## The board
+
+Tasks render in three columns: Pending, In Progress (`planning`, `approved`, `claimed`) and Finished. Finished holds every task that stopped moving, which is not the same as every task that succeeded, so each card carries an outcome badge: Done, Failed, Dropped or Cancelled. Dropped means the coordinator decided the task was no longer needed, and does not count as a failure.
+
+## Cancel, resume and close
+
+Cancellation is a resumable pause. `cancelJob` in `runtime/src/jobs/lifecycle/cancel.ts` writes the durable state as one block (phases, tasks, the job row, the worker ledger) before any delivery, then interrupts each worker and the coordinator. It deletes no phase, task, session, transcript or workspace. It returns before anyone has stopped, and says so with `cancellation: "requested"`.
+
+`rearmJobForResume` in `runtime/src/jobs/lifecycle/resume.ts` is the other half. It revives cancelled work through `job-revive.ts` (newest cancelled phase first, older work kept pending, an existing worker session preferred over a fresh spawn), clears the attention flags, resets the resume budget for a caller that is not the job itself, and dispatches through the same `resumeJob` funnel the timer uses, so the cap, the load governor and the provider-capacity hold still apply.
+
+Both functions are shared by the `job_cancel` and `job_resume` tools and the `job.cancel` and `job.resume` RPCs. The rules about what cancelling writes and what resume refuses do not survive being written twice.
+
+`job.close` is completion only: planned and pending phases go done, active ones failed, the job `completed`, the attention flags cleared.
+
+## Recovery
+
+`createOrchestrationService` in `runtime/src/jobs/orchestrator/service.ts` registers one loop. On start, `startupRecovery` scans active jobs for in-flight tasks: a `claimed` task with a worker session key gets a resume nudge queued against that session so the worker keeps its context, and the rest reset to pending with a coordinator resume armed. A timer then runs `checkJob` over every active job.
+
+The thresholds live in `runtime/src/jobs/orchestrator/timings.ts`.
+
+| Constant | Value | Guards |
+|---|---|---|
+| `POLL_INTERVAL_MS` | 30s | the sweep cadence |
+| `CLAIMED_TIMEOUT_MS` | 15 min | a task stuck in `claimed` |
+| `PLANNING_TIMEOUT_MS` | 15 min | a task stuck in `planning` |
+| `WORKER_LIVENESS_MS` | 5 min | transcript freshness that vetoes a reap |
+| `STALE_RUN_GRACE_MS` | 90s | an active phase whose tasks are all terminal |
+| `TASKLESS_RUN_GRACE_MS` | 15 min | an active phase that never grew a task |
+| `RESUME_COOLDOWN_MS` | 90s | duplicate resume dispatch |
+| `MAX_RESUME_ATTEMPTS` | 3 | the resume budget, overridable per job by `maxResumeAttempts`, where 0 means never |
+
+Two limits, plainly. Transcript modification time is the only liveness signal available, so the watchdog cannot tell a coordinator stalled inside a provider retry from a dead one. And when every configured account is rate limited, resume is held and `waitingOnProviderUntil` is written, so a waiting job does not read as a stalled one.
+
+## The RPC surface
+
+`runtime/src/jobs/rpc-job.ts` registers the `job.*` methods the UI uses, plus `agent.tasks`.
+
+| Group | Methods |
+|---|---|
+| Lifecycle | `job.list`, `job.get`, `job.stats`, `job.close`, `job.cancel`, `job.resume`, `job.delete`, `job.clear` |
+| Phases and tasks | `job.runs`, `job.run`, `job.runStart`, `job.runDelete`, `job.taskAdd`, `job.tasks`, `job.taskDetail`, `job.retryTask` |
+| Gates | `job.approvePlan`, `job.rejectPlan` |
+| Reading | `job.activities`, `job.messages`, `job.sessions`, `job.usage` |
+| Workspace | `job.workspaces.update`, `job.workspace.list`, `job.workspace.search`, `job.workspace.download`, `job.workspace.upload` |
+| Operator | `job.operatorInbox`, `job.operatorMarkRead`, `job.healthCheck` |
+
+`job.list` takes `summary: true` and returns a `JobSummary`, dropping `description` and `plan` so a long list carries no multi-kilobyte free text. View classification, tab counts and paging happen in SQL in `listJobsView`.
+
+Jobs are at Automations > Jobs (`/jobs`), one job at `/jobs/<jobId>`, its tabs as path segments: `/jobs/<jobId>/tasks`, `/plan`, `/files`, `/messages`, `/activity`, with `team` the default. The Plan tab downloads `plan.md` from the workspace rather than reading a column.
+
+## Related
+
+- [Workspaces and cloud sync](workspaces.md)
+- [Agents and Forge](agents.md)
+- [Projects](projects.md)
+- [Sessions and chat history](../runtime/sessions.md)
+- [Resource awareness](resources.md)
+- [Flowdown overview](../flowdown/README.md)
+- [Runtime RPC methods](../reference/rpc-methods.md)
+- Customer page: [Jobs](../../parts/jobs.md)

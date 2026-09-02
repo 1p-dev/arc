@@ -1,0 +1,163 @@
+# Configuration
+
+This page explains where an Easy installation keeps its configuration and how it is changed. The customer view is [Your installation](../../parts/your-installation.md).
+
+Configuration is one JSON5 document plus the environment around it. The runtime validates that document against a strict schema on every load, so a single unknown key or out-of-range enum value stops it starting. Every supported write path therefore goes through one transaction that validates the candidate before it touches the live file, takes a backup, and replaces the file atomically under a lock.
+
+Setup is agent first. The normal way to change a setting is to ask the assistant, which calls the same runtime methods the Admin pages call. This page covers where the file lives, how it loads, who may write it and what happens when they do. The full key list is on [Configuration keys](../reference/configuration.md) and is not repeated here.
+
+## Two roots, resolved separately
+
+Easy keeps two roots on purpose, and they coincide only on a single-machine install.
+
+| Root | What it is | What it holds |
+|---|---|---|
+| State directory | `EASY_STATE_DIR` when set, else an existing older-named state directory, else `~/.easy` | The live config file, `agents/<id>/` (registration, sessions, transcripts), `credentials/`, `logs/`, the databases (`providers.db`, `routing.db`, the session stores) and `.env` |
+| Config home | An existing older-named home directory, else `~/.easy`, under the effective home (`EASY_HOME`, else `HOME`) | `workspaces/`, the synced `skills/` and `custom-skills/`, skill data, agent templates, extensions, and the canonical auth store at `agents/default/agent` |
+
+Neither root is derived from the other. On a container deployment the state directory is a mounted volume and the config home is under the process home, so a path that resolves correctly on one layout proves nothing about the other. Two production incidents came from exactly that: a component that resolved the home directory where the runtime read `EASY_STATE_DIR` put its database in a different tree, and a same-named config file written under a config home was never read by anything.
+
+`runtime/src/canon/config-path.ts` owns the config-location vocabulary and the resolution algorithm. `runtime/src/canon/paths.ts` owns everything hanging off the two roots and exports the resolvers every caller uses: `resolveEasyStateDir`, `easyStatePath`, `resolveEasyConfigPath`, `resolveEasyConfigHome`, `easyConfigHomePath`, `resolveEasyAgentsDir`, `resolveEasyWorkspacesDir`, `easyWorkspaceDir`, `resolveEasyCustomSkillsDir` and `toFoldPath`. `runtime/src/config/paths.ts` re-exports the same functions and adds the process-lifecycle conveniences. Plugin and extension code takes them from the `easy/plugin-sdk/state-paths` seam. Nothing calls `os.homedir()` for a platform path and nothing writes a literal home path or `<stateDir>/...`; the reasoning is on [The canon: one owner per fact](canon.md).
+
+## The config file
+
+On a fresh install the live file is `<stateDir>/easy.json`. `easy config file` prints the active path, and it is also in the System paths block of an agent's system prompt.
+
+The format is JSON5, so comments and trailing commas are accepted, and `$schema` is allowed at the root for editor completion. Loading runs in this order.
+
+1. Environment files are read: `.env` in the working directory, then `<stateDir>/.env`, neither overriding a variable already set.
+2. The file is read and parsed as JSON5.
+3. `$include` directives are resolved. The value is a path or an array of paths relative to the including file. Includes must stay inside the config file's real directory, must be regular files without hardlinks, are capped at 2 MiB each and 10 levels deep, and a circular chain is refused by name.
+4. `${VAR}` references in string values are substituted from the process environment. Only uppercase names match, `$${VAR}` escapes to a literal, and a missing variable is logged as a warning with its config path while the placeholder is left in place.
+5. The result is validated. Every object in `runtime/src/config/zod-schema.ts` is `.strict()`, so an unknown key fails the whole load, and enums are closed. Plugin sections under `plugins.entries.<id>.config` are validated against the schema that plugin registered.
+6. Per-agent files at `<stateDir>/agents/<id>/agent.json` are composed into `agents.list`.
+7. Defaults and normalisation are applied (models, sessions, logging, messages, compaction, context pruning, agent defaults, path normalisation).
+8. `env.vars` is applied to the process environment for names that are not already set.
+
+Boot is the one place where a schema failure is survivable. `runtime/src/config/boot-sanitize.ts` strips only the paths that fail their own schema, re-validates, and lets the runtime start on the remainder in a logged degraded mode, recording `sanitized` and the `droppedPaths` list; it refuses to drop an `$include` or a prototype key and falls back to the fatal path instead. If the file will not parse at all, `runtime/src/config/io-recovery.ts` walks the `.bak` ring newest first, restores the first copy that parses, keeps the original as `<config>.broken.<timestamp>` and appends a record to `config-recovery.log`. Recovery is a destructive write, so only the runtime boot opts into it: a read-only CLI command reports the invalid config and leaves the file alone. Write validation is never sanitised.
+
+## Top-level sections
+
+The document type is `EasyConfig` in `runtime/src/config/types.openclaw.ts`, assembled from the `types.*.ts` modules beside it. Each section has a shipped `config-*` skill that an agent loads before writing it.
+
+| Section | Governs | Changed by |
+|---|---|---|
+| `meta`, `wizard` | Provenance stamps: last version and timestamp that wrote the file, last setup run | System managed; never hand-edited |
+| `auth` | Provider auth profile ordering and billing-failure cooldowns | `config-auth`; accounts themselves on Admin > Providers (`/admin/providers`) |
+| `agents` | The agent roster: `agents.default`, `agents.defaults`, `agents.list[]`, identity, workspace, sandbox, runtime mode | `config-agents`; see [Agents and Forge](../subsystems/agents.md) |
+| `bindings` | Routing rules mapping an inbound channel, peer or account to one agent | `config-bindings` |
+| `tools` | Global and per-agent tool policy: `deny`, `allow`, `alsoAllow`, profiles, exec policy, subagents | `config-tools`; see [Tools and tool policy](tools.md) |
+| `channels` | Per-provider messaging and email connections | `config-channels`; Admin > Communications (`/admin/channels`) |
+| `models` | The provider catalogue and model definitions still expressed in config | `config-models`; see [Models, providers and routing](../subsystems/models.md) |
+| `gateway` | The runtime's own listener: bind, port, TLS, auth mode, Control UI origins, HTTP endpoints, nodes, push, reload mode | `config-gateway`; the most dangerous section to edit |
+| `secrets` | External secret providers and the `SecretRef` contract | `config-secrets`; see [Vault](../subsystems/vault.md) |
+| `skills` | Bundled-skill allowlist, discovery directories, watcher and load limits, per-skill `entries.*` | `config-skills`; see [Skills mechanism](skills.md) |
+| `plugins` | Extension enablement, allow and deny lists, load paths, per-plugin config payloads | `config-plugins`; see [Plugin SDK and extensions](plugins-and-extensions.md) |
+| `session`, `commands`, `messages`, `approvals` | Session scope and reset policy, chat commands, message envelope and queue, exec approval routing | `config-session-commands` |
+| `audio`, `talk`, `broadcast` | Transcription, spoken replies, voice mode and broadcast fan-out | `config-audio-talk` |
+| `hooks` | Channel and event hooks, mail push subscriptions, handler modules loaded from disk | `config-hooks` |
+| `memory`, `mcp`, `acp` | Memory backend, MCP server definitions, ACP runtime and dispatch | `config-memory-mcp-acp` |
+| `browser`, `media`, `nodeHost` | Browser launch and profile routing, fetch policy, inbound media retention, node host and browser proxy | `config-browser` |
+| `logging`, `diagnostics` | Log level and style, redaction patterns, trace export, diagnostic flags | `config-logging-diag` |
+| `env`, `ui`, `web`, `canvasHost`, `discovery`, `cron`, `update`, `cli` | Environment injection, UI accent and assistant display, web and hosted-page surfaces, discovery, scheduled jobs, update channel, CLI behaviour | `config-misc` |
+
+Three things people expect to find in this file and will not. Provider connections live in the runtime-owned store at `<stateDir>/providers.db`, with key material in the vault, and are overlaid into `models.providers` for older readers. Model routing lives in `<stateDir>/routing.db` and is changed with the `routing` tool. Agents live in per-agent files by default: `agents.list` is absent from the on-disk document unless `OPENCLAW_AGENT_FILES` is set to an older mode, which exists only as an emergency override.
+
+## Changing configuration
+
+| Surface | Used by | What happens |
+|---|---|---|
+| Asking the assistant | The normal path | The `site_admin` tool (`update_config`, `update_agent`, `batch`) validates the candidate, takes the config lock, snapshots a backup, rewrites atomically and returns the diff. For a deletion it uses the runtime's `config.patch` instead |
+| Admin pages | The operator | `config.get`, then `config.patch` carrying `acknowledged_skills_loaded: true` and the `baseHash` from that read |
+| `easy config get`, `set`, `unset`, `file`, `validate` | Someone with a shell on the host | Path-addressed reads and writes through the same transaction. `easy config set --dry-run` validates without writing, and `unset` prunes parents the removal emptied |
+| `config.set`, `config.apply`, `config.patch` over the protocol | Integrators | `set` and `apply` take a whole document, `patch` takes a root merge patch |
+| Editing the file while the runtime is running | Never | Blocked for agents, unsafe for anyone; see below |
+
+Four rules apply to every control-plane write, whichever surface reaches it.
+
+- **The acknowledgement flag.** `config.set`, `config.patch` and `config.apply` are refused unless the parameters include `acknowledged_skills_loaded: true`. The refusal names the skills to load first. The Admin pages set it on the operator's behalf because that path is human supervised.
+- **The base hash.** The parameters must carry a `baseHash` matching the current snapshot, or the call is refused with `config changed since last load; re-run config.get and retry`. A write that loses this race has changed nothing, and the correct response is to re-read and re-derive rather than to write the same document again.
+- **The rate limit.** `config.apply`, `config.patch` and `update.run` share a budget of 10 requests per 60 seconds, keyed by device id and client IP. The refusal is retryable and carries `retryAfterMs`.
+- **Merge semantics differ by surface.** `config.patch` and `config.apply` apply `raw` as an RFC 7386 merge patch at the config root, so `null` deletes and there is no path parameter. `site_admin update_config` merges key by key into one section and ignores nulls, so it cannot delete a key; removing a whole channel or a direct child of a section needs the merge patch.
+
+After a successful write the changed paths decide what happens next, through `runtime/src/gateway/config-reload-plan.ts`. Hot paths (models, providers, hooks, several channel settings) are applied in process, the model and provider caches are flushed and a `config.changed` event is broadcast so open pages refetch. Anything else schedules a restart of the runtime with a sentinel recording why. A patch that changes nothing is acknowledged without a write or a restart.
+
+### Why not a direct file edit
+
+The document is one file that several writers share, and the running process holds a validated snapshot of it in memory.
+
+- A partial rewrite loses everything the writer did not remember. The result is valid JSON and a different configuration, and parts of the system quietly stop working.
+- A shorter write over a longer file with a tool that does not truncate leaves the previous content's tail after the closing brace. Neither failure is caught by schema validation, because the schema only sees what survived the write.
+- A raw disk write is invisible to the running process until it restarts, and is overwritten by the next write that goes through the transaction.
+
+The transaction in `runtime/src/config/io.ts` and `runtime/src/config/write-transaction.ts` owns the in-process FIFO, the cross-process lease, the compare-and-set baseline, validation, per-agent file staging, atomic replacement, the backup ring and the in-process refresh. Callers that hold a mutator rather than a write snapshot use `mutateConfigFile` from `runtime/src/config/mutate.ts`, which is also what plugin code takes from the `easy/plugin-sdk/config-runtime` seam.
+
+Agents are blocked at the tool layer. `runtime/src/gateway/easy-registrations/tool-deny.ts` registers a `before_tool_call` guard that intercepts `edit`, `write`, `workspace_write_file` and `workspace_edit_file` when the target path matches the config file, and returns an error naming `site_admin` instead. The guard matches the older configuration filename only, so on a fresh install whose file is `easy.json` it does not fire and only the transaction's own protections apply.
+
+### Backups and the audit trail
+
+- Before each write the `.bak` ring rotates: `<config>.bak` through `<config>.bak.4`, five generations deep. Depth is measured in writes, and a busy night of restarts can push every good copy off the end.
+- Once per calendar day the file is also copied to `<config>.good.<YYYY-MM-DD>`. Retention is every day for 5 days, then the newest in each of the last 4 weeks, then the newest in each of the last 12 months.
+- Every write appends a JSON line to `<stateDir>/logs/config-audit.jsonl`: the actor, the changed paths, hashes and byte sizes before and after, and any suspicious reasons. A size drop of more than half, a missing `meta` block before the write, or a removed `gateway.mode` each raise one.
+- Every write stamps `meta.lastTouchedAt` and `meta.lastTouchedVersion`. A config touched for a test cannot be returned byte for byte identical, and the stamp should not be faked back.
+
+## Environment
+
+Three variables are read by the path resolver itself, so they work on any layout with no boot script involved. Each is trimmed, `~`-expanded and resolved.
+
+| Variable | Effect |
+|---|---|
+| `EASY_STATE_DIR` | Overrides the state directory outright |
+| `EASY_CONFIG_PATH` | Overrides the live config file path outright |
+| `EASY_HOME` | Overrides the effective home the config home hangs off |
+
+Everything else that a deployment sets is named in `runtime/src/canon/env-names.ts`, which is the single owner of which names come in pairs. `applyEasyEnvAliases` runs at boot and fills both spellings from whichever one carries a value, and `ops/deploy/start.sh` does the same for containers. The complete list is on [Environment variables](../reference/environment.md).
+
+Values can also come from files and from the config itself, in this precedence.
+
+1. The process environment as the runtime was started.
+2. `.env` in the working directory.
+3. `<stateDir>/.env`, loaded without overriding anything already set. `readStateDirDotEnvVars` reads the same file when the installer embeds variables into a service unit, normalising the keys and dropping names that are unsafe to persist.
+4. `env.vars` in the config, plus bare string keys directly under `env`. These fill only names that are not already set, and a value still holding an unresolved `${VAR}` is skipped rather than written literally.
+
+`env.shellEnv.enabled` opts into importing missing secrets from a login shell, with `timeoutMs` defaulting to 15000. It is off unless asked for.
+
+### Credentials and secrets
+
+Secrets are never written into the config as raw strings. The value is a `SecretRef` of the shape `{source, provider, id}`, where `source` is one of `vault`, `env`, `file` or `exec`; the native form is `{source: "vault", provider: "easy", id}` and the material sits in the encrypted store described on [Vault](../subsystems/vault.md). `config.get` redacts before it answers, and a redacted value sent back in a patch is restored from the snapshot rather than persisted as the redaction.
+
+Credential roots are not one interchangeable directory. `resolveCredentialLayout` in `runtime/src/config/credential-paths.ts` returns `<stateDir>/credentials`, the OAuth directory (overridable, otherwise the same place), and the historical `<configHome>/credentials` with its `user-prompt` namespace below it. A managed deployment can split these across different mounts, so callers name the one they mean or walk `allCredentialDirs`.
+
+## Names on an upgraded install
+
+This is the only page that states the legacy names, and they are only relevant to an installation created before the rename.
+
+- A fresh install is born on `~/.easy` with `easy.json` inside it, and `EASY_*` environment variables.
+- An existing install never moves. External systems hold absolute paths into its tree, so first boot only adds the new names beside the real old ones as symlinks: `~/.easy` points at `.openclaw`, and `easy.json` points at `openclaw.json` in the same directory. The resolver prefers an existing old name wherever it finds one, so both spellings reach the same tree and the old one stays authoritative.
+- `OPENCLAW_*` variables remain working aliases. A read satisfied by the old spelling logs one `[deprecated-env]` line per name per boot, which is how a fleet operator finds the stragglers. The compatibility window ends by an explicit decision, not as a side effect of an upgrade.
+- The alias migration refuses to act where the state directory is a kernel mount point or its location is pinned by the environment. On those deployments the rename arrives through chart and environment updates instead.
+
+## Checking a configuration
+
+- `easy config validate` validates the current document against the schema without starting the runtime. `easy config file` prints the active path.
+- `easy doctor` is disabled. Its checks and repairs assumed a self-hosted single-machine install and rewrote config, service units, scheduled-job storage and the state layout on that assumption, which on any other layout can build a second state tree beside the live one. The command stays registered so it reports why rather than looking like a broken install.
+- The one thing `easy doctor` still runs is read-only: the stray state file listing from `runtime/src/config/stray-state-files.ts`. It compares the two roots against the layout and reports four kinds of finding: a zero-byte `.db` at a root that is more than an hour old, a config file or a member of its backup ring under a config home that is not the state directory, a non-empty `.db` in the same position, and `team-orchestration.db` or `plugin.db` at the state root. Each line carries the reason. It lists and never deletes, because tenant and host state is not a code path's to remove.
+- `pnpm config:strip-unknown` removes keys the schema does not recognise. It was deliberately kept as a script when the doctor command was disabled.
+- A check configured not to warn is not a check that passed. Before reading a clean report as an all-clear, confirm the check covers the thing being asked about; several capability rows switch their own warnings off.
+
+The procedure for changing configuration on a running installation, including what `easy security audit --fix` will change beyond the finding you came for, lives in the `config-safety` dev-skill.
+
+## Related
+
+- [Runtime overview](README.md)
+- [The canon: one owner per fact](canon.md)
+- [Tools and tool policy](tools.md)
+- [Skills mechanism](skills.md)
+- [Plugin SDK and extensions](plugins-and-extensions.md)
+- [Configuration keys](../reference/configuration.md)
+- [Environment variables](../reference/environment.md)
+- [Anatomy of a tenant installation](../architecture/tenant-instance.md)
+- [Models, providers and routing](../subsystems/models.md)
+- [Vault](../subsystems/vault.md)
+- [Self-hosting](../operate/self-hosting.md)
+- [Your installation](../../parts/your-installation.md)

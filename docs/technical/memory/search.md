@@ -1,0 +1,95 @@
+# Fold, full-text search and context search
+
+This page explains the search behind [Memory](../../parts/memory.md) and [It remembers](../../can-do/it-remembers.md).
+
+Easy keeps two indexes over the same content and one tool that reads them together. Fold is the semantic index: text is embedded and found by meaning. The chat index is the keyword index, a SQLite FTS5 table. An agent chooses neither, because `context_search` fans out to both and to the live catalogues beside them.
+
+## What Fold is
+
+Fold is a separate server with its own HTTP API, deployed beside the runtime rather than built here. It stores vectors in Qdrant; this repository holds the client, `runtime/src/knowledge/fold-client.ts`.
+
+Content is organised into projects, each with a slug, an immutable UUID, a `root_path` and include and exclude patterns. Indexing summarises and embeds each chunk, so a result's `content` is a summary and `metadata.file_path` is what to read next. Hits carry `line_start` and `line_end`, and same-file matches group: the best span is the hit, up to five more hang off it in `related_sections`.
+
+Fold needs a language model to summarise and takes one from the runtime rather than a second set of provider keys: it calls the runtime's OpenAI-compatible endpoint, enabled with `gateway.http.endpoints.chatCompletions.enabled`, with the model field `agent:passthrough`, which routes to the passthrough agent (no system prompt, no tools, no memory writer). The runtime resolves the Fold endpoint from `FOLD_URL` or `fold.url` and its token through the vault, so the secret never reaches model context; `FOLD_ENDPOINTS` declares further endpoints, each with its own credential.
+
+## What gets indexed in Fold
+
+Three things carry a Fold binding.
+
+| Bound thing | Where the binding lives | Indexed root |
+|---|---|---|
+| Memory Space | `fold_project_id` on the `memory_systems` row | `<system_root>/memory/` |
+| Workspace | `foldProjectId` and `foldSubdir` on the `workspaces` row | the workspace directory, or `foldSubdir` within it |
+| Standalone Fold source | the context-sources store, linked to a project | whatever that Fold project indexes |
+
+`foldAttach` and `attachFoldToMemorySystem` in `runtime/src/knowledge/fold-manager.ts` create the project, write the binding back to the row and start indexing in one operation; `foldDetach` reverses it. Attaching over an existing binding is verify-and-heal, not a no-op: a moved root is relocated, a dead binding is cleared and re-attached, and `MemorySystemFoldHealth` names each verdict.
+
+Semantic indexing is a separate decision from access. Agent workspaces index a `fold` subdirectory and are attached at boot when Fold is configured; a project's default workspace stays unbound unless someone indexes it.
+
+Fold's own file watcher is off in the shipped deployments, so indexing is driven from this side. `runtime/src/events/fold-change-notifier.ts` batches filesystem events per binding and posts them to `POST /projects/:id/notify-changes` after 30 seconds idle, two minutes, or 50 files, whichever comes first. Paths are relative to the project's indexed root rather than the workspace root, because Fold joins them onto `root_path` verbatim, and a notify landing while another job for that project runs has its file list dropped, so batches are re-queued with bounded retries.
+
+## The full-text chat index
+
+`services/search-indexer/` owns the keyword index: an FTS5 table in external-content mode, tokenised `porter unicode61`, kept in step by triggers on `search_documents`. Eight document types are indexed: `job`, `task`, `session`, `session_message`, `compaction_report`, `workspace_file`, `agent` and `skill`.
+
+The indexer never reads transcripts, session databases or trash tables directly. It pages three reader endpoints on the runtime, `GET /sessions/catalog`, `GET /sessions/:sessionKey/history` and `GET /sessions/:sessionKey/reports`, with a least-privilege `history.read` credential the runtime provisions under the state directory, mounted read-only and revalidated before every request so rotation needs no restart.
+
+Two paths keep it current. Domain events request bounded scope refreshes: `runtime/src/search/search-indexer.ts` debounces them by exact scope and calls `/ingest/reindex-scope` or `/ingest/replace`. A delta reconciliation, hourly by default under `SEARCH_INDEXER_REINDEX_INTERVAL_MS`, catalogues every session and reads history only where revision, lineage, title or completion changed. Cursors let an interrupted sweep continue, and the stored index version advances only after a complete pass.
+
+Crawling filters rather than indexing everything: a workspace file needs an allowed text extension, directories such as `node_modules` are skipped, and a workspace caps at 5,000 files. Tool results, hidden kickoff turns and Forge bootstrap messages are dropped at the source, since hiding them in the UI would leave the text matchable.
+
+## Skills and the other catalogues
+
+The skill layer is not an index at all. `searchSkills` in `runtime/src/agents/skills/sync.ts` scores against a pre-stemmed in-memory table: a Snowball English stemmer tokenises each skill's name, description and tags, and a query stem scores on exact and prefix matches, with bonuses for the name or a tag. Role-tagged skills are filtered to the caller's role, and workspace-local skills shadow globals of that name. Tools, toolsets, flows, triggers, agents and Forge templates are searched live the same way, so a new skill is findable at once.
+
+## context_search, the one read entry point
+
+`context_search` (`runtime/src/search/context-search.ts`) is in the tool kernel, so searching is an agent's first move rather than a tool it must load. One call runs this sequence.
+
+1. The caller's scope is built once from the effective project: its Memory Spaces, workspaces, standalone Fold sources, flows, agents, jobs and chats, resolved against the memory-system access rows (`runtime/src/search/context-search-scope.ts`). At most `MAX_SEARCH_SOURCES` (8) semantic sources run, and a trimmed set says `SOURCES TRIMMED`.
+2. Providers run in parallel: FTS5, skills, tools, toolsets, flows, triggers, agents, Forge templates and one call per eligible Fold source.
+3. Each has its own deadline: 2,000 ms by default, 3,500 ms for a Fold source, 5,000 ms for full text, the last two counted after admission to a process-wide gate. A sub-search not admitted within the call budget is shed as `skipped (search backend at capacity)`, not a timeout.
+4. Fold rows are trimmed by score banding rather than a hard cap: fetch ten, band them at a `FOLD_BAND_WIDTH` gap of 0.05, return whole bands to a soft cap of five, so a cluster at one score is not split.
+5. Results are interleaved, deduplicated across both angles and rendered as `[provider:type] score | path` plus a snippet, errors inline.
+
+`query` is natural language and drives the semantic layer, `keywords` drives the keyword layers, and `keywords` alone skips the semantic sources. `query2` adds a second angle in the same round trip and halves the per-provider caps. `after` and `before` restrict the search to timestamped sources and skip the catalogues, so recent and latest are semantic terms rather than date constraints.
+
+Chats are cited in a form that cannot be replied to. `toChatReference` in `runtime/src/sessions/chat-reference.ts` renders `chat:main/aa/<uuid>`, because a session key is byte-identical to a `teammate` send target; the structured hit channel keeps the raw `session_key`.
+
+Jailed agents get `sandbox_search` in the sandboxed runner instead, which reads only their own files through the guarded filesystem bridge.
+
+## On screen
+
+Search is set up by asking the assistant, which drives the same runtime methods as the pages: `fold.attach`, `fold.detach` and the `fold.runtime.*` verbs in `runtime/src/gateway/server-methods/fold.ts`, and `search.query`, `search.index.status` and `search.index.reindexFull` in `server-methods/search-events.ts`. Its tools are `fold_status`, `fold_indexing`, `search_query`, `search_index_status`, `search_reindex` and `context_connections`.
+
+| Page | Route | What it holds |
+|---|---|---|
+| Search | `/search` | Manual search over the full-text index: jobs, agents, chats, files |
+| Admin > Fold | `/admin/fold` | Every accessible Fold item: health, contents, memory and skipped-file counts, usage, pause, resume, re-index |
+| Memory Space Fold tab | `/manage/memories/<slug>/fold` | One Space's index, with a search linking to file and line |
+| Workspace Knowledge tab | `/workspaces/<workspaceId>?tab=knowledge` | The Fold source over one workspace |
+| Manage Project > Knowledge Fold Sources | `/project/knowledge/fold-sources` | Standalone Fold sources for the project |
+| Admin > Chat Index | `/admin/search` | The sidebar chat cache and its rebuild, behind Advanced |
+| Chat Index: Search | `/admin/search/index` | The index `context_search` queries, its counters, Rebuild everything |
+| Chat Index: Recent runs | `/admin/search/runs` | The last fifty runs: outcome, duration, counts |
+
+Two readings are easy to get wrong. Whether a rebuild is alive is a question about its last progress report, never elapsed time. A Fold pause stops background indexing but not searching, so a paused index can still spend tokens.
+
+Deploying the search stack is [Search deployment](../operate/search.md).
+
+## When indexing fails
+
+Fold calls the runtime without a model field, so its work resolves through generic passthrough; if that route exhausts its fallback chain with nothing available, indexing stops with no visible cause. The failure is therefore raised rather than logged. `reportImplicitPassthroughModelFailure` in `runtime/src/gateway/passthrough-model-alert.ts` emits one aggregate `agent_end` event carrying `terminal`, `failureReason` and `implicitModel`, and the hook in `runtime/src/gateway/passthrough-hooks.ts` turns it into a critical Site Assist notification whose **Fix with Easy** action opens the Help panel with a repair prompt.
+
+The alert is narrow by design: a request naming a model stays silent, `agent:passthrough` included, as do provider test sessions keyed `agent:passthrough:test:<provider>/<model>`; a `dedupeKey` holds one pending alert at a time.
+
+## Related
+
+- [Memory overview](README.md)
+- [Workspaces and cloud sync](../subsystems/workspaces.md)
+- [Sessions and chat history](../runtime/sessions.md)
+- [Skills mechanism](../runtime/skills.md)
+- [Sandboxed agents](../subsystems/sandbox.md)
+- [Search deployment](../operate/search.md)
+- [The LLM endpoint](../reference/llm-endpoint.md)
+- Customer pages: [Memory](../../parts/memory.md) and [It remembers](../../can-do/it-remembers.md)

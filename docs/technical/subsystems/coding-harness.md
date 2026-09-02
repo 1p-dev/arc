@@ -1,0 +1,89 @@
+# Coding harness
+
+This page explains the coding-agent half of [Build with it](../../can-do/build-with-it.md).
+
+Easy runs code work in one of three places. An ordinary agent turn runs in process on the embedded Pi runtime. A specialised external coding CLI runs as its own operating-system process, spoken to over the Agent Client Protocol (ACP). The bundled `claw` binary runs as a mirrored child process with no protocol at all. The word harness covers the second and third: a coding agent Easy drives rather than one it is.
+
+## The default runner is embedded
+
+Every agent turn, coding or not, executes inside the runtime through `runEmbeddedPiAgent` in `runtime/src/agents/pi-embedded-runner/`. The runner is built on the `@earendil-works` Pi packages, pinned at 0.82.0 in `runtime/package.json` and held to an exact patch through `pnpm.patchedDependencies`. Pi is a coding agent used as the general agent runtime, which is why an inline coding request needs no harness: it already has file tools, shell access, session history, compaction and the sandbox.
+
+That runner is the baseline a harness has to beat. The `coding-router` skill draws the line at bounded against open-ended: a single file, a failing test or a compile break stays inline, while multi-file features and large refactors are put to the user as a choice with a named harness offered. The `claudeish`, `codexish` and `geminish` skills map each harness's working method onto Easy's own tools, so the inline runner can borrow the discipline without the process.
+
+## The ACP abstraction
+
+An external harness is reached through one interface, `AcpRuntime` in `runtime/src/acp/runtime/types.ts`: `ensureSession`, `runTurn` (an async iterable of text, tool, status, done and error events), `cancel` and `close`, plus optional `getCapabilities`, `getStatus`, `setMode`, `setConfigOption` and `doctor`. Backends register by id in `runtime/src/acp/runtime/registry.ts`, and `acp.backend` names the one to use.
+
+One backend ships: the `acpx` plugin under `runtime/extensions/acpx/`, which drives the `acpx` CLI. The runtime owns a plugin-local copy pinned to an exact version (`ACPX_PINNED_VERSION`, 0.12.1 at this commit) rather than trusting whatever `acpx` is on the path. A session is created with `acpx sessions ensure` and a turn becomes `acpx prompt --session <key> --file -` with JSON output.
+
+Not every coding CLI can be driven this way. `runtime/src/agents/harness-acp-support.ts` registers those that ship no ACP mode, so both entry points refuse them by name with `ACP_AGENT_NOT_ACP_CAPABLE` rather than letting acpx run the id as a bare command, which fails at exec and reads like a missing binary.
+
+## Which harnesses are supported
+
+The built-in list is `ACPX_BUILTIN_HARNESSES` in `runtime/extensions/acpx/src/runtime-internals/harness-auth.ts`, and the same file carries each one's authentication mode. `sessions_spawn` takes the harness as `agentId`, using those ids.
+
+| Harness | Authentication mode | What it means in practice |
+|---|---|---|
+| Claude Code | `canonical-oauth` | The connected provider account's login is projected into the harness's own credential file |
+| Codex | `canonical-oauth` | The same, from the `openai-codex` account, into a per-session `CODEX_HOME` |
+| Gemini CLI | `vault-binding` | An approved vault binding for the `google` API key, injected into the harness process only |
+| Kimi Code CLI | `isolated-home` | The harness's own native login, kept in its isolated home |
+| OpenCode | `isolated-home` | The same, for whichever provider the user gives it |
+| Pi | `isolated-home` | The same, and it has no managed setup entry |
+
+Five of these have a managed setup profile in `runtime/src/agents/tools/acpx-setup.ts`, which names the npm package to install and the account to connect. A credential is never copied between harnesses, and for an isolated-home login `oc_acp_test` is the only authoritative check of its state.
+
+## Setting one up
+
+Setup is on demand and agent-first: nothing is installed or enabled until someone asks the assistant, which loads the matching setup skill (the Claude Code one, `codex-setup`, `gemini-setup`, `kimi-setup`, `opencode-setup`) and runs the same tools an operator would.
+
+1. The assistant installs the CLI with a sudo-free global npm install into the configured tools directory, which survives restarts and image rolls.
+2. `oc_acpx_setup({ agent })` writes `plugins.allow`, `plugins.entries.acpx` and the `acp` block (`enabled`, `backend`, `dispatch.enabled`) through the sanctioned config writer: schema validation, lock, dated backup, atomic write. Hand-editing the config file is never the path.
+3. The first enable is a restart-required change, which the runtime schedules itself and defers while runs are in flight, up to five minutes. `backendRegistered` in the result says whether a spawn can be served right now; until it is true, spawns fail with "ACP runtime backend is not configured". A manual restart is on Admin > Runtime (`/admin/gateway`).
+4. `oc_acp_test({ agent })` runs one bounded, read-only turn with the same principal, credential and model resolution as a real session.
+
+Two steps stay with the person: connecting the account on Admin > Providers (`/admin/providers`) or adding the API key a vault binding points at, and completing a native login for an isolated-home harness. The setup skills ask permission before wiring any account into a coding harness, even one already connected for models.
+
+## A session, from spawn to close
+
+1. A call to `sessions_spawn` with `runtime: "acp"` and an `agentId`. The tool sits in the `coding-harness` toolset and is loaded on demand, not carried by every agent.
+2. Policy is checked first (`runtime/src/acp/policy.ts`): `acp.enabled`, `acp.dispatch.enabled` and the `acp.allowedAgents` allow list.
+3. The working directory is validated and created before any session state exists. Without an explicit `cwd`, the acpx plugin's own `cwd` applies, falling back to the agent's workspace directory.
+4. A child session key `agent:<agentId>:acp:<uuid>` is minted, recorded against the spawner with `spawnedBy`, and given the parent's project so it appears beside it across project-scoped surfaces.
+5. With `thread: true` the session is bound to a conversation: on web chat a linked child chat, on a channel that supports threads a real bound thread. `mode: "session"` keeps the harness alive for follow-up; `mode: "run"` is one-shot.
+6. acpx ensures the named session, or replays an existing harness session when `resumeSessionId` is given, the model control is injected, and the turn streams back. `acp.stream.*` governs coalescing, chunk size, output caps, per-tag visibility and whether delivery is `live` or `final_only`.
+7. The final assistant message is relayed to the parent chat through the durable session-input route, so a spawn reports back even when progress streaming is off.
+8. `/acp` in chat covers the rest of the lifecycle: `spawn`, `steer`, `cancel`, `close`, `status`, `model`, `permissions`, `cwd`, `timeout`, `doctor`, `sessions`. The mutating actions require the `operator.admin` scope.
+
+## Permissions, isolation and models
+
+The harness process is not sandboxed by a container; the operating-system identity is the sandbox. `acpRuntimePrincipalId(harness, cwd)` in `runtime/src/runtime-principals/identity.ts` derives one principal per harness and working directory, so a login or vault grant made for one workspace is unreachable from another, and `acpRuntimeCredentialScope(sessionKey)` keeps concurrent sessions of one harness in separate credential homes. Codex defaults to its no-inner-sandbox adapter mode on Linux, because its own sandbox cannot acquire namespaces inside that boundary.
+
+Inside that boundary the harness is allowed to work. The acpx permission mode defaults to `approve-all`, mapped to acpx's own flags by `buildPermissionArgs`, with `approve-reads` and `deny-all` as the alternatives and a separate `nonInteractivePermissions` policy of `deny` or `fail`. A denial in a work session points at an explicitly configured `permissionMode`, not at authentication. An ACP process that calls back into the runtime gets a loopback-only capability limited to seven methods and five minutes, and only where identity separation is in force.
+
+A harness runs on its own provider's models and bypasses Easy's dispatch for its own turns, so the model is resolved beforehand and injected as an acpx config option. `resolveHarnessModel` in `runtime/src/agents/harness-model.ts` takes an operator routing rule on the scope `harness:<name>` first (set on Admin > Agent Models: Advanced Routing, `/admin/models/routing`), then, for subscription-billed harnesses only, the catalogue's recommended coding model for that harness's own provider. A per-token harness gets no silent default. `harnessModelIdFor` maps the result into the CLI's own namespace, and a rejected id falls back to the harness default rather than killing the turn. `taskType` is deliberately not honoured for `runtime="acp"`.
+
+## The claw-code service
+
+`services/claw-code` is a git submodule pointing at the upstream `claw-code` project. CI builds it into a binary image; the runtime image copies the binary to `/usr/local/bin/claw` and installs `scripts/claw-stream.sh` as `claw-stream`, a wrapper that tails claw's session log so its steps scroll live.
+
+`claw` ships no ACP daemon, so it is driven only through the `cli_mirror` tool. That boundary runs it under an isolated identity, points `OPENAI_BASE_URL` at the loopback endpoint, hands it a short-lived capability token as `OPENAI_API_KEY` scoped to chat completions alone, and strips the runtime's own token from the child environment. The model is `openai/proxy`, where `proxy` is the pass-through model of the LLM endpoint, so claw's calls use the installation's own providers and appear in its usage. Unattended runs need the skip-permissions flag, because a prompt nobody can answer hangs, and claw cascades agent memory files such as `AGENTS.md` and `CLAW.md` from the working directory upwards, the usual cause of it doing the wrong task.
+
+## The other direction, and the limits
+
+Easy can also be the ACP agent. The `acp` CLI subcommand (`runtime/src/cli/acp-cli.ts`) bridges stdio to a running installation so an IDE can drive a session, mapping each ACP session to a session key and defaulting to an isolated `acp:<uuid>` one. Its compatibility matrix is in `runtime/docs.acp.md`: `loadSession` replays user and assistant text but not tool or system history, per-session `mcpServers` requests are rejected rather than ignored, client filesystem and terminal methods are not called, plan and thought updates are not emitted, and usage is approximate and carries no cost.
+
+Three limits matter on the outbound path. Attachments are not supported for `runtime="acp"`. The per-session control surface is exactly three calls, `session/set_mode`, `session/set_config_option` and `session/status`, so a harness's own tools cannot be changed from Easy mid-session; the one injection point is the MCP servers named in the acpx plugin config, wired in at bootstrap. Retry is narrow by design: acpx installation retries at boot on a ladder of 10, 30, 60, 120 and 300 seconds, whereas a failed turn is surfaced with acpx's own `retryable` flag rather than repeated, so an authentication error is account state to fix rather than a call to make again.
+
+## Related
+
+- [Workspaces and cloud sync](workspaces.md)
+- [Sandboxed agents](sandbox.md)
+- [Models, providers and routing](models.md)
+- [Vault](vault.md)
+- [Tools and tool policy](../runtime/tools.md)
+- [Skills mechanism](../runtime/skills.md)
+- [Plugin SDK and extensions](../runtime/plugins-and-extensions.md)
+- [Sessions and chat history](../runtime/sessions.md)
+- [The LLM endpoint](../reference/llm-endpoint.md)
+- Customer page: [Build with it](../../can-do/build-with-it.md)

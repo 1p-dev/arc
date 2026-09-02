@@ -1,0 +1,151 @@
+# Providers
+
+This page is the operator's side of [Connect your AI accounts](../../guides/connect-providers.md); the product concept it configures is [Models and providers](../../parts/models.md).
+
+A new installation gates on `onboard.status` until a credential exists, so connecting one provider account is the first thing that happens. What follows covers what the runtime needs from a provider, how a key or a sign-in reaches it, how to check an account is healthy, how to order accounts and models, and what adding a provider the runtime does not know involves. How the router then picks a model for a turn is [Models, providers and routing](../subsystems/models.md), and this page does not repeat it.
+
+Setup is agent first. The assistant connects, removes and reorders API-key and custom providers through the `providers` and `routing` tools, driving the same runtime methods the pages below call. Subscription sign-in and sign-out are the operator's alone, because they run in a browser and no tool can perform them.
+
+## What the runtime needs from a provider
+
+| Fact | Where it comes from |
+|---|---|
+| Base URL, dispatch adapter, store `type`, and whether models are curated or discovered | `runtime/src/agents/providers/known-providers.ts`, one entry per built-in provider id |
+| The credential | An auth profile keyed `provider:label` holding a vault reference, never the value |
+| The connection row (endpoint, api, enabled, discovery, position) | `providers.db` in the state directory (`~/.easy` on a fresh install), which the runtime process is the only writer of |
+| The model rows | `runtime/src/catalog/curated-models.ts` when the entry says `curated: true`, otherwise a live `/models` scan of the base URL |
+
+`curated: true` connects with discovery off, because a live scan registers after the curated registration and would override the curated set. `curated: false`, which today is the aggregator `openrouter`, connects with discovery on so its live list fills the picker.
+
+None of those facts is typed by hand at connect time. The operator or the assistant supplies a provider id and a key, and the rest is filled from the registry.
+
+## Connect an account with an API key
+
+1. Open Admin > Providers (`/admin/providers`) and press **Add provider**. Subscription sign-ins are listed first, then the key-based providers, with **More providers (API key)** opening the longer list and the custom option.
+2. Paste the key and save. The browser posts it to the [vault](../subsystems/vault.md) over a separate HTTP backchannel and the setup screen keeps only a `{source:"vault",provider:"easy",id}` reference. The panel says as much: "Sent directly to the encrypted vault. Provider setup receives only a reference."
+3. The runtime handles `providers.connect` with that reference, writes the auth profile with a `keyRef`, grants it `provider:<id>` use-only access, and writes the connection row. No key is written to the config file (`easy.json` on a fresh install) and none is written to `providers.db`.
+4. To add a second account on the same provider, connect again with a different profile label. Profiles are keyed `provider:label`, so `openai:default` and `openai:work` hold separate credentials and both take traffic.
+
+Confirm the card names the account and that Test returns a green result. A connect emits the catalogue-changed broadcast, so the model picker and this page update without a reload.
+
+A key rejected before the profile is linked returns `safeToDiscardCredentialRef`, and the browser deletes the captured vault item. A later failure is ambiguous, so the item is left in place, unbound and unable to authenticate anything.
+
+## Connect a subscription sign-in
+
+1. Press the sign-in button on the provider's card. The runtime builds that provider's authorize URL with PKCE and holds a pending session (`runtime/src/agents/auth-profiles/oauth-start.ts`).
+2. Sign in on the provider's own page. Several providers redirect to a loopback address that has no listener in this flow, so the page fails to load and its address is copied back into the box waiting for it.
+3. The runtime redeems the code, stores the encrypted OAuth bundle in the vault, and keeps `oauthRef` plus non-secret account metadata in the profile: email, name, plan and plan label, organisation, provider-side ids and the credential expiry. Access tokens are never returned to the browser, and `providers_info` exposes only the safe metadata.
+4. Leave the rest to the runtime. A background monitor scans profiles every 15 minutes, warns when a token expires within 30 minutes, refreshes 2 hours ahead of expiry and attempts that at most once per 10 minutes per profile (`runtime/src/agents/auth-profiles/auth-health.ts`).
+
+Removing the card drops the connection but leaves the browser session signed in at the provider, so a full sign-out stays an operator action there.
+
+## Connect an endpoint the runtime does not know
+
+Choose the custom option, give it a name and a base URL, and pick the API type (OpenAI-compatible or Ollama). Discover the models first to see what the endpoint serves, then save. The connection is stored with discovery on, so its list stays live.
+
+## Move a key off an environment variable
+
+Environment variables are the older route and remain supported for hosts that must come up with a credential already present. They cannot be removed from the UI and do not hot-swap, which is why the migration below exists.
+
+`resolveEnvApiKey` (`runtime/src/agents/model-auth-env.ts`) takes the first non-empty candidate for the provider. Candidates for bundled providers are generated from the plugin manifests into `runtime/src/plugins/bundled-provider-auth-env-vars.generated.ts`; core additions are merged in `runtime/src/secrets/provider-env-vars.ts`.
+
+| Provider id | Env candidates, in order |
+|---|---|
+| `openai` | `OPENAI_API_KEY` |
+| `google` | `GEMINI_API_KEY`, `GOOGLE_API_KEY` |
+| `xai` | `XAI_API_KEY` |
+| `zai` | `ZAI_API_KEY`, `Z_AI_API_KEY` |
+| `moonshot` | `MOONSHOT_API_KEY` |
+| `kimi` | `KIMI_API_KEY`, `KIMICODE_API_KEY` |
+| `openrouter` | `OPENROUTER_API_KEY` |
+| `ollama` | `OLLAMA_API_KEY` |
+| `github-copilot` | `COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN` |
+| `fal` | `FAL_KEY` |
+
+A profile beats the environment at dispatch, so migrating is safe while the installation is serving.
+
+1. Press **MIGRATE** on the provider's card, which calls `providers.migrateFromEnv`.
+2. The runtime reads the live value, stores it through the same `providers.connect` path the add card uses, and only then deletes the `env.vars` entry from the config file. A failed cleanup therefore cannot lose the key.
+3. Leave a provider that already has a profile alone. The call never overwrites one, and cleans up only the leftover config entry.
+
+Confirm the response reports `migrated` and `configEnvRemoved`. `bakedEnvRemains: true` means a value is baked into the container or unit environment that a config write cannot remove; it is inert, because the profile wins at dispatch, but it stays until the host changes.
+
+## Verify an account and read its state
+
+1. Press **Test** on the card. The page lists models, picks a chat-capable one for that provider, and calls `providers.probe` with the profile id.
+2. Read the result. The probe is a real dispatch, prompt "Reply with OK. Do not use tools." with a 16-token output floor, and it reports `ok`, `auth`, `rate_limit`, `billing`, `timeout`, `format` or `unknown` with a latency.
+3. Trust it about that one account. The probe is pinned to the exact profile, so a healthy sibling cannot green-light a broken one, and on an expired sign-in it forces one real refresh attempt first, so a dead credential reaches its verdict in one press.
+
+A media-only provider has nothing chat-capable to probe, so no call is made and the card reads configured rather than connected. Today that is `fal`, whose single catalogue row is `chat: "unsupported"`. Verify it by generating an image.
+
+Three tags answer "why is this account not working", and they are three different kinds of answer.
+
+| Tag | Meaning | What clears it |
+|---|---|---|
+| Cooling, with a snowflake and the time remaining | A rate limit or usage cooldown, and routing is skipping the account | Time, or the clear control beside the tag |
+| Signed out | The refresh token is dead: a standing exclusion with no timer | Signing that account in again |
+| Off, or Off until 14:00 | The operator parked the account | The power control on the row, or removing the account |
+
+A signed-out account also raises an alert row on Dashboard (`/dashboard`), a crossed-out meter in the top bar and a one-off notice in the operator's main chat. No refresh, cache flush or tool revives a dead refresh token.
+
+One state wins the row. While an account is off the cooling tag is suppressed, because the operator's own intent outranks a cooldown as the answer, and Test stays available, because re-checking a credential on an account you deliberately parked is a reasonable thing to do.
+
+## Park, switch off or remove an account
+
+- Park one account with `providers.setAccountDisabled`. The menu offers 1, 2, 8 and 24 hours plus "Until I turn it back on", which is the same call with the duration omitted; `providers.clearAccountDisabled` lifts it. The account stays connected and signed in, background refresh keeps maintaining it so it is not stale when wanted back, and that maintenance never turns it back on.
+- Switch a whole provider off with `providers.setEnabled`, written to the provider row and attributed to `operator`.
+- Remove a connection with the disconnect path, which deletes the provider row, the auth-profile binding and the provider-managed vault items together. If the vault is locked the cleanup is marked pending and the encrypted item is left unbound. Never hand-edit `auth-profiles.json` or the model config: that leaves the row and the vault inconsistent.
+
+## Name an account and set the order
+
+1. Open a card's detail panel and give the connection a short name. `providers.setAccountName` writes it as non-secret `metadata.displayName` on the credential, at most 64 characters (`runtime/src/canon/account-name.ts`), and it then identifies the account on cards, header chips and diagnostics. Sending `null` clears it, and a reconnect carries it forward, because a fresh credential would otherwise discard the only human-authored field in the store.
+2. Drag a card to another provider's position to set provider order. That writes `providerOrder` into the routing table, and it decides whose flagship answers when no rule and no default chain apply.
+3. Drag a provider's account cards among themselves to set failover order within that provider. That calls `providers.setAccountOrder`, the auth-profile order the failover engine reads; an empty order clears back to round-robin.
+
+Confirm the toast names which of the two orders was saved, and that the order holds when you leave the page and return.
+
+Failover exhausts every usable account on a provider before the chain moves to the next model, and it never serves one account's traffic on another's credentials.
+
+## Choose the default chain, the effort and the image model
+
+- Admin > Agent Models (`/admin/models`) holds the default chain: the first entry answers and the rest are fallbacks. Edits save as you make them.
+- Admin > Agent Models > Advanced Routing (`/admin/models/routing`) holds first-match rules, and Simulate (`/admin/models/simulate`) resolves a request without sending it, naming the rule and the model that would win.
+- Admin > Agent Models > Effort (`/admin/models/effort`) sets the thinking default, globally and per model, across the installation. An explicit setting in a chat still wins.
+- Admin > Image Models (`/admin/images`) sets the image model, which is separate from the agent chain.
+
+The precedence between all of these is on [Models, providers and routing](../subsystems/models.md).
+
+## Watch what it costs
+
+Admin > Usage (`/admin/usage`) shows spend over rolling Today, 7, 30 and 90 day windows with per-model and per-agent breakdowns, and its API calls tab (`/admin/usage/calls`) lists one row per call made through the LLM endpoints. Only a successful call is billed into spend, so failed attempts stay inspectable without inflating the total.
+
+To ask an installation what it can actually dispatch, without spending an agent turn or touching a session, use the OpenAI-compatible pass-through at `/proxy/openai/v1/models`. It needs an API key carrying the `completions` scope, models are addressed `provider/model`, and it is switchable in configuration (`protocolProxyEnabled`, on when absent). It records no usage, so never measure spend with it.
+
+## Add a provider the runtime does not know
+
+This is development work rather than configuration. The procedure lives in the `provider-onboarding` dev-skill, with the per-model rules in `models-runbook`. In outline:
+
+1. Rescan the provider's own model and pricing pages before writing a row. The existing rows and your training data are both presumed stale.
+2. Add a curated group in `runtime/src/catalog/curated-models.ts`: a complete `cost` in USD per million tokens, `contextWindow` as served on that surface, capability grades, an honest `effort` spec and exactly one `recommended: true` row.
+3. Register dispatch in `runtime/src/catalog/register-curated-providers.ts`, with a credential gate in `runtime/src/agents/pi-model-discovery.ts` so an id from an unconnected provider cannot resolve and then fail auth.
+4. Add the connection facts to `known-providers.ts`.
+5. Add an extension under `runtime/extensions/<id>/` whose `model-definitions.ts` derives from `easy/plugin-sdk/curated-models` instead of declaring rows, and whose `openclaw.plugin.json` declares `providers`, `providerAuthEnvVars` and `providerAuthChoices`. Regenerate the generated manifests with the scripts in `runtime/scripts/`.
+6. Add the setup card and the provider family entries in `ui/src/components/`, and the picker suppression hook in `runtime/extensions/easy-models/index.ts`.
+7. Keep a subscription surface and a per-token surface as separate providers, mirroring `openai` and `openai-codex`. A plan-billed surface carries `cost` of zero on every row.
+
+Assert invariants in the catalogue suites rather than pinning ids elsewhere: `curated-models.effort`, `curated-models.tokenizer`, `curated-models.tool-use`, `curated-models.cache`, `curated-models.harness`, `register-curated-providers`, `removed-models` and `model-routing-check`, all under `runtime/src/catalog/`, plus `runtime/src/plugins/contracts/catalog.contract.test.ts`. Behavioural tests run on the fake provider, never on a real curated id, so a later prune cannot break them.
+
+The provider is not finished when those pass, but when a live probe dispatches with a real key.
+
+## Related
+
+- [Models, providers and routing](../subsystems/models.md)
+- [Vault](../subsystems/vault.md)
+- [Configuration](../runtime/configuration.md)
+- [Plugin SDK and extensions](../runtime/plugins-and-extensions.md)
+- [Health and troubleshooting](health.md)
+- [Environment variables](../reference/environment.md)
+- [Runtime RPC methods](../reference/rpc-methods.md)
+- [Anatomy of a tenant installation](../architecture/tenant-instance.md)
+- [Connect your AI accounts](../../guides/connect-providers.md), the customer guide this explains
+- [Models and providers](../../parts/models.md), the customer page for the concept

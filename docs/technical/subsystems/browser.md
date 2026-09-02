@@ -1,0 +1,95 @@
+# Managed browser
+
+This page explains the machinery behind [Log in for it once, let it work from then on](../../recipes/browser-login.md) and the secure browser window described in [The preview pane](../../parts/preview-pane.md).
+
+## The idea the rest follows from
+
+A named profile is a durable identity on disk; the browser process over it is disposable. Cookies and site state live in the profile directory, so releasing a browser closes its pages and its Chromium processes and leaves that directory intact: the next call reopens the same profile still signed in. Nothing has to stay running to stay logged in, which is what makes both the memory policy and the login handoff work.
+
+## Profiles
+
+Profiles are installation-wide and named, and the default is `easy` (`DEFAULT_EASY_BROWSER_PROFILE_NAME` in `runtime/src/browser/constants.ts`). A profile's data directory is `<state dir>/browser/<name>/user-data` unless it configures its own (`runtime/src/browser/chrome.ts`), so on a fresh install that is `~/.easy/browser/<name>/user-data`. Installations that predate the rename keep their state where it is: `runtime/src/browser/config.ts` synthesises `easy` from the legacy entry and keeps that entry's directory.
+
+A profile is an identity, not a password store: it remembers that a session is signed in, not what was typed. Credentials belong in the [vault](vault.md). One profile is one identity, so two accounts on the same site need two profiles, and agents sharing a profile share its browser window, though not each other's tabs.
+
+## The tool
+
+The runtime tool is `browser` (`runtime/src/agents/tools/browser-tool.ts`) and reaches agents as `oc_browser`, because `runtime/src/agents/openclaw-tools.ts` prefixes runtime tools with `oc_` unless they are on a short keep-list. Profile resolution: an explicit `profile` argument wins, then the session's Project default, then `easy`.
+
+| Group | Actions |
+|---|---|
+| Navigation and interaction | `start`, `stop`, `open`, `navigate`, `focus`, `close`, `claim`, `act`, `upload`, `dialog` |
+| Inspection | `status`, `profiles`, `tabs`, `snapshot`, `screenshot`, `console`, `pdf`, `sessions` |
+| Profile administration | `create_profile`, `delete_profile`, `link_profile`, `unlink_profile`, `set_default_profile` |
+| Visible sessions | `observe`, `start_login`, `login_status`, `finish_login` |
+
+Setup is agent-first: asking the assistant for a separate login runs `create_profile`, which also links the new profile to the current Project, then `set_default_profile` where it should be that Project's default.
+
+Screenshots come from `screenshot`: PNG or JPEG, whole page or one element addressed by a `ref` from `snapshot` with `snapshotFormat="ai"`, returned to the agent as an image.
+
+## Per-project binding
+
+Bindings live in the table `project_browser_profiles` (`runtime/src/easy-db/schema.ts`), keyed on `(project_id, profile_name)` with an `is_default` column, a cascade from `projects`, and a partial unique index enforcing one default per Project rather than application code. The API is `runtime/src/projects/browser-profiles.ts`.
+
+Profiles are shared and bindings are not, which is the difference between the two removal actions: `delete_profile` removes the profile and every binding to it, `unlink_profile` only the current Project's association. Browser data is never duplicated per Project. Sandboxed agents may use `easy` and the profiles linked to their Project even where host browser control is off.
+
+## The login handoff
+
+Routine work is headless and unobserved. A visible session is an explicit upgrade of the same browser, never a second one beside it.
+
+1. The agent prepares the profile and the exact page through ordinary automation.
+2. `observe` upgrades that profile to a headed browser and returns a capability URL whose path carries `?mode=observe` and whose viewer loads with `view_only=1`. Automation continues in it.
+3. `start_login` upgrades the same session in place: same token, same backend, `viewOnly` flips to false, and the originating agent session key is recorded.
+4. The agent calls `preview_url({ url, mode: "wide", cacheBust: true })`, which is what actually opens the window beside the chat. `ui/src/components/right-panel/UrlPreviewPane.tsx` derives the hand-back, control-request and status endpoints from that URL.
+5. The person signs in. While they hold input, every action that could change the page is refused and `status`, `profiles`, `tabs`, `snapshot`, `screenshot` and `console` stay available, so the agent can answer "does this look right?" without racing the keyboard.
+6. **Hand back** posts to `POST /v1/browser-login/<token>/hand-back`, which releases human input, keeps automation attached to the same Chromium process and profile, demotes the session to a view-only observer, and delivers a typed `browser-handback` system entry to the originating session. The preview closes on the 200. Closing the last tab inside the remote window does the same automatically; if the person closes the outer viewer instead, they say so in chat and the agent calls `finish_login`.
+
+From view only, **Take control** posts to `/request-control` and delivers a `browser-control-request` entry; the agent answers with `start_login` and the already-open preview upgrades itself.
+
+Passwords never pass through the agent because the keystrokes travel over VNC into the remote Chromium and the agent's action set is cut to inspection for the duration. Nothing about the sign-in enters the transcript.
+
+### Control lifetime
+
+`DEFAULT_LOGIN_TTL_MS` is 30 minutes and a caller-supplied `ttlMs` is clamped between one minute and two hours (`runtime/src/browser/human-login.ts`). Any profile-scoped browser action refreshes an observer's window back to the default. When input control expires the runtime performs the hand-back itself and gives the observer a fresh lease; when the observer expires the visible backend stops and the profile stays on disk. `start_login` is idempotent while a handoff is live.
+
+Session state is held in memory, so a runtime restart ends every live link. Note that `status.headless` reports the configured automation default rather than the live visible state, which is why `login_status` is the authority for `active`, `viewOnly` and `expiresAt`.
+
+## The visible stack
+
+TigerVNC, Openbox, wmctrl, noVNC and websockify, all listening on loopback. The only public route is the installation's own HTTPS and WSS origin under `/v1/browser-login`, so no VNC port, VPN or tunnel is exposed. The eight-character VNC password generated per handoff rides in the URL fragment, so it never reaches the HTTP server.
+
+The runtime image installs that stack behind the `EASY_INSTALL_BROWSER` build argument (`runtime/Dockerfile`); bare metal can instead run the visible browser in the container built from `runtime/Dockerfile.sandbox-browser`, which mounts the host's browser runtime read-only so both modes use the same executable.
+
+## Downloads
+
+A download made in the visible window lands on the Easy machine, in a per-session folder under `Easy Downloads` inside the profile directory. It is not on the person's device yet.
+
+`GET /v1/browser-login/<token>/status` lists the session's completed regular files and `/downloads/<name>` streams one as an attachment. The script injected into the proxied viewer (`runtime/src/browser/novnc-clipboard-bridge.ts`) polls that list and starts a local save for each new file; where the viewing browser blocks it, **Save downloaded file** in the noVNC tray or **Save N** in the preview pill does it by hand. Agents get `downloadDir` and each file's `sourcePath` back, so a file can reach a workspace directly.
+
+## Memory and automatic releases
+
+Each extra profile is a separate Chromium and costs roughly 200 MB while it runs, and the tool tells agents to say so before creating one.
+
+`runtime/src/browser/chrome-mcp-sweeper.ts` runs every five minutes (`CHROME_MCP_SWEEP_INTERVAL_MS`) and never deletes a profile. It reaps ownership-proved Chromium processes whose transport has gone away; it releases inactive owned sessions past the idle failsafe, one hour by default (`DEFAULT_BROWSER_IDLE_FAILSAFE_HOURS` in `runtime/src/browser/config.ts`, with `browser.idleFailsafe.idleHours` as the lever); and under memory pressure it releases the single longest-idle session past 30 minutes (`CHROME_MCP_PRESSURE_IDLE_MS`). That pressure tier fires only while the resource governor is enforcing and its posture is shed or halt, so an installation under its limit never sees it. Nothing is stopped without ownership proof: the command line must carry `--user-data-dir` for the resolved managed directory and the matching `--remote-debugging-port`.
+
+## What the Resources page counts
+
+Admin > Resources (`/admin/resources`) has a Browser section (`/admin/resources#browser-processes`) built from `runtime/src/browser/resource-diagnostics.ts`, cached for ten seconds and shared with the `resource_status` tool. Four tiles (Managed Chrome, Agent browser use, Owned processes, Private memory) sit above a row per profile with State, Tabs, Agent use, Idle and Processes.
+
+Private memory is the sum of `RssAnon` across ownership-proved processes, because Chromium's processes share large mappings and adding their ordinary resident figures would overstate the total badly. Where the host exposes no trustworthy inventory the page reads Not measured rather than zero. Agent use separates a live automation attachment from work executing at that instant, and opening a viewer counts as neither.
+
+The page is monitoring, not control: the tool's `sessions` and `stop` actions release a browser, and the graph marks where one was released automatically.
+
+## Known limits
+
+- Passkeys and password managers on the person's own computer do not follow into the remote window, because both are bound to that device. The site's other routes are the way through: a code by message, an authenticator, a QR code or a security key.
+- Handoffs and observer sessions do not survive a runtime restart. The profile's cleanly written cookies do.
+- The floating pill is desktop only. On a phone the download control is a small overlay and hand back happens through chat.
+- Native VNC client access is deliberately not offered: HTTP ingress cannot carry a per-session TCP contract, and the same-origin noVNC link needs nothing installed.
+
+## Related
+
+- [Projects](projects.md), which own the bindings and the default, and [Sandboxed agents](sandbox.md), for the host-browser policy gate.
+- [Resource awareness](resources.md), for the governor postures the pressure tier reads.
+- [Vault](vault.md), [Tools and tool policy](../runtime/tools.md) and [Sessions and chat history](../runtime/sessions.md).
+- [Log in for it once, let it work from then on](../../recipes/browser-login.md) and [The preview pane](../../parts/preview-pane.md), the customer pages this explains.

@@ -1,0 +1,76 @@
+# Workspaces and cloud sync
+
+This page explains how [Workspaces and files](../../parts/workspaces.md) works.
+
+A workspace is two things held in step: a row in the `workspaces` table of the orchestration store, and a real directory on the server filesystem. The row carries the identity (`id`, `slug`, `name`, `localPath`, `isDefault`, `isManual`, `agentId`, `kind`, `foldProjectId`, `foldSubdir`, `isPinned`) and every other part of the subsystem resolves through it. Agents address a workspace by its opaque `id`, never by name and never by a path they assembled themselves.
+
+## The three roles
+
+| Role | How it is recognised | Notes |
+|---|---|---|
+| Project default | A project row's `defaultWorkspaceId` points at it | The default project reuses the original automatic workspace; a later project gets its own generated standalone workspace |
+| Agent | `agentId` set, `kind` is `agent` | Holds the agent's bootstrap files and working files, and follows its owner into and out of every project |
+| Named standalone | `kind` is `workspace`, no `agentId`, no memory space inside it | Operator or agent created; the only role that may carry its own project or global link |
+
+Two more things live inside those roles rather than beside them. A job does not get a workspace of its own: `jobDirInWorkspace` in `runtime/src/workspaces/files.ts` places it at `jobs/<year>/<Mon>/<job-slug>` under its project's default workspace, and the job addresses it through a `basePath` rather than a separate registry entry. A Memory Space keeps its files under `<workspace>/memory/` with its own Fold binding on the `memory_systems` row, which is why `projectWorkspaceOwnershipById` in `runtime/src/projects/workspace-scope.ts` treats a workspace containing one as owned rather than standalone.
+
+## On disk
+
+The canon owns the paths, so nothing in the subsystem builds one by hand. `resolveEasyWorkspacesDir` in `runtime/src/canon/paths.ts` gives the conventional root under the config home, `easyWorkspaceDir(agentId)` gives the path used when an agent is created, and `resolveEasyWorkspaceBase` returns `WORKSPACE_BASE_PATH` when it is set and the conventional root otherwise. An existing agent may have been registered against a custom or shared directory, so its workspace is resolved from its registration in `runtime/src/agents/workspace.ts` and never derived from its id.
+
+Bootstrap runs on startup. `ensureDefaultWorkspace` creates the pinned `default` workspace with a `jobs/` subfolder if none exists, and it cannot be deleted. `ensureMemorySystemsWorkspace` creates the pinned `memory-systems` workspace with a `memories/` subfolder, which is where operator-created Memory Spaces live instead of being scattered under whichever agent made them.
+
+## Who may read and write
+
+Access is an effective project link resolved per call in `runtime/src/workspaces/access.ts`. Project `use` permits listing, reading, searching and previewing; project `manage` adds writing and editing; an explicit global link applies the same policy across projects. With no project attached to the chat, only the caller's own canonical workspace and explicit global workspaces resolve, and unrelated ids are filtered out of every result rather than refused one at a time.
+
+Where a write lands is decided separately. `resolveSessionProjectWorkspace` in `runtime/src/agents/session-project-workspace.ts` sends the workspace file tools, media and `exec` to the project's default workspace for a session in a project, and returns `null` for a session with no project or in the default project, where the agent's own workspace is kept. The plain `write` and `edit` tools are not redirected, and their result names both workspaces so a misplaced file is visible at the time rather than later.
+
+Some paths are read-only to agents through the tools. `getWorkspaceProtection` protects `AGENTS.md`, `ROLE.md`, `USER.md`, `SENTRY.md`, `HEARTBEAT.md`, `MEMORY.md`, `ENGRAM.md`, `AUDIO.md` and the `engram` directory recursively on an agent workspace, and protects the `jobs` entry itself but not its children on the default workspace. Containment is checked against resolved real paths, because a path can stay lexically inside a workspace while a symlink resolves outside it.
+
+## The tools
+
+The agent surface is grouped into three toolsets in `runtime/src/agents/tools/registry/toolsets.ts`.
+
+| Toolset | Tools |
+|---|---|
+| `workspace-use` | `workspace_list_files`, `workspace_read_file`, `workspace_write_file`, `workspace_edit_file`, `workspace_move_file`, `workspace_delete_file`, `workspace_search`, `workspace_show`, `workspace_preview` |
+| `workspace-manage` | `workspace_list`, `workspace_get`, `workspace_create`, `workspace_update`, `workspace_delete` |
+| `workspace-cloud` | `workspace_cloud_status`, `workspace_cloud_connect`, `workspace_cloud_connect_status`, `workspace_cloud_browse`, `workspace_cloud_mkdir`, `workspace_cloud_attach`, `workspace_cloud_detach`, `workspace_cloud_sync`, `workspace_cloud_history` |
+
+The cloud toolset is operator grade and is clamped by tool policy to the main assistant. Write and edit share a per-file mutex keyed by the resolved absolute path, because different request shapes can address the same physical file. The UI uses the `workspace.*` and `workspace.files.*` methods in `runtime/src/gateway/server-methods/workspace.ts` instead, which is where upload, download, zip download, rename, copy and cross-workspace move live.
+
+## The preview pane
+
+`workspace_preview` opens one file beside the chat in `standard` or `wide` mode, derives a MIME type from the extension, and returns a `workspace://<id>/<path>?preview=<mode>` reopen link. It is a single-file surface, so sibling CSS, JavaScript and images do not resolve; the preview then refreshes by itself when the file changes on disk. `preview_url` (`runtime/src/agents/tools/preview-url.ts`) opens any reachable URL in the same pane after checking `X-Frame-Options` and the CSP `frame-ancestors` directive for an embedding block, and the `hosting` tool serves a workspace directory at `/__files__/<guid>/` so a multi-file page can be previewed by URL. Hosting and its interactive page wiring are covered in [Hosting and interactive pages](hosting.md).
+
+## Attaching Fold
+
+Semantic search over a workspace is a separate choice from access to it. `fold.attach` and `fold.detach` in `runtime/src/knowledge/fold-manager.ts` create or delete the Fold project, write `foldProjectId` and `foldSubdir` back to the row and start or cancel indexing in one operation, and the workspace watcher only notifies Fold for changes inside `foldSubdir`. Agent workspaces index a `fold` subdirectory and are auto-attached at boot when `FOLD_URL` is set, which keeps the indexed corpus apart from the agent's working files. Project default and ordinary standalone workspaces stay unbound unless the operator chooses to index them. Where the runtime and Fold see the same directory under different mounts, `toFoldPath` translates using `FOLD_WORKSPACE_PREFIX`.
+
+## Cloud sync
+
+Sync is rclone driven, through its RC API. Four providers connect by OAuth (`gdrive`, `dropbox`, `onedrive`, `box`) and three by a credentials form (`webdav`, `s3`, `sftp`); SharePoint rides the OneDrive provider with the same token against a different drive. An OAuth provider is offered only where its `<PREFIX>_CLIENT_ID` and `<PREFIX>_CLIENT_SECRET` are configured. Google Drive is the exception to the relay path: it reuses the installation's existing Google Workspace connection, so the `workspace_remotes` row stores only an opaque [Vault](vault.md) item id plus the project whose grant is rechecked on every use, and rclone runs with an empty config path so no refreshed token can be written to disk.
+
+A mount is a folder pair with a direction: `bisync` for two-way, `pull` for download only, `push` for upload only. Before a mount is created, `workspace.mount.preflight` measures the selected remote content and compares it with the space actually available on the workspace filesystem, warning above a fifth of it and blocking at 95 per cent; the server rechecks independently, so a stale client or an agent tool cannot talk its way past a block. Push mounts skip the check because they copy nothing down.
+
+The first two-way pass for a pair seeds rclone's prior listings with `--resync`, and the record of that is `sync_baselines` rather than a log row. No conflict resolution flag is set, so a genuine conflict is left to rclone's bisync default and both sides are kept rather than one overwriting the other. Every git directory form is excluded in both directions, including the bare `.git` pointer file a linked worktree uses, while `.gitignore` and `.gitattributes` sync as ordinary files. There is no git status readout in the workspace UI: reading it refreshed the index and became a second writer while rclone was mutating the tree.
+
+Scheduled and event-driven syncs are paced and can be paused. A pass waits at least twice the previous pass's duration before the next one starts, capped at an hour; three consecutive failures impose a ten minute quiet period and six open a circuit that stops automatic syncing entirely. Manual `Sync now` and full resync bypass both, and a successful manual run resets the streak. Event-driven autosync is off unless `WORKSPACE_SYNC_EVENTS_ENABLED` is set, with debounce, maximum wait and remote poll interval configurable alongside it, and the shared queue runs `WORKSPACE_SYNC_CONCURRENCY` passes at once, defaulting to one.
+
+## On screen
+
+Manage > Files (`/workspaces`) lists every workspace, with the type filter as its own route (`/workspaces/manual`, `/workspaces/agent`, `/workspaces/job`). One workspace opens at `/workspaces/<workspaceId>` with the Files tab, and its other tabs are `?tab=cloud`, `?tab=knowledge` and `?tab=projects`. Project side connections are set at Manage Project > Knowledge Workspaces (`/project/knowledge/workspaces`). Setup is agent first throughout: creating a workspace, connecting a drive and attaching folders are all done by asking the assistant, and these pages are where the result is seen and adjusted.
+
+## Related
+
+- [Projects](projects.md)
+- [Agents and Forge](agents.md)
+- [Jobs and orchestration](jobs.md)
+- [Hosting and interactive pages](hosting.md)
+- [Vault](vault.md)
+- [Memory overview](../memory/README.md)
+- [Fold, full-text search and context search](../memory/search.md)
+- [The canon: one owner per fact](../runtime/canon.md)
+- [Environment variables](../reference/environment.md)
+- Customer page: [Workspaces and files](../../parts/workspaces.md)

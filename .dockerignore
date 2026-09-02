@@ -8,6 +8,9 @@
 # Local-only operator config (tokens, kubeconfigs). Never in a build context.
 .local/
 
+# Documentation. Served from the repository, never from an image.
+docs/
+
 # Secrets
 **/.env
 **/.env.*

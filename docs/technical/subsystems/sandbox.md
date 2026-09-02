@@ -1,0 +1,92 @@
+# Sandboxed agents
+
+This page explains the sandboxing half of [Vault and sandboxing](../../parts/vault.md).
+
+A sandboxed agent is a customer-facing agent under Linux-level isolation with a fixed, tiny tool list. The question the design answers is not "can this agent be tricked by a message it reads", which is assumed, but "what can it reach once it has been". Every constraint below follows from that.
+
+## Three unrelated things called sandbox
+
+The word covers three unrelated subsystems.
+
+| Name | Where | What it is |
+|---|---|---|
+| Agent sandbox (the jail) | the per-agent `sandbox` block in `easy.json`, code under `runtime/src/agents/sandbox/` | Isolation for a customer-facing agent. The subject of this page. |
+| Exec sandbox | the same config block's `backend`, `docker` and `browser` settings | Where a trusted agent's shell commands run: a Docker container from `runtime/Dockerfile.sandbox`, a shared image from `Dockerfile.sandbox-common`, or the browser image from `Dockerfile.sandbox-browser`. |
+| Job sandbox | `runtime/src/orchestration/sandbox-constraints.ts` | The `team.config.sandbox` block on a job: the uid a task worker's commands run as, and the prompt text describing its cage. |
+
+A jailed agent touches neither of the other two: it has no shell tool and cannot join a job.
+
+## Isolation at the process level
+
+Provisioning is done by `plugin/scripts/sandbox-agent.sh`, installed at `/usr/local/bin/sandbox-agent` and kept current at boot by `runtime/src/agents/sandbox/cli-install.ts`. Creating a sandboxed agent gives it:
+
+- An unprivileged Linux user in the range 20000 to 20999, with a group in 21000 to 21999.
+- A home directory and workspace at mode 700, so no other uid can traverse them.
+- An SSH keypair, an `/etc/ssh/authorized_keys` entry, and a per-agent sshd drop-in denying X11, TCP, agent and tunnel forwarding and both password paths. The container image adds `50-sandbox.conf`, which binds sshd to `127.0.0.1` and sets `PermitRootLogin no`.
+
+The runtime reaches the agent's user over that loopback SSH connection. The config entry written by `runtime/src/agents/registry/create.ts` is `{ mode: "all", scope: "agent", backend: "ssh", workspaceAccess: "rw", ssh: { target, identityFile, workspaceRoot, strictHostKeyChecking: false } }`, with `subagents.allowAgents` set to the empty list and tools pinned to the `support` group. The runtime's own user holds the secrets and the source at mode 700, so an attacker who got from the model to a shell inside the agent's uid still could not read them.
+
+The one privilege the runtime holds is a sudoers line for that single binary: `node ALL=(root) NOPASSWD: /usr/local/bin/sandbox-agent`. No `CAP_SYS_ADMIN`, user namespace or seccomp profile is needed, which is what makes the model work in a default-capability container.
+
+### Why plain Unix users
+
+Two stronger designs were tried and rejected. A chroot with sshd's `ChrootDirectory` leaked host shape through `/etc/passwd`, `PATH` and visible host sockets. Bubblewrap failed on three counts: Ubuntu 24.04 blocks unprivileged user namespaces by default, `bwrap --uid` needs `--unshare-user` which complicates ACLs on shared paths, and it wants `CAP_SYS_ADMIN` inside a container.
+
+The accepted trade-off is that agents sharing a pod are separated by uid and mode bits rather than by namespaces, so a wrong mode is a real hole. `sudo sandbox-agent check` and `sudo sandbox-agent repair` exist to catch that drift. Both must run under `sudo`: unprivileged, the script's internal probes are denied rather than answered, and it reports a healthy agent as missing its home. A namespaced `--confined` mode is designed but not shipped.
+
+On container hosts the writable overlay is wiped on every restart while the config survives on the volume, so `runtime/src/agents/sandbox/users-reconcile.ts` re-runs the idempotent `agent create` for every sandboxed agent once per boot. The identity key is reused, so the configured `identityFile` stays valid.
+
+## The tool floor
+
+Reachability is decided by one fail-closed predicate, `isToolReachableBySandboxAgent` in `runtime/src/agents/sandbox/reachability.ts`, read both at call time in `runtime/src/gateway/tools-invoke-http.ts`, which answers 403 with `type: "sandbox_boundary"`, and by the `tool_reachable` verification tool. It reads the allowlist persisted on the agent, never the permissive default, and an unset list reaches nothing.
+
+Above that sits a ceiling. `JAIL_FLOOR` in `runtime/src/agents/sandbox/jail-floor.ts` mirrors `SANDBOX_BUILTINS` in `runtime/src/agents/tools/policy/agent-groups-access.ts`, with `platform-tests/unit/sandbox-jail-floor-mirror.test.ts` failing if the two ever differ. A hand-edited config cannot widen past the ceiling. The thirteen names are `read`, `summarise_file`, `timer`, `todo`, `oc_context_usage`, `user_prompt`, `operator_notify`, `onboarding_complete`, `suggestion_record`, `sandbox_search`, `sandbox_skills_load`, `sandbox_memory_search` and `sandbox_search_get_file`.
+
+Everything else the agent can do is a dynamic tool the owner writes. Author-time checks in `runtime/src/agents/tools/dynamic/tool-create.ts` refuse a tool targeted at a jailed agent unless its name starts with `sandbox_` (error `sandbox_prefix_required`), and an HTTP tool whose scheme, host or port contains a placeholder is refused outright, so an injected agent cannot redirect a credential-bearing call. Alias tools are checked against `NEVER_ALIASABLE` in `runtime/src/agents/tools/dynamic/alias-targets.ts`, which includes `vault_resolve`, `serve_file`, `exec` and the provisioning and channel-admin groups.
+
+## What it never has
+
+- **The vault.** No `vault_resolve`, no vault metadata, no use authority. Secrets for a `sandbox_` HTTP tool are held by the owner and resolved server-side at invocation.
+- **A shell, writes or arbitrary file reads.** `read` and `sandbox_search` go through the sandbox fs bridge, which rejects absolute paths, `..` and symlink escapes. `serve_file` was removed from the floor after an audit found it took any host-readable absolute path.
+- **General search.** No `context_search`, no web access, no global skill catalogue. `sandbox_skills_load` resolves only `<workspace>/skills/`.
+- **Memory writes.** `save_memory` is off the floor and named in the deny list, because everyone talking to a jailed agent is a member of the public and a durable write would read back later as the agent's own knowledge.
+- **Teams and jobs.** `checkAgentChatTargetAccess` in `runtime/src/agents/team-chat/target.ts` refuses a sandboxed team-chat target on first contact, on resolution and again before delivery. Agent-routing searches skip sandboxed agents entirely, so a coordinator is never offered one.
+- **Self-modification.** All edits go through the owner, recorded as `ownerAgent[agentId]` in `plugin-state.json` and defaulting to `main`.
+
+## What it knows
+
+The prompt is assembled by `defaultSandboxConfig()` in `runtime/src/agents/prompt-config/config.ts`. Sandboxed agents get the minimal base, so the force-loaded block is effectively the whole system prompt: the `sandbox-agent-core` kernel and the `sandbox-remember` notebook, plus the required `nano-hosting` and `nano-todo`. Hints are empty, because a hint names platform internals. Only `AGENTS.md` and `ROLE.md` load from bootstrap.
+
+`runtime/src/agents/sandbox/knowledge.ts` reads every `KNOWLEDGE/*.md` file in the workspace on each prompt build, in lexicographic order, to a 64 KB soft cap. `SUGGESTIONS.md` is deliberately excluded: the agent appends to it through `suggestion_record` and never reads it back, so an injected payload written there cannot become a later instruction.
+
+Wider reading is granted, never inherited. `runtime/src/knowledge/memory-system-access.ts` clamps a sandboxed caller out of project and global scope, leaving its own primary Space, explicit named grants, and the `*` fallback only on Spaces whose audience is `public`. Workspace shares are rows in `sandbox_workspace_shares` and nothing more: bind mounts were retired in July 2026 because they need `CAP_SYS_ADMIN`. Both are served host-side by `runtime/src/knowledge/sandbox-memory-search.ts`: the search credentials never enter the jail, and file reads come back in 10 KB windows. Revoking a grant is dropping a row.
+
+## Security groups are retired
+
+The former security-group feature shared a credential document into an agent's workspace by symlink. It was removed on 17 July 2026 when the encrypted vault became authoritative, and no implementation remains, though a few strings in delete paths and older skills still name it. Access is now project-scoped vault grants and broker bindings, and a sandboxed agent is given none of them. Agent tags are the surviving grouping mechanism.
+
+## How a customer reaches one
+
+Through a connected channel. A route binding in the `bindings` array of `easy.json` maps inbound traffic on a channel account to an `agentId`; the channel itself is set up on Manage > Communications (`/admin/channels`). Telegram, WhatsApp, email, Slack, Signal, Discord, LINE and iMessage are the supported inbound channels.
+
+The agent's own chat, at `/chat/<agentId>` in the web UI, is behind the operator's login and is for testing. There is no public web chat surface: no embeddable widget ships, and an agent is not reachable by a stranger until a channel binding exists. Some shipped skills still describe web chat as a customer route; treat that as stale.
+
+## Creating and maintaining one
+
+Setup is agent-first. On Manage > Agents (`/agents`), New agent opens a forge chat with the template gallery beside it, and the operator asks the main assistant for what they want. There is no customer-facing toggle. The gallery shows a Public-facing category with a shield on its row header, a shield badge on each sandbox tile, and a Customer-facing pill on the preview card. Five packs ship in that category.
+
+The pack's `sandbox: true` tag decides the track and cannot be crossed: `runtime/src/agents/forge/create-agent-from-spec.ts` answers `sandbox_tag_conflict` when a sandbox pack is forged unjailed and `worker_pack_not_sandboxable` the other way. A bespoke agent is forged with `sandbox: true` and a written role instead of a pack.
+
+Afterwards the owner edits through `sandbox_agent_edit` and shares workspaces through `sandbox_workspace_share`. The UI marks every sandboxed agent with an amber lock on its avatar, driven by the `agent.sandbox.list` method. `easy sandbox explain --agent <id>` prints the effective policy.
+
+## Related
+
+- [Agents and Forge](agents.md)
+- [Tools and tool policy](../runtime/tools.md)
+- [Vault](vault.md)
+- [Channels and communication](channels.md)
+- [Workspaces and cloud sync](workspaces.md)
+- [Memory overview](../memory/README.md)
+- [Prompt assembly and instruction scopes](../runtime/prompt-assembly.md)
+- [Configuration](../runtime/configuration.md)
+- [Vault and sandboxing](../../parts/vault.md), the customer page this explains

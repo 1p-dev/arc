@@ -1,0 +1,106 @@
+# Scheduling and webhooks
+
+This page explains how [scheduled tasks and watchers](../../parts/scheduled-tasks-and-watchers.md) work.
+
+Vocabulary first, because two subsystems share a word: a scheduled task has **runs**, one per fire, while a [job](jobs.md) has **phases** and **tasks**.
+
+Three mechanisms live here. A scheduled task fires on a clock. A watcher fires on a change, and is assembled out of a scheduled task plus a notification. An inbound webhook fires when something posts to a URL the installation owns. A flow's own schedule and its per-run webhooks are a separate mechanism, described in [Triggers and providers](../flowdown/triggers.md).
+
+Setting any of them up is agent-first: the assistant calls the `cron` tool (advertised to models as `oc_cron`) or the `webhook` tool, which reach the same runtime methods the pages call. Automations > Scheduled (`/cron`) and Admin > Webhooks (`/admin/webhooks`) are where the result is seen and adjusted.
+
+## The task record
+
+A task is one record in a JSON store, defined by `CronJob` in `runtime/src/cron/types.ts`.
+
+| Field | What it holds |
+|---|---|
+| `id`, `name`, `description` | Identity. The id also seeds the schedule stagger, so it must not change. |
+| `enabled` | Whether the scheduler considers it at all. |
+| `schedule` | One of `at`, `every` or `cron`. |
+| `sessionTarget` | `main`, `isolated`, `current` or `session:<id>`. |
+| `payload` | `systemEvent` (text into the main session), `agentTurn` (a full turn), or `sessionInput` (the private timer callback contract). |
+| `delivery` | Mode, channel, recipient, account id and the quiet-run flag. |
+| `failureAlert` | After how many consecutive errors to notify, on which channel, with what cooldown. |
+| `agentId`, `sessionKey` | Which agent runs it and which conversation it is bound to. |
+| `state` | Runtime only: next run, last run, last status, consecutive errors, delivery status, attempt count. |
+
+The store is `<state>/cron/jobs.json`, on a fresh install `~/.easy/cron/jobs.json`, overridable with `cron.store`. Writes go through a temporary file and an atomic rename at mode `0600`, keeping one `.bak` copy, which is skipped when only runtime state changed so the sidecar holds the last real edit. Run history is separate: an append-only JSONL file per task at `<state>/cron/runs/<jobId>.jsonl`, one line per finished run, pruned to 2,000,000 bytes and 2,000 lines by default (`cron.runLog`).
+
+## Schedules, timezones and the spread on the hour
+
+`at` is a single absolute time, `every` an interval anchored to a fixed point, and `cron` a five or six field expression evaluated by croner. A `cron` schedule takes an optional `tz`, an IANA name such as `Europe/London`. Without one the expression runs in the runtime's own timezone, from its `TZ` or the host default, so a wall-clock schedule can land hours out with no error to explain it.
+
+A recurring top-of-hour expression (minute `0` with a wildcard hour, such as `0 * * * *`) picks up a default stagger of five minutes. The offset is the SHA-256 of the task id modulo the window, so it is stable for the life of the task and tasks spread across the window instead of all waking at `:00`. Set `staggerMs: 0` for an exact fire. Fixed-hour expressions such as `0 9 * * *` are not staggered.
+
+## Delivery
+
+Delivery is a separate step from the run, with three modes.
+
+| Mode | What happens |
+|---|---|
+| `none` | The turn runs and nothing is sent. Correct for a nudge into the main session, or a task whose effect is a write somewhere else. |
+| `announce` | The output goes to a configured messaging channel, addressed by `channel` plus `to`, with `accountId` where a channel has several accounts. |
+| `webhook` | The output is POSTed to an http or https URL in `delivery.to`, through an SSRF guard that blocks private, loopback, link-local and cloud-metadata targets on both the literal host and its resolved address. |
+
+Only messaging channels are delivery targets. Voice is not one, and neither is the web chat, which has no push. The built-in channel vocabulary is `runtime/src/canon/channel-ids.ts`, widened at runtime by channels from extensions. See [Channels and communication](channels.md).
+
+Creation is refused when an `announce` task cannot reach the destination it claims. `cron.add` and `cron.update` both call `checkCronDeliveryResolvable` in `runtime/src/cron/delivery-preflight.ts`, which asks `resolveDeliveryTarget`, the same resolver the dispatch path uses, so there is no second and weaker judgement of what is deliverable. `cron.update` re-checks only when the patch restates the destination, so renaming a task does not fail on a target it has always carried. A task naming neither channel nor recipient may take its destination only from the conversation it is bound to, never from whatever conversation the agent last spoke in.
+
+A scheduled delivery fires on every run, quiet ones included, because a report that fails to arrive looks exactly like a dead schedule. `delivery.deliverWhenQuiet` defaults to true for scheduled tasks and false for hook-triggered runs.
+
+## The run record
+
+Work outcome and delivery outcome are recorded separately, in the task state and in each run-log line.
+
+- **Run status** is `ok`, `error` or `skipped`: did the turn do the work.
+- **Delivery status** is `delivered`, `not-delivered`, `unknown` or `not-requested`, with `deliveryError` carrying the detail.
+
+A turn that succeeded but whose message did not land is `ok` plus `not-delivered`, because a delivery miss does not fail the generation. The exception is a delivery-target failure, `error` with `errorKind: "delivery-target"`, since there was no destination at all. A run starting more than three hours late still runs and bills, then drops the delivery as stale. `cron.runs` filters on both axes.
+
+## Failure, pause and resume
+
+The scheduler holds one timer for the nearest deadline, clamped to sixty seconds so a long wait re-checks rather than drifts, with a two second floor between fires of the same task. It runs one task at a time by default (`cron.maxConcurrentRuns`), and on startup replays at most five missed tasks and defers the rest, so an outage causes one small burst rather than a backfill of every slot missed.
+
+A failing repeating task slows down and carries on. Consecutive errors drive a backoff of 30 seconds, 1 minute, 5 minutes, 15 minutes and then 60 minutes, and the next run is whichever is later, the natural slot or the backoff. It is never switched off for failing, so `failureAlert` (two consecutive errors, an hour of cooldown) is the only signal. A one-shot `at` task differs: it disables itself after a successful or skipped fire, retries a transient error up to three times, and on a permanent one disables while staying in the list so the error can be read. The single automatic disable is a schedule that cannot be computed, after three consecutive failures, with a system event saying so.
+
+Pause is not a freeze. Clearing `enabled` drops the stored next-run time, so the next slot is not taken, and resuming computes a fresh one from the current time with no catch-up for the gap. On the page that is the switch at the head of each row, labelled Pause or Resume for what it will do, with an Active and Paused filter, a Run now action and a link into run history at `/cron/<jobId>`. A read-only panel below mirrors schedule triggers declared inside flow files, each row linking into the Flows page where they are changed. Automations > Active (`/automations`) is the wider view.
+
+When the scheduler is off globally (`cron.enabled: false` or `EASY_SKIP_CRON=1`), `cron.add` and `cron.update` still succeed and return a normal-looking task, and nothing fires. `cron.status` is the check.
+
+## Watchers
+
+A watcher is the event-driven variant, and a pattern rather than a record type. The durable shape is a recurring isolated task whose prompt fetches the current value, calls the `watch-state` self-action to compare it against a hash of the previous observation, delivers only when `changed` is true and `firstObservation` is false, and calls `disable-self` once the condition is met. Both self-actions resolve the calling task from its own session key, and `EASY_CRON_JOB_ID` is injected into the run's shell environment for watchers written as raw shell. The lighter shape is a one-shot `inotifywait` on a single path, which lasts until it fires or the runtime restarts. The shipped `watchers` skill covers both and requires a notification self-test in the foreground before anything is armed, because the failure mode of a watcher is the notify half dying quietly.
+
+## Inbound webhooks
+
+Inbound endpoints live in one registry owned by the runtime, in the orchestration store at `<state>/jobs/orchestration.db`, with `runtime/src/infra/webhook-endpoints.ts` owning the rows: one row per endpoint whatever it dispatches to, carrying its own auth, an optional IP allowlist and expiry, a content-type allowlist, a fire count and a last error. Five kinds exist, two of them served by the runtime's hook route.
+
+- **`notify`** renders a message from the posted body and delivers it to a channel, with no agent turn. Without a `messageTemplate` it falls back to a neutral string rather than relaying the body, so a template-less endpoint cannot push attacker text into a chat.
+- **`agent_turn`** runs one isolated agent turn on the body and delivers the result. The body is marked external content and never granted the unsafe-content bypass.
+
+The address is `<public base>/webhooks/<name>`. Give out that form: the runtime serves the same endpoints under its own `hooks.path` (default `/hooks`), but only `/webhooks` is routed to it by standard ingress. Names are limited to RFC 3986 unreserved characters, and an omitted name gets an unguessable one that is itself the secret, since agent-created endpoints use path auth only and the shared bearer token is not accepted on them.
+
+Creation is gated twice and fails closed: `EASY_PUBLIC_URL` must be set, and `hooks.enabled` must be true with a token configured. An agent-created endpoint also may not deliver to an arbitrary recipient, since the target goes through the same `resolveDeliveryTarget` the scheduled-task path uses, and `agent_turn` honours `hooks.allowedAgents`.
+
+An inbound POST is handled in this order, in `runtime/src/gateway/webhook-dispatch.ts`:
+
+1. Resolve the endpoint by name, decoding the path segment exactly once.
+2. Authenticate against that endpoint's own credential and its CIDR allowlist. Failure is recorded as a failed fire.
+3. Check the content-type allowlist where the endpoint sets one.
+4. Parse the JSON body. An empty body is allowed, and a non-object is treated as empty.
+5. Deduplicate on `Idempotency-Key` or `payload.idempotencyKey`, returning the earlier result rather than firing twice.
+6. Dispatch by kind, and record the fire outcome against the endpoint.
+
+A disabled endpoint answers 403 and an expired one 410, rather than a 404 that explains nothing.
+
+Admin > Webhooks (`/admin/webhooks`) lists every endpoint with its kind, source, fire count and last fire, filters by kind, and revokes the revocable ones. Endpoints declared in config are listed but not revocable there, because the config reconcile would put them back. Creating one is an agent action, by design.
+
+## Related
+
+- [Triggers and providers](../flowdown/triggers.md)
+- [Jobs and orchestration](jobs.md)
+- [Channels and communication](channels.md)
+- [Sessions and chat history](../runtime/sessions.md)
+- [Configuration](../runtime/configuration.md)
+- [Runtime RPC methods](../reference/rpc-methods.md)
+- [Scheduled tasks and watchers](../../parts/scheduled-tasks-and-watchers.md)

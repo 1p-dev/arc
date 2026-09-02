@@ -1,0 +1,81 @@
+# Auth, devices and API keys
+
+This page explains how [Your installation](../../parts/your-installation.md) works out who is calling.
+
+Three very different callers reach the same runtime: a browser with the web UI open, a paired device such as a companion app or the command line, and an external application calling the LLM endpoint over plain HTTP. Each proves itself differently, is stored and revoked elsewhere, and ends up entitled to a different set of calls. This page answers what the proof is in each case, and what it buys.
+
+## The three identities
+
+| Caller | What it presents | Where its secret lives | How it is revoked |
+|---|---|---|---|
+| The operator's browser | A signed connect frame plus a runtime-issued device token | `localStorage` in that browser profile | Admin > Devices (`/admin/devices`), or `device.token.revoke` |
+| A paired device | The same signed frame, under role `operator` or `node` | That device's own state directory | The same |
+| An external application | A bearer API key on an HTTP request | Wherever that application keeps secrets | Admin > API keys (`/admin/api-keys`), or `apikeys.revoke` |
+
+Beneath all three sits the installation credential, `gateway.auth`, which decides whether a shared secret is required at all. Its `mode` is `none`, `token`, `password` or `trusted-proxy`, and a token may come from config or from `EASY_GATEWAY_TOKEN`. Tailscale header identity is accepted on the WebSocket control-UI surface and deliberately not on plain HTTP (`authorizeHttpGatewayConnect` against `authorizeWsControlUiGatewayConnect` in `runtime/src/gateway/auth.ts`). Failed attempts are counted per client IP under separate scopes for shared secrets, device tokens, API keys and hooks, so failures against one class cannot lock out another. The defaults are ten failures in a minute and a five-minute lockout, with loopback exempt.
+
+## One browser connect, step by step
+
+The clearest way into the model is to follow one browser opening the web UI for the first time.
+
+1. The browser opens a WebSocket, and the runtime answers with a `connect.challenge` event carrying a nonce.
+2. The browser loads or generates an Ed25519 keypair, held in `localStorage` under `agency-device-identity-v1`. The device id is the SHA-256 hex digest of the raw public key, so a fresh browser profile is always a new device.
+3. It signs a pipe-delimited payload built by `runtime/src/gateway/device-auth.ts`: the device id, the client id and mode, the role, the requested scopes, the signing timestamp, the credential presented and the nonce. The runtime verifies the `v3` payload, which also covers platform and device family, and falls back to the older `v2` payload the current web UI still signs.
+4. It presents exactly one credential: a stored device token if it has one, otherwise a bootstrap token from the runtime's own auth API at login or refresh (`/api/auth/login`, `/api/auth/refresh`). The shared installation token is never handed to a browser.
+5. The runtime checks the signature, and rejects a timestamp more than two minutes out or a nonce it did not issue.
+6. It then looks the device up. With no pairing record, a request is written to `devices/pending.json` and lives for five minutes. A connection that authenticated with a bootstrap token is auto-approved on the spot, because that token is itself proof of authorisation: single-use, expiring after ten minutes, and bound to the role and scope profile it was issued for.
+7. On approval the pairing moves to `devices/paired.json`, the runtime mints a per-role device token, and the `hello` response carries it back. The browser stores it under `easy-device-auth` and uses it on every later connect, so a bootstrap token is needed once per device rather than once per session.
+
+## A browser session is a device, not a login
+
+Calling this a session is convenient and slightly wrong. What the browser holds afterwards is a device credential, not a session cookie. Signing out clears the stored device token so a shared machine is genuinely de-authorised, and the next login pairs again from a fresh bootstrap token. Two profiles on one laptop are two devices with two revocable tokens, and an automated browser that starts from a fresh profile each run is a new device every time.
+
+## Paired devices
+
+Every WebSocket client presenting a device identity lands in the same store: `devices/pending.json`, `devices/paired.json` and `devices/revoked.json` under the state directory. A device carries a role, `operator` or `node`, and one token per role, and each token's scopes stay within the baseline approved at pairing, so a rotation cannot widen them. `device.pair.list` strips raw token values and returns per-role summaries.
+
+Three properties matter before touching this store.
+
+**Revocation is permanent and immediate.** `device.token.revoke` and `device.pair.remove` both close the device's live socket with WebSocket code 1008 rather than waiting for a reconnect, and revoking adds the device id to a denylist that is never cleared. A revoked browser cannot silently re-pair with a fresh bootstrap token: it has to generate a new identity, which is a new device id.
+
+**One pairing is reserved.** The runtime's own identity, at `identity/device.json` under the state directory, is what internal loopback clients use to dispatch work. `device.pair.list` marks it `reserved: true`, `device.pair.remove` and `device.token.revoke` refuse it server-side, and the Devices page shows it as `Easy Internal Network` with no revoke control. The server-side refusal is the real guard: a UI-only filter would miss older clients, and revoking this record breaks sub-agent dispatch.
+
+**Identity means possession of a private key, and nothing else.** Devices are never deduplicated by display name, platform or IP address, and staleness comes only from the per-device last-used timestamp, because a label can belong to a legitimate automation client. The Devices page offers an `Inactive 30d` bulk action that names its target count and excludes the current browser and the reserved record.
+
+Approving an interactive pairing request is not on the Devices page: it is a command-line action (`easy devices approve`, `easy devices rotate`, `easy devices revoke`) or an RPC call. Companion nodes have a second registry under `nodes/`, reached through the `node.pair.*` methods. No agent tool touches any of this, which is why the shipped skill for the page describes its coverage as informational.
+
+## API keys and the LLM endpoint
+
+An API key is the only identity here that never opens a WebSocket. It authenticates plain HTTP requests to the OpenAI-compatible endpoint at `/proxy/openai/v1`, with routes `/chat/completions`, `/responses` and `/models`, presented as a bearer token or in an `x-api-key` header.
+
+The token format is an `ek_` prefix followed by 32 random bytes in base64url. Only its SHA-256 digest is stored, in the `api_keys` table of `easy.db`, alongside the first twelve characters for display, so the full key is shown once at creation and cannot be recovered. Lookup fails closed: an unknown, wrong-prefix, revoked or expired token, or any storage error, resolves to nothing.
+
+Keys carry scopes. `completions` is the only scope the create method accepts and the only one an operator can issue. A second scope, `history.read`, gates the session history HTTP routes and is provisioned for the search indexer's own reader key rather than offered in the UI. The endpoint refuses the installation's shared credential outright: `allowGatewayAuth: false` means a valid shared token gets a 401 there, and only a scoped key works. The surface can be switched off with `gateway.http.endpoints.proxy.enabled`, which defaults to on.
+
+Usage is metered on the hot path as fire and forget: every authenticated call increments a counter, and the last-used timestamp is written at most once a minute per key. An operator can turn the call log's readable prompt excerpt off per key, which leaves counts, cost and the prompt fingerprint untouched. Key creation and revocation are operator actions too: no agent tool issues or revokes one.
+
+## What a caller may do: method scopes
+
+Authorisation is decided per method, from five operator scopes in `runtime/src/gateway/method-scopes.ts`.
+
+| Scope | Covers |
+|---|---|
+| `operator.read` | Health, status and listing methods, `apikeys.list` and `endpoints.list` among them |
+| `operator.write` | Ordinary work: sessions, chat, jobs, projects, backups |
+| `operator.admin` | Config, updates, agent and provider mutations, and the API-key lifecycle (`apikeys.create`, `apikeys.revoke`, `apikeys.setPreview`) |
+| `operator.approvals` | The `exec.approval.*` family |
+| `operator.pairing` | `device.*`, `node.pair.*` and `channel.pair.*` |
+
+`operator.admin` satisfies any operator scope, and `operator.write` satisfies a read requirement but not the reverse. An unclassified method, in practice one a plugin registered, defaults to `operator.write`, so any authenticated operator connection can call it. The least-privilege helper used when issuing credentials returns nothing for that same method, which is default-deny. The two answers differ on purpose: authorisation must not lock out plugin methods, and credential issue must not grant a scope for a method nobody has classified.
+
+Role sits above scope. A short list of methods is node-only and refused to operators; everything else is operator-only and refused to nodes.
+
+## Related
+
+- [Protocol and connection](protocol.md)
+- [Configuration](configuration.md)
+- [The LLM endpoint](../reference/llm-endpoint.md)
+- [Runtime RPC methods](../reference/rpc-methods.md)
+- [Vault](../subsystems/vault.md)
+- [Self-hosting](../operate/self-hosting.md)
+- Customer page: [Your installation](../../parts/your-installation.md)

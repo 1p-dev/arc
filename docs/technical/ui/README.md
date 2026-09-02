@@ -1,0 +1,119 @@
+# Web UI architecture
+
+This page explains how [Chat](../../parts/chat.md), and every other page beside it, is built.
+
+The web app lives in `ui/`. It is a single-page React application that talks to the runtime over one WebSocket, with no server of its own in between. Anything these pages configure can also be asked of the assistant, which drives the same runtime methods; the page is where the result is checked.
+
+## Stack and build
+
+| Concern | Choice |
+|---|---|
+| Framework | React 18 with TypeScript |
+| Build | Vite 5 with the SWC React plugin |
+| Styling | Tailwind CSS 3 over HSL custom properties in `ui/src/index.css` |
+| Components | shadcn/ui over Radix primitives, in `ui/src/components/ui/` |
+| Routing | React Router 6 |
+| Server state | TanStack Query 5, and the runtime client below |
+| Chat thread | `@assistant-ui/react` |
+| Tests | Vitest with Testing Library, Playwright for end to end |
+
+`npm run build` in `ui/` type checks, lints, then builds, emitting pre-compressed `.gz` and `.br` files beside every asset.
+
+Two things serve the result. The runtime serves the built control UI itself (`runtime/src/gateway/control-ui.ts`), falling back to `index.html` for unknown paths and setting the security headers described below. The container image `Dockerfile.ui` builds the same source and serves it from nginx with the gzip and brotli static modules.
+
+## The page shell
+
+`ui/src/App.tsx` is the root: a stack of context providers, then the router. Every route page loads through `lazyWithRetry`, so each ships as its own chunk, and the Suspense boundary sits inside `Layout` around the `<Outlet>` so the top bar and the sidebar stay mounted while a chunk downloads. Route updates are urgent rather than transitions: `v7_startTransition` would hold the old page on screen while a chunk loads, which reads as a stuck click.
+
+`Layout` is column-major: a full-width header of `--topbar-height` (64px), then a row holding the sidebar and `<main>`. Pages use `PageShell`, which owns its own scroll container so `position: sticky` works, takes an optional sticky sub-header and selects the body width (`default` at 1024px, `wide` or `full`). Chat fills `<main>` directly instead.
+
+## Navigation
+
+Both sidebars are the same two-level shape, declared once in `ui/src/components/nav/nav-tree.ts`: a row is either a leaf or a group of leaves, and nothing nests deeper. The main sidebar (`MAIN_NAV`) is New chat, Dashboard and the groups Automations and Manage, where Automations is both a link and a section. The Admin sidebar (`ADMIN_NAV`) is Overview plus six groups, all open at once: Installation, Models, Connections, Security, Memory and Developer.
+
+A node may carry a gate: `projects`, `concreteProject`, `advanced` or `development`. `filterNavTree` drops gated-off nodes, then any group left empty. Projects is on when the runtime advertises `project.list` in its feature list; `concreteProject` is off while the header is on All projects. Advanced and Development are per-browser cookies toggled on Admin > Runtime (`/admin/gateway`), and Development also needs the build flag `VITE_ENABLE_DEVELOPMENT`.
+
+`activeNavRoute` picks the longest matching route, not the first prefix match, because `/admin` prefixes every Admin page. The routes are listed in [UI routes](../reference/ui-routes.md). On a phone a four-slot bottom bar replaces the sidebar, and the drawer form of the tree drops rows marked `hideInDrawer`.
+
+## Project scope
+
+The header carries the project selector, hidden on Admin surfaces. `ProjectContext` resolves a concrete project, All projects, or unresolved, and an unresolved scope fetches and paints nothing. The choice persists per browser and can be seeded by a route, after which the header remains the authority; there are no page-local project switches.
+
+Scope reaches the runtime as an ordinary parameter, never as ambient state on the socket: a page reads `requireProjectId()` and passes `projectId` on the call it makes. Surfaces that are intrinsically installation-wide do not read the context at all.
+
+## The runtime client
+
+`ui/src/gateway/` holds the browser side of the protocol.
+
+| File | What it owns |
+|---|---|
+| `types.ts` | Frame types, connection states, hello payload, snapshot |
+| `settings.ts`, `device-identity.ts` | Saved connection settings, and the browser's signed device identity |
+| `client.ts` | `GatewayClient`: socket lifecycle, handshake, request matching, event dispatch, reconnect |
+| `store.ts` | The one `gatewayClient` for the app lifetime, and `GatewayProvider` |
+| `hooks.ts` | `useGateway`, `useGatewayStatus`, `useServerInfo`, `useFeatures` |
+
+Three frame types cross the socket: `req`, `res` and `event`. The handshake is a challenge, a connect, then hello-ok, whose payload carries the server info, the snapshot, the policy and the feature list the UI gates on. `request(method, params)` mints a UUID, holds a pending entry and rejects after 30 seconds, logging the socket readyState and buffered amount. Subscribers register with `on(event, handler)`. Two synthetic events cover protocol edges: a response with no matching pending request (an async run accepted with a run id that fails later) becomes `res:error`, and a skipped sequence number becomes `seq-gap`. Reconnection backs off from one second and caps at seven. [Protocol and connection](../runtime/protocol.md) covers the wire format.
+
+Above the client, `ui/src/monitors/` holds reactive caches. `ResourceMonitor<T>` is an abstract base: a subclass supplies `fetchData`, `eventNames` and `applyEvent`, and the base fetches on connect, applies events and publishes changes.
+
+`ConnectionManager` blocks the app during a first connection or a setup flow, because there is no usable page underneath. A later outage offers Continue reading instead: the loaded page stays readable, every navigation surface is removed, and a persistent warning with a red viewport frame keeps the state unmistakable.
+
+## Rendering a chat message
+
+`ui/src/lib/message-converter.ts` turns raw transcript rows into the parts the thread renders, and this is where display history and the stored transcript part company: hidden markers are stripped, some rows are dropped, and some collapse into the group above.
+
+The UI also renders a set of text contracts the runtime emits as purpose-built cards. `UserMessage.tsx` checks for them before any text rendering and dispatches to a component in `ui/src/components/chat/`.
+
+| Contract | Rendered as |
+|---|---|
+| `[[oc:worker-task-init]]`, `[[oc:silent-exit-reminder]]`, `[[oc:worker-cancelled]]` | collapsed worker cards |
+| `[[oc:tools-loaded]]`, and a successful `tools_load` result | the collapsed Load Tools card |
+| `[[oc:task-event]]`, `[[oc:job-cancelled]]`, `[[oc:gateway-restart]]` | task outcome, job cancelled and restart cards |
+| `[[e:job-needs-input]]`, `[[e:inbound-flow-message]]`, `[[e:web-page-reply]]` | attention, inbound message and hosted page cards |
+| `[[oc:voice-warmup]]`, `[[oc:hidden-kickoff]]` | hidden |
+
+A producer string that changes without its parser changing degrades silently to raw transcript text, so a runtime bump means re-checking the marker strings against the parsers.
+
+Dividers mark boundaries rather than messages: `CompactionDivider`, which expands to a lazily fetched summary, and `ModelSwitchDivider`. Tool calls and results render through `activity.tsx`, which groups a run's activity and gives a known result shape its own widget, falling back to a raw diagnostic view. Typed system entries are model-facing by default: one appears only when its type has an explicit component. Markdown runs through `react-markdown`; raw HTML is a trust boundary, so `rehype-raw` runs only on trusted sources, always behind `rehype-sanitize`.
+
+## The Help panel
+
+The Help panel, site assist in the source, is a chat about the page in front of you (`ui/src/site-assist/`). A surface publishes a definition through `defineAssist`: an id, a title, a coverage level (`full`, `partial`, `info` or `generic`), a summary the agent always receives, the `ui-*` skills to load, a presentation hint and optional opening prompts. Definitions are declared inline in the component that owns the surface and registered while it is mounted, so a tab or a modal owns one as easily as a page. A generic fallback sits at the bottom of the stack, so the button works everywhere.
+
+Page context travels inside the message. Each one sent from the panel carries a trailing `<!-- site-context: {...} -->` comment holding the path, the surface id, the title and the coverage level, plus the summary on first entering a surface. It is in the message rather than a side channel because it then lands in the transcript, where delivery is inspectable, and because appending it leaves the cached prompt prefix stable. The converter strips it from display.
+
+The panel chunk is lazy and preloaded at idle. A phone has no room for a second column, so a two-tab strip swaps between the page and its chat.
+
+## The preview pane
+
+`ui/src/components/chat-artifacts/` renders the preview pane as a resizable right panel beside the chat; on a phone it becomes a Preview tab, and the top and bottom bars animate away to give it the viewport. `Layout` sits above the page providers, so the mobile preview flag is a module-level store read with `useSyncExternalStore` rather than context. The resize handle is disabled through its own API when closed, because a zero-width panel still caught edge drags through its enlarged hit area.
+
+## Performance rules
+
+- Idle surfaces must be render-idle. Anything animating for more than a moment animates `transform` and `opacity` only: paint properties and animated custom properties tick style, paint and commit on the main thread every frame, and commit cost scales with DOM size. Chrome cannot composite a transform animation on an SVG element, so animate a wrapper.
+- `requestAnimationFrame` loops stop themselves and restart from the prop that activates them. Heavy pages are lazy by default, and optional global surfaces load their chat runtime only when opened.
+- Never use estimated-height `content-visibility` on the chat transcript: revealing an unmeasured row swaps the estimate for its real height and moves the reader's text, because the thread owns its own scroll anchoring. The fixed-size form is still used on long uniform lists.
+- A deliberately scrolled-up reader is never moved. One follow controller owns `scrollTop`, and insertions above it are compensated against a captured element anchor, not total scroll height, because an appended message produces the same growth signal.
+- Ask the runtime for a bounded answer: a count method rather than a list to reduce in the browser, and a projection computed at the producer rather than a rule restated in the UI.
+
+## Content security policy
+
+The runtime sets the policy for the pages it serves, in `runtime/src/gateway/control-ui-csp.ts`, beside `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`.
+
+- `default-src 'self'`, with `base-uri`, `object-src` and `frame-ancestors` at `'none'`.
+- `script-src 'self' blob:`, plus a SHA-256 hash for each inline script actually present in the served `index.html`. There is no `'unsafe-inline'`: the document always takes the hashed branch, where a level 3 policy ignores it anyway. `blob:` covers the audio worklet the voice client loads.
+- `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com` and `font-src 'self' https://fonts.gstatic.com`.
+- `img-src 'self' data: https: blob:`, `media-src 'self' blob:` for the file viewer, and `connect-src 'self' ws: wss: blob:`.
+
+Client code therefore cannot introduce an inline script: the boot splash is revealed by CSS in `ui/index.html` and removed by bundle code on mount, and per-installation assets (manifest, icons, favicon) are served same-origin from `/__branding__/*` rather than as data URLs.
+
+## Related
+
+- [Architecture overview](../architecture/README.md)
+- [Protocol and connection](../runtime/protocol.md)
+- [Sessions and chat history](../runtime/sessions.md)
+- [Projects](../subsystems/projects.md)
+- [Site Assist](../subsystems/site-assist.md)
+- [UI routes](../reference/ui-routes.md)
+- Customer pages: [Chat](../../parts/chat.md), [The preview pane](../../parts/preview-pane.md), [Help](../../parts/help.md)

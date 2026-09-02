@@ -1,0 +1,114 @@
+# Health and troubleshooting
+
+This page is the machine-side companion to [When something goes wrong](../../guides/troubleshooting.md), which covers the same ground from inside the app.
+
+The runtime answers four HTTP probes and one RPC, and they answer different questions. Most faults are settled by asking the right one first, before touching anything. Inside the app the main assistant does the same work through the `heal` skill family; this page is for whoever has shell access to the machine.
+
+## The endpoints
+
+All four are served by the runtime process on its own port, 18789 by default. `/health` is claimed by the Easy HTTP handler before the runtime config is loaded, so it still answers when config loading is the thing that failed. The other three are served by the probe stage at the end of the request chain.
+
+| Path | What it checks | What a non-200 means |
+|---|---|---|
+| `/health` | Warm-up: has the model catalogue compiled and has the runtime published its readiness state | 503 with `status: "starting"` while warm-up runs, or 503 with `status: "unhealthy"` and an `error` string after warm-up failed |
+| `/healthz` | Nothing but the process: is it alive and answering HTTP | Never returns a body-level failure. A non-answer means the process is dead or not listening |
+| `/ready` | Channel readiness, from the channel health monitor | 503, with a `failing` array naming each channel that is down |
+| `/readyz` | The same check as `/ready` | The same as `/ready` |
+
+`/health` returns `{"ready":true,"status":"healthy","gateway":"ready","warmup":"ready","elapsedMs":…,"timestamp":…}` once warm-up succeeds. Warm-up is terminal once it reaches ready or failed, so the answer is served from memory after that and a steady-state probe never touches the disk. The state itself is mirrored to `/tmp/gateway-ready.json`, which is a diagnostic detail rather than the contract: read the endpoint, not the file.
+
+`/healthz` returns `{"ok":true,"status":"live"}` and inspects nothing at all. That is the point of it.
+
+`/ready` returns the full result (`ready`, `failing`, `uptimeMs`) only to a request that arrives directly from the loopback address or carries a valid bearer token. Anything else gets `{"ready":…}` and no detail. The check ignores four cases deliberately, because none of them should remove a healthy runtime from service: an unmanaged channel, a stale socket, a channel already in a terminal state, and a channel that is not running but has a restart pending. The result is cached for one second.
+
+The three probe-stage routes accept `GET` and `HEAD` only and answer anything else with 405 and an `Allow` header; `/health` accepts `GET`, answers `OPTIONS` with a 204 preflight, and rejects `HEAD` with 405. The route table is in `runtime/src/gateway/server-http.ts`; the warm-up handler is in `runtime/src/gateway/easy-auth-http.ts`.
+
+Over the WebSocket protocol there are three more. `health.ready` kicks warm-up if it is still idle and reports `ready`, `status`, `error`, `elapsedMs`, `uptime` and `memoryMB`. `health` returns the full channel and session snapshot, cached for a short interval unless you pass `probe: true` to force a live probe. `status` returns the summary, with sensitive detail only for a caller holding `operator.admin`.
+
+### Wiring the probes
+
+If you are wiring a container platform, the three probes ask three different questions and must not share one endpoint.
+
+- **Startup and readiness** point at `/health`. Both are reversible, so they may reflect warm-up state. Give startup a generous failure threshold: a cold start compiles the model catalogue.
+- **Liveness** points at `/healthz`, and only there. Liveness is the one probe whose consequence is a restart, and a restart fixes neither a degraded dependency nor a failed warm-up. Pointing liveness at a composite endpoint turns a slow dependency into a kill switch, and that has caused an outage before.
+
+The shipped image already carries a health check on `/health` with a 120 second start period, three retries and a 30 second interval. `docker inspect --format='{{.State.Health.Status}}' <container>` reads the result: `starting`, `healthy` or `unhealthy`. In Compose, a dependent service waits with `condition: service_healthy`.
+
+Two optional compatibility listeners exist for deployments that have not yet moved off their old ports, set by `EASY_COMPAT_PUBLIC_PORT` and `EASY_COMPAT_INTERNAL_PORT` (with `EASY_COMPAT_PUBLIC_HOST` defaulting to `0.0.0.0` and `EASY_COMPAT_INTERNAL_HOST` to `127.0.0.1`). They are extra listeners in the same process, not separate processes, and they serve only the Easy auth and health routes plus plugin `/internal/` routes. They never carry the WebSocket endpoint or the Control UI. The internal port must differ from the runtime port. New configuration should target 18789 directly.
+
+## First checks
+
+Work down this list. Each step tells you whether to stop or continue, and most faults are named by step 3.
+
+1. **Is the process alive?** `curl -fsS http://127.0.0.1:18789/healthz`. No answer means the process is not running or not listening, which is a service-manager question, not a runtime one. Check the unit or the container's restart history before anything else.
+2. **Has it finished warm-up?** `curl -sS http://127.0.0.1:18789/health` and read `status`. `starting` on a machine that has been up for minutes means warm-up is wedged; `unhealthy` carries the reason in `error`. Either way the `[warm-up]` lines in the log say what it was loading and how long it took.
+3. **Is it ready for channel traffic?** `curl -sS http://127.0.0.1:18789/ready` from the machine itself, so you get the `failing` array. A named channel is a channel fault, not a runtime fault: go to Admin > Communications (`/admin/channels`) and use that connection's **Test** and **Repair**.
+4. **Can a client connect?** `easy health` fetches the snapshot from the running runtime over the protocol, and `easy status --all` prints a read-only diagnosis you can paste into a report. If the endpoints answer but these do not, the fault is in the protocol path or its auth, not in the process. If the web UI is the thing that cannot connect, rule out the browser first: hard refresh, then a private window, then another device. A fault that follows the device is on the device.
+5. **Are the provider accounts healthy?** Chat failures classify themselves, and the class decides the fix. A rate limit or an exhausted quota is the provider answering, not a fault here: wait or move to a model on another provider. An expired sign-in needs a person on Admin > Providers (`/admin/providers`), where **Test** forces one real check. If every model on one provider fails at once, check that provider's status page before changing anything.
+6. **Is the machine under pressure?** Admin > Resources (`/admin/resources`) shows memory against the limit, CPU, and a per-disk storage breakdown, with a pressure pill reading ok, elevated, high or critical. The same reading is available to the assistant as `oc_resource_status`, and over the protocol as `system.resources.status`.
+7. **Are the services it depends on reachable?** Fold answers `/health` on port 3030 and the vector store sits behind it; the search indexer reads the runtime's own `/health` before its first reconcile, so a runtime that never goes healthy stalls indexing without any indexer fault. [Search deployment](search.md) covers the stack.
+8. **Read the log for the window.** See [Logs](#logs) below. Do it while the fault is fresh: the rolling files are pruned after roughly a day, and replacing a container loses them.
+
+`easy doctor` is disabled and will tell you so. Its checks and repairs assumed a single-tenant self-hosted machine and rewrote config, service units and state layout on that assumption, which damages an installation rather than repairing it. The one thing it still does is read-only: it lists files sitting where the layout says nothing should be.
+
+## Repair paths
+
+| Repair | Where | What it costs | Expected result |
+|---|---|---|---|
+| Flush caches | **Flush Caches** on Admin > Runtime (`/admin/gateway`) | Nothing. No restart | The model, sign-in, catalogue and pricing caches are cleared and re-read on the next request. Stale or phantom models disappear |
+| Restart the runtime | **Restart Runtime** on the same page | In-flight replies and running flow runs, as described below | The page drops for a few seconds and returns, with config reloaded |
+| Reconnect a provider | Admin > Providers (`/admin/providers`) | Nothing, but only a person can do it | The signed-out tag clears and the usage bars return. No cache flush or agent can revive a dead sign-in |
+| Clean storage | The Storage section of Admin > Resources (`/admin/resources`) | Only what you approve | Caches, expired backups and old logs go; the pressure pill falls back |
+| Rebuild the chat index | Admin > Chat Index (`/admin/search` and `/admin/search/index`), behind the Advanced toggle | Minutes of background work | The sidebar cache or the full-text index is rebuilt. Chat titles are not touched |
+| Repair the vault key ring | The shell | Nothing | The permission errors stop |
+
+**What a restart actually costs.** The process dies with whatever it was holding, and three subsystems recover differently.
+
+- **Chats.** Every run in flight is recorded in `active-runs.json` with the `instanceId` of the process that started it. At boot the runtime scans that file and queues a continuation for each interrupted run. A leftover entry from an older `instanceId` also writes a restart notice into that conversation the next time it is used, so the person sees why their reply stopped. The transcript itself is never at risk.
+- **Flows.** Artifact processes do not survive a restart. A boot reconciler takes every run still marked `running` and either marks it `suspended`, if it has open waits, so the dispatcher resumes it on the next match, or marks it `failed` with the reason `orphaned_on_boot` if it has none. Runs already `suspended` or `awaiting_child` are left alone and resume normally, because their state is derived from the database.
+- **Jobs.** A startup recovery scan resets in-flight tasks and hands them back to the coordinator. A job stopped on purpose comes back with `job_resume`, with its runs, tasks, workers and workspace intact.
+
+**A restart does not reclaim memory.** It restarts in place and keeps the same process and the same allocated memory. Only stopping and starting the whole installation replaces the process. Repeated restarts into the same workload are what arm the safe-mode breaker, which holds background starts, job resumes and scheduled runs on purpose; an administrator clears it from the red band at the top of the web UI.
+
+**Two different memory faults look identical from outside.** An exit code of 137, or `OOMKilled`, is the container limit, which usually means off-heap growth such as a browser or native buffers, and raising the container or finding that consumer is the lever. An ordinary exit 1 with `FATAL ERROR: ... JavaScript heap out of memory` in the log is the process hitting the runtime's own heap ceiling while the container still has room, so raising the container changes nothing. The customer sees the same symptom and the fix is the opposite.
+
+**Vault key ring permissions.** If the key file is group or world readable, is owned by a different user than the runtime, or its directory is group or world writable, the runtime logs one error per problem naming the observed mode and the exact remedy, and then loads the key anyway so the installation keeps serving. The remedies are `chmod 600` on the file, `chown` to the runtime's user, and `chmod 700` on the directory; if `ls -l` shows a trailing `+`, an ACL is granting the extra access and `setfacl -b` clears it. Integrity problems are different and stay fatal: a symlink, extra hard links, a bad format or a bad size all refuse the key.
+
+Config is the one repair to treat as dangerous. A bad value can leave the runtime unable to start, and the web UI cannot fix it because the UI needs the runtime. Recovery then needs shell access to edit the file by hand. [Configuration](../runtime/configuration.md) covers `easy.json` and what validates.
+
+`easy reset` and `easy uninstall` both remove data. Both take `--dry-run`, and both should be run that way first.
+
+## Logs
+
+The runtime writes one rolling file per day, `openclaw-YYYY-MM-DD.log`, into a temporary directory that defaults to `/tmp/easy`. Files older than 24 hours are pruned, and a single file stops accepting writes at 500 MB. The `logging` block in `easy.json` sets `level`, `file`, `maxFileBytes`, `consoleLevel`, `consoleStyle` and the redaction rules; `EASY_LOG_LEVEL` overrides the level from the environment.
+
+Three surfaces read that stream, and they read the same records:
+
+- **Admin > System Logs** (`/admin/logs`), behind the Advanced toggle, tails it live with filters and time ranges. This is the surface to send an operator to.
+- **The `logs_query` tool**, which the assistant uses, takes `since` and `until` (a relative point such as `30m`, `12h` or `1d`, or an ISO 8601 timestamp), plus `level` and `component`, and narrows tagged records by `job`, `run`, `task` or `session`. It defaults to the last hour and 100 records, capped at 500. A result carrying `truncated`, or `rangeStartReached: false`, did not cover the window you asked for: that is missing evidence, not evidence of absence.
+- **The raw files**, or the container's stdout, or the service manager's journal, depending on how the installation is deployed.
+
+Patterns worth knowing when you read them directly: `[event-loop] blocked for Nms` marks a stall, and no `[event-loop]` lines at all means it is fully blocked; `[ws]` and `closed before connect` are WebSocket failures; `Unrecognized key` and `Invalid option` are a config reload that was rejected, which leaves the process alive but useless; `Mark-Compact` and the fatal heap message are garbage-collection pressure.
+
+For a live stall, `debug.eventloop` over the protocol answers instantly and never blocks, returning `lagMs`, `respondMs`, `uptime` and `memoryMB`. It is the first thing to call when the complaint is that everything feels slow.
+
+## The assistant or the shell
+
+Ask the assistant inside the app first for anything that is state rather than infrastructure. Its `heal` family routes a symptom to a specialist that already knows the safe repair: a missing chat, a stale model list, a full disk, a stuck job, a hosted site that will not stay up, an Engram sleep that will not run, a project whose membership looks wrong. Those repairs are dry-run first, use the runtime's own stores, and have hard caps. The assistant also has the evidence surfaces without needing shell access at all.
+
+Use the shell when the runtime is not answering, when the fault is in the process, the file permissions, the service manager, the container or the network, or when the log window you need has already rolled out of what the tools can reach. Those are the cases the app cannot reach, because the app needs the runtime to be up.
+
+Between the two, do not treat a severe symptom as proof of a platform fault. Find the mechanism in the log first; until then it might be a platform issue, and saying so plainly is a better answer than a confident wrong one.
+
+## Related
+
+- [Operating Easy](README.md), the index for this section.
+- [Configuration](../runtime/configuration.md), for `easy.json` and the environment.
+- [Health endpoints](../reference/health.md) and [Environment variables](../reference/environment.md), the reference pages.
+- [Anatomy of a tenant installation](../architecture/tenant-instance.md), for what lives on disk.
+- [Runtime overview](../runtime/README.md) and [Protocol and connection](../runtime/protocol.md), for the process and its RPC surface.
+- [Resource awareness](../subsystems/resources.md), for pressure, safe mode and the disk safeguard.
+- [Jobs and orchestration](../subsystems/jobs.md) and [Flowdown overview](../flowdown/README.md), for what a restart does to work in progress.
+- [Vault](../subsystems/vault.md), for the key ring and the broker.
+- [Search deployment](search.md) and [Fold, full-text search and context search](../memory/search.md), for the search stack.
+- [When something goes wrong](../../guides/troubleshooting.md), the customer page this explains.
