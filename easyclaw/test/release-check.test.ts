@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { PI_CODING_AGENT_PATCH_PATH } from "../scripts/apply-pi-coding-agent-patch.mjs";
+import {
+  PI_PATCH_DRIVER_SCRIPT,
+  PI_PATCH_MANIFEST,
+} from "../scripts/apply-pi-coding-agent-patch.mjs";
 import { listBundledPluginPackArtifacts } from "../scripts/lib/bundled-plugin-build-entries.mjs";
 import { listPluginSdkDistArtifacts } from "../scripts/lib/plugin-sdk-entries.mjs";
 import {
@@ -24,9 +27,11 @@ const requiredBundledPluginPackPaths = listBundledPluginPackArtifacts();
 // shipped surface. The patch filename carries the Pi version, so it is read
 // from the installer that owns it rather than copied here -- a Pi bump must not
 // need a matching edit in this fixture.
+// Every patch the postinstall driver applies, from the driver's own manifest.
+// Hard-coding one of them is how the pi-ai patch stayed out of the tarball.
 const requiredRuntimePatchPackPaths = [
-  PI_CODING_AGENT_PATCH_PATH,
-  "scripts/apply-pi-coding-agent-patch.mjs",
+  ...PI_PATCH_MANIFEST.map((entry) => entry.patchPath),
+  PI_PATCH_DRIVER_SCRIPT,
   "scripts/patch-pi-ai-oauth-urls.mjs",
 ];
 

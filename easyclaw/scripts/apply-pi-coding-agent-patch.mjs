@@ -1,4 +1,31 @@
 #!/usr/bin/env node
+/**
+ * The pi patch driver: every pinned unified-diff patch this package needs at
+ * runtime, applied to every installed copy, at postinstall time.
+ *
+ * The file name is narrower than the job. It stays because the npm `files`
+ * list, both Dockerfiles, the host deploy script's staging step and
+ * `scripts.postinstall` all name this path; PI_PATCH_MANIFEST below is the
+ * authoritative list of what it applies.
+ *
+ * THE TWO-PLACE RULE. A patch that a production install needs lives in exactly
+ * two places, and both are derived from ONE source of truth, the patch file
+ * under patches/:
+ *
+ *   1. `pnpm.patchedDependencies` in package.json. pnpm applies it while
+ *      installing, which covers the dev checkout and the Docker image (both
+ *      install with `pnpm install --frozen-lockfile`).
+ *   2. PI_PATCH_MANIFEST here, plus the patch file in `files`. npm knows
+ *      nothing about pnpm patches, so bare-metal production installs get the
+ *      patch only because this script applies it from postinstall.
+ *
+ * Miss half of it and the patch works everywhere a developer looks and
+ * silently does not ship. `pnpm check:pi-patch-pins` now fails when the two
+ * halves disagree, so the class cannot recur silently.
+ *
+ * No patched VALUE is ever restated in this repository's source. The patch file
+ * carries it; this driver only applies the patch.
+ */
 
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -31,7 +58,56 @@ export const PI_CODING_AGENT_PATCH_CONTRACT =
 export const PI_CODING_AGENT_PATCH_CONTRACT_URL =
   "https://github.com/agency-agent/agency-agent/blob/main/planning/coding-harness/pi-headless-runtime-patch.md";
 
-const PI_PACKAGE_PATH = path.join("node_modules", "@earendil-works", "pi-coding-agent");
+const PI_CODING_AGENT_INSTALL_ROOTS = [
+  path.join("node_modules", "@earendil-works", "pi-coding-agent"),
+];
+
+export const PI_AI_VERSION = "0.82.0";
+export const PI_AI_PATCH_PATH = "patches/@earendil-works__pi-ai@0.82.0.patch"; // pii-ok: scoped package path
+// PINNED (1 of 3), exactly as the pi-coding-agent hash above: the same value is
+// in pnpm-lock.yaml under patchedDependencies and is the hash of the patch file
+// itself. `pnpm check:pi-patch-pins` verifies all three.
+export const PI_AI_PATCH_SHA256 =
+  "1af066befb459bd386a8c625b72d4c76ad3277bf67d06507e03014dc333f7e5f";
+
+// npm nests duplicate pi-ai copies under the other pi packages, and module
+// resolution picks the NEAREST one, so a patch applied only to the top-level
+// copy silently misses the copy pi-coding-agent actually loads. The same three
+// paths are patched by scripts/patch-pi-ai-oauth-urls.mjs (see its piAiTargets)
+// and for the same reason. A pnpm layout has only the top-level copy, so the
+// nested paths simply do not exist there.
+const PI_AI_INSTALL_ROOTS = [
+  path.join("node_modules", "@earendil-works", "pi-ai"),
+  path.join(
+    "node_modules",
+    "@earendil-works",
+    "pi-coding-agent",
+    "node_modules",
+    "@earendil-works",
+    "pi-ai",
+  ),
+  path.join(
+    "node_modules",
+    "@earendil-works",
+    "pi-agent-core",
+    "node_modules",
+    "@earendil-works",
+    "pi-ai",
+  ),
+];
+
+// PINNED per file, like PI_CODING_AGENT_PATCH_TARGETS. The pristine hash is the
+// registry's own 0.82.0 file (read from pnpm's content-addressable store, which
+// holds the unpatched original); the patched hash is what this patch produces
+// from it. src/agents/pi-ai-patch-delivery.test.ts reproduces both from a
+// pristine package rather than from this tree.
+export const PI_AI_PATCH_TARGETS = [
+  {
+    relativePath: "dist/api/anthropic-messages.js",
+    pristineSha256: "72749db7f9e56f3206a002033a692bfc73de73b8ba3735632260f46ff48e555d",
+    patchedSha256: "ba65025862f9676defd4259909fe393cb6634a71cde3751e670b245e9e4db293",
+  },
+];
 
 // PINNED per file, and NOT covered by check:pi-patch-pins -- verifying these
 // needs the patch applied to a pristine package, which this installer does. If
@@ -150,6 +226,62 @@ export const PI_CODING_AGENT_PATCH_TARGETS = [
     patchedSha256: "bc968fa0b192d2f55ac00116f320ad5c5a02a0abb1bfa7b49de81f8cd8e43650",
   },
 ];
+
+/**
+ * Every pinned patch, the packages it applies to, and where those packages land.
+ *
+ * `downstreamWriters` names the OTHER postinstall stages that rewrite the same
+ * dist files after this driver runs. Where there are none, a target is decided
+ * purely by its pinned whole-file hash. Where there are, a second run in the
+ * same tree legitimately sees a file matching neither pin, and the state is
+ * decided from the patch hunks instead; see prepareTarget.
+ *
+ * `productionInstalled` records whether an npm install of the PUBLISHED package
+ * installs this dependency, which is what decides whether the patch needs a
+ * production path at all. It is not taken on trust: check-pi-patch-pins.mjs
+ * recomputes it from the lockfile's own dependency graph and fails when the
+ * declaration and the graph disagree.
+ */
+export const PI_PATCH_MANIFEST = [
+  {
+    id: "pi-coding-agent",
+    packageName: "@earendil-works/pi-coding-agent",
+    version: PI_CODING_AGENT_VERSION,
+    patchPath: PI_CODING_AGENT_PATCH_PATH,
+    patchSha256: PI_CODING_AGENT_PATCH_SHA256,
+    installRoots: PI_CODING_AGENT_INSTALL_ROOTS,
+    targets: PI_CODING_AGENT_PATCH_TARGETS,
+    downstreamWriters: [],
+    productionInstalled: true,
+  },
+  {
+    id: "pi-ai",
+    packageName: "@earendil-works/pi-ai",
+    version: PI_AI_VERSION,
+    patchPath: PI_AI_PATCH_PATH,
+    patchSha256: PI_AI_PATCH_SHA256,
+    installRoots: PI_AI_INSTALL_ROOTS,
+    targets: PI_AI_PATCH_TARGETS,
+    downstreamWriters: ["scripts/patch-pi-ai-oauth-urls.mjs"],
+    productionInstalled: true,
+  },
+];
+
+/**
+ * Patched dependencies that deliberately have NO production path, with the
+ * reason. `pnpm check:pi-patch-pins` requires every entry here to be absent
+ * from the published package's production dependency graph, so a package that
+ * later becomes a real dependency cannot sit here unnoticed.
+ */
+export const PNPM_ONLY_PATCHED_DEPENDENCIES = [
+  {
+    lockKey: "@whiskeysockets/baileys@7.0.0-rc14",
+    reason:
+      "a dependency of the extensions/whatsapp workspace only. It is absent from an npm install of the published package (verified on mai: node_modules/@whiskeysockets does not exist), and the Docker image installs with `pnpm install --frozen-lockfile`, where pnpm applies the patch itself.",
+  },
+];
+
+export const PI_PATCH_DRIVER_SCRIPT = "scripts/apply-pi-coding-agent-patch.mjs";
 
 function sha256(value) {
   return createHash("sha256").update(value).digest("hex");
@@ -350,9 +482,9 @@ function replacePreparedTargets(prepared, options) {
         mode: entry.isNewFile ? 0o644 : statSync(entry.targetPath).mode,
       });
       const temporarySha256 = sha256(readFileSync(entry.temporaryPath));
-      if (temporarySha256 !== entry.patchedSha256) {
+      if (temporarySha256 !== entry.expectedSha256) {
         throw new Error(
-          `Prepared ${entry.relativePath} produced SHA-256 ${temporarySha256}; expected ${entry.patchedSha256}.`,
+          `Prepared ${entry.relativePath} produced SHA-256 ${temporarySha256}; expected ${entry.expectedSha256}.`,
         );
       }
     }
@@ -370,7 +502,7 @@ function replacePreparedTargets(prepared, options) {
     }
     for (const entry of entries) {
       const actualSha256 = sha256(readFileSync(entry.targetPath));
-      if (actualSha256 !== entry.patchedSha256) {
+      if (actualSha256 !== entry.expectedSha256) {
         throw new Error(
           `Pi patch verification failed for ${entry.relativePath}: got ${actualSha256}.`,
         );
@@ -386,9 +518,9 @@ function replacePreparedTargets(prepared, options) {
         try {
           if (existsSync(entry.targetPath)) {
             const actualSha256 = sha256(readFileSync(entry.targetPath));
-            if (actualSha256 !== entry.patchedSha256) {
+            if (actualSha256 !== entry.expectedSha256) {
               throw new Error(
-                `refusing to remove SHA-256 ${actualSha256}; expected this transaction's ${entry.patchedSha256}`,
+                `refusing to remove SHA-256 ${actualSha256}; expected this transaction's ${entry.expectedSha256}`,
               );
             }
             renameSync(entry.targetPath, entry.failedPath);
@@ -415,8 +547,8 @@ function replacePreparedTargets(prepared, options) {
         }
         renameSync(entry.backupPath, entry.targetPath);
         const restoredSha256 = sha256(readFileSync(entry.targetPath));
-        if (restoredSha256 !== entry.pristineSha256) {
-          throw new Error(`restored SHA-256 ${restoredSha256}; expected ${entry.pristineSha256}`);
+        if (restoredSha256 !== entry.originalSha256) {
+          throw new Error(`restored SHA-256 ${restoredSha256}; expected ${entry.originalSha256}`);
         }
         removeFileIfPresent(entry.failedPath);
       } catch (rollbackError) {
@@ -446,7 +578,7 @@ function replacePreparedTargets(prepared, options) {
   }
 }
 
-function assertPatchManifestMatches(patchText) {
+function assertPatchManifestMatches(patchText, targets) {
   const patchTargets = [...patchText.matchAll(/^diff --git a\/(.+) b\/(.+)$/gmu)].map(
     ([, oldPath, newPath]) => {
       if (oldPath !== newPath) {
@@ -455,79 +587,98 @@ function assertPatchManifestMatches(patchText) {
       return oldPath;
     },
   );
-  const manifestTargets = PI_CODING_AGENT_PATCH_TARGETS.map((target) => target.relativePath);
+  const manifestTargets = targets.map((target) => target.relativePath);
   if (
     patchTargets.length !== manifestTargets.length ||
     new Set(patchTargets).size !== patchTargets.length ||
     patchTargets.some((target) => !manifestTargets.includes(target))
   ) {
-    throw new Error("Pi patch targets do not exactly match PI_CODING_AGENT_PATCH_TARGETS.");
+    throw new Error("Pi patch targets do not exactly match this entry's pinned targets.");
   }
 }
 
-function applyPiCodingAgentPatchImpl(packageRoot, options) {
-  const piRoot = path.join(packageRoot, PI_PACKAGE_PATH);
-  const packageJsonPath = path.join(piRoot, "package.json");
-  const patchPath = path.join(packageRoot, PI_CODING_AGENT_PATCH_PATH);
+/** Apply the patch in one direction, or report that it does not line up. */
+function tryApply(sourceText, patchText, relativePath, options) {
+  try {
+    return applyUnifiedFilePatch(sourceText, patchText, relativePath, options);
+  } catch {
+    return null;
+  }
+}
 
-  if (!existsSync(packageJsonPath)) {
-    throw new Error(`Required Pi package is missing at ${packageJsonPath}.`);
-  }
-  if (!existsSync(patchPath)) {
-    throw new Error(`Required Pi patch is missing at ${patchPath}.`);
-  }
+/**
+ * Decide what state one target file is in, and what to write.
+ *
+ * The pinned whole-file hashes decide it outright, which is the only state a
+ * fresh install is ever in. A tree where a LATER postinstall stage has already
+ * rewritten the same file is the exception: the deploy runs postinstall and
+ * then runs the same two scripts again, so on that second pass pi-ai's
+ * dist/api/anthropic-messages.js carries this patch plus the string rewrites
+ * and sentinels from scripts/patch-pi-ai-oauth-urls.mjs, and it matches neither
+ * pin. That is not drift, and refusing there would fail every deploy.
+ *
+ * For an entry that declares such writers, the hunks decide instead: the patch
+ * reverses cleanly out of a file only if its post-image is present, and applies
+ * cleanly to a file only if its pre-image is present. Exactly one direction may
+ * work. Neither (or both) is real drift and still fails closed.
+ */
+function prepareTarget(entry, piRoot, target, patchText) {
+  const targetPath = path.join(piRoot, target.relativePath);
+  const targetExists = existsSync(targetPath);
 
-  const packageJson = JSON.parse(readFileSync(packageJsonPath, "utf8"));
-  if (packageJson.version !== PI_CODING_AGENT_VERSION) {
-    throw new Error(
-      `Refusing to patch @earendil-works/pi-coding-agent ${String(packageJson.version)}; expected ${PI_CODING_AGENT_VERSION}.`,
-    );
-  }
-
-  const patchContent = readFileSync(patchPath);
-  const patchSha256 = sha256(patchContent);
-  if (patchSha256 !== PI_CODING_AGENT_PATCH_SHA256) {
-    throw new Error(
-      `Refusing to apply Pi patch with SHA-256 ${patchSha256}; expected ${PI_CODING_AGENT_PATCH_SHA256}.`,
-    );
-  }
-  const patchText = patchContent.toString("utf8");
-  assertPatchManifestMatches(patchText);
-  const prepared = PI_CODING_AGENT_PATCH_TARGETS.map((target) => {
-    const targetPath = path.join(piRoot, target.relativePath);
-    const targetExists = existsSync(targetPath);
-    if (target.pristineSha256 === null) {
-      if (!targetExists) {
-        const content = applyUnifiedFilePatch("", patchText, target.relativePath);
-        const patchedSha256 = sha256(content);
-        if (patchedSha256 !== target.patchedSha256) {
-          throw new Error(
-            `Patched ${target.relativePath} produced SHA-256 ${patchedSha256}; expected ${target.patchedSha256}.`,
-          );
-        }
-        return { ...target, targetPath, state: "pristine", content };
-      }
-      const currentSha256 = sha256(readFileSync(targetPath));
-      if (currentSha256 === target.patchedSha256) {
-        return { ...target, targetPath, state: "patched", content: undefined };
-      }
-      throw new Error(
-        `Refusing to patch drifted ${target.relativePath}; SHA-256 ${currentSha256} is not the pinned patched file and the pristine target must be absent.`,
-      );
-    }
+  if (target.pristineSha256 === null) {
     if (!targetExists) {
-      throw new Error(`Required Pi patch target is missing at ${targetPath}.`);
+      const content = applyUnifiedFilePatch("", patchText, target.relativePath);
+      const patchedSha256 = sha256(content);
+      if (patchedSha256 !== target.patchedSha256) {
+        throw new Error(
+          `Patched ${target.relativePath} produced SHA-256 ${patchedSha256}; expected ${target.patchedSha256}.`,
+        );
+      }
+      return {
+        ...target,
+        targetPath,
+        state: "pristine",
+        decidedBy: "pin",
+        originalSha256: null,
+        expectedSha256: target.patchedSha256,
+        content,
+      };
     }
-    const current = readFileSync(targetPath);
-    const currentSha256 = sha256(current);
+    const currentSha256 = sha256(readFileSync(targetPath));
     if (currentSha256 === target.patchedSha256) {
-      return { ...target, targetPath, state: "patched", content: undefined };
+      return {
+        ...target,
+        targetPath,
+        state: "patched",
+        decidedBy: "pin",
+        originalSha256: currentSha256,
+        expectedSha256: currentSha256,
+        content: undefined,
+      };
     }
-    if (currentSha256 !== target.pristineSha256) {
-      throw new Error(
-        `Refusing to patch drifted ${target.relativePath}; SHA-256 ${currentSha256} is neither the pinned pristine nor patched file.`,
-      );
-    }
+    throw new Error(
+      `Refusing to patch drifted ${target.relativePath}; SHA-256 ${currentSha256} is not the pinned patched file and the pristine target must be absent.`,
+    );
+  }
+
+  if (!targetExists) {
+    throw new Error(`Required Pi patch target is missing at ${targetPath}.`);
+  }
+  const current = readFileSync(targetPath);
+  const currentSha256 = sha256(current);
+  if (currentSha256 === target.patchedSha256) {
+    return {
+      ...target,
+      targetPath,
+      state: "patched",
+      decidedBy: "pin",
+      originalSha256: currentSha256,
+      expectedSha256: currentSha256,
+      content: undefined,
+    };
+  }
+  if (currentSha256 === target.pristineSha256) {
     const content = applyUnifiedFilePatch(current.toString("utf8"), patchText, target.relativePath);
     const patchedSha256 = sha256(content);
     if (patchedSha256 !== target.patchedSha256) {
@@ -535,45 +686,178 @@ function applyPiCodingAgentPatchImpl(packageRoot, options) {
         `Patched ${target.relativePath} produced SHA-256 ${patchedSha256}; expected ${target.patchedSha256}.`,
       );
     }
-    return { ...target, targetPath, state: "pristine", content };
-  });
+    return {
+      ...target,
+      targetPath,
+      state: "pristine",
+      decidedBy: "pin",
+      originalSha256: currentSha256,
+      expectedSha256: patchedSha256,
+      content,
+    };
+  }
 
+  if (entry.downstreamWriters.length > 0) {
+    const currentText = current.toString("utf8");
+    const forward = tryApply(currentText, patchText, target.relativePath, {});
+    const reverse = tryApply(currentText, patchText, target.relativePath, { reverse: true });
+    if (reverse !== null && forward === null) {
+      return {
+        ...target,
+        targetPath,
+        state: "patched",
+        decidedBy: "hunks",
+        originalSha256: currentSha256,
+        expectedSha256: currentSha256,
+        content: undefined,
+      };
+    }
+    if (forward !== null && reverse === null) {
+      return {
+        ...target,
+        targetPath,
+        state: "pristine",
+        decidedBy: "hunks",
+        originalSha256: currentSha256,
+        expectedSha256: sha256(forward),
+        content: forward,
+      };
+    }
+  }
+
+  throw new Error(
+    `Refusing to patch drifted ${target.relativePath}; SHA-256 ${currentSha256} is neither the pinned pristine nor patched file.`,
+  );
+}
+
+function applyEntryAtRoot(packageRoot, entry, installRoot, patchText, options) {
+  const piRoot = path.join(packageRoot, installRoot);
+  const packageJsonPath = path.join(piRoot, "package.json");
+  const packageJson = JSON.parse(readFileSync(packageJsonPath, "utf8"));
+  if (packageJson.version !== entry.version) {
+    throw new Error(
+      `Refusing to patch ${entry.packageName} ${String(packageJson.version)} at ${installRoot}; expected ${entry.version}.`,
+    );
+  }
+
+  const prepared = entry.targets.map((target) => prepareTarget(entry, piRoot, target, patchText));
   const states = new Set(prepared.map((target) => target.state));
   if (states.size > 1) {
-    throw new Error("Refusing to continue from a partially patched Pi coding-agent package.");
+    throw new Error(`Refusing to continue from a partially patched ${entry.packageName} package.`);
   }
+  const decidedBy = prepared.some((target) => target.decidedBy === "hunks") ? "hunks" : "pin";
   if (states.has("patched")) {
-    return { status: "already-patched", files: prepared.map((target) => target.targetPath) };
+    return {
+      status: "already-patched",
+      decidedBy,
+      installRoot,
+      files: prepared.map((target) => target.targetPath),
+    };
   }
 
   replacePreparedTargets(prepared, options);
-  return { status: "applied", files: prepared.map((target) => target.targetPath) };
+  return {
+    status: "applied",
+    decidedBy,
+    installRoot,
+    files: prepared.map((target) => target.targetPath),
+  };
 }
 
-export function applyPiCodingAgentPatch(packageRoot = DEFAULT_PACKAGE_ROOT, options = {}) {
-  try {
-    return applyPiCodingAgentPatchImpl(packageRoot, options);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    if (message.includes(PI_CODING_AGENT_PATCH_CONTRACT)) {
-      throw error;
-    }
+/**
+ * Apply one manifest entry to EVERY installed copy of its package.
+ *
+ * At least one copy must exist, and every copy that exists must end up patched.
+ * A nested duplicate that missed is as broken as a missing top-level patch,
+ * because module resolution picks the nearest copy.
+ */
+function applyPiPatchEntryImpl(packageRoot, entry, options) {
+  const patchPath = path.join(packageRoot, entry.patchPath);
+  if (!existsSync(patchPath)) {
     throw new Error(
-      `${message} See ${PI_CODING_AGENT_PATCH_CONTRACT} (${PI_CODING_AGENT_PATCH_CONTRACT_URL}).`,
-      { cause: error },
+      `Required Pi patch is missing at ${patchPath}. It must be listed in package.json "files" and staged beside the runtime.`,
     );
   }
+  const patchContent = readFileSync(patchPath);
+  const patchSha256 = sha256(patchContent);
+  if (patchSha256 !== entry.patchSha256) {
+    throw new Error(
+      `Refusing to apply Pi patch with SHA-256 ${patchSha256}; expected ${entry.patchSha256}.`,
+    );
+  }
+  const patchText = patchContent.toString("utf8");
+  assertPatchManifestMatches(patchText, entry.targets);
+
+  const present = entry.installRoots.filter((installRoot) =>
+    existsSync(path.join(packageRoot, installRoot, "package.json")),
+  );
+  if (present.length === 0) {
+    throw new Error(
+      `Required Pi package is missing at ${path.join(packageRoot, entry.installRoots[0], "package.json")}.`,
+    );
+  }
+
+  const roots = present.map((installRoot) =>
+    applyEntryAtRoot(packageRoot, entry, installRoot, patchText, options),
+  );
+  return {
+    id: entry.id,
+    status: roots.every((root) => root.status === "already-patched")
+      ? "already-patched"
+      : "applied",
+    roots,
+    files: roots.flatMap((root) => root.files),
+  };
+}
+
+function decorate(error) {
+  const message = error instanceof Error ? error.message : String(error);
+  if (message.includes(PI_CODING_AGENT_PATCH_CONTRACT)) {
+    return error;
+  }
+  return new Error(
+    `${message} See ${PI_CODING_AGENT_PATCH_CONTRACT} (${PI_CODING_AGENT_PATCH_CONTRACT_URL}).`,
+    { cause: error },
+  );
+}
+
+export function applyPiPatchEntry(entry, packageRoot = DEFAULT_PACKAGE_ROOT, options = {}) {
+  try {
+    return applyPiPatchEntryImpl(packageRoot, entry, options);
+  } catch (error) {
+    throw decorate(error);
+  }
+}
+
+/** Every manifest entry, in order. */
+export function applyPiPatches(packageRoot = DEFAULT_PACKAGE_ROOT, options = {}) {
+  return PI_PATCH_MANIFEST.map((entry) => applyPiPatchEntry(entry, packageRoot, options));
+}
+
+/**
+ * The pi-coding-agent entry alone, kept as its own export because the delivery
+ * suite drives it directly against throwaway fixture trees.
+ */
+export function applyPiCodingAgentPatch(packageRoot = DEFAULT_PACKAGE_ROOT, options = {}) {
+  const entry = PI_PATCH_MANIFEST.find((candidate) => candidate.id === "pi-coding-agent");
+  const result = applyPiPatchEntry(entry, packageRoot, options);
+  return { status: result.status, files: result.files };
 }
 
 const invokedPath = process.argv[1] ? path.resolve(process.argv[1]) : undefined;
 if (invokedPath === fileURLToPath(import.meta.url)) {
   try {
-    const result = applyPiCodingAgentPatch();
-    console.log(`patch-pi-coding-agent: ${result.status}`);
+    for (const result of applyPiPatches()) {
+      const roots = result.roots
+        .map(
+          (root) =>
+            `${root.installRoot}=${root.status}${root.decidedBy === "hunks" ? " (by hunks)" : ""}`,
+        )
+        .join(", ");
+      console.log(`patch-pi: ${result.id}: ${result.status} [${roots}]`);
+    }
   } catch (error) {
-    console.error(
-      `patch-pi-coding-agent: FAILED: ${error instanceof Error ? error.message : String(error)}`,
-    );
+    console.error(`patch-pi: FAILED: ${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 1;
   }
 }

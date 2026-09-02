@@ -4,6 +4,7 @@ import { execSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { PI_PATCH_DRIVER_SCRIPT, PI_PATCH_MANIFEST } from "./apply-pi-coding-agent-patch.mjs";
 import {
   collectBundledExtensionManifestErrors,
   type BundledExtension,
@@ -28,8 +29,11 @@ const requiredPathGroups = [
   "dist/build-info.json",
   "dist/channel-catalog.json",
   "dist/control-ui/index.html",
-  "patches/@earendil-works__pi-coding-agent@0.82.0.patch", // pii-ok: scoped package path
-  "scripts/apply-pi-coding-agent-patch.mjs",
+  // Every pinned patch the postinstall driver applies, derived from the driver's
+  // own manifest so a new patch cannot be added without the tarball carrying it.
+  // That is the half of the two-place rule the pi-ai patch missed on 2026-09-02.
+  ...PI_PATCH_MANIFEST.map((entry) => entry.patchPath),
+  PI_PATCH_DRIVER_SCRIPT,
   "scripts/patch-pi-ai-oauth-urls.mjs",
 ];
 const forbiddenPrefixes = ["dist-runtime/", "dist/OpenClaw.app/"];

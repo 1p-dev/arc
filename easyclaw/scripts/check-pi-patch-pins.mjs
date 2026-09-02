@@ -1,48 +1,80 @@
 #!/usr/bin/env node
-// The Pi patch file's SHA-256 is recorded in three places that must agree.
-// They drift silently: any edit to the patch changes its hash, including an
-// edit that only touches a comment inside the patched payload. On 2026-08-14 a
-// planning-docs reorganisation rewrote one documentation path inside the
-// dist/core/sdk.js hunk and broke every deploy, because npm fails closed in
-// postinstall while pnpm fails OPEN -- a stale lock hash makes it install the
-// previous patch, so the build dies later at type-check on subpaths the old
-// patch never added.
+// Static gate over every patched dependency: the hashes agree, and a patch a
+// production install needs actually ships.
 //
-// This check is static and cheap, so it runs in `pnpm check` and catches the
-// drift at lint time instead of at deploy time.
+// PART ONE, the hashes. A Pi patch file's SHA-256 is recorded in three places
+// that must agree. They drift silently: any edit to the patch changes its hash,
+// including an edit that only touches a comment inside the patched payload. On
+// 2026-08-14 a planning-docs reorganisation rewrote one documentation path
+// inside the dist/core/sdk.js hunk and broke every deploy, because npm fails
+// closed in postinstall while pnpm fails OPEN -- a stale lock hash makes it
+// install the previous patch, so the build dies later at type-check on subpaths
+// the old patch never added.
 //
-// It also verifies the FOURTH pin, the per-file pristine/patched pairs in
-// PI_CODING_AGENT_PATCH_TARGETS. That one is the reason the same incident kept
-// failing after the three hashes above already agreed: the doc-path rewrite
-// landed inside the dist/core/sdk.js hunk, so the patched OUTPUT changed too
-// and the installer went on refusing. Verifying it needs no pristine
-// reinstall -- see verifyTargetHashes below.
+// It also verifies the FOURTH pin, the per-file pristine/patched pairs in each
+// entry's targets. That one is the reason the same incident kept failing after
+// the three hashes above already agreed: the doc-path rewrite landed inside the
+// dist/core/sdk.js hunk, so the patched OUTPUT changed too and the installer
+// went on refusing. Verifying it needs no pristine reinstall -- see
+// verifyTargetHashes below.
+//
+// PART TWO, the parity, added 2026-09-02. A patch lives in TWO places and both
+// come from one source of truth, the patch file:
+//
+//   pnpm.patchedDependencies  -- pnpm applies it while installing, which covers
+//                                the dev checkout and the Docker image.
+//   PI_PATCH_MANIFEST         -- the postinstall driver applies it, which is the
+//                                ONLY way a bare-metal npm install gets it, and
+//                                that needs the patch file in `files` too.
+//
+// Commit 57a904b56 landed the pnpm half of a pi-ai patch and not the npm half,
+// and nothing was checking.
+//
+// Which patches need the npm half is NOT taken on trust: the production
+// dependency closure is recomputed from pnpm-lock.yaml's own graph, walking from
+// the published package's own prod dependencies. A patch on a package inside
+// that closure must be in the manifest and in `files`; a patch on a package
+// outside it (today only @whiskeysockets/baileys, which belongs to the
+// extensions/whatsapp workspace) must be declared in
+// PNPM_ONLY_PATCHED_DEPENDENCIES with its reason.
+//
+// This check is static and cheap, so it runs in `pnpm check` and catches both
+// classes at lint time instead of at deploy time.
 //
 // Execution is gated behind a direct-invocation check so the self-test
-// (check-pi-patch-pins.selftest.test.ts) can import verifyTargetHashes
+// (src/agents/check-pi-patch-pins.test.ts) can import verifyTargetHashes
 // without running the repo-wide checks or risking a process.exit.
 
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { parse as parseYaml } from "yaml";
 import {
   applyUnifiedFilePatch,
   PI_CODING_AGENT_PATCH_CONTRACT,
-  PI_CODING_AGENT_PATCH_SHA256,
   PI_CODING_AGENT_PATCH_TARGETS,
+  PI_PATCH_DRIVER_SCRIPT,
+  PI_PATCH_MANIFEST,
+  PNPM_ONLY_PATCHED_DEPENDENCIES,
 } from "./apply-pi-coding-agent-patch.mjs";
 
 const sha256 = (value) => createHash("sha256").update(value).digest("hex");
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const patchRelativePath = "patches/@earendil-works__pi-coding-agent@0.82.0.patch";
 const lockRelativePath = "pnpm-lock.yaml";
-const patchPath = path.join(packageRoot, patchRelativePath);
 
 function fail(lines) {
   console.error(`check-pi-patch-pins: FAILED\n${lines.join("\n")}`);
   process.exit(1);
+}
+
+function tryApply(sourceText, patchText, relativePath, options) {
+  try {
+    return applyUnifiedFilePatch(sourceText, patchText, relativePath, options);
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -64,8 +96,17 @@ function fail(lines) {
  * which is exactly the state that makes a build fail later on subpaths the old
  * patch never added. Report it rather than silently passing.
  *
+ * `downstreamTolerant` is the one exception, and it is a fact about the tree
+ * rather than a loosening of the pins. pi-ai's dist/api/anthropic-messages.js is
+ * rewritten AFTER this patch by scripts/patch-pi-ai-oauth-urls.mjs, so an
+ * installed copy legitimately matches neither whole-file pin. There the hunks
+ * decide: the patch must reverse cleanly out of the file (its post-image is
+ * present) and must NOT apply forward (its pre-image is gone). The pins
+ * themselves are proved against a pristine package by
+ * src/agents/pi-ai-patch-delivery.test.ts instead.
+ *
  * `options` is injectable for the self-test (targets, piRoot); production
- * callers pass nothing.
+ * callers pass the manifest entry's own values.
  */
 export function verifyTargetHashes(patchText, options = {}) {
   const targets = options.targets ?? PI_CODING_AGENT_PATCH_TARGETS;
@@ -77,10 +118,12 @@ export function verifyTargetHashes(patchText, options = {}) {
       "@earendil-works",
       "pi-coding-agent", // pii-ok: scoped package path
     );
+  const downstreamTolerant = options.downstreamTolerant === true;
   const installed = existsSync(piRoot);
   const problems = [];
   let checked = 0;
   let skipped = 0;
+  let structural = 0;
 
   for (const target of targets) {
     const { relativePath, pristineSha256, patchedSha256 } = target;
@@ -144,24 +187,38 @@ export function verifyTargetHashes(patchText, options = {}) {
             `    applying the patch gives: ${patched}`,
         );
       }
+    } else if (downstreamTolerant) {
+      // Neither pin, and this file is written again after the patch. Decide on
+      // the hunks: the post-image must be there and the pre-image must not.
+      const text = readFileSync(filePath, "utf8");
+      const reversed = tryApply(text, patchText, relativePath, { reverse: true });
+      const forward = tryApply(text, patchText, relativePath, {});
+      if (reversed !== null && forward === null) {
+        structural += 1;
+      } else if (forward !== null) {
+        problems.push(
+          `  ${relativePath}: the installed copy still carries this patch's PRE-image.\n` +
+            "    The patch is not applied in this tree. `pnpm install` applies it;\n" +
+            "    if that does not, pnpm.patchedDependencies has lost the entry.",
+        );
+      } else {
+        problems.push(
+          `  ${relativePath}: installed copy matches neither pin (${current.slice(0, 16)}…)\n` +
+            "    and the patch lines up with it in neither direction.\n" +
+            "    node_modules is out of step with the patch -- run `pnpm install`.",
+        );
+      }
     } else {
       // Neither pin matches, so say WHICH side is wrong rather than guessing.
       // If the patch reverses cleanly out of this file back to the recorded
       // pristine, the copy on disk is the correct output for the current patch
       // and it is patchedSha256 that is stale. Otherwise the package itself is
       // out of step.
-      let reversed = null;
-      try {
-        reversed = sha256(
-          applyUnifiedFilePatch(readFileSync(filePath, "utf8"), patchText, relativePath, {
-            reverse: true,
-          }),
-        );
-      } catch {
-        reversed = null;
-      }
+      const reversed = tryApply(readFileSync(filePath, "utf8"), patchText, relativePath, {
+        reverse: true,
+      });
       problems.push(
-        reversed === pristineSha256
+        reversed !== null && sha256(reversed) === pristineSha256
           ? `  ${relativePath} (installed copy is correct for this patch)\n` +
               `    manifest patchedSha256: ${patchedSha256}\n` +
               `    actual patched output : ${current}`
@@ -172,72 +229,301 @@ export function verifyTargetHashes(patchText, options = {}) {
     checked += 1;
   }
 
-  return { problems, checked, skipped };
+  return { problems, checked, skipped, structural };
+}
+
+/**
+ * Every package name an `npm install` of the PUBLISHED package would install,
+ * walked from the root importer's own production dependencies through the
+ * lockfile's snapshot graph.
+ *
+ * This is what decides whether a patch needs a production path. Extension
+ * workspaces (`extensions/*`) are separate importers and are deliberately not
+ * roots here: their dependencies are not in the published package's tree.
+ */
+export function productionDependencyClosure(lock) {
+  const rootImporter = lock?.importers?.["."];
+  if (!rootImporter) {
+    throw new Error("pnpm-lock.yaml has no '.' importer.");
+  }
+  const snapshots = lock.snapshots ?? {};
+  const seen = new Set();
+  const names = new Set();
+  const queue = [];
+  const push = (name, version) => {
+    if (typeof version !== "string") {
+      return;
+    }
+    const key = `${name}@${version}`;
+    if (seen.has(key)) {
+      return;
+    }
+    seen.add(key);
+    names.add(name);
+    queue.push(key);
+  };
+
+  for (const field of ["dependencies", "optionalDependencies"]) {
+    for (const [name, entry] of Object.entries(rootImporter[field] ?? {})) {
+      push(name, entry?.version);
+    }
+  }
+  while (queue.length > 0) {
+    const snapshot = snapshots[queue.pop()];
+    if (!snapshot) {
+      continue;
+    }
+    for (const field of ["dependencies", "optionalDependencies"]) {
+      for (const [name, version] of Object.entries(snapshot[field] ?? {})) {
+        push(name, version);
+      }
+    }
+  }
+  return names;
+}
+
+/** "@scope/name@1.2.3" -> "@scope/name". */
+function packageNameFromLockKey(lockKey) {
+  const at = lockKey.lastIndexOf("@");
+  return at <= 0 ? lockKey : lockKey.slice(0, at);
+}
+
+/**
+ * The two-place rule, checked against the lockfile's own dependency graph.
+ *
+ * `options` is injectable so the self-test can drive the rule with a package
+ * manifest and a closure of its own rather than by editing this tree.
+ */
+export function collectParityProblems(options) {
+  const {
+    packageJson,
+    lock,
+    closure,
+    manifest = PI_PATCH_MANIFEST,
+    pnpmOnly = PNPM_ONLY_PATCHED_DEPENDENCIES,
+    patchSha256ByPath = () => undefined,
+  } = options;
+  const problems = [];
+  const notes = [];
+  const patchedDependencies = packageJson?.pnpm?.patchedDependencies ?? {};
+  const files = packageJson?.files ?? [];
+  const postinstall = packageJson?.scripts?.postinstall ?? "";
+  const lockPatched = lock?.patchedDependencies ?? {};
+
+  const manifestByLockKey = new Map(
+    manifest.map((entry) => [`${String(entry.packageName)}@${String(entry.version)}`, entry]),
+  );
+  const pnpmOnlyByLockKey = new Map(pnpmOnly.map((entry) => [String(entry.lockKey), entry]));
+
+  for (const [lockKey, declaredPatchPath] of Object.entries(patchedDependencies)) {
+    const patchPath = String(declaredPatchPath);
+    const name = packageNameFromLockKey(lockKey);
+    const entry = manifestByLockKey.get(lockKey);
+    const declaredPnpmOnly = pnpmOnlyByLockKey.get(lockKey);
+    const production = closure.has(name);
+
+    const lockEntry = lockPatched[lockKey];
+    const lockPath = lockEntry ? String(lockEntry.path) : undefined;
+    const lockHash = lockEntry ? String(lockEntry.hash) : undefined;
+    if (!lockEntry) {
+      problems.push(`  ${lockKey}: no patchedDependencies entry in ${lockRelativePath}.`);
+    } else if (lockPath !== patchPath) {
+      problems.push(
+        `  ${lockKey}: package.json points at ${patchPath}, ${lockRelativePath} at ${String(lockPath)}.`,
+      );
+    }
+    const fileSha256 = patchSha256ByPath(patchPath);
+    if (fileSha256 === undefined) {
+      problems.push(`  ${lockKey}: patch file ${patchPath} is missing.`);
+    } else if (lockHash !== undefined && lockHash !== fileSha256) {
+      problems.push(
+        `  ${lockKey}: ${patchPath} is ${fileSha256}\n` +
+          `    ${lockRelativePath} patchedDependencies hash: ${lockHash}\n` +
+          "    Re-stamp with `pnpm install --lockfile-only`.",
+      );
+    }
+
+    if (production) {
+      if (!entry) {
+        problems.push(
+          `  ${lockKey}: patched for pnpm only, but an npm install of this package\n` +
+            `    installs ${name} (it is in the published production dependency graph).\n` +
+            "    npm knows nothing about pnpm.patchedDependencies, so on bare metal the\n" +
+            "    dependency ships UNPATCHED and nothing says so. Add an entry to\n" +
+            `    PI_PATCH_MANIFEST in ${PI_PATCH_DRIVER_SCRIPT} and list ${patchPath}\n` +
+            '    in package.json "files".',
+        );
+        continue;
+      }
+      if (entry.productionInstalled !== true) {
+        problems.push(
+          `  ${lockKey}: the manifest entry says productionInstalled=${String(entry.productionInstalled)},\n` +
+            "    but the lockfile graph says it is installed in production.",
+        );
+      }
+      if (entry.patchPath !== patchPath) {
+        problems.push(
+          `  ${lockKey}: the manifest entry patches ${String(entry.patchPath)}, package.json ${patchPath}.`,
+        );
+      }
+      if (fileSha256 !== undefined && entry.patchSha256 !== fileSha256) {
+        problems.push(
+          `  ${lockKey}: ${patchPath} is ${fileSha256}\n` +
+            `    ${PI_PATCH_DRIVER_SCRIPT} pin: ${String(entry.patchSha256)}`,
+        );
+      }
+      if (!files.includes(patchPath)) {
+        problems.push(
+          `  ${lockKey}: ${patchPath} is not in package.json "files", so the published\n` +
+            "    package does not carry it and the postinstall driver fails closed.",
+        );
+      }
+      notes.push(`${lockKey}: production (npm + pnpm)`);
+      continue;
+    }
+
+    if (entry) {
+      problems.push(
+        `  ${lockKey}: in PI_PATCH_MANIFEST, but ${name} is NOT in the published\n` +
+          "    production dependency graph. The driver would fail closed looking for a\n" +
+          "    package that is never installed. Remove the manifest entry.",
+      );
+      continue;
+    }
+    if (!declaredPnpmOnly) {
+      problems.push(
+        `  ${lockKey}: patched for pnpm only and not declared. If that is right, add it\n` +
+          `    to PNPM_ONLY_PATCHED_DEPENDENCIES in ${PI_PATCH_DRIVER_SCRIPT} with the\n` +
+          "    reason; if it is not, add a PI_PATCH_MANIFEST entry instead.",
+      );
+      continue;
+    }
+    notes.push(`${lockKey}: pnpm only -- ${String(declaredPnpmOnly.reason)}`);
+  }
+
+  for (const manifestEntry of manifest) {
+    const lockKey = `${String(manifestEntry.packageName)}@${String(manifestEntry.version)}`;
+    if (!(lockKey in patchedDependencies)) {
+      problems.push(
+        `  ${lockKey}: in PI_PATCH_MANIFEST but not in pnpm.patchedDependencies, so pnpm\n` +
+          "    installs (the dev tree and the Docker image) never apply it.",
+      );
+    }
+  }
+  for (const declaredEntry of pnpmOnly) {
+    const lockKey = String(declaredEntry.lockKey);
+    if (!(lockKey in patchedDependencies)) {
+      problems.push(
+        `  ${lockKey}: declared in PNPM_ONLY_PATCHED_DEPENDENCIES but no longer patched.`,
+      );
+    }
+  }
+
+  if (manifest.length > 0) {
+    if (!files.includes(PI_PATCH_DRIVER_SCRIPT)) {
+      problems.push(`  ${PI_PATCH_DRIVER_SCRIPT} is not in package.json "files".`);
+    }
+    if (!postinstall.includes(`node ${PI_PATCH_DRIVER_SCRIPT}`)) {
+      problems.push(
+        `  package.json scripts.postinstall does not run \`node ${PI_PATCH_DRIVER_SCRIPT}\`,\n` +
+          "    so an npm install applies none of the pinned patches.",
+      );
+    }
+  }
+
+  return { problems, notes };
 }
 
 function main() {
-  let patchSha256;
-  try {
-    patchSha256 = createHash("sha256").update(readFileSync(patchPath)).digest("hex");
-  } catch (error) {
+  const packageJson = JSON.parse(readFileSync(path.join(packageRoot, "package.json"), "utf8"));
+  const lock = parseYaml(readFileSync(path.join(packageRoot, lockRelativePath), "utf8"));
+  const closure = productionDependencyClosure(lock);
+
+  const patchSha256ByPath = (relativePath) => {
+    const full = path.join(packageRoot, relativePath);
+    return existsSync(full) ? sha256(readFileSync(full)) : undefined;
+  };
+
+  const parity = collectParityProblems({ packageJson, lock, closure, patchSha256ByPath });
+  if (parity.problems.length > 0) {
     fail([
-      `  Could not read ${patchRelativePath}: ${error instanceof Error ? error.message : error}`,
+      "  Patched dependencies are not delivered consistently:",
+      "",
+      ...parity.problems,
+      "",
+      "  A patch a production install needs lives in TWO places, both derived from",
+      "  the patch file: pnpm.patchedDependencies (pnpm applies it: dev tree, Docker",
+      `  image) and PI_PATCH_MANIFEST in ${PI_PATCH_DRIVER_SCRIPT}`,
+      '  plus package.json "files" (the postinstall driver applies it: bare-metal npm).',
+      "  Landing only the pnpm half leaves production installs without a patch that",
+      "  was believed shipped.",
     ]);
   }
 
-  const lockText = readFileSync(path.join(packageRoot, lockRelativePath), "utf8");
-  // patchedDependencies:
-  //   '<name>@<version>':
-  //     hash: <sha256>
-  //     path: patches/<file>.patch
-  const lockEntry = new RegExp(
-    `hash:\\s*([a-f0-9]{64})\\s*\\n\\s*path:\\s*${patchRelativePath.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}\\s*$`,
-    "mu",
-  ).exec(lockText);
-  if (!lockEntry) {
-    fail([`  No patchedDependencies entry in ${lockRelativePath} for ${patchRelativePath}.`]);
-  }
-  const lockSha256 = lockEntry[1];
+  // Per-entry: the three whole-file hashes, then the per-file target pins.
+  const summaries = [];
+  for (const entry of PI_PATCH_MANIFEST) {
+    const patchPath = path.join(packageRoot, entry.patchPath);
+    const patchSha256 = sha256(readFileSync(patchPath));
+    if (patchSha256 !== entry.patchSha256) {
+      fail([
+        `  ${entry.patchPath}: ${patchSha256}`,
+        `  ${PI_PATCH_DRIVER_SCRIPT} pin: ${entry.patchSha256}`,
+        "",
+        "  All three must hold the patch file's current SHA-256, landed in ONE commit.",
+        "  Re-stamp the constant, then run `pnpm install --lockfile-only` for the lock hash.",
+        "  The per-file target hashes are checked below and move in the same commit.",
+      ]);
+    }
 
-  const mismatches = [];
-  if (PI_CODING_AGENT_PATCH_SHA256 !== patchSha256) {
-    mismatches.push(
-      `  scripts/apply-pi-coding-agent-patch.mjs PI_CODING_AGENT_PATCH_SHA256: ${PI_CODING_AGENT_PATCH_SHA256}`,
+    const patchText = readFileSync(patchPath, "utf8");
+    const roots = entry.installRoots.filter((installRoot) =>
+      existsSync(path.join(packageRoot, installRoot)),
     );
-  }
-  if (lockSha256 !== patchSha256) {
-    mismatches.push(`  ${lockRelativePath} patchedDependencies hash:            ${lockSha256}`);
+    let checked = 0;
+    let skipped = 0;
+    let structural = 0;
+    const problems = [];
+    for (const installRoot of roots.length > 0 ? roots : [entry.installRoots[0]]) {
+      const result = verifyTargetHashes(patchText, {
+        targets: entry.targets,
+        piRoot: path.join(packageRoot, installRoot),
+        downstreamTolerant: entry.downstreamWriters.length > 0,
+      });
+      checked += result.checked;
+      skipped += result.skipped;
+      structural += result.structural;
+      problems.push(...result.problems.map((problem) => `  [${installRoot}]\n${problem}`));
+    }
+    if (problems.length > 0) {
+      fail([
+        `  ${entry.id}: per-file target hashes disagree with the patch payload:`,
+        "",
+        ...problems,
+        "",
+        "  Re-stamp the offending pristine/patched pair in the entry's targets",
+        `  (${PI_PATCH_DRIVER_SCRIPT}), in the SAME commit as the patch and the`,
+        "  hashes above. Never loosen a hash to make installation pass:",
+        `  see ${PI_CODING_AGENT_PATCH_CONTRACT}.`,
+      ]);
+    }
+    const targetNote = [
+      `${checked} target(s)`,
+      structural > 0 ? `${structural} by hunks` : undefined,
+      skipped > 0 ? `${skipped} need an install` : undefined,
+    ]
+      .filter(Boolean)
+      .join(", ");
+    summaries.push(`${entry.id} ${patchSha256.slice(0, 16)}… (${targetNote})`);
   }
 
-  if (mismatches.length > 0) {
-    fail([
-      `  ${patchRelativePath}: ${patchSha256}`,
-      ...mismatches,
-      "",
-      "  All three must hold the patch file's current SHA-256, landed in ONE commit.",
-      "  Re-stamp the constant, then run `pnpm install --lockfile-only` for the lock hash.",
-      "  The per-file target hashes are checked below and move in the same commit.",
-    ]);
+  console.log(`check-pi-patch-pins: ok`);
+  for (const summary of summaries) {
+    console.log(`  ${summary}`);
   }
-
-  const patchText = readFileSync(patchPath, "utf8");
-  const { problems, checked, skipped } = verifyTargetHashes(patchText);
-  if (problems.length > 0) {
-    fail([
-      "  Per-file target hashes disagree with the patch payload:",
-      "",
-      ...problems,
-      "",
-      "  Re-stamp the offending pristine/patched pair in PI_CODING_AGENT_PATCH_TARGETS",
-      "  (scripts/apply-pi-coding-agent-patch.mjs), in the SAME commit as the patch and",
-      "  the three hashes above. Never loosen a hash to make installation pass:",
-      `  see ${PI_CODING_AGENT_PATCH_CONTRACT}.`,
-    ]);
+  for (const note of parity.notes) {
+    console.log(`  ${note}`);
   }
-
-  const targetNote =
-    skipped > 0 ? `${checked} target(s), ${skipped} need an install` : `${checked} targets`;
-  console.log(`check-pi-patch-pins: ok (${patchSha256.slice(0, 16)}…, ${targetNote})`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
