@@ -33,6 +33,11 @@ import { composeAgentsIntoConfig } from "../../config/mutate.js";
 import { resolveEasyConfigPath } from "../../canon/paths.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { isActiveSandboxMode } from "./sandboxed-agents.js";
+import {
+  waitForBootWindowToClear,
+  type BootWindowOptions,
+  type BootWindowWait,
+} from "../../infra/boot-window.js";
 
 const execFile = promisify(execFileCb);
 
@@ -86,88 +91,15 @@ export type SandboxUsersReconcileDeps = {
   waitForBootWindow?: () => Promise<BootWindowWait>;
 };
 
-export type BootWindowWait = { waitedMs: number; reason: string };
-
-/** Poll/probe knobs; only the pins pass them. */
-export type BootWindowOptions = {
-  readyPollMs?: number;
-  readyCapMs?: number;
-  lagProbeMs?: number;
-  lagCeilingMs?: number;
-  quietSamples?: number;
-  idleCapMs?: number;
-  isReady?: () => boolean;
-};
-
-function sleepUnref(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    const t = setTimeout(resolve, ms);
-    // Never hold a process open for this. The sweep is best-effort work on a
-    // gateway that is already serving; a CLI process that happens to evaluate
-    // this module must still be able to exit.
-    (t as unknown as { unref?: () => void }).unref?.();
-  });
-}
-
-/**
- * Hold the sweep out of the boot window.
- *
- * The work is legitimately asynchronous but it is not free, and it competed
- * with boot: each `agent create` is awaited on the event loop, so its
- * completion is delivered behind whatever else boot is doing. That is why the
- * span reads longer on heavier builds at a CONSTANT agent count (#669: 7.0 ->
- * 8.5 -> 9.0s for the same two agents) -- `bootTime` records WALL, and the
- * wall of an awaited subprocess during boot is mostly other people's work.
- *
- * Two bounded phases: wait for the gateway to report ready, then wait for the
- * event loop to go quiet. BOTH are capped, and the sweep runs when a cap
- * expires. The cap is the safety property, not a fallback: after a pod roll
- * every sandboxed agent's jail is dead until this runs, so a wait that could
- * become indefinite would be worse than the overlap it removes.
- */
-export async function waitForBootWindowToClear(
-  opts: BootWindowOptions = {},
-): Promise<BootWindowWait> {
-  const readyPollMs = opts.readyPollMs ?? 250;
-  const readyCapMs = opts.readyCapMs ?? 60_000;
-  const lagProbeMs = opts.lagProbeMs ?? 50;
-  const lagCeilingMs = opts.lagCeilingMs ?? 150;
-  const quietSamples = opts.quietSamples ?? 2;
-  const idleCapMs = opts.idleCapMs ?? 15_000;
-  // `__gatewayReady` is the flag gateway-warmup.ts sets on the ready
-  // transition. Read off globalThis rather than imported: this module is
-  // evaluated in the plugin loader's second graph too, and the flag is
-  // process-global by construction.
-  const isReady =
-    opts.isReady ?? (() => (globalThis as Record<string, unknown>).__gatewayReady === true);
-
-  const startedAt = Date.now();
-  let reason = "ready";
-  while (!isReady()) {
-    if (Date.now() - startedAt >= readyCapMs) {
-      reason = "ready-cap";
-      break;
-    }
-    await sleepUnref(readyPollMs);
-  }
-
-  const idleStartedAt = Date.now();
-  let quiet = 0;
-  while (quiet < quietSamples) {
-    if (Date.now() - idleStartedAt >= idleCapMs) {
-      reason = reason === "ready" ? "idle-cap" : reason;
-      break;
-    }
-    const probeStartedAt = Date.now();
-    await sleepUnref(lagProbeMs);
-    const lag = Date.now() - probeStartedAt - lagProbeMs;
-    // A run of quiet samples, not one: a single quiet tick between two heavy
-    // boot tasks says nothing.
-    quiet = lag <= lagCeilingMs ? quiet + 1 : 0;
-  }
-
-  return { waitedMs: Date.now() - startedAt, reason };
-}
+// The wait itself is infra now (`src/infra/boot-window.ts`): flow-run
+// rehydration needs the same two-phase capped wait, and a flowdown module
+// importing the sandbox tree for it would be the wrong direction. Re-exported
+// here because this module is where it was born and where its pins name it.
+// `import` then `export`, never a bare `export ... from`: this module CALLS
+// `waitForBootWindowToClear` and annotates with `BootWindowWait`, and the bare
+// form re-exports without binding either name here.
+export type { BootWindowOptions, BootWindowWait };
+export { waitForBootWindowToClear };
 
 /**
  * The boot call site. Waits for the boot window to clear, then sweeps. Gated
