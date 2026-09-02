@@ -62,6 +62,23 @@ type ApiKeyRecord = {
   useCount: number;
 };
 
+/**
+ * What `apikeys.create` answers with. The plaintext token is TOP-LEVEL, beside
+ * the redacted record; it is never nested and there is no `key` field.
+ *
+ * Mirrors easyclaw/src/gateway/server-methods/api-keys.ts
+ * (`respond(true, { record, token }, undefined)`), pinned there by
+ * easyclaw/src/gateway/server-methods/api-keys.test.ts and anchored from this
+ * side by src/test/admin-api-keys-create.test.tsx. This page used to read
+ * `res.key?.token`, a field the gateway has never sent, so every creation
+ * reported "The gateway did not return a key" while the key itself was made
+ * and stored (#666).
+ */
+type ApiKeyCreateResponse = {
+  record: ApiKeyRecord;
+  token: string;
+};
+
 type KeyStatus = "active" | "revoked" | "expired";
 
 type ExpiryPreset = "never" | "7d" | "30d" | "90d" | "custom";
@@ -301,17 +318,20 @@ export default function ApiKeys() {
     setCreating(true);
     try {
       const expiresAt = computeExpiresAt();
-      const res = await gwCall<{ key?: { token?: string } }>(gw, "apikeys.create", {
+      const res = await gwCall<ApiKeyCreateResponse>(gw, "apikeys.create", {
         name,
         ...(expiresAt === null ? {} : { expiresAt }),
       });
-      const token = res.key?.token;
+      const token = res.token;
       if (!token) throw new Error("The gateway did not return a key.");
       setCreateOpen(false);
       setKeyName("");
       setExpiryPreset("never");
       setCustomExpiry("");
-      setCreatedKey({ name, token });
+      // The stored record names the key from here on, so the show-once dialog
+      // says what the list will say. The typed name is the fallback for a
+      // gateway that answered with a token and nothing else.
+      setCreatedKey({ name: res.record?.name ?? name, token });
       void refresh(true);
     } catch (e) {
       toast.error((e as Error).message);
