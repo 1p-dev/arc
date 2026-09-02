@@ -15,7 +15,7 @@ exports[`tool catalogue: the built-in mirror as data > advertises exactly the pi
     "parameters": null,
   },
   {
-    "description": "Set up and manage tenant-owned external connections through EasyClaw, including Google Workspace OAuth",
+    "description": "Set up and manage tenant-owned external connections through Easy, including Google Workspace OAuth",
     "label": null,
     "name": "connections",
     "parameters": null,
