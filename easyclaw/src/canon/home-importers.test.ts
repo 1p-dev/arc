@@ -183,7 +183,9 @@ describe("the legacy credentials root hangs off the canon's config home", () => 
     const env = {
       HOME: makeHome(),
       EASY_HOME: makeHome(),
-      EASY_HOME: makeHome(),
+      // The legacy twin, composed from the canon pair: the handed home must
+      // outrank BOTH spellings.
+      [EASY_HOME_ENV.legacy]: makeHome(),
     } as NodeJS.ProcessEnv;
     const layout = resolveCredentialLayout({ env, legacyHomeDir: handed });
     expect(layout.legacyHomeCredentialsDir).toBe(
