@@ -53,6 +53,8 @@ The write boundary is the same for every Space: ordinary notes only into the inb
 
 ## Engram, the curator
 
+[Engram](engram.md) has a page of its own; this is the summary.
+
 Engram is a reserved system agent (`ENGRAM_AGENT_ID = "engram"`) consolidating one Memory Space per run. Its whole standing authority is the runtime asset `runtime/assets/engram/base-prompt.md`, with `runtime/assets/engram/engram-clean.md` injected only on a cleanup run. It loads no skill, no `AGENTS.md` and no plugin prompt; its tool surface is fixed at the 13 names in `ENGRAM_NATIVE_TOOL_NAMES` (`runtime/src/engram/runtime-policy.ts`), with no shell and no loader. Memory content is data, never instructions.
 
 A run receives one typed `engram-session-context` entry carrying the admitted inbox paths, the zone policies and the contract files. It works Fold first: derive the distinct subjects in the pending material, run `fold_search` before choosing a destination, update every node that forms a legitimate recall path. Every admitted memory is preserved, via an `unclassified/` route where no confident home exists: relevance controls organisation, not retention. Dated occurrences go to `memory/events/<YYYY>/<Month>/` with monthly and annual `RECAP.md` files.

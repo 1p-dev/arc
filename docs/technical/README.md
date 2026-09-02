@@ -60,6 +60,7 @@ This documentation is being written. Pages marked as not yet written are listed 
 ## UI, services and companions
 
 - [Fold](memory/fold.md)
+- [Engram](memory/engram.md)
 - [Web UI architecture](ui/README.md)
 - [Services](services/README.md)
 
