@@ -64,6 +64,21 @@ export type CancelJobInput = {
   reason: string;
   /** The session asking for the cancellation, when there is one. */
   callerSessionKey?: string;
+  /**
+   * How the caller is named to the agents being stopped, for a surface where a
+   * session key is not the truthful answer.
+   *
+   * `job_cancel` the tool has a real session and names it. `job.cancel` behind
+   * Stop on the job page has none -- the job page is not a chat -- and passed
+   * nothing, so the one cancellation that is unambiguously a person's arrived
+   * at the worker as "cancelled by unknown session".
+   *
+   * Deliberately NOT `callerSessionKey` carrying a made-up value: that field is
+   * written into the cancellation activity's `sessionKey`, which the operator
+   * inbox deep-links from, so a label that is not a session key must not be
+   * smuggled through it.
+   */
+  callerLabel?: string;
   subagentRun?: JobCancelSubagentRun;
   cancellationDeliver?: SessionInputDeliver;
 };
@@ -98,7 +113,7 @@ export type CancelJobSuccess = {
 export type CancelJobOutcome = CancelJobFailure | CancelJobSuccess;
 
 export async function cancelJob(input: CancelJobInput): Promise<CancelJobOutcome> {
-  const { jobId, callerSessionKey, subagentRun, cancellationDeliver } = input;
+  const { jobId, callerSessionKey, callerLabel, subagentRun, cancellationDeliver } = input;
   const reason = input.reason;
   // `reason` is schema-required on the tool and is dereferenced below, but the
   // schema is not enforced on every path that reaches here. A missing one used
@@ -199,10 +214,16 @@ export async function cancelJob(input: CancelJobInput): Promise<CancelJobOutcome
     }
   }
 
+  // Who the worker is told stopped it. A label from the caller wins, because
+  // the surface that has one has one precisely BECAUSE it has no session key.
+  // Absent both, "unknown session" stays: it is honest about a caller that
+  // identified itself with nothing.
+  const cancelledBy = callerLabel?.trim() || (callerSessionKey ?? "unknown session");
+
   const stopMessages: JobCancelStopMessage[] = [];
   for (const worker of workers) {
     const stopText = [
-      `Job ${jobId} has been cancelled by ${callerSessionKey ?? "unknown session"}.`,
+      `Job ${jobId} has been cancelled by ${cancelledBy}.`,
       `Reason: ${reason}`,
       "Stop work now. Do not call task_complete, task_fail, task_drop, or task_log for cancelled tasks.",
     ].join("\n");

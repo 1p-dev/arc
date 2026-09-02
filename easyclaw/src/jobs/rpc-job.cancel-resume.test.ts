@@ -28,16 +28,28 @@ import { getJob, saveJob } from "./store/jobs.js";
 import { listRuns, saveRuns } from "./store/runs.js";
 import { listTasks, saveTasks } from "./store/tasks.js";
 import { dropTempStore, makeTempStoreDir, mkJob, mkRun, mkTask } from "./store/store-test-support.js";
+import { recordWorkerSpawn } from "./store/worker-ledger.js";
 
 let directory: string | undefined;
 let handlers: Map<string, (ctx: any) => unknown>;
+let deliver: ReturnType<typeof vi.fn>;
 
-async function call(method: string, params: Record<string, unknown>) {
+/**
+ * A connected gateway client, as the request layer hands one to a handler. The
+ * caller identity a `job.cancel` reports is read off this, so the pins that
+ * care about it have to supply one.
+ */
+function connectedClient(clientId: string) {
+  return { connect: { role: "operator", client: { id: clientId, displayName: "someone's browser" } } };
+}
+
+async function call(method: string, params: Record<string, unknown>, client?: unknown) {
   const handler = handlers.get(method);
   if (!handler) throw new Error(`${method} is not registered`);
   let response: { ok: boolean; payload?: any } | undefined;
   await handler({
     params,
+    client,
     respond: (ok: boolean, payload: unknown) => {
       response = { ok, payload };
     },
@@ -53,6 +65,26 @@ async function seedLiveJob(jobId: string) {
   await saveTasks(jobId, [mkTask("task-1", jobId, { status: "claimed" })]);
 }
 
+/** A live worker on that job, so a cancellation has somewhere to send a stop. */
+function seedLiveWorker(jobId: string, workerSessionKey: string) {
+  recordWorkerSpawn({
+    jobId,
+    runId: "run-1",
+    taskId: "task-1",
+    agentId: "worker",
+    workerSessionKey,
+  } as never);
+}
+
+/** The stop text a cancellation delivered to one worker session. */
+function workerStopText(workerSessionKey: string): string {
+  const delivery = deliver.mock.calls
+    .map(([params]) => params as any)
+    .find((params) => params?.sessionKey === workerSessionKey);
+  if (!delivery) throw new Error(`no stop was delivered to ${workerSessionKey}`);
+  return String(delivery.input?.text ?? "");
+}
+
 /** Parse the JSON envelope an agent tool returns. */
 function toolPayload(result: { content: Array<{ text: string }> }) {
   return JSON.parse(result.content[0].text);
@@ -62,11 +94,12 @@ beforeEach(() => {
   directory = makeTempStoreDir("rpc-job-cancel-resume");
   setDbPathForTests(path.join(directory, "orchestration.db"));
   handlers = new Map();
+  deliver = vi.fn().mockResolvedValue({ deliveryId: "d-1", status: "queued" });
   registerJobRpcs({
     registerGatewayMethod: (name: string, handler: (ctx: any) => unknown) => handlers.set(name, handler),
     logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
     runtime: {
-      sessionInput: { deliver: vi.fn(async () => ({ deliveryId: "d-1", status: "queued" })) },
+      sessionInput: { deliver },
       subagent: { run: vi.fn(async () => ({ runId: "r-1" })) },
     },
   } as never);
@@ -130,6 +163,67 @@ describe("job.cancel", () => {
 
     expect(ok).toBe(false);
     expect(payload.error).toBe("missing jobId");
+  });
+
+  // Who stopped it -----------------------------------------------------
+  //
+  // The stop a worker receives names whoever cancelled the job, and the worker
+  // reads that line before it puts its tools down. `job_cancel` the tool has a
+  // session key and names it. `job.cancel` behind Stop on the job page has no
+  // session at all -- the job page is not a chat -- and the first cut passed
+  // none, so the one cancellation that is unambiguously a person's arrived at
+  // the worker as "cancelled by unknown session".
+
+  it("names the operator, and the client Stop was pressed in, to the worker", async () => {
+    await seedLiveJob("who-stopped");
+    seedLiveWorker("who-stopped", "agent:worker:subagent:job-who-stopped-1");
+
+    await call(
+      "job.cancel",
+      { jobId: "who-stopped", reason: "operator pressed Stop" },
+      connectedClient("openclaw-control-ui"),
+    );
+
+    const stop = workerStopText("agent:worker:subagent:job-who-stopped-1");
+    // The client id, not the client's `displayName`: the id is a closed set the
+    // connect schema validates, and this string is read by an agent mid-turn.
+    // A free-text display name is caller-chosen prose going into a prompt.
+    expect(stop).toContain("has been cancelled by the operator (openclaw-control-ui).");
+    expect(stop).not.toContain("unknown session");
+  });
+
+  it("names the operator even when the call carries no connected client", async () => {
+    await seedLiveJob("no-client");
+    seedLiveWorker("no-client", "agent:worker:subagent:job-no-client-1");
+
+    // An in-process caller has no connect frame to read. It is still not an
+    // unknown session: only an operator-role call reaches this method at all.
+    await call("job.cancel", { jobId: "no-client", reason: "operator pressed Stop" });
+
+    const stop = workerStopText("agent:worker:subagent:job-no-client-1");
+    expect(stop).toContain("has been cancelled by the operator.");
+    expect(stop).not.toContain("unknown session");
+  });
+
+  it("control: a tool-initiated cancel still names the calling session", async () => {
+    await seedLiveJob("tool-stopped");
+    seedLiveWorker("tool-stopped", "agent:worker:subagent:job-tool-stopped-1");
+    const toolDeliver = vi.fn().mockResolvedValue({ deliveryId: "d-2", status: "queued" });
+    const coordinator = "agent:coordinator:subagent:job-tool-stopped-6de76450";
+
+    await createJobCancelTool(coordinator, undefined, toolDeliver as never).execute("1", {
+      jobId: "tool-stopped",
+      reason: "the coordinator gave up",
+    });
+
+    const stop = String(
+      toolDeliver.mock.calls
+        .map(([params]) => params as any)
+        .find((params) => params?.sessionKey === "agent:worker:subagent:job-tool-stopped-1")?.input
+        ?.text ?? "",
+    );
+    expect(stop).toContain(`has been cancelled by ${coordinator}.`);
+    expect(stop).not.toContain("the operator");
   });
 
   it("refuses for the same reason, in the same words, as the job_cancel tool", async () => {

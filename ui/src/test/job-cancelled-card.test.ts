@@ -15,6 +15,23 @@ Stop work now. Do not call task_complete, task_fail, task_drop, or task_log for 
     });
   });
 
+  it("parses the operator label an RPC-initiated stop carries", () => {
+    // job.cancel behind Stop on the job page has no caller session, so it names
+    // the operator and the client they pressed Stop in. The actor line is the
+    // one part of this text anything parses, and the label has to survive it:
+    // the capture is non-greedy up to the first full stop.
+    const text = `[[oc:job-cancelled]]
+Job dcfb89e6-8873-4dba-8e91-488a5c9b7cfe has been cancelled by the operator (openclaw-control-ui).
+Reason: Stopped from the job page by the operator
+Stop work now. Do not call task_complete, task_fail, task_drop, or task_log for cancelled tasks.`;
+
+    expect(parseJobCancelledMarker(text)).toEqual({
+      jobId: "dcfb89e6-8873-4dba-8e91-488a5c9b7cfe",
+      actor: "the operator (openclaw-control-ui)",
+      reason: "Stopped from the job page by the operator",
+    });
+  });
+
   it("returns null for normal user text", () => {
     expect(parseJobCancelledMarker("Please stop everything.")).toBeNull();
   });
