@@ -89,6 +89,7 @@ Open an issue on the repository. No file in the tree names another route for lic
 
 ## Related
 
+- [Heritage](heritage.md), where the runtime came from and what that means for compatibility.
 - [Repository layout](architecture/repository.md), for what each directory in the table above holds.
 - [Services](services/README.md), for the five deployables and the `claw` submodule.
 - [Plugin SDK and extensions](runtime/plugins-and-extensions.md), for how a bundled extension such as the WhatsApp channel is packaged and loaded.

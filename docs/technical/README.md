@@ -86,4 +86,5 @@ This documentation is being written. Pages marked as not yet written are listed 
 - [Providers](operate/providers.md)
 - [Search deployment](operate/search.md)
 - [Health and troubleshooting](operate/health.md)
+- [Heritage](heritage.md)
 - [Licensing](licensing.md)

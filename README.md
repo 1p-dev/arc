@@ -42,6 +42,8 @@ Reference pages are generated from the source tree: [RPC methods](docs/technical
 
 [Conventions and contributing](docs/technical/develop/contributing.md) covers the toolchain, the tests a change must run, path-scoped staging and the guards that keep a running installation safe. [Testing](docs/technical/develop/testing.md) covers the test tiers.
 
-## Licence
+## Heritage and licence
 
-The runtime is published under the MIT licence (`runtime/LICENSE`). [Licensing](docs/technical/licensing.md) records what each part of the repository declares and the third-party components worth knowing about.
+Easy began as its own project and adopted OpenClaw, the open-source agent harness, as the foundation of its runtime, then forked and diverged. It is not an OpenClaw distribution and is not compatible with it: skills, plugins, configuration and stored state do not transfer, and a one-way migration tool imports what it can. [Heritage](docs/technical/heritage.md) tells the story.
+
+Easy is released under the MIT licence. The parts derived from OpenClaw keep the original OpenClaw MIT licence and copyright notices, which travel with the code. [Licensing](docs/technical/licensing.md) records what each part of the repository declares and the third-party components worth knowing about.
