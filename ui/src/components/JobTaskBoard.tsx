@@ -16,12 +16,23 @@ interface Column {
   statuses: Task["status"][];
 }
 
+// The third column holds every task that has stopped moving, which is not the
+// same thing as every task that succeeded. It used to be titled "Done", so a
+// failed, dropped or cancelled task sat under a heading claiming it had worked.
+// The column is named for the thing all four statuses share -- they are
+// finished -- and each card carries its own outcome badge (see statusBadge), so
+// the operator reads the result off the card rather than off the heading.
 const columns: Column[] = [
   { id: "pending", title: "Pending", color: "bg-foreground", bgClass: "bg-muted/50", statuses: ["pending"] },
   { id: "in-progress", title: "In Progress", color: "bg-warning", bgClass: "bg-muted/50", statuses: ["planning", "approved", "claimed"] },
-  { id: "done", title: "Done", color: "bg-success", bgClass: "bg-success/5", statuses: ["done", "failed", "dropped", "cancelled"] },
+  { id: "finished", title: "Finished", color: "bg-muted-foreground", bgClass: "bg-muted/50", statuses: ["done", "failed", "dropped", "cancelled"] },
 ];
 
+/**
+ * The single place a task's status becomes a chip. Every terminal status has
+ * one, so no card in the Finished column is unlabelled: "Done" is the only
+ * success there, and Failed / Cancelled / Dropped say plainly that it is not.
+ */
 function statusBadge(status: Task["status"]) {
   switch (status) {
     case "planning":
@@ -30,6 +41,10 @@ function statusBadge(status: Task["status"]) {
       return <span className="text-[11px] px-1.5 py-0.5 rounded bg-success/20 text-success font-medium">Approved</span>;
     case "claimed":
       return <span className="text-[11px] px-1.5 py-0.5 rounded bg-warning/20 text-warning font-medium">Working</span>;
+    case "done":
+      return <span className="text-[11px] px-1.5 py-0.5 rounded bg-success/20 text-success font-medium">Done</span>;
+    case "failed":
+      return <span className="text-[11px] px-1.5 py-0.5 rounded bg-destructive/20 text-destructive font-medium">Failed</span>;
     case "dropped":
       return <span className="text-[11px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground font-medium">Dropped</span>;
     case "cancelled":
@@ -269,17 +284,26 @@ export default function JobTaskBoard({
                 </div>
               ) : (
                 <div className="rounded-xl bg-card border border-border">
-                  {/* 3-column Kanban: Pending | In Progress | Done */}
+                  {/* 3-column Kanban: Pending | In Progress | Finished */}
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-3 p-3">
                     {tasksByColumn.map((column) => (
-                      <div key={`${group.runId}:col:${column.id}`} className="flex flex-col min-w-0">
-                        {/* Column header */}
+                      <div
+                        key={`${group.runId}:col:${column.id}`}
+                        data-testid={`task-column-${column.id}`}
+                        className="flex flex-col min-w-0"
+                      >
+                        {/* Column header. A real heading so the board's three
+                            groups are reachable by screen reader and by name,
+                            and so the count is announced with the group. */}
                         <div className="flex items-center gap-2 px-1 pb-2 mb-2 border-b border-border">
-                          <span className={`w-2 h-2 rounded-full ${column.color}`} />
-                          <span className="text-xs font-semibold uppercase tracking-wide text-foreground">
+                          <span className={`w-2 h-2 rounded-full ${column.color}`} aria-hidden="true" />
+                          <h3 className="text-xs font-semibold uppercase tracking-wide text-foreground">
                             {column.title}
-                          </span>
-                          <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground ml-auto">
+                          </h3>
+                          <span
+                            className="text-[11px] font-semibold px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground ml-auto"
+                            aria-label={`${column.tasks.length} ${column.title.toLowerCase()}`}
+                          >
                             {column.tasks.length}
                           </span>
                         </div>
@@ -314,9 +338,6 @@ export default function JobTaskBoard({
                             {task.description && <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{task.description}</p>}
 
                             <div className="flex items-center gap-2 mt-2 flex-wrap">
-                              {isFailed && (
-                                <span className="text-[11px] px-1.5 py-0.5 rounded bg-destructive/20 text-destructive font-medium">Failed</span>
-                              )}
                               {task.assignedTo && (() => {
                                 const agent = agentMap?.get(task.assignedTo);
                                 const avatarUrl = agent?.identity?.avatarUrl;
