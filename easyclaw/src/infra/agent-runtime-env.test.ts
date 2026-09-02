@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { requireEasyEnvAlias } from "../canon/env-names.js";
 import { applyAgentRuntimePrincipalEnv, buildAgentRuntimeBaseEnv } from "./agent-runtime-env.js";
 
 describe("agent runtime environment", () => {
@@ -176,7 +177,9 @@ describe("agent runtime environment", () => {
         GROQ_API_KEY: "managed-infrastructure-key", // secret-scan-ok
         CUSTOMER_SETTING: "kept",
         EASY_GATEWAY_TOKEN: "never-projected", // secret-scan-ok
-        EASY_GATEWAY_TOKEN: "never-projected", // secret-scan-ok
+        // The legacy twin, composed from the canon pair: neither spelling of a
+        // platform token is ever projected into an agent runtime.
+        [requireEasyEnvAlias("EASY_GATEWAY_TOKEN").legacy]: "never-projected", // secret-scan-ok
         EASY_ADMIN_INSTANCE_TOKEN: "never-projected", // secret-scan-ok
         OPENCLAW_VAULT_KEY: "never-projected", // secret-scan-ok
         EASY_VAULT_CAPABILITY: "never-projected", // secret-scan-ok

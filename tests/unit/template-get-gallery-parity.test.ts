@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { EASY_HOME_ENV } from "../../easyclaw/src/canon/env-names.js";
 
 import {
   getTemplate,
@@ -32,7 +33,7 @@ import {
 let bundled: string;
 let home: string;
 const saved: Record<string, string | undefined> = {};
-const ENV = ["AGENCY_BUNDLED_TEMPLATES_DIR", "EASY_HOME", "EASY_HOME"] as const;
+const ENV = ["AGENCY_BUNDLED_TEMPLATES_DIR", EASY_HOME_ENV.easy, EASY_HOME_ENV.legacy] as const;
 
 function writeTemplate(dir: string, id: string, title: string): void {
   mkdirSync(dir, { recursive: true });
@@ -70,7 +71,7 @@ beforeEach(() => {
   for (const key of ENV) saved[key] = process.env[key];
   process.env.AGENCY_BUNDLED_TEMPLATES_DIR = bundled;
   process.env.EASY_HOME = home;
-  process.env.EASY_HOME = home;
+  process.env[EASY_HOME_ENV.legacy] = home;
 
   // Two packs on disk; the gallery index admits only one. This is the shape a
   // tenant is in after a deploy that culled a pack: the directory survives.

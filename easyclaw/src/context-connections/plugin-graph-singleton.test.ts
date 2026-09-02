@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { EASY_CONFIG_PATH_ENV, EASY_STATE_DIR_ENV } from "../canon/env-names.js";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../plugins/sdk-alias.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import {
@@ -35,7 +36,12 @@ type DefaultServiceModule = typeof import("./default-service.js");
 let pluginGraph: DefaultServiceModule;
 let stateDir: string;
 const savedEnv: Record<string, string | undefined> = {};
-const ENV_KEYS = ["EASY_CONFIG_PATH", "EASY_CONFIG_PATH", "EASY_STATE_DIR"] as const;
+const ENV_KEYS = [
+  EASY_CONFIG_PATH_ENV.easy,
+  EASY_CONFIG_PATH_ENV.legacy,
+  EASY_STATE_DIR_ENV.easy,
+  EASY_STATE_DIR_ENV.legacy,
+] as const;
 
 beforeAll(async () => {
   for (const key of ENV_KEYS) savedEnv[key] = process.env[key];

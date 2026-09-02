@@ -3,7 +3,7 @@
 // `plugin/index.ts` used to hand them in, built as
 //   nodePath.join(os.homedir(), ".openclaw")
 // plus `custom-skills`, `skills` and `skill-data`. The canon resolves the same
-// fact under `EASY_HOME`, else `EASY_HOME`, else `HOME`, and prefers an
+// fact under `EASY_HOME` (or its legacy OpenClaw spelling), else `HOME`, and prefers an
 // existing `~/.easy` over `~/.openclaw` -- which is what the gateway's own
 // skill catalogue has always done (`agents/skills/catalog/wiring.ts`).
 //
@@ -15,6 +15,7 @@
 // it and the import reports the entity applied.
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { EASY_HOME_ENV, EASY_STATE_DIR_ENV } from "../../easyclaw/src/canon/env-names.js";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
@@ -33,7 +34,14 @@ import {
 
 let tmpDir: string;
 const saved: Record<string, string | undefined> = {};
-const VARS = ["EASY_HOME", "EASY_HOME", "HOME", "EASY_STATE_DIR", "EASY_STATE_DIR"];
+// Both spellings of each pair, legacy composed from the canon.
+const VARS = [
+  EASY_HOME_ENV.easy,
+  EASY_HOME_ENV.legacy,
+  "HOME",
+  EASY_STATE_DIR_ENV.easy,
+  EASY_STATE_DIR_ENV.legacy,
+];
 
 /** What `plugin/index.ts` used to compute, kept here as the thing being replaced. */
 function theOldLiteralRoots(): { custom: string; system: string[] } {
@@ -67,10 +75,11 @@ afterEach(() => {
 
 /** Point every home variable at `home`, so only the canon's own rungs decide. */
 function useHome(home: string): void {
-  delete process.env.EASY_HOME;
-  delete process.env.EASY_HOME;
-  delete process.env.EASY_STATE_DIR;
-  delete process.env.EASY_STATE_DIR;
+  // Both spellings of each pair, composed from the canon.
+  delete process.env[EASY_HOME_ENV.easy];
+  delete process.env[EASY_HOME_ENV.legacy];
+  delete process.env[EASY_STATE_DIR_ENV.easy];
+  delete process.env[EASY_STATE_DIR_ENV.legacy];
   process.env.HOME = home;
 }
 

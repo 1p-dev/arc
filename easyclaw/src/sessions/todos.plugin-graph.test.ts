@@ -23,6 +23,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { EASY_STATE_DIR_ENV } from "../canon/env-names.js";
 
 import { resolveStorePath, SessionStore } from "../config/sessions.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
@@ -49,11 +50,13 @@ async function seedSession(sessionKey: string, sessionId: string): Promise<void>
 
 beforeAll(async () => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "todos-two-graphs-"));
-  for (const name of ["EASY_STATE_DIR", "EASY_STATE_DIR"]) {
+  // Both spellings saved (legacy composed from the canon pair): the Easy
+  // name carries the fixture, the legacy twin is cleared.
+  for (const name of [EASY_STATE_DIR_ENV.easy, EASY_STATE_DIR_ENV.legacy]) {
     previousEnv[name] = process.env[name];
   }
   process.env.EASY_STATE_DIR = path.join(root, "state");
-  delete process.env.EASY_STATE_DIR;
+  delete process.env[EASY_STATE_DIR_ENV.legacy];
   fs.mkdirSync(process.env.EASY_STATE_DIR, { recursive: true });
 
   const aliasMap = buildPluginLoaderAliasMap(fileURLToPath(import.meta.url));

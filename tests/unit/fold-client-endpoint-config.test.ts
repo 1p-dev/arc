@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { EASY_CONFIG_PATH_ENV } from "../../easyclaw/src/canon/env-names.js";
 
 import { resetFoldClientStateForTests } from "../../easyclaw/src/knowledge/fold-client.js";
 
@@ -38,7 +39,7 @@ type FoldClientModule = typeof import("../../easyclaw/src/knowledge/fold-client.
 
 let stateDir: string;
 let configPath: string;
-const ENV_KEYS = ["FOLD_URL", "EASY_CONFIG_PATH", "EASY_CONFIG_PATH"] as const;
+const ENV_KEYS = ["FOLD_URL", EASY_CONFIG_PATH_ENV.easy, EASY_CONFIG_PATH_ENV.legacy] as const;
 const saved: Record<string, string | undefined> = {};
 
 beforeEach(async () => {

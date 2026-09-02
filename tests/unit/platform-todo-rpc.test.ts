@@ -19,6 +19,7 @@ import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { EASY_STATE_DIR_ENV } from "../../easyclaw/src/canon/env-names.js";
 
 import { resolveStorePath, SessionStore } from "../../easyclaw/src/config/sessions.js";
 import { todoHandlers } from "../../easyclaw/src/gateway/server-methods/todo.js";
@@ -48,11 +49,13 @@ function literalStorePath(stateDir: string, agentId: string): string {
 
 beforeAll(() => {
   root = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "platform-todo-rpc-"));
-  for (const name of ["EASY_STATE_DIR", "EASY_STATE_DIR"]) {
+  for (const name of [EASY_STATE_DIR_ENV.easy, EASY_STATE_DIR_ENV.legacy]) {
     previousEnv[name] = process.env[name];
   }
+  // The Easy name carries the fixture; the legacy twin is cleared (composed
+  // from the canon pair).
   process.env.EASY_STATE_DIR = nodePath.join(root, "state");
-  delete process.env.EASY_STATE_DIR;
+  delete process.env[EASY_STATE_DIR_ENV.legacy];
   nodeFs.mkdirSync(process.env.EASY_STATE_DIR, { recursive: true });
 });
 

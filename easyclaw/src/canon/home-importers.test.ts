@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { EASY_HOME_ENV, EASY_STATE_DIR_ENV, requireEasyEnvAlias } from "./env-names.js";
 import { resolveDefaultAgentWorkspaceDir } from "../agents/workspace.js";
 import { resolveCredentialLayout } from "../config/credential-paths.js";
 import { resolveSessionTranscriptCandidates } from "../gateway/session-utils.fs.js";
@@ -52,7 +53,17 @@ function layouts(home: string): Array<{ name: string; env: NodeJS.ProcessEnv }> 
 /** Run a body with process.env replaced, restoring exactly what was there. */
 function withProcessEnv(env: NodeJS.ProcessEnv, body: () => void): void {
   const saved = new Map<string, string | undefined>();
-  const keys = ["HOME", "EASY_HOME", "EASY_HOME", "EASY_STATE_DIR", "EASY_PROFILE"];
+  // Both spellings of each pair, composed from the canon so the list stays
+  // dual without a legacy literal.
+  const keys = [
+    "HOME",
+    EASY_HOME_ENV.easy,
+    EASY_HOME_ENV.legacy,
+    EASY_STATE_DIR_ENV.easy,
+    EASY_STATE_DIR_ENV.legacy,
+    requireEasyEnvAlias("EASY_PROFILE").easy,
+    requireEasyEnvAlias("EASY_PROFILE").legacy,
+  ];
   for (const key of keys) {
     saved.set(key, process.env[key]);
     const value = env[key];

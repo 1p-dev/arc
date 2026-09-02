@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { EASY_HOME_ENV } from "../../easyclaw/src/canon/env-names.js";
 
 /**
  * The shipped gallery index must be built from BUNDLED templates only, whatever
@@ -70,7 +71,8 @@ describe("the gallery index build", () => {
       env: {
         ...process.env,
         EASY_HOME: home,
-        EASY_HOME: home,
+        // The legacy twin, composed from the canon pair.
+        [EASY_HOME_ENV.legacy]: home,
         AGENCY_BUNDLED_TEMPLATES_DIR: bundled,
         AGENCY_GALLERY_INDEX_OUT: indexOut,
       },

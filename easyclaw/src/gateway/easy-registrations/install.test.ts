@@ -29,6 +29,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { EASY_CONFIG_PATH_ENV, EASY_STATE_DIR_ENV } from "../../canon/env-names.js";
 
 vi.mock("../../infra/boot-profiler.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -68,9 +69,10 @@ const savedEnv = new Map<string, string | undefined>();
 const ENV_KEYS = [
   "HOME",
   "USERPROFILE",
-  "EASY_CONFIG_PATH",
-  "EASY_CONFIG_PATH",
-  "EASY_STATE_DIR",
+  EASY_CONFIG_PATH_ENV.easy,
+  EASY_CONFIG_PATH_ENV.legacy,
+  EASY_STATE_DIR_ENV.easy,
+  EASY_STATE_DIR_ENV.legacy,
 ] as const;
 let result: { methodNames: string[] };
 let toolsBefore: number;
@@ -86,8 +88,10 @@ beforeAll(async () => {
   writeFileSync(configPath, JSON.stringify({ agents: { list: [] } }), "utf-8");
   process.env.HOME = root;
   process.env.USERPROFILE = root;
+  // Both graphs must agree whichever spelling a rung reads (legacy composed
+  // from the canon pair).
   process.env.EASY_CONFIG_PATH = configPath;
-  process.env.EASY_CONFIG_PATH = configPath;
+  process.env[EASY_CONFIG_PATH_ENV.legacy] = configPath;
   process.env.EASY_STATE_DIR = join(root, "state");
 
   resetCoreRegistrationsForTests();

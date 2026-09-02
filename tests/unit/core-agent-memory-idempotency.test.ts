@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { EASY_HOME_ENV, EASY_STATE_DIR_ENV } from "../../easyclaw/src/canon/env-names.js";
 
 const mem = vi.hoisted(() => ({
   registered: new Map<string, unknown>(),
@@ -61,11 +62,11 @@ const log = { info: vi.fn(), warn: vi.fn() };
 
 beforeEach(() => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), "core-memory-"));
-  for (const key of ["HOME", "EASY_STATE_DIR", "EASY_HOME", "EASY_HOME"]) {
+  for (const key of ["HOME", EASY_STATE_DIR_ENV.easy, EASY_STATE_DIR_ENV.legacy, EASY_HOME_ENV.easy, EASY_HOME_ENV.legacy]) {
     savedEnv.set(key, process.env[key]);
   }
-  delete process.env.EASY_HOME;
-  delete process.env.EASY_HOME;
+  delete process.env[EASY_HOME_ENV.easy];
+  delete process.env[EASY_HOME_ENV.legacy];
   process.env.HOME = home;
   process.env.EASY_STATE_DIR = path.join(home, ".openclaw");
   mem.config = {};

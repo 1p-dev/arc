@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { requireEasyEnvAlias } from "../../easyclaw/src/canon/env-names.js";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
@@ -539,7 +540,7 @@ describe("flow artifact runner", () => {
     const scriptPath = nodePath.join(tmpDir, "print-legacy-env.js");
     nodeFs.writeFileSync(
       scriptPath,
-      `console.log(JSON.stringify({ legacy: process.env.${sentinelName}, gateway: Boolean(process.env.EASY_GATEWAY_TOKEN), declaredControl: Boolean(process.env.EASY_GATEWAY_TOKEN) }));`,
+      `console.log(JSON.stringify({ legacy: process.env.${sentinelName}, gateway: Boolean(process.env.EASY_GATEWAY_TOKEN), declaredControl: Boolean(process.env.${requireEasyEnvAlias("EASY_GATEWAY_TOKEN").legacy}) }));`,
     );
 
     try {
