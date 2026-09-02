@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # Admin → Skills (/admin/skills)
 
-Reached from **Memory** in the Admin menu. The catalogue of shared and bundled skills -- the bits of know-how agents across the instance can use. The page lets the operator browse by category, search, and enable or configure a skill. Project-owned skills live under Project → Manage → Skills, where they can override same-named shared skills for that project. Talk to the operator about "what your agents know how to do", not skill tiers.
+Reached from **Memory** in the Admin menu. The catalogue of shared and bundled skills -- the bits of know-how agents across the instance can use. The page lets the operator browse by category, search and preview a skill. Project-owned skills live under Project → Manage → Skills, where they can override same-named shared skills for that project. Talk to the operator about "what your agents know how to do", not skill tiers.
 
 ## Acting on this page
 
@@ -25,4 +25,4 @@ Reached from **Memory** in the Admin menu. The catalogue of shared and bundled s
 - The `skill-router` skill -- the entry point for authoring, importing, configuring, or loading skills.
 - The `skill-marketplace` skill -- browsing and installing marketplace skills.
 
-Coverage is partial: searching, explaining, and routing skill work are supported; enabling or configuring a specific skill on the page is the operator's switch.
+Coverage is partial: searching, explaining, and routing skill work are supported; there is no enable control on the page; skills are added, changed and removed through the assistant or a project's Skills tab.

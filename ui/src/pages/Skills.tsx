@@ -160,12 +160,12 @@ const SKILLS_ASSIST_DEF = defineAssist({
   coverage: {
     level: "partial",
     notes:
-      "Searching, explaining, and routing skill work are supported; enabling or configuring a specific " +
-      "skill on the page is the operator's switch.",
+      "Searching, explaining, and routing skill work are supported; there is no enable control on the page; " +
+      "skills are added, changed and removed through the assistant or a project's Skills tab.",
   },
   summary:
     "The Skills page: the catalogue of skills -- the know-how an agent can pick up for a kind of work. " +
-    "Browse by category, search, enable, configure, install. The assistant can find and explain skills " +
+    "Browse by category, search and preview; install a missing dependency. The assistant can find and explain skills " +
     "and take on skill work (writing, importing, configuring) through its skill tools.",
   skills: ["ui-skills"],
   panel: {
@@ -234,7 +234,7 @@ export default function Skills() {
           title="Skills"
           titleAction={(
             <AssistExplainButton
-              prompt="Explain skills: what a skill gives an agent, how enabling one changes what it can do, and where installed skills come from."
+              prompt="Explain skills: what a skill gives an agent, how a loaded skill changes what an agent can do, and where installed skills come from."
               title="Ask Easy Support about skills"
             />
           )}
