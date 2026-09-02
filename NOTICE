@@ -4,8 +4,7 @@ Copyright (c) 2026 Smart Apps Limited, trading as 'Easy'
 
 Released under the MIT licence; see LICENSE.
 
-This product includes software derived from the following projects, whose
-copyright and licence notices travel with the parts derived from them.
+This product includes software derived from the following projects, whose copyright and licence notices travel with the parts derived from them.
 
 OpenClaw
   Copyright (c) 2025 Peter Steinberger
@@ -14,10 +13,6 @@ OpenClaw
 Pi
   Copyright (c) Mario Zechner and contributors
   MIT licence. https://github.com/earendil-works/pi
-  The runtime embeds a reduced and modified build of the Pi packages
-  (@earendil-works/pi-ai, pi-agent-core, pi-coding-agent and pi-tui) as
-  the runner every agent turn executes on, pinned to a fixed version and
-  carried with source patches recorded in runtime/patches/.
+  The runtime embeds a reduced and modified build of the Pi packages (@earendil-works/pi-ai, pi-agent-core, pi-coding-agent and pi-tui) as the runner every agent turn executes on, pinned to a fixed version and carried with source patches recorded in runtime/patches/.
 
-Further third-party components and the licences they declare are recorded in
-docs/technical/licensing.md.
+Further third-party components and the licences they declare are recorded in docs/technical/licensing.md.
