@@ -7,6 +7,7 @@
 import { existsSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
+import { relativeWithin } from "../canon/paths.js";
 import {
   getOrchestrationDb as getDb,
   sqlParams,
@@ -64,7 +65,15 @@ export function memoryWorkspace(row: { workspace_path: string; system_root: stri
     "SELECT id, localPath FROM workspaces WHERE localPath = ? LIMIT 1",
   ).get(...sqlParams(row.workspace_path)) as { id: string; localPath: string } | undefined;
   if (!workspace) throw new Error(`memory space workspace is not registered: ${row.workspace_path}`);
-  const rel = relative(workspace.localPath, row.system_root).split("\\").join("/");
+  // Two independently PERSISTED columns for one tree: `workspaces.localPath`
+  // and `memory_systems.system_root`, written at different times and so
+  // possibly under different spellings of the config home. Raw, the backup
+  // threw "memory space root is outside its workspace" and failed. The packed
+  // remainder must come from the same call as the containment answer.
+  const matched = relativeWithin(workspace.localPath, row.system_root);
+  const rel = matched === null ? "" : matched.split("\\").join("/");
+  // path-comparison-allow: `rel` is the remainder `relativeWithin` already
+  // measured against the spelling that matched; these are shape checks on it.
   if (!rel || rel === "." || rel === ".." || rel.startsWith("../") || rel.includes("/../")) {
     throw new Error(`memory space root is outside its workspace: ${row.system_root}`);
   }

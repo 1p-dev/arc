@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { relativeWithin } from "../canon/paths.js";
 import { resolveEasyConfigHome } from "../canon/paths.js";
 import {
   formatSessionArchiveTimestamp,
@@ -97,8 +98,11 @@ export function archiveSessionTranscripts(opts: {
   )) {
     const candidatePath = canonicalizePathForComparison(candidate);
     if (storeDir) {
-      const relative = path.relative(storeDir, candidatePath);
-      if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
+      // `storeDir` is the configured store's directory; the candidates include
+      // resolver-derived ones (`<configHome>/sessions`, the agent transcripts
+      // dir). Raw, a spelling mismatch silently skipped the transcript.
+      // `!relative` keeps the old strictly-inside rule.
+      if (!relativeWithin(storeDir, candidatePath)) {
         continue;
       }
     }

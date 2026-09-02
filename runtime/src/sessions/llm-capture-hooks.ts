@@ -1,4 +1,5 @@
 import * as nodePath from "path";
+import { relativeWithin } from "../canon/paths.js";
 import type { EasyPluginApi } from "../plugins/types.js";
 
 import {
@@ -115,9 +116,14 @@ export function installLlmCaptureHooks(api: EasyPluginApi): void {
       const resolved = nodePath.resolve(filePath);
       const workspaces = await getWorkspaceCache();
       for (const ws of workspaces) {
-        if (resolved.startsWith(ws.localPath + nodePath.sep) || resolved === ws.localPath) {
+        // Through the canon API, and the remainder from the same call: the
+        // workspace root is PERSISTED and the tool's path arrives by the agent
+        // workspace route. Raw, no match meant no `workspace.files.updated`
+        // event at all, and the remainder is what the event carries.
+        const matched = relativeWithin(ws.localPath, resolved);
+        if (matched !== null) {
           api.logger.info(`[after_tool_call] matched workspace=${ws.id} for ${tn} path=${filePath}`);
-          const relativePath = nodePath.relative(ws.localPath, resolved).replace(/\\/g, "/");
+          const relativePath = matched.replace(/\\/g, "/");
           emitWorkspaceFilesUpdated(ws.id, {
             action: event.toolName,
             origin: "builtin_tool",

@@ -1,4 +1,5 @@
 import { statSync } from "node:fs";
+import { isWithin, relativeWithin } from "../canon/paths.js";
 import * as path from "node:path";
 import type { EasyPluginApi } from "../plugins/types.js";
 import { MemorySpacePermanentFaultError } from "../memory-spaces/provider.js";
@@ -71,14 +72,14 @@ function isTextMime(mimeType: string): boolean {
   return TEXT_MIME_PREFIXES.some((prefix) => lower.startsWith(prefix));
 }
 
+/**
+ * Through the canon API: `workspaces.localPath` and `memory_systems.system_root`
+ * are two INDEPENDENTLY persisted columns for one tree. Raw, a Space whose row
+ * was written under the other spelling reported
+ * `memory_workspace_not_registered` and Sleep refused to run.
+ */
 function pathIsWithin(rootValue: string, targetValue: string): boolean {
-  const root = path.resolve(rootValue);
-  const target = path.resolve(targetValue);
-  const relative = path.relative(root, target);
-  return (
-    relative === "" ||
-    (!path.isAbsolute(relative) && !relative.startsWith(`..${path.sep}`) && relative !== "..")
-  );
+  return isWithin(rootValue, targetValue);
 }
 
 function rowForSelector(selector: MemorySpaceSelector): MemorySystemRow | null {
@@ -313,10 +314,15 @@ async function workspaceAddress(row: MemorySystemRow): Promise<{
   basePath: string | null;
 }> {
   const target = path.resolve(row.system_root);
-  const workspace = (await workspaceList())
-    .filter((candidate) => pathIsWithin(candidate.localPath, target))
-    .sort((left, right) => right.localPath.length - left.localPath.length)[0];
-  if (!workspace) {
+  // The match and the remainder come from ONE call. Computing the relative
+  // separately against the row's own spelling gives a correct match and a
+  // `../../.openclaw/...` basePath.
+  const workspaces = await workspaceList();
+  const match = workspaces
+    .map((candidate) => ({ candidate, relative: relativeWithin(candidate.localPath, target) }))
+    .filter((entry) => entry.relative !== null)
+    .sort((left, right) => right.candidate.localPath.length - left.candidate.localPath.length)[0];
+  if (!match) {
     throw new MemorySpacePermanentFaultError({
       category: "target_access",
       code: "memory_workspace_not_registered",
@@ -324,8 +330,8 @@ async function workspaceAddress(row: MemorySystemRow): Promise<{
       remediation: "Register its containing workspace, then re-enable Sleep.",
     });
   }
-  const relative = path.relative(workspace.localPath, target).replaceAll("\\", "/");
-  return { id: workspace.id, basePath: relative || null };
+  const relative = (match.relative as string).replaceAll("\\", "/");
+  return { id: match.candidate.id, basePath: relative || null };
 }
 
 function indexedRoot(row: MemorySystemRow): string {
@@ -333,6 +339,8 @@ function indexedRoot(row: MemorySystemRow): string {
     .relative(row.system_root, path.dirname(memorySystemInboxPath(row)))
     .replaceAll("\\", "/")
     .replace(/\/+$/, "");
+  // path-comparison-allow: `system_root` against a path built from that same
+  // row in this call (`memorySystemInboxPath(row)`); one string, one route.
   if (relative === ".." || relative.startsWith("../") || relative.startsWith("/")) {
     throw new Error("memory_space_indexed_root_outside_target");
   }
@@ -415,6 +423,8 @@ function pathIsNested(relativePath: string, nestedRoots: readonly string[]): boo
   const target = normalizedTargetPath(relativePath).toLowerCase();
   return nestedRoots.some((root) => {
     const normalizedRoot = normalizedTargetPath(root).toLowerCase();
+    // path-comparison-allow: two already-relative, already-normalised
+    // target-root strings; neither is an absolute host path.
     return target === normalizedRoot || target.startsWith(`${normalizedRoot}/`);
   });
 }

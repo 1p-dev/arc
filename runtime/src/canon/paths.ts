@@ -263,6 +263,20 @@ export function toFoldPath(localPath: string, env: Env = process.env): string {
  * that climbs out of the tree -- containment matched the twin spelling, the
  * remainder was measured against the original, and the caller receives
  * `../../.openclaw/workspaces/bay/notes.txt`.
+ *
+ * ## What must NOT be normalised: `toFoldPath`'s OUTPUT
+ *
+ * Every comparison here is spelling-safe. `toFoldPath` below is not a
+ * comparison: its result is a WIRE VALUE, written into Fold as a project's
+ * `root_path` and held there. Normalising the output -- picking one spelling
+ * for a host with no `FOLD_WORKSPACE_PREFIX`, where the local path is returned
+ * verbatim today -- would make every binding Fold already holds read as a
+ * root that moved, and the heal would relocate and re-index the world. That is
+ * the precise failure this module exists to prevent, so the asymmetry is
+ * deliberate: the OUTPUT stays byte-identical, and the CONSUMERS
+ * (`knowledge/fold-manager.ts` foldPathEquals / foldPathContains,
+ * `knowledge/fold-heal.ts`) compare it through the API in both modes.
+ * Approved by the coordinator, 2026-09-02. Do not "fix" it.
  * ------------------------------------------------------------------------- */
 
 /** Every dirname the config home has ever had, Easy first. */

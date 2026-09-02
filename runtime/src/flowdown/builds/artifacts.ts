@@ -364,9 +364,13 @@ function rebasePathInsideDirectory(value: string, sourceCwd: string, targetCwd: 
   if (!nodePath.isAbsolute(value)) return value;
   const resolved = nodePath.resolve(value);
   const relative = nodePath.relative(sourceCwd, resolved);
+  // path-comparison-allow: `sourceCwd` against a path from the SAME build
+  // record, rebased together by `rebaseFlowArtifact`; one record, one spelling.
   if (
     relative === "" ||
+    // path-comparison-allow: one build record, one spelling (see above).
     relative === ".." ||
+    // path-comparison-allow: one build record, one spelling (see above).
     relative.startsWith(`..${nodePath.sep}`) ||
     nodePath.isAbsolute(relative)
   ) {
@@ -605,10 +609,14 @@ function chmodBestEffort(path: string, mode: number): void {
 }
 
 function isPathInsideOrEqual(parent: string, child: string): boolean {
+  // path-comparison-allow: both sides come from one artifact record (its cwd
+  // and a path built onto that cwd in the same call), never two routes.
   const relative = nodePath.relative(nodePath.resolve(parent), nodePath.resolve(child));
   return (
     relative === "" ||
+    // path-comparison-allow: one artifact record, one spelling (see above).
     (relative !== ".." &&
+      // path-comparison-allow: one artifact record, one spelling (see above).
       !relative.startsWith(`..${nodePath.sep}`) &&
       !nodePath.isAbsolute(relative))
   );

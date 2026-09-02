@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { isWithin } from "../canon/paths.js";
 import type { EasyConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -344,9 +345,16 @@ function normalizePathForComparison(input: string): string {
   return normalized;
 }
 
+/**
+ * Through the canon API: the root is the agent's workspace as the resolver
+ * answers it (config `agents[].workspace`, the default workspace dir, or
+ * `<stateDir>/workspace-<id>`), and the candidate is a workspace path handed in
+ * by a caller. The realpath fallback this file used to hand-roll is the API's
+ * third step now, and it still degrades to lexical when the directory is
+ * absent.
+ */
 function isPathWithinRoot(candidatePath: string, rootPath: string): boolean {
-  const relative = path.relative(rootPath, candidatePath);
-  return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+  return isWithin(rootPath, candidatePath);
 }
 
 export function resolveAgentIdsByWorkspacePath(

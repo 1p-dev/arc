@@ -1,6 +1,7 @@
 import os from "node:os";
 import path from "node:path";
 import chokidar, { type FSWatcher } from "chokidar";
+import { relativeWithin } from "../../canon/paths.js";
 import type { EasyConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { CONFIG_DIR, resolveUserPath } from "../../utils.js";
@@ -120,8 +121,13 @@ export function isWorkspaceLocalSkillPath(workspaceDir: string, changedPath: str
     path.join(workspaceDir, "skills"),
     path.join(workspaceDir, ".agents", "skills"),
   ]) {
-    const rel = path.relative(path.resolve(root), resolved);
-    if (rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel)) {
+    // Through the canon API: the roots are built from the agent workspace
+    // while the changed path arrives from a watcher whose targets also include
+    // `<configHome>/skills`, `~/.agents/skills` and configured extra dirs. Raw,
+    // the workspace-local vs global bump scope turned on a spelling
+    // coincidence. Strictly inside, as before.
+    const rel = relativeWithin(root, resolved);
+    if (rel !== null && rel !== "") {
       return true;
     }
   }

@@ -413,7 +413,14 @@ function resolvePath(baseDir: string, target: string): string {
 }
 
 function escapesBase(baseDir: string, candidate: string): boolean {
+  // path-comparison-allow: the symlink-escape half, comparing two REALPATHS
+  // this function resolved itself. The spelling question is answered above by
+  // `isWithin`; this one answers "does the link point out of the tree", and
+  // must stay strict.
   const relative = path.relative(baseDir, candidate);
+  // path-comparison-allow: two REALPATHS this module resolved itself. The
+  // spelling question is answered by `isWithin` above; this answers "does the
+  // link point out of the tree" and must stay strict.
   return relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative);
 }
 

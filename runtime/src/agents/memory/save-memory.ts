@@ -38,6 +38,7 @@
 
 import { createHash } from "node:crypto";
 import * as path from "path";
+import { relativeWithin } from "../../canon/paths.js";
 import { existsSync, lstatSync, realpathSync, statSync } from "fs";
 import { clearFailures } from "./turn-failures.js";
 import {
@@ -163,14 +164,16 @@ function pruneMemoryGuideCache(): void {
   }
 }
 
+/**
+ * Through the canon API: `workspaces.localPath` and `memory_systems.system_root`
+ * are two INDEPENDENTLY persisted roots for one tree, written by different code
+ * paths and so possibly under different spellings of the config home. Raw, a
+ * Space "escaped" its own workspace. The remainder is used afterwards (it
+ * becomes the Space's basePath and its inbox/library paths), so it comes from
+ * this one call rather than a second `path.relative`.
+ */
 function relativePathInside(root: string, target: string): string | null {
-  const relative = path.relative(path.resolve(root), path.resolve(target));
-  if (
-    relative === ".." ||
-    relative.startsWith(`..${path.sep}`) ||
-    path.isAbsolute(relative)
-  ) return null;
-  return relative;
+  return relativeWithin(root, target);
 }
 
 function assertDirectoryHasNoLinkedComponents(params: {

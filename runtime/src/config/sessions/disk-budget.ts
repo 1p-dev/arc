@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { relativeWithin } from "../../canon/paths.js";
 import { isPrimarySessionTranscriptFileName, isSessionArchiveArtifactName } from "./artifacts.js";
 import { resolveSessionFilePath } from "./paths.js";
 import { SESSION_MAINTENANCE_TRASH_REQUIRED_MESSAGE } from "./store-maintenance.js";
@@ -103,8 +104,13 @@ function resolveSessionTranscriptPathForEntry(params: {
     });
     const resolvedSessionsDir = canonicalizePathForComparison(params.sessionsDir);
     const resolvedPath = canonicalizePathForComparison(resolved);
-    const relative = path.relative(resolvedSessionsDir, resolvedPath);
-    if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
+    // The sessions dir is the configured store's directory; the resolved path
+    // can come back off a PERSISTED `entry.sessionFile` or the resolver-derived
+    // agent sessions dir. A raw miss un-references a live transcript, and the
+    // budget sweep then deletes it. `!relative` keeps the old strictly-inside
+    // rule: the directory itself is not one of its own transcripts.
+    const relative = relativeWithin(resolvedSessionsDir, resolvedPath);
+    if (!relative) {
       return null;
     }
     return resolvedPath;

@@ -15,7 +15,12 @@
 import * as fs from "fs/promises";
 import type { DatabaseSync } from "node:sqlite";
 import * as nodePath from "path";
-import { easyStatePath, resolveEasyWorkspacesDir } from "../../canon/paths.js";
+import {
+  easyStatePath,
+  isSamePath,
+  isWithin,
+  resolveEasyWorkspacesDir,
+} from "../../canon/paths.js";
 import { partitionBindingsForDeletedAgent } from "../../config/bindings.js";
 import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { deleteLinksForEntity } from "../../projects/store.js";
@@ -258,8 +263,11 @@ export async function teardownAgentRegistration(params: {
     const orphaned = listMemorySystems().filter((row) => {
       if (row.owner_agent_id === agentId) return true;
       if (!agentWorkspace) return false;
-      const relative = nodePath.relative(agentWorkspace, row.system_root);
-      return relative === "" || (!relative.startsWith("..") && !nodePath.isAbsolute(relative));
+      // Through the canon API: `agentWorkspace` comes from the registry entry
+      // or `resolveEasyWorkspacesDir`, while `row.system_root` is PERSISTED.
+      // Raw, a Space written under the other spelling was not seen as living
+      // under the workspace and its row was orphaned (#643's class).
+      return isWithin(agentWorkspace, row.system_root);
     });
     // The coordinator's own row goes with each Space, before the registry row
     // that locates it. Deleting an agent is the commonest way a Memory Space
@@ -348,11 +356,13 @@ export async function teardownAgentRegistration(params: {
             fs.realpath(agentWorkspace),
             fs.realpath(agentStateDir),
           ]);
-          const relative = nodePath.relative(workspaceReal, agentStateReal);
-          workspaceContainsAgentState =
-            relative === "" || (!relative.startsWith("..") && !nodePath.isAbsolute(relative));
+          workspaceContainsAgentState = isWithin(workspaceReal, agentStateReal);
         } catch {
-          workspaceContainsAgentState = nodePath.resolve(agentWorkspace) === nodePath.resolve(agentStateDir);
+          // Both sides are resolver-derived but by DIFFERENT routes (the
+          // workspaces root vs the state dir), so they can disagree in
+          // spelling for one directory. Raw, the fallback then moved the
+          // workspace that CONTAINS the agent state into the trash.
+          workspaceContainsAgentState = isSamePath(agentWorkspace, agentStateDir);
         }
         if (!workspaceContainsAgentState) {
           await fs.rename(agentWorkspace, nodePath.join(trashBase, `ws-${agentId}-${ts}`)).catch(() => {});

@@ -402,8 +402,12 @@ function jobBasePathConnection(input: {
         ? ref.workspaceId === input.workspace.id
         : typeof ref.uri === "string" && path.resolve(ref.uri) === workspaceRoot;
       if (!sameWorkspace) continue;
+      // path-comparison-allow: two workspace-RELATIVE basePaths, both already
+      // measured against the same workspace root. No absolute path here.
       if (
         input.basePath === jobBasePath ||
+        // path-comparison-allow: two workspace-RELATIVE basePaths, both already
+        // measured against the same workspace root.
         input.basePath.startsWith(`${jobBasePath}/`)
       ) {
         return connection;

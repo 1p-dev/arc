@@ -6,6 +6,7 @@ import {
   resolveActiveProjectId,
   type SkillResolutionContext,
 } from "../../../agents/skills/resolution.js";
+import { isWithin } from "../../../canon/paths.js";
 import {
   easyConfigHomePath as configHomePath,
   resolveEasyConfigHome as getConfigHome,
@@ -163,11 +164,17 @@ export async function resolveFlowPath(
       const local = ws.localPath.replace(/\\/g, "/").replace(/\/+$/, "");
       // Collapse double-joined paths: "<local>/<local>/rest" -> "<local>/rest"
       const doubleJoin = local + "/" + local;
+      // path-comparison-allow: `doubleJoin` is built from `norm`'s own
+      // workspace prefix repeated; this is string surgery on one path, not a
+      // comparison between two routes.
       if (norm.startsWith(doubleJoin + "/") || norm === doubleJoin) {
         return norm.replace(doubleJoin, local);
       }
-      // Already absolute and rooted at localPath - use as-is
-      if (norm.startsWith(local + "/") || norm === local) {
+      // Already absolute and rooted at localPath - use as-is. Through the
+      // canon API: `local` is the PERSISTED `workspaces.localPath` and `norm`
+      // is a path the UI or model supplied, which may be spelled through the
+      // resolver.
+      if (isWithin(local, norm)) {
         return norm;
       }
       // Absolute but not ours - trust the caller
@@ -197,6 +204,8 @@ function findSelfRepeat(p: string): string | null {
     if (p[i] !== "/") continue;
     const prefix = p.slice(0, i);
     const rest = p.slice(i);
+    // path-comparison-allow: a self-repeat scan -- both sides are slices of
+    // the SAME string.
     if (rest.startsWith(prefix + "/")) {
       return prefix + rest.slice(prefix.length);
     }

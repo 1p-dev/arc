@@ -1,4 +1,5 @@
 import path from "node:path";
+import { relativeWithin } from "../../canon/paths.js";
 import { resolveSandboxInputPath, resolveSandboxPath } from "../sandbox-paths.js";
 import { splitSandboxBindSpec } from "./bind-spec.js";
 import { SANDBOX_AGENT_WORKSPACE_MOUNT } from "./constants.js";
@@ -227,11 +228,11 @@ function isPathInsideHost(root: string, target: string): boolean {
     path.dirname(resolvedTarget),
   );
   const canonicalTarget = path.resolve(canonicalTargetParent, path.basename(resolvedTarget));
-  const rel = path.relative(canonicalRoot, canonicalTarget);
-  if (!rel) {
-    return true;
-  }
-  return !(rel.startsWith("..") || path.isAbsolute(rel));
+  // Through the canon API: the mount roots come from the sandbox config and
+  // the agent workspace resolver, while the target is resolved from a caller
+  // path against the default workspace root -- two routes, and CONFIGURED
+  // `docker.binds` host roots among them.
+  return relativeWithin(canonicalRoot, canonicalTarget) !== null;
 }
 
 function toHostSegments(relativePosix: string): string[] {
@@ -246,6 +247,7 @@ function toDisplayRelative(params: {
   if (!rel) {
     return "";
   }
+  // path-comparison-allow: two CONTAINER posix paths, for display only.
   if (!rel.startsWith("..") && !path.posix.isAbsolute(rel)) {
     return rel;
   }

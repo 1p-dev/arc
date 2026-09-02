@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { isWithin, relativeWithin } from "../canon/paths.js";
 import { assertNoWindowsNetworkPath } from "../infra/local-file-access.js";
 import { getDefaultMediaLocalRoots } from "./local-roots.js";
 
@@ -76,9 +77,14 @@ export async function assertLocalMediaAllowed(
       // answers `../..`-something, and this rule -- the one that refuses a
       // sibling per-agent `workspace-<agent>` tree -- is silently never applied.
       // Identical behaviour where nothing is symlinked: realpath is a no-op there.
+      // Through the canon API now: this comment's own diagnosis -- the two
+      // sides are spelled differently on any install reached through the
+      // compatibility symlink, so the sibling `workspace-<agent>` refusal was
+      // silently never applied -- is the class the API exists for, and the
+      // hand-rolled realpath pairing is no longer the only defence.
       const stateDir = await realpathOrResolve(path.dirname(workspaceRoot));
-      const rel = path.relative(stateDir, resolved);
-      if (rel && !rel.startsWith("..") && !path.isAbsolute(rel)) {
+      const rel = relativeWithin(stateDir, resolved);
+      if (rel) {
         const firstSegment = rel.split(path.sep)[0] ?? "";
         if (firstSegment.startsWith("workspace-")) {
           throw new LocalMediaAccessError(
@@ -98,7 +104,9 @@ export async function assertLocalMediaAllowed(
         `Invalid localRoots entry (refuses filesystem root): ${root}. Pass a narrower directory.`,
       );
     }
-    if (resolved === resolvedRoot || resolved.startsWith(resolvedRoot + path.sep)) {
+    // The allowed roots are CONFIGURED `localRoots` entries plus the
+    // resolver-derived defaults; `resolved` is a realpath of the media path.
+    if (isWithin(resolvedRoot, resolved)) {
       return;
     }
   }

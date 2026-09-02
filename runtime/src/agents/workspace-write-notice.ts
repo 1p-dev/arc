@@ -1,4 +1,5 @@
 import path from "node:path";
+import { isWithin } from "../canon/paths.js";
 import {
   resolveSessionProjectWorkspace,
   resolveWorkspaceByPath,
@@ -63,8 +64,14 @@ export function workspaceWriteNotice(params: {
   };
 }
 
+/**
+ * Through the canon API: the root is the project's persisted
+ * `workspaces.localPath` and the target is the directory a tool actually wrote
+ * to, which may be an agent-supplied workdir or a resolver-derived workspace.
+ * This module's own docblock names the failure (#615) -- raw, an agent writing
+ * to `~/.openclaw/workspaces/main` was told it had missed the project
+ * workspace that IS that directory.
+ */
 function isInside(target: string, root: string): boolean {
-  const resolvedRoot = path.resolve(root);
-  const resolvedTarget = path.resolve(target);
-  return resolvedTarget === resolvedRoot || resolvedTarget.startsWith(`${resolvedRoot}${path.sep}`);
+  return isWithin(root, target);
 }

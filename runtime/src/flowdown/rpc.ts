@@ -1,4 +1,5 @@
 import { listFlows as flowListFlows } from "./list.js";
+import { relativeWithin } from "../canon/paths.js";
 import {
   countRuns as flowCountRuns,
   getRun as flowGetRun,
@@ -156,9 +157,14 @@ export function registerFlowdownUiRpcs(api: FlowdownUiRpcHost): void {
       }
       // Return the path as workspace-relative so the UI can use it with
       // openFlowdown / pushFlowdownSubflow (which take relative paths).
+      // Through the canon API: the root is the PERSISTED `workspaces.localPath`
+      // and `entry.path` comes from the flow resolver's own index. Raw, a
+      // spelling mismatch fell back to `entry.filename`, dropping the
+      // `flows/<dir>/` prefix, and the UI opened the wrong file.
       const abs = entry.path.replace(/\\/g, "/");
       const root = ws.localPath.replace(/\\/g, "/").replace(/\/+$/, "");
-      const relative = abs.startsWith(root + "/") ? abs.slice(root.length + 1) : entry.filename;
+      const matched = relativeWithin(root, abs);
+      const relative = matched ? matched.replace(/\\/g, "/") : entry.filename;
       respond(true, {
         workspaceId,
         name: entry.name,

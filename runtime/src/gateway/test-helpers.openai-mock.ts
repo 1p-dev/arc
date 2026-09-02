@@ -210,6 +210,7 @@ export function installOpenAiResponsesMock(params?: { baseUrl?: string }) {
   const responsesUrl = `${baseUrl}/responses`;
   const isResponsesRequest = (url: string) =>
     url === responsesUrl ||
+    // path-comparison-allow: an HTTP URL, not a filesystem path.
     url.startsWith(`${responsesUrl}/`) ||
     url.startsWith(`${responsesUrl}?`);
   const fetchImpl = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {

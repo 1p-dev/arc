@@ -93,6 +93,9 @@ export function foldPathEquals(left: string, right: string): boolean {
 function foldPathContains(parent: string, child: string): boolean {
   const p = parent.replace(/\\/g, "/").replace(/\/+$/, "");
   const c = child.replace(/\\/g, "/").replace(/\/+$/, "");
+  // path-comparison-allow: the byte-exact arm is kept ahead of the API so a
+  // Fold container path (which does not exist on this filesystem) still
+  // matches exactly as it always did; `isWithin` adds the spellings.
   return c === p || c.startsWith(p + "/") || isWithin(p, c, { realpath: false });
 }
 

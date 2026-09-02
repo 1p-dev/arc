@@ -273,6 +273,9 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
             const libraryStat = lstatSync(libraryRoot);
             if (libraryStat.isDirectory() && !libraryStat.isSymbolicLink()) {
               const relative = path.relative(existingRow.system_root, libraryRoot).split(path.sep).join("/");
+              // path-comparison-allow: `libraryRoot` was joined onto
+              // `existingRow.system_root` in this call, so both carry that
+              // row's own spelling.
               if (relative && relative !== ".." && !relative.startsWith("../")) {
                 libraryRelative = relative;
               }
