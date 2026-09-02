@@ -160,7 +160,9 @@ describe("resolveConfigDir is the canon's config home, plus the state override",
     // with R2's legacy-shape table, not with a collapse onto the canon.
     const home = makeHome([".clawdbot"]);
     const env = { HOME: home } as NodeJS.ProcessEnv;
-    expect(resolveConfigDir(env)).toBe(path.join(home, ".openclaw"));
+    // With only a legacy tree present it answers the fresh-install default
+    // (~/.easy since the amended 1.1 ruling) -- never the legacy tree.
+    expect(resolveConfigDir(env)).toBe(path.join(home, ".easy"));
   });
 });
 

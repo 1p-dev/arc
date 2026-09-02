@@ -698,7 +698,16 @@ function restoreEnvRefsFromMap(
   return value;
 }
 
-function resolveConfigAuditLogPath(env: NodeJS.ProcessEnv, homedir: () => string): string {
+/**
+ * Where the config audit log lives. Exported for the one non-io writer of an
+ * audit record: the easy-rename migration, whose rename of the config FILE
+ * itself is attributed here rather than left as a digest that moved paths
+ * with no explanation (`migrations/2026-09-01-easy-rename.ts`).
+ */
+export function resolveConfigAuditLogPath(
+  env: NodeJS.ProcessEnv = process.env,
+  homedir: () => string = os.homedir,
+): string {
   return path.join(resolveStateDir(env, homedir), "logs", CONFIG_AUDIT_LOG_FILENAME);
 }
 

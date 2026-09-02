@@ -77,6 +77,8 @@ function k8s(): { env: NodeJS.ProcessEnv; home: string; configHome: string; stat
 describe("canon paths: bare metal, where the state dir is the config home", () => {
   it("state dir, config home and config path all sit under ~/.openclaw", () => {
     const { env, configHome } = bareMetal();
+    // An existing install: the config file is present under the old name.
+    fs.writeFileSync(path.join(configHome, CONFIG_FILENAME), "{}\n", "utf-8");
     expect(resolveEasyConfigHome(env)).toBe(configHome);
     expect(resolveEasyStateDir(env)).toBe(configHome);
     expect(resolveEasyConfigPath(env)).toBe(path.join(configHome, CONFIG_FILENAME));
@@ -98,6 +100,8 @@ describe("canon paths: bare metal, where the state dir is the config home", () =
 describe("canon paths: k8s, where the state dir is a separate mount", () => {
   it("runtime state follows OPENCLAW_STATE_DIR", () => {
     const { env, stateDir } = k8s();
+    // A provisioned tenant: the seed config exists under the old name.
+    fs.writeFileSync(path.join(stateDir, CONFIG_FILENAME), "{}\n", "utf-8");
     expect(resolveEasyStateDir(env)).toBe(stateDir);
     expect(resolveEasyConfigPath(env)).toBe(path.join(stateDir, CONFIG_FILENAME));
     expect(resolveEasyAgentsDir(env)).toBe(path.join(stateDir, AGENTS_DIRNAME));
@@ -117,6 +121,7 @@ describe("canon paths: k8s, where the state dir is a separate mount", () => {
 
   it("a same-named config file under the config home is NOT the live config", () => {
     const { env, configHome, stateDir } = k8s();
+    fs.writeFileSync(path.join(stateDir, CONFIG_FILENAME), "{}\n", "utf-8");
     fs.writeFileSync(path.join(configHome, CONFIG_FILENAME), "{}\n", "utf-8");
     expect(resolveEasyConfigPath(env)).toBe(path.join(stateDir, CONFIG_FILENAME));
   });
@@ -133,6 +138,10 @@ describe("canon paths: the effective home", () => {
   it("OPENCLAW_HOME moves the config home, and with it the default state dir", () => {
     const { env } = bareMetal();
     const scoped = makeTempRoot();
+    // An existing install under the scoped home: this pin is about the
+    // override relocating resolution. The barren-home answer is ~/.easy
+    // since the fresh-default flip, pinned in dual-names.
+    fs.mkdirSync(path.join(scoped, ".openclaw"), { recursive: true });
     const scopedEnv = { ...env, OPENCLAW_HOME: scoped } as NodeJS.ProcessEnv;
     expect(resolveEasyConfigHome(scopedEnv)).toBe(path.join(scoped, ".openclaw"));
     expect(resolveEasyStateDir(scopedEnv)).toBe(path.join(scoped, ".openclaw"));
