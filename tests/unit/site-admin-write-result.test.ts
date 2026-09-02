@@ -70,13 +70,17 @@ function parse(result: { content: Array<{ type: string; text?: string }> }): any
 
 beforeAll(() => {
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "site-admin-result-"));
-  for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "OPENCLAW_AGENT_FILES"]) {
+  // The fixture deliberately models a legacy-pinned host (today's real
+  // installs): the R1/D1 both-spellings test below depends on the LEGACY
+  // config-path pin being the ambient one, with the Easy spelling absent.
+  // This suite is tool-excluded (env-pair-authority) for exactly that reason.
+  for (const key of ["OPENCLAW_STATE_DIR", "OPENCLAW_CONFIG_PATH", "OPENCLAW_AGENT_FILES"]) {
     savedEnv[key] = process.env[key];
   }
-  process.env.EASY_STATE_DIR = tempDir;
-  process.env.EASY_CONFIG_PATH = path.join(tempDir, "openclaw.json");
+  process.env.OPENCLAW_STATE_DIR = tempDir;
+  process.env.OPENCLAW_CONFIG_PATH = path.join(tempDir, "openclaw.json");
   process.env.OPENCLAW_AGENT_FILES = "only";
-  runtime.configPath = process.env.EASY_CONFIG_PATH;
+  runtime.configPath = process.env.OPENCLAW_CONFIG_PATH;
   runtime.stateDir = tempDir;
 });
 
