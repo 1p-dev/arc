@@ -1,5 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
+import { isWithinAnyHomeSpelling } from "../canon/path-spellings.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { readConfigFileSnapshotForWrite, writeConfigFile } from "./io.js";
 import { resolveStateDir } from "./paths.js";
 import { isConfigWriteConflictError } from "./write-transaction.js";
@@ -79,6 +81,7 @@ function copyHookTransformsMissingOnly(params: {
   configured: string;
   home: string;
   stateDir: string;
+  env: NodeJS.ProcessEnv;
 }): string | undefined {
   const expanded = params.configured.startsWith("~/")
     ? path.join(params.home, params.configured.slice(2))
@@ -86,7 +89,12 @@ function copyHookTransformsMissingOnly(params: {
   if (!path.isAbsolute(expanded)) return undefined;
   const sourceDir = path.resolve(expanded);
   const targetDir = path.resolve(params.stateDir, "hooks", "transforms");
-  if (sourceDir === targetDir || sourceDir.startsWith(`${targetDir}${path.sep}`)) {
+  // Spelling-aware: the target is derived from the state dir and the source is
+  // PERSISTED. Raw, a tree wearing both names reads as two trees, so every
+  // boot re-walks the source (which IS the target through the alias link),
+  // copies each file onto itself and re-logs "moved hooks.transformsDir into
+  // the state tree" for ever.
+  if (isWithinAnyHomeSpelling(targetDir, sourceDir, params.env, () => params.home)) {
     return undefined;
   }
 
@@ -117,6 +125,137 @@ function appendUnique(values: string[], value: string): boolean {
   if (values.includes(value)) return false;
   values.push(value);
   return true;
+}
+
+/**
+ * THE DIRECTORY RENAME (2026-09-02), deploy 93's second finding.
+ *
+ * The freeze commit renamed the source directory `easyclaw/` to `runtime/`,
+ * and a bare-metal host that loads a plugin out of its own checkout carries
+ * that path in `plugins.load.paths`. mai's config named
+ * `<checkout>/easyclaw/extensions/voice-call`, which stopped existing the
+ * moment the husk was removed: discovery reports a missing load path at level
+ * error, validation turns it into a config issue at `plugins.load.paths`, and
+ * every boot from then on prints "Invalid config ... plugin path not found".
+ *
+ * This is a RENAME, so the repair is a rename: the entry is repointed at the
+ * `runtime/` twin, never dropped. The 2026-09-01 ai.host.example.com post-mortem is
+ * explicit that dropping a load path merely because it fails to resolve would
+ * silently delete a customer's plugin registration (`<state>/plugins/...` on a
+ * tenant PVC is a real shape), so the three conditions here are all necessary:
+ * the configured path must be GONE, it must carry an `easyclaw` path SEGMENT,
+ * and the twin must be THERE. An entry that fails any of them is returned
+ * untouched and validation reports it exactly as it does today.
+ *
+ * Tenants are structurally out of scope: their load paths are `/app/...` and
+ * `<state>/...` and contain no `easyclaw` segment, so the planner returns
+ * nothing for them.
+ */
+// Two constants rather than one: a `g` regex carries `lastIndex` between
+// calls, and a shared one used for both `test` and `replace` is a footgun for
+// the next reader.
+const EASYCLAW_SEGMENT = /(^|[\\/])easyclaw(?=[\\/])/;
+const EASYCLAW_SEGMENT_ALL = /(^|[\\/])easyclaw(?=[\\/])/g;
+
+type LoadPathRewrite = { from: string; to: string };
+
+function planEasyclawLoadPathRewrites(plugins: unknown): LoadPathRewrite[] {
+  if (!plugins || typeof plugins !== "object" || Array.isArray(plugins)) return [];
+  const load = (plugins as MutableConfig).load;
+  if (!load || typeof load !== "object" || Array.isArray(load)) return [];
+  const paths = (load as MutableConfig).paths;
+  if (!Array.isArray(paths)) return [];
+
+  const rewrites: LoadPathRewrite[] = [];
+  for (const entry of paths) {
+    if (typeof entry !== "string") continue;
+    const from = entry.trim();
+    if (!from) continue;
+    if (!EASYCLAW_SEGMENT.test(from)) continue;
+    if (existsQuietly(from)) continue;
+    const to = from.replace(EASYCLAW_SEGMENT_ALL, "$1runtime");
+    if (to === from || !isDirectoryQuietly(to)) continue;
+    rewrites.push({ from, to });
+  }
+  return rewrites;
+}
+
+function existsQuietly(candidate: string): boolean {
+  try {
+    return fs.existsSync(candidate);
+  } catch {
+    return false;
+  }
+}
+
+function isDirectoryQuietly(candidate: string): boolean {
+  try {
+    return fs.statSync(candidate).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+const EASYCLAW_LOAD_PATH_NOTICE_SLOT = Symbol.for("easy.config.easyclaw-load-path-notices");
+
+function easyclawLoadPathNoticeState(): {
+  seen: Set<string>;
+  emitter: ((line: string) => void) | null;
+} {
+  return resolveGlobalSingleton(EASYCLAW_LOAD_PATH_NOTICE_SLOT, () => ({
+    seen: new Set<string>(),
+    emitter: null as ((line: string) => void) | null,
+  }));
+}
+
+/** Test seam for the loud line; the notice is otherwise quiet under vitest. */
+export function setEasyclawLoadPathNoticeEmitterForTests(
+  emitter: ((line: string) => void) | null,
+): void {
+  const state = easyclawLoadPathNoticeState();
+  state.emitter = emitter;
+  state.seen.clear();
+}
+
+/**
+ * One line per rewritten path per boot, deduped on a `Symbol.for` slot so the
+ * plugin loader's second module graph cannot double it (the same shape as
+ * canon's `[easy-name-split]` and `[deprecated-env]` notices). The audit half
+ * is the change line the reconcile writes to the journal; this is the half an
+ * operator greps for.
+ */
+function noteEasyclawLoadPathRewrite(rewrite: LoadPathRewrite): void {
+  const state = easyclawLoadPathNoticeState();
+  const key = `${rewrite.from} -> ${rewrite.to}`;
+  if (state.seen.has(key)) return;
+  state.seen.add(key);
+  const line = `[easyclaw-load-path] ${rewrite.from} no longer exists; the directory rename moved it to ${rewrite.to}, and plugins.load.paths has been repointed there.`;
+  if (state.emitter) {
+    state.emitter(line);
+    return;
+  }
+  if (process.env.VITEST) return;
+  console.warn(line);
+}
+
+function applyEasyclawLoadPathRewrites(
+  load: MutableConfig,
+  rewrites: LoadPathRewrite[],
+  changes: string[],
+): void {
+  if (rewrites.length === 0) return;
+  const byFrom = new Map(rewrites.map((rewrite) => [rewrite.from, rewrite]));
+  const paths = Array.isArray(load.paths) ? (load.paths as unknown[]) : [];
+  const next = paths.map((entry) => {
+    if (typeof entry !== "string") return entry;
+    const rewrite = byFrom.get(entry.trim());
+    return rewrite ? rewrite.to : entry;
+  });
+  load.paths = next;
+  for (const rewrite of rewrites) {
+    changes.push(`repointed renamed plugin path ${rewrite.from} -> ${rewrite.to}`);
+    noteEasyclawLoadPathRewrite(rewrite);
+  }
 }
 
 export function applyContainerConfigBootstrap(
@@ -187,13 +326,17 @@ export function applyContainerConfigBootstrap(
         (entry: unknown) => typeof entry === "string" && inputEnabledChannelIds.has(entry),
       ));
   const bareMetalConvergenceNeeded = elevatedSeedPresent || allowConvergenceNeeded;
-  if (
-    bundled.size === 0 &&
-    !whatsappPresent &&
-    presentBundledExtensionIds.length === 0 &&
-    !retiredReferenced &&
-    !bareMetalConvergenceNeeded
-  ) {
+  // The rename rewrite qualifies the pass ON ITS OWN: mai's config had been
+  // through the retirement scrub already, so nothing above it would have run
+  // and the dead load path would have stayed dead for every future boot.
+  const renameTwinRewrites = planEasyclawLoadPathRewrites(inputPlugins);
+  const shapingQualifies =
+    bundled.size > 0 ||
+    whatsappPresent ||
+    presentBundledExtensionIds.length > 0 ||
+    retiredReferenced ||
+    bareMetalConvergenceNeeded;
+  if (!shapingQualifies && renameTwinRewrites.length === 0) {
     return null;
   }
 
@@ -218,6 +361,15 @@ export function applyContainerConfigBootstrap(
     quarantinedDiscoveryRoots.add(path.join(path.dirname(explicitConfigPath), "extensions"));
   }
 
+  applyEasyclawLoadPathRewrites(load, renameTwinRewrites, changes);
+  if (!shapingQualifies) {
+    // Qualified through the renamed load paths alone: rewrite them and stop.
+    // Deploy 75 is the standing lesson about a pass that qualifies on one
+    // narrow ground going on to do broad work -- the container seeds it left
+    // on a bare-metal host took two more boots to converge off.
+    return { config, changes };
+  }
+
   if (isContainer) {
   const beforeHomeExpansion = JSON.stringify(config);
   expandContainerHome(config, home);
@@ -231,6 +383,7 @@ export function applyContainerConfigBootstrap(
         configured: configured.trim(),
         home,
         stateDir,
+        env,
       });
       if (stateTransforms && configured !== stateTransforms) {
         (hooks as MutableConfig).transformsDir = stateTransforms;

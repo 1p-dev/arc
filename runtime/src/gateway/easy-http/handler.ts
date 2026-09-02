@@ -1,3 +1,4 @@
+import { isWithinAnyHomeSpelling } from "../../canon/path-spellings.js";
 import { easyStatePath, resolveEasyConfigPath, resolveEasyStateDir } from "../../canon/paths.js";
 import { createOcVaultManageTool } from "../../agents/tools/oc-vault-manage-tool.js";
 import { issueDeviceBootstrapToken } from "../../infra/device-bootstrap.js";
@@ -1036,11 +1037,17 @@ async function handleMediaFile(req: any, res: any, url: URL): Promise<void> {
     return;
   }
 
-  // Security: only allow files under ~/.openclaw/media/
+  // Security: only allow files under the state dir's `media/`.
+  //
+  // Spelling-aware: the root is derived fresh from the resolver while the
+  // `path` query parameter is a PERSISTED absolute media path minted when a
+  // message was stored. Raw, every media URL written before the 2026-09-02
+  // spelling flip answers 403 and existing chat history stops rendering its
+  // images and audio. A path under neither spelling is still forbidden, and so
+  // is the root directory itself.
   const mediaRoot = resolve(statePath("media"));
   const abs = resolve(filePath);
-  const rootPrefix = `${mediaRoot}${sep}`;
-  if (!abs.startsWith(rootPrefix)) {
+  if (abs === mediaRoot || !isWithinAnyHomeSpelling(mediaRoot, abs)) {
     res.writeHead(403, { ...CORS_HEADERS, "Content-Type": "text/plain" });
     res.end("Forbidden");
     return;

@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { isWithinAnyHomeSpelling } from "../canon/path-spellings.js";
 import { CONFIG_PATH, type HookMappingConfig, type HooksConfig } from "../config/config.js";
 import { importFileModule, resolveFunctionModuleExport } from "../hooks/module-loader.js";
 import type { HookMessageChannel } from "./hooks.js";
@@ -446,7 +447,15 @@ function resolveContainedPath(baseDir: string, target: string, label: string): s
     throw new Error(`${label} module path is required`);
   }
   const resolved = resolvePath(base, trimmed);
-  if (escapesBase(base, resolved)) {
+  // Spelling-aware, not raw: `base` is derived from the resolver
+  // (`path.dirname(CONFIG_PATH)`, which since 2026-09-02 answers `~/.easy`)
+  // while `target` is PERSISTED and may still carry `~/.openclaw` for the
+  // very same directory. A raw `path.relative` reads that as an escape and
+  // the gateway refuses to start -- deploy 93, mai, 2026-09-02. For a base
+  // that is not under the config home (a tenant's `/data/state`, an explicit
+  // override) `isWithinAnyHomeSpelling` reduces to the raw check, and a path
+  // outside every spelling is still outside.
+  if (!isWithinAnyHomeSpelling(base, resolved)) {
     throw new Error(`${label} module path must be within ${base}: ${target}`);
   }
 

@@ -1,5 +1,5 @@
 import fs from "node:fs/promises";
-import path from "node:path";
+import { isSameHomeSpellingPath } from "../canon/path-spellings.js";
 import type { EasyConfig } from "../config/config.js";
 import type { PluginInstallRecord } from "../config/types.plugins.js";
 import { resolvePluginInstallDir } from "./install.js";
@@ -50,7 +50,11 @@ export function resolveUninstallDirectoryTarget(params: {
     return defaultPath;
   }
 
-  if (path.resolve(configuredPath) === path.resolve(defaultPath)) {
+  // Spelling-aware: the recorded path is PERSISTED and the default is derived
+  // fresh. Raw, an install record written before the 2026-09-02 spelling flip
+  // stops matching the directory it names, and the recursive delete silently
+  // retargets the derived default instead.
+  if (isSameHomeSpellingPath(configuredPath, defaultPath)) {
     return configuredPath;
   }
 

@@ -12,7 +12,10 @@ import {
   readGatewayBootConfigSnapshot,
   writeConfigFile,
 } from "../config/config.js";
-import { reconcileContainerConfigBeforePluginDiscovery } from "../config/container-bootstrap.js";
+import {
+  reconcileContainerConfigBeforePluginDiscovery,
+  setEasyclawLoadPathNoticeEmitterForTests,
+} from "../config/container-bootstrap.js";
 import { clearConfigSnapshotCache } from "../config/io.js";
 import { resolveConfigPath } from "../config/paths.js";
 import { applyPluginAutoEnable } from "../config/plugin-auto-enable.js";
@@ -726,6 +729,250 @@ describe("the shipped boot order (source pin)", () => {
     // both and before plugins.
     expect(source.indexOf("await reconcileContainerConfigBeforePluginDiscovery({")).toBeLessThan(
       source.indexOf("assertValidGatewayStartupConfigSnapshot(configSnapshot, { includeDoctorHint: true })"),
+    );
+  });
+});
+
+/**
+ * THE DIRECTORY RENAME, LOAD PATHS (deploy 93's second finding, 2026-09-02).
+ *
+ * The freeze commit renamed `easyclaw/` to `runtime/`. mai loads its
+ * voice-call extension out of its own bare-metal checkout, so its config
+ * carried `<checkout>/easyclaw/extensions/voice-call` -- a path that stopped
+ * existing the moment the husk was removed. Every boot since prints
+ * "Invalid config ... plugin path not found".
+ *
+ * The repair is a RENAME, not a drop. The 2026-09-01 ai.host.example.com post-mortem
+ * is explicit that dropping a load path merely because it fails to resolve
+ * would silently delete a customer's plugin registration, so the reconcile
+ * repoints only an entry that is gone AND carries an `easyclaw` segment AND
+ * has a `runtime` twin present. Anything else is left exactly as it is and
+ * validation reports it as it does today.
+ *
+ * These cases drive the same `bootOnce` as the jump above, so the step is
+ * pinned in the real boot order beside the other load-path repairs.
+ */
+describe("the directory rename, load paths (mai, bare metal)", () => {
+  /** mai's shape: real `~/.easy`, `~/.openclaw` a link, real `openclaw.json`. */
+  function makeRehomedHome(root: string): { home: string; easyHome: string } {
+    const home = path.join(root, "home");
+    const easyHome = path.join(home, ".easy");
+    fs.mkdirSync(easyHome, { recursive: true });
+    fs.symlinkSync(".easy", path.join(home, ".openclaw"));
+    return { home, easyHome };
+  }
+
+  function writeConfig(easyHome: string, loadPaths: string[]): string {
+    const configPath = path.join(easyHome, "openclaw.json");
+    fs.writeFileSync(
+      configPath,
+      `${JSON.stringify(
+        {
+          agents: { defaults: {} },
+          logging: { level: "info" },
+          gateway: { auth: { mode: "token", token: "already-present" } },
+          plugins: { load: { paths: loadPaths } },
+        },
+        null,
+        2,
+      )}\n`,
+      "utf-8",
+    );
+    fs.symlinkSync("openclaw.json", path.join(easyHome, "easy.json"));
+    return configPath;
+  }
+
+  const readPaths = (configPath: string): string[] =>
+    (
+      JSON.parse(fs.readFileSync(configPath, "utf-8")) as {
+        plugins: { load: { paths: string[] } };
+      }
+    ).plugins.load.paths;
+
+  it("repoints a dead /easyclaw/ load path at its existing /runtime/ twin, once, and says so", async () => {
+    const root = makeTempRoot();
+    const { home, easyHome } = makeRehomedHome(root);
+    const emptyApp = path.join(root, "app-empty");
+    fs.mkdirSync(emptyApp, { recursive: true });
+
+    // The checkout after the freeze commit: `runtime/` is there, `easyclaw/`
+    // is the husk the deploy removed.
+    const checkout = path.join(root, "easy");
+    const livingTwin = path.join(checkout, "runtime", "extensions", "voice-call");
+    writePluginManifest(livingTwin, "voice-call");
+    const deadPath = path.join(checkout, "easyclaw", "extensions", "voice-call");
+    expect(fs.existsSync(deadPath)).toBe(false);
+
+    // The second entry is mai's other load path: a live one that must not move.
+    const liveWhatsapp = path.join(root, "npm-global", "dist", "extensions", "whatsapp");
+    writePluginManifest(liveWhatsapp, "whatsapp");
+
+    const configPath = writeConfig(easyHome, [liveWhatsapp, deadPath]);
+
+    const notices: string[] = [];
+    setEasyclawLoadPathNoticeEmitterForTests((line) => notices.push(line));
+
+    try {
+      await withEnvAsync(
+        {
+          HOME: home,
+          USERPROFILE: undefined,
+          OPENCLAW_TEST_FAST: undefined,
+          EASY_STATE_DIR: undefined,
+          EASY_CONFIG_DIR: undefined,
+          EASY_CONFIG_PATH: undefined,
+          OPENCLAW_BUNDLED_PLUGIN_ROOT: emptyApp,
+          OPENCLAW_DISABLE_CONFIG_CACHE: "1",
+        },
+        async () => {
+          setEasyDbPathForTests(path.join(easyHome, "easy.db"));
+
+          const first = await bootOnce();
+
+          expect(first.reconcile.changed).toBe(true);
+          // The audit line, in the journal block the reconcile logs.
+          expect(first.reconcile.changes).toContain(
+            `repointed renamed plugin path ${deadPath} -> ${livingTwin}`,
+          );
+          // The live entry kept its place; the dead one was repointed, not dropped.
+          expect(readPaths(configPath)).toEqual([liveWhatsapp, livingTwin]);
+          // One notice for the boot, not one per read.
+          expect(notices).toEqual([
+            `[easyclaw-load-path] ${deadPath} no longer exists; the directory rename moved it to ${livingTwin}, and plugins.load.paths has been repointed there.`,
+          ]);
+
+          // Second boot: nothing left to repoint, nothing written, no second
+          // notice.
+          const second = await bootOnce();
+          expect(second.reconcile.changed).toBe(false);
+          expect(readPaths(configPath)).toEqual([liveWhatsapp, livingTwin]);
+          expect(notices).toHaveLength(1);
+        },
+      );
+    } finally {
+      setEasyclawLoadPathNoticeEmitterForTests(null);
+    }
+  });
+
+  it("leaves a dead /easyclaw/ path alone when no /runtime/ twin exists (validation still reports it)", async () => {
+    const root = makeTempRoot();
+    const { home, easyHome } = makeRehomedHome(root);
+    const emptyApp = path.join(root, "app-empty");
+    fs.mkdirSync(emptyApp, { recursive: true });
+
+    // No `runtime/` tree at all: this is a genuinely missing plugin, and a
+    // guess would be worse than the honest error.
+    const deadPath = path.join(root, "easy", "easyclaw", "extensions", "voice-call");
+    const configPath = writeConfig(easyHome, [deadPath]);
+
+    await withEnvAsync(
+      {
+        HOME: home,
+        USERPROFILE: undefined,
+        OPENCLAW_TEST_FAST: undefined,
+        EASY_STATE_DIR: undefined,
+        EASY_CONFIG_DIR: undefined,
+        EASY_CONFIG_PATH: undefined,
+        OPENCLAW_BUNDLED_PLUGIN_ROOT: emptyApp,
+        OPENCLAW_DISABLE_CONFIG_CACHE: "1",
+      },
+      async () => {
+        setEasyDbPathForTests(path.join(easyHome, "easy.db"));
+        const first = await bootOnce();
+        expect(first.reconcile.changes.some((entry) => entry.startsWith("repointed"))).toBe(false);
+        expect(readPaths(configPath)).toEqual([deadPath]);
+      },
+    );
+  });
+
+  it("leaves an /easyclaw/ path that still exists alone (a host that has not moved)", async () => {
+    const root = makeTempRoot();
+    const { home, easyHome } = makeRehomedHome(root);
+    const emptyApp = path.join(root, "app-empty");
+    fs.mkdirSync(emptyApp, { recursive: true });
+
+    // Both trees present. The configured one resolves, so it is not the
+    // rename's business -- an operator pinning the old checkout keeps it.
+    const checkout = path.join(root, "easy");
+    const livePath = path.join(checkout, "easyclaw", "extensions", "voice-call");
+    writePluginManifest(livePath, "voice-call");
+    writePluginManifest(path.join(checkout, "runtime", "extensions", "voice-call"), "voice-call");
+
+    const configPath = writeConfig(easyHome, [livePath]);
+
+    await withEnvAsync(
+      {
+        HOME: home,
+        USERPROFILE: undefined,
+        OPENCLAW_TEST_FAST: undefined,
+        EASY_STATE_DIR: undefined,
+        EASY_CONFIG_DIR: undefined,
+        EASY_CONFIG_PATH: undefined,
+        OPENCLAW_BUNDLED_PLUGIN_ROOT: emptyApp,
+        OPENCLAW_DISABLE_CONFIG_CACHE: "1",
+      },
+      async () => {
+        setEasyDbPathForTests(path.join(easyHome, "easy.db"));
+        const first = await bootOnce();
+        expect(first.reconcile.changes.some((entry) => entry.startsWith("repointed"))).toBe(false);
+        expect(readPaths(configPath)).toEqual([livePath]);
+      },
+    );
+  });
+
+  it("changes nothing on a tenant, whose load paths are /app/... (control)", async () => {
+    const root = makeTempRoot();
+    const home = path.join(root, "home", "node");
+    const oldHome = path.join(home, ".openclaw");
+    const stateDir = path.join(root, "data", "state");
+    const app = path.join(root, "app");
+    fs.mkdirSync(oldHome, { recursive: true });
+    fs.mkdirSync(stateDir, { recursive: true });
+
+    const whatsappRoot = path.join(app, "dist", "extensions", "whatsapp");
+    writePluginManifest(whatsappRoot, "whatsapp");
+    // The tenant's own installed plugin in its PVC -- the shape the 2026-09-01
+    // post-mortem says a repair must never touch.
+    const tenantPlugin = path.join(stateDir, "plugins", "slack-mirror");
+    writePluginManifest(tenantPlugin, "slack-mirror");
+    // A tenant path that merely CONTAINS the word, without an `easyclaw`
+    // path segment: the segment anchor is what keeps it out.
+    const lookalike = path.join(app, "easyclaw-tools", "thing");
+
+    const configPath = path.join(stateDir, "openclaw.json");
+    fs.writeFileSync(
+      configPath,
+      `${JSON.stringify(
+        {
+          agents: { defaults: {} },
+          logging: { level: "info" },
+          gateway: { auth: { mode: "token", token: "already-present" } },
+          plugins: { load: { paths: [whatsappRoot, tenantPlugin, lookalike] } },
+        },
+        null,
+        2,
+      )}\n`,
+      "utf-8",
+    );
+
+    await withEnvAsync(
+      {
+        HOME: home,
+        USERPROFILE: undefined,
+        OPENCLAW_TEST_FAST: undefined,
+        EASY_STATE_DIR: stateDir,
+        EASY_CONFIG_DIR: oldHome,
+        EASY_CONFIG_PATH: undefined,
+        OPENCLAW_BUNDLED_PLUGIN_ROOT: app,
+        OPENCLAW_DISABLE_CONFIG_CACHE: "1",
+      },
+      async () => {
+        setEasyDbPathForTests(path.join(stateDir, "easy.db"));
+        const first = await bootOnce();
+        expect(first.reconcile.changes.some((entry) => entry.startsWith("repointed"))).toBe(false);
+        // The tenant's own plugin and the lookalike both survive untouched.
+        expect(readPaths(configPath)).toEqual([whatsappRoot, tenantPlugin, lookalike]);
+      },
     );
   });
 });
