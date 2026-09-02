@@ -58,6 +58,19 @@ describe("auth health OAuth delegation", () => {
     PI_CODING_AGENT_DIR: process.env.PI_CODING_AGENT_DIR,
   };
 
+  /**
+   * The canonical auth store hangs off the CONFIG HOME, and since 03652c89d
+   * ("feat(canon): [BEHAVIOUR] fresh installs are born on the Easy names") the
+   * config home is `.openclaw` only when that directory is really there --
+   * otherwise `.easy`. `beforeEach` therefore seeds `.openclaw` under the
+   * fixture home: this suite is about auth-health's delegation on an existing
+   * install, not about the ladder, which canon owns.
+   *
+   * It used to be seeded by accident. Three cases `mkdirSync` this directory to
+   * write a canonical file, and that side effect was the only reason they
+   * resolved the name the helper spells; the cases that write nothing resolved
+   * `.easy` and failed. The fresh end is pinned deliberately at the bottom.
+   */
   function canonicalPath(): string {
     return path.join(stateDir, ".openclaw", "agents", "default", "agent", "auth-profiles.json");
   }
@@ -80,6 +93,7 @@ describe("auth health OAuth delegation", () => {
     vi.clearAllMocks();
     __testing.clearRefreshAttempts();
     stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth-health-refresh-"));
+    fs.mkdirSync(path.join(stateDir, ".openclaw"), { recursive: true });
     process.env.EASY_STATE_DIR = stateDir;
     process.env.EASY_HOME = stateDir;
     process.env.HOME = stateDir;
@@ -177,6 +191,24 @@ describe("auth health OAuth delegation", () => {
     );
     expect(fetchMock).not.toHaveBeenCalled();
     expect(killSpy).not.toHaveBeenCalled();
+  });
+
+  /**
+   * The other end of that ladder, and the control that `canonicalPath` is not
+   * simply a name this suite froze: with the historical tree taken away the
+   * same delegation names the Easy canonical dir. A resolver that stopped
+   * consulting the filesystem fails one of the pair whichever name it kept.
+   */
+  it("names the Easy canonical dir when the home carries no historical tree", async () => {
+    fs.rmSync(path.join(stateDir, ".openclaw"), { recursive: true, force: true });
+
+    await __testing.proactiveRefresh("anthropic:fresh", oauthCredential(), stateDir, logger());
+
+    expect(providerRefresh.refreshProviderOAuthProfile).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agentDir: path.join(stateDir, ".easy", "agents", "default", "agent"),
+      }),
+    );
   });
 
   it("uses the canonical profile instead of a conflicting external overlay", async () => {
