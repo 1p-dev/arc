@@ -4,14 +4,14 @@ Easy runs as one main process, the runtime, plus a small set of separate program
 
 They are not all the same kind of thing. Three are long-running services with an address of their own: the voice bot, the search indexer and the vault broker. Two are binaries baked into the runtime image that agents run as child processes, `easy-docs` and `claw`. The relay is a Cloudflare Worker the runtime never connects to.
 
-| Directory | Kind | Language | Reached by | In a minimal installation |
+| Directory | Kind | Language | Reached by | Deployed as |
 |---|---|---|---|---|
-| `services/voice-bot/` | Service | Python | Outbound WebSocket from the runtime | Optional |
-| `services/search-indexer/` | Service | TypeScript on Node | HTTP, both directions | Optional |
+| `services/voice-bot/` | Service | Python | Outbound WebSocket from the runtime | Its own container |
+| `services/search-indexer/` | Service | TypeScript on Node | HTTP, both directions | Its own container |
 | `services/vault/` | Service | Go | Two unix sockets | Included in the runtime image |
 | `services/easy-docs/` | CLI | Node plus Python | Child process | Included in the runtime image |
 | `services/claw-code/` | CLI | Rust (git submodule) | Child process | Included in the runtime image |
-| `services/relay/` | Worker | TypeScript | Browser redirect only | Optional |
+| `services/relay/` | Worker | TypeScript | Browser redirect only | A Cloudflare Worker, deployed once |
 
 ## Voice bot
 
@@ -117,17 +117,17 @@ It stores nothing: no database, no cache, no log of codes.
 | Worker secret | `RELAY_SECRET`, with `HMAC_SECRET` accepted as an older name |
 | Runtime side | `RELAY_SECRET` set to the same value, `RELAY_CALLBACK_URL`, and the client id and secret for each cloud provider |
 
-State: shipped, optional. It is used only by workspace cloud sync, whose OAuth start path fails with a missing-variable message when the two runtime variables are absent. See [Workspaces and cloud sync](../subsystems/workspaces.md).
+State: shipped. It is used by workspace cloud sync, whose OAuth start path fails with a missing-variable message when the two runtime variables are absent. See [Workspaces and cloud sync](../subsystems/workspaces.md).
 
 ## Other containers in the deployment
 
 `ops/deploy/docker-compose.yml` wires four more containers that are not part of `services/`: Traefik, routing by path prefix to the UI or the runtime; the built static web UI; and the Fold semantic index with its Qdrant vector store, third-party images the runtime reaches over HTTP using `FOLD_URL` and `FOLD_TOKEN`. Fold is pointed back at the runtime's `/v1` endpoint as its model provider, so its indexing runs on the installation's own accounts. Without `FOLD_URL` the features that use it report themselves not configured.
 
-## What a minimal installation needs
+## What a complete installation runs
 
-The runtime, the web UI and something that routes HTTP to both. The vault broker, `easy-docs` and `claw` arrive inside the runtime image, so they are not separate deployment decisions.
+All of it: the runtime and the web UI behind something that routes HTTP to both, the vault broker, `easy-docs` and `claw` inside the runtime image, the voice bot, the search indexer, Fold with its Qdrant vector store, and the relay deployed once for every installation that uses it. Each backs a feature the product promises: voice, chat and workspace search, semantic memory search, workspace cloud sync.
 
-Everything else adds one capability each: the voice bot for voice, the search indexer for chat and workspace search, Fold and Qdrant for semantic memory search, the relay for workspace cloud sync. Leaving one out does not break the runtime. Each reports itself unconfigured through the matching Admin page, and the features that depend on it degrade rather than fail.
+The runtime does start without one of them. The feature it backs then reports itself unconfigured on the matching Admin page and the rest keeps working, which is useful while a service is being repaired and is not a supported way to run Easy.
 
 ## Related
 

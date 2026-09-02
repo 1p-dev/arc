@@ -6,7 +6,6 @@ Easy is your own AI staff, working for you around the clock. These pages explain
 ## Part 0. Start here
 
 - [What Easy is](start/what-is-easy.md)
-- [Easy as an office](start/the-office.md)
 - [Your first hour](start/first-hour.md)
 
 ## [What Easy can do](can-do/README.md)

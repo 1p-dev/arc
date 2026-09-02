@@ -1,47 +1,46 @@
 # Easy
 
-Easy is an AI platform you run yourself: a team of agents that remember you, work for you on the apps you already use, and belong to you rather than to an AI company.
+Easy is a self-hosted agentic platform: a runtime that turns language models into a working team of agents with durable memory, tools, skills, channels, scheduled work and compiled business processes, plus a web application to run it from. Each installation is a customer's own, with its own state, its own connected AI accounts and its own data.
 
-You start with a main assistant, a general worker and a coordinator, and add specialists from a gallery as the work grows. You talk to them the way you would message a colleague, in the web app, on WhatsApp, Telegram, Slack or email, or out loud. They write and edit documents, build pages, read and send email, run processes on a schedule, hand work to each other, and remember what they learn.
+Easy is provider-agnostic. An installation connects the AI accounts it is given, whether subscription sign-ins or API keys, and routes every turn through a catalogue-driven router with failover across accounts and models. Nothing in the platform is tied to one model vendor.
 
-Easy works with a wide range of AI providers. You bring the account, whether a subscription you already hold or an API key, and switch between them from a dropdown. Your memory, files and agents stay where they are whichever provider answers.
+## What it consists of
 
-## Think of it as an office
+| Component | Directory | Role |
+|---|---|---|
+| Runtime | `runtime/` | One Node process: agents and sessions, prompt assembly, skills, the tool registry and policy, model routing, messaging channels, jobs and orchestration, Flowdown flows, scheduling, projects and workspaces, the vault client, and the WebSocket and HTTP surfaces every client uses |
+| Web UI | `ui/` | A React and TypeScript single-page application served as a static bundle, talking to the runtime over one WebSocket |
+| Flowdown | `flowdown/` | The flow language: a Markdown source format, a linter, an entry-point schema, and the runtime library that compiled flows call back through |
+| Vault broker | `services/vault/` | A Go binary that injects secrets into child processes over a Unix socket, so a credential can be used without entering a model's context |
+| Search indexer | `services/search-indexer/` | A full-text index (SQLite FTS5) over chats, jobs, agents, skills and workspace files, fed by the runtime |
+| Fold and Qdrant | deployed beside the runtime | The semantic index over workspaces and Memory Spaces, and the vector store behind it. Fold uses the installation's own model accounts through the runtime's endpoint |
+| Voice bot | `services/voice-bot/` | A Python service that runs real-time voice calls against the same agents and memory as text |
+| Document toolchain | `services/easy-docs/` | The PDF and PowerPoint command line behind the document skills, installed in the runtime image |
+| OAuth relay | `services/relay/` | A Cloudflare Worker giving every installation one fixed OAuth callback for workspace cloud sync |
+| Sandbox images | `runtime/Dockerfile.sandbox*` | The containers agents run commands in, and the browser image for human-assisted sign-in |
 
-The AI models are the workers. Easy is the office. On its own a model is a capable person in an empty room: it improvises every note, every phone call and every filing system, and forgets everything overnight. Easy gives it paper, a filing cabinet, lifts, a procedures binder, team rooms, a front desk and a safe, so its effort goes into your work rather than into rebuilding the building each morning. [Easy as an office](docs/start/the-office.md) takes the picture further, and says where it breaks.
+A complete installation runs all of these. The runtime and the web UI ship as two container images built from one commit; the vault broker, the document toolchain and the coding CLI travel inside the runtime image; the voice bot, the search indexer, Fold and Qdrant run as their own containers; the relay is deployed once.
 
 ## Documentation
 
-The documentation lives in [docs/](docs/README.md) and is written for two readers.
+Everything is under [docs/](docs/README.md).
 
-- **[Using Easy](docs/README.md)** is for the people who run a business on it: what it can do, how to work with it, what each part is, guides and worked recipes. Start with [What Easy is](docs/start/what-is-easy.md) and [Your first hour](docs/start/first-hour.md).
-- **[Technical documentation](docs/technical/README.md)** is for developers, integrators and self-hosters: the architecture, the runtime, each subsystem, the flow language, the memory stack, generated reference pages, and how to develop, test and operate it.
+- [Using Easy](docs/README.md): what the platform does and how to work with it, for the people who run a business on it.
+- [Technical documentation](docs/technical/README.md): architecture, the runtime, each subsystem, Flowdown, the memory stack, generated reference pages, and how to develop, test and operate an installation.
 
-Some parts of Easy are early access and the pages say so where it matters.
+Reference pages are generated from the source tree: [RPC methods](docs/technical/reference/rpc-methods.md), [tools and toolsets](docs/technical/reference/tools.md), [configuration keys](docs/technical/reference/configuration.md), [environment variables](docs/technical/reference/environment.md), [UI routes](docs/technical/reference/ui-routes.md) and [Flowdown lint rules](docs/technical/reference/flowdown-lint-rules.md).
 
 ## Getting started
 
-- **Run it from a checkout:** [Setting up a development environment](docs/technical/develop/setup.md).
-- **Operate an installation:** [Operating Easy](docs/technical/operate/README.md).
-- **Call it from your own software:** [The LLM endpoint](docs/technical/reference/llm-endpoint.md).
-
-## Repository layout
-
-| Directory | What it holds |
-|---|---|
-| `runtime/` | The runtime: agents, sessions, tools, skills, channels, jobs, flows, the vault and the HTTP and WebSocket surfaces |
-| `ui/` | The web app |
-| `flowdown/` | The flow language: linter, schema and the runtime library compiled flows use |
-| `services/` | The voice bot, the search indexer, the vault broker, the document toolchain and the OAuth relay |
-| `platform-tests/`, `evals/` | Cross-component tests and live evaluations |
-| `docs/` | This documentation |
-
-[Repository layout](docs/technical/architecture/repository.md) goes directory by directory.
+- Build and run from a checkout: [Setting up a development environment](docs/technical/develop/setup.md). Node 22.19 or later and pnpm 10.23 for the runtime, npm for the UI, Docker for the container route and the sandbox images.
+- Build the images and understand a release: [Building and releasing](docs/technical/develop/build.md).
+- Run an installation: [Operating Easy](docs/technical/operate/README.md), including [the search stack](docs/technical/operate/search.md), [providers](docs/technical/operate/providers.md) and [health](docs/technical/operate/health.md).
+- Call the models an installation has connected from your own software: [The LLM endpoint](docs/technical/reference/llm-endpoint.md).
 
 ## Contributing
 
-Read [Conventions and contributing](docs/technical/develop/contributing.md) before opening a change: it covers the toolchain, the tests a change must run, the staging rules and the guards that keep a running installation safe.
+[Conventions and contributing](docs/technical/develop/contributing.md) covers the toolchain, the tests a change must run, path-scoped staging and the guards that keep a running installation safe. [Testing](docs/technical/develop/testing.md) covers the test tiers.
 
 ## Licence
 
-The runtime is published under the MIT licence; see `runtime/LICENSE`. [Licensing](docs/technical/licensing.md) records what each part of the repository declares and the third-party components worth knowing about.
+The runtime is published under the MIT licence (`runtime/LICENSE`). [Licensing](docs/technical/licensing.md) records what each part of the repository declares and the third-party components worth knowing about.

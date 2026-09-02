@@ -11,7 +11,7 @@ This page takes a clean machine from a clone to a signed-in chat: the runtime ru
 | npm | the one bundled with Node | | `npm --version` |
 | Git | any | | `git --version` |
 
-Nothing else is needed to reach a chat. These are optional and only for the parts named:
+Nothing else is needed to reach a first chat from source. A complete installation runs the services below as well, and these tools build or run them:
 
 | Tool | Needed for |
 |---|---|
@@ -112,7 +112,7 @@ Expected result: the chat opens, and a first message gets a reply.
 
 ## The container route
 
-If you want the whole stack rather than a checkout to edit, `ops/deploy` runs it under Compose: the runtime, the UI, a Traefik front door putting both on one origin, and the optional search services.
+If you want the whole stack rather than a checkout to edit, `ops/deploy` runs it under Compose: the runtime, the UI, a Traefik front door putting both on one origin, the vault broker, the search indexer, and Fold with its Qdrant vector store.
 
 ```bash
 cd ops/deploy
@@ -128,7 +128,7 @@ To reset, run `docker compose down` and delete `ops/.docker-volumes`. To rebuild
 
 `runtime/docker-compose.yml` and `runtime/docker-setup.sh` are a different thing: a runtime-and-CLI container pair inherited from the fork, on the default ports and with no web UI. Use `ops/deploy` for a full local stack.
 
-## Optional pieces
+## The other components
 
 | Piece | Where | Notes |
 |---|---|---|
@@ -137,7 +137,7 @@ To reset, run `docker compose down` and delete `ops/.docker-volumes`. To rebuild
 | Search stack | `services/search-indexer`, with Fold and Qdrant | Compose services in `ops/deploy/docker-compose.yml`. See [Fold, full-text search and context search](../memory/search.md) and [Search deployment](../operate/search.md) |
 | OAuth relay | `services/relay` | A Cloudflare Worker, deployed with wrangler. See [Services](../services/README.md) |
 
-None of these is needed for a chat.
+A complete installation runs all of them. The runtime starts without one and the feature it backs then reports itself unconfigured, which is an incomplete installation rather than a supported mode.
 
 ## Checks before you commit
 
