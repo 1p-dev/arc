@@ -23,6 +23,19 @@ describe("scheduled task service environment", () => {
     expect(script).not.toContain("raw-key-material");
     expect(script).toContain("EASY_VAULT_KEY_FILE");
   });
+
+  it("never persists raw vault key material under the EASY spelling either", () => {
+    const script = buildTaskScript({
+      description: "EasyClaw Gateway",
+      programArguments: ["openclaw", "gateway"],
+      environment: {
+        EASY_VAULT_KEY: "raw-key-material",
+        EASY_VAULT_KEY_FILE: "C:\\ProgramData\\Easy\\vault-keyring.json",
+      },
+    });
+    expect(script).not.toContain("raw-key-material");
+    expect(script).toContain("EASY_VAULT_KEY_FILE");
+  });
 });
 
 describe("schtasks runtime parsing", () => {

@@ -134,6 +134,11 @@ map_easy_env EASY_CRON_JOB_ID OPENCLAW_CRON_JOB_ID
 map_easy_env EASY_SKIP_CRON OPENCLAW_SKIP_CRON
 map_easy_env EASY_TMUX_SOCKET_DIR OPENCLAW_TMUX_SOCKET_DIR
 map_easy_env EASY_TURN_TIMING OPENCLAW_TURN_TIMING
+# The vault environment key provider (2026-09-02 correction): operator-supplied,
+# so it never had an in-tree setter for the by-surface census to find.
+map_easy_env EASY_VAULT_KEY OPENCLAW_VAULT_KEY # secret-scan-ok: env mapping only
+map_easy_env EASY_VAULT_KEY_ID OPENCLAW_VAULT_KEY_ID # secret-scan-ok: env mapping only
+map_easy_env EASY_VAULT_ALLOW_ENV_KEY OPENCLAW_VAULT_ALLOW_ENV_KEY # secret-scan-ok: env mapping only
 # <<< easy-env-mapping
 
 # Classify the installation before this script creates any persistent state.

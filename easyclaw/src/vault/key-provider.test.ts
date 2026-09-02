@@ -209,6 +209,99 @@ describe("vault key providers", () => {
     ).toBe("environment");
   });
 
+  /**
+   * The vault's operator-supplied environment names are canon pairs
+   * (2026-09-02): every one of them answers to both spellings, Easy wins, and
+   * the pair is stated only in `canon/env-names.ts`. These are read from an env
+   * OBJECT rather than `process.env`, so the boot-time alias mapping is not in
+   * play and the read site itself has to know the pair.
+   */
+  describe("the vault environment names answer to both spellings", () => {
+    function envOptions() {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), "vault-keyring-pair-"));
+      tempRoots.push(root);
+      return { root, options: { stateDir: root, vaultDbPath: path.join(root, "vault.db") } };
+    }
+
+    it("takes the raw key and its gate under the EASY spelling", () => {
+      const { options } = envOptions();
+      expect(
+        loadVaultKeyProviderFromEnvironment(
+          { EASY_VAULT_KEY: key(7).toString("base64url"), EASY_VAULT_ALLOW_ENV_KEY: "1" },
+          options,
+        )?.protection,
+      ).toBe("environment");
+    });
+
+    it("honours either spelling of the gate for either spelling of the key", () => {
+      const encoded = key(8).toString("base64url");
+      for (const env of [
+        { EASY_VAULT_KEY: encoded, OPENCLAW_VAULT_ALLOW_ENV_KEY: "1" },
+        { OPENCLAW_VAULT_KEY: encoded, EASY_VAULT_ALLOW_ENV_KEY: "1" },
+      ]) {
+        const { options } = envOptions();
+        expect(
+          loadVaultKeyProviderFromEnvironment(env, options)?.protection,
+          Object.keys(env).join("+"),
+        ).toBe("environment");
+      }
+    });
+
+    it("lets the Easy spelling win when both are set", async () => {
+      const { options } = envOptions();
+      const provider = loadVaultKeyProviderFromEnvironment(
+        {
+          EASY_VAULT_KEY: key(9).toString("base64url"),
+          OPENCLAW_VAULT_KEY: key(10).toString("base64url"),
+          EASY_VAULT_ALLOW_ENV_KEY: "1",
+          EASY_VAULT_KEY_ID: "easy-wins",
+          OPENCLAW_VAULT_KEY_ID: "legacy-loses",
+        },
+        options,
+      ) as VaultKeyProvider;
+      expect(provider.protection).toBe("environment");
+      // The active key id is the observable half: it says WHICH spelling was
+      // taken, which the protection tier alone cannot.
+      await expect(provider.getActiveKeyId()).resolves.toBe("easy-wins");
+    });
+
+    it("still reads the key id under the legacy spelling alone (control)", async () => {
+      const { options } = envOptions();
+      const provider = loadVaultKeyProviderFromEnvironment(
+        {
+          OPENCLAW_VAULT_KEY: key(12).toString("base64url"),
+          OPENCLAW_VAULT_ALLOW_ENV_KEY: "1",
+          OPENCLAW_VAULT_KEY_ID: "legacy-only",
+        },
+        options,
+      ) as VaultKeyProvider;
+      await expect(provider.getActiveKeyId()).resolves.toBe("legacy-only");
+    });
+
+    it("takes the key-file path under the legacy spelling", () => {
+      const { root, options } = envOptions();
+      const keyPath = path.join(root, "legacy-named", "vault-key.json");
+      expect(
+        loadVaultKeyProviderFromEnvironment({ OPENCLAW_VAULT_KEY_FILE: keyPath }, options)
+          ?.protection,
+      ).toBe("mounted-file");
+      expect(fs.existsSync(keyPath)).toBe(true);
+    });
+
+    it("takes the auto-init switch under the legacy spelling", () => {
+      const { root, options } = envOptions();
+      const defaultKeyRing = path.join(root, "vault-keys", "keyring.json");
+      expect(
+        loadVaultKeyProviderFromEnvironment({ OPENCLAW_VAULT_AUTO_INIT: "0" }, options),
+      ).toBeUndefined();
+      expect(fs.existsSync(defaultKeyRing)).toBe(false);
+      // The control on the same fixture: with the switch absent it does create
+      // one, so "wrote nothing" above is a refusal and not an inert fixture.
+      expect(loadVaultKeyProviderFromEnvironment({}, options)?.protection).toBe("mounted-file");
+      expect(fs.existsSync(defaultKeyRing)).toBe(true);
+    });
+  });
+
   it("rejects symlinked mounted key files", () => {
     if (process.platform === "win32") return;
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "vault-keyring-link-"));

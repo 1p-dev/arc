@@ -48,4 +48,19 @@ describe("buildSystemdUnit", () => {
     expect(unit).not.toContain("raw-key-material");
     expect(unit).toContain("EASY_VAULT_KEY_FILE=/run/credentials/easy-vault");
   });
+
+  it("never persists raw vault key material under the EASY spelling either", () => {
+    // The canon pair means the boot-time alias mapping copies a KEK supplied
+    // under one spelling into the other, so the unit writer sees both.
+    const unit = buildSystemdUnit({
+      description: "EasyClaw Gateway",
+      programArguments: ["/usr/bin/openclaw", "gateway"],
+      environment: {
+        EASY_VAULT_KEY: "raw-key-material",
+        EASY_VAULT_KEY_FILE: "/run/credentials/easy-vault",
+      },
+    });
+    expect(unit).not.toContain("raw-key-material");
+    expect(unit).toContain("EASY_VAULT_KEY_FILE=/run/credentials/easy-vault");
+  });
 });
