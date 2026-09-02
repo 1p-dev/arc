@@ -31,6 +31,12 @@ describe("agent child runtime boundary", () => {
     });
   });
 
+  // `child-runtime.ts` sorts the blocked keys into the refusal, so the order
+  // below is derived from the spellings: renaming OPENCLAW_GATEWAY_TOKEN to
+  // EASY_GATEWAY_TOKEN (2cfc08147, "feat(env): flip the read sites -- EASY_* is
+  // canonical, tool-applied") moved that name ahead of FLOW_PROVIDER_GRANT. The
+  // rename tool rewrote the identifier inside this regex and could not know the
+  // literal encoded a sort.
   it("rejects requested credentials and capabilities", () => {
     expect(() =>
       buildCleanAgentChildEnvironment({
@@ -40,7 +46,7 @@ describe("agent child runtime boundary", () => {
           FLOW_PROVIDER_GRANT: "grant-secret", // pragma: allowlist secret
         },
       }),
-    ).toThrow(/FLOW_PROVIDER_GRANT, EASY_GATEWAY_TOKEN/u);
+    ).toThrow(/EASY_GATEWAY_TOKEN, FLOW_PROVIDER_GRANT/u);
   });
 
   it("keeps legacy source and requested credentials on compatibility installations", () => {
