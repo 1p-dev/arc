@@ -350,6 +350,123 @@ describe("thread navigation", () => {
     ).toBe(0);
   });
 
+  /**
+   * Opening the side preview narrows the chat column, so every message
+   * retypesets and grows taller. Anchoring the MESSAGE holds its top edge
+   * still, which is exact only while the message is shorter than the viewport
+   * -- inside a long reply it pushes the paragraph being read down and out of
+   * view, and the reader lands earlier in the text.
+   */
+  const reflowScenario = () => {
+    const viewport = document.createElement("div");
+    const message = document.createElement("article");
+    message.dataset.messageId = "long-reply";
+    viewport.append(message);
+    viewport.getBoundingClientRect = () => ({ top: 100 } as DOMRect);
+
+    // Ten paragraphs, 300px each, with the reader 2100px down: paragraph 7
+    // starts exactly on the viewport's top edge.
+    const paragraphs = Array.from({ length: 10 }, () => document.createElement("p"));
+    message.append(...paragraphs);
+    let paragraphHeight = 300;
+    const messageTop = -2000;
+    message.getBoundingClientRect = () =>
+      ({ top: messageTop, bottom: messageTop + paragraphHeight * 10 } as DOMRect);
+    paragraphs.forEach((paragraph, index) => {
+      paragraph.getBoundingClientRect = () =>
+        ({
+          top: messageTop + index * paragraphHeight,
+          bottom: messageTop + (index + 1) * paragraphHeight,
+        }) as DOMRect;
+    });
+
+    return {
+      viewport,
+      message,
+      paragraphs,
+      /** The narrower column: same message, 20% more text height. */
+      reflow: () => {
+        paragraphHeight = 360;
+      },
+    };
+  };
+
+  it("anchors to the block the reader is looking at, not the message around it", () => {
+    const { viewport, reflow } = reflowScenario();
+
+    const anchor = captureThreadReaderAnchor(viewport);
+    expect(anchor).toMatchObject({
+      messageId: "long-reply",
+      viewportOffset: -2100,
+      // Paragraph 7 crosses the top edge, and it sits flush against it.
+      block: { path: [7], viewportOffset: 0 },
+    });
+
+    reflow();
+
+    // The message's own top has not moved, so a message-level anchor sees
+    // nothing to correct while paragraph 7 has dropped 420px down the screen.
+    // That silent zero is the bug: the reader is now 420px earlier in the text.
+    expect(viewport.querySelector("article")!.getBoundingClientRect().top - 100).toBe(-2100);
+    expect(getThreadReaderAnchorAdjustment(viewport, anchor!)).toBe(420);
+  });
+
+  it("falls back to the message when a captured block no longer resolves", () => {
+    const { viewport, message, reflow } = reflowScenario();
+    const anchor = captureThreadReaderAnchor(viewport);
+    reflow();
+
+    // Streaming can reshape a message between capture and adjustment; a reflow
+    // never does. Either way the path stops resolving and this must degrade to
+    // the message-level answer rather than moving the reader somewhere invented.
+    message.replaceChildren();
+
+    expect(getThreadReaderAnchorAdjustment(viewport, anchor!)).toBe(0);
+  });
+
+  it("indexes the block path against the raw children, svg icons included", () => {
+    const viewport = document.createElement("div");
+    const message = document.createElement("article");
+    message.dataset.messageId = "with-icon";
+    viewport.append(message);
+    viewport.getBoundingClientRect = () => ({ top: 100 } as DOMRect);
+    message.getBoundingClientRect = () => ({ top: -100, bottom: 500 } as DOMRect);
+
+    // A message row that opens with an icon. The path is re-walked as
+    // children[index], so an index taken from a copy with the svg filtered out
+    // would resolve one element short and anchor the wrong block.
+    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    const above = document.createElement("p");
+    const target = document.createElement("p");
+    message.append(icon, above, target);
+    (icon as unknown as HTMLElement).getBoundingClientRect = () =>
+      ({ top: -100, bottom: -80 } as DOMRect);
+    above.getBoundingClientRect = () => ({ top: -80, bottom: 60 } as DOMRect);
+    target.getBoundingClientRect = () => ({ top: 60, bottom: 400 } as DOMRect);
+
+    const anchor = captureThreadReaderAnchor(viewport);
+    expect(anchor?.block).toEqual({ path: [2], viewportOffset: -40 });
+
+    target.getBoundingClientRect = () => ({ top: 130, bottom: 500 } as DOMRect);
+    expect(getThreadReaderAnchorAdjustment(viewport, anchor!)).toBe(70);
+  });
+
+  it("captures no block for a message with nothing to descend into", () => {
+    const viewport = document.createElement("div");
+    const message = document.createElement("article");
+    message.dataset.messageId = "short";
+    viewport.append(message);
+    viewport.getBoundingClientRect = () => ({ top: 100 } as DOMRect);
+    message.getBoundingClientRect = () => ({ top: 140, bottom: 200 } as DOMRect);
+
+    // A short row is held exactly by its own top edge, so there is nothing a
+    // block would add.
+    expect(captureThreadReaderAnchor(viewport)).toEqual({
+      messageId: "short",
+      viewportOffset: 40,
+    });
+  });
+
   it("anchors to visible message geometry rather than total chat height", () => {
     const viewport = document.createElement("div");
     const above = document.createElement("article");

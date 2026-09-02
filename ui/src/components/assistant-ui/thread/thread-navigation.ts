@@ -15,9 +15,20 @@ export interface ThreadNavigationVisibility {
   startOfReplyVisible: boolean;
 }
 
+/** The deepest block inside a message that crosses the viewport's top edge,
+ *  addressed by its child-index path from the message root. */
+interface ThreadReaderAnchorBlock {
+  path: readonly number[];
+  viewportOffset: number;
+}
+
 interface ThreadReaderAnchorPoint {
   messageId: string;
   viewportOffset: number;
+  /** Absent when the message has no element children to descend into, or when
+   *  the reader is above its first block. The message-level offset is then the
+   *  anchor on its own, which is exact for a message shorter than the viewport. */
+  block?: ThreadReaderAnchorBlock;
 }
 
 export interface ThreadReaderAnchor extends ThreadReaderAnchorPoint {
@@ -380,6 +391,74 @@ export function findThreadMessageIdByEntryId(
   return null;
 }
 
+/**
+ * How far into a message the anchor will descend.
+ *
+ * Deep enough to reach a paragraph or a list item through the wrappers a
+ * message row puts around its content, shallow enough to stop before inline
+ * spans, whose rects are line boxes and move for reasons that have nothing to
+ * do with where the reader is.
+ */
+const MAX_ANCHOR_BLOCK_DEPTH = 6;
+
+/** Rect height without reading `height`, which callers stubbing geometry in
+ *  tests do not always provide. */
+function rectHeight(rect: DOMRect): number {
+  return rect.bottom - rect.top;
+}
+
+/**
+ * Descends to the deepest block crossing the viewport's top edge.
+ *
+ * Anchoring the MESSAGE is exact only while the message is short. Reading
+ * mid-thread usually means sitting inside one long reply, and holding that
+ * reply's top still while a narrower column makes it taller pushes the
+ * paragraph being read down and out of view -- the reader lands earlier in the
+ * text, which is the reflow bug this exists to stop. The block the reader is
+ * actually looking at moves with the text instead.
+ */
+function captureAnchorBlock(
+  message: HTMLElement,
+  viewportTop: number,
+): ThreadReaderAnchorBlock | undefined {
+  const path: number[] = [];
+  let node = message;
+  for (let depth = 0; depth < MAX_ANCHOR_BLOCK_DEPTH; depth += 1) {
+    // Indexed against the raw child collection, never a filtered copy of it:
+    // the path is re-walked as `children[index]`, and one <svg> in a message
+    // row would otherwise slide every later index by one.
+    const children = Array.from(node.children);
+    // The first child still reaching below the top edge is the one holding the
+    // reader's line; anything wholly above it has already scrolled past.
+    const index = children.findIndex((child) => {
+      if (!(child instanceof HTMLElement)) return false;
+      const rect = child.getBoundingClientRect();
+      return rectHeight(rect) > 0 && rect.bottom > viewportTop + 1;
+    });
+    const next = index === -1 ? null : children[index];
+    if (!(next instanceof HTMLElement)) break;
+    node = next;
+    path.push(index);
+  }
+  if (path.length === 0) return undefined;
+  return { path, viewportOffset: node.getBoundingClientRect().top - viewportTop };
+}
+
+/** Re-walks a captured path. Returns null if the shape changed under it -- a
+ *  reflow never does, but a message streaming new content can. */
+function resolveAnchorBlock(
+  message: HTMLElement,
+  path: readonly number[],
+): HTMLElement | null {
+  let node: HTMLElement = message;
+  for (const index of path) {
+    const child = node.children[index];
+    if (!(child instanceof HTMLElement)) return null;
+    node = child;
+  }
+  return node === message ? null : node;
+}
+
 /** Captures the first message crossing the viewport's top edge, plus a few
  * later candidates. The later rows keep the reader anchored if the boundary
  * group changes identity while older transcript records are merged into it. */
@@ -396,9 +475,11 @@ export function captureThreadReaderAnchor(
     const rect = message.getBoundingClientRect();
     if (candidates.length === 0 && rect.bottom <= viewportTop + 1) continue;
     seen.add(messageId);
+    const block = captureAnchorBlock(message, viewportTop);
     candidates.push({
       messageId,
       viewportOffset: rect.top - viewportTop,
+      ...(block ? { block } : {}),
     });
     if (candidates.length >= 8) break;
   }
@@ -407,8 +488,14 @@ export function captureThreadReaderAnchor(
   return fallbacks.length > 0 ? { ...primary, fallbacks } : primary;
 }
 
-/** Returns the scrollTop correction needed to keep a captured message at the
- * same visible offset. Appending below the anchor returns zero. */
+/** Returns the scrollTop correction needed to keep the captured reading
+ * position at the same visible offset. Appending below the anchor returns zero.
+ *
+ * Prefers the captured block over its message: the two agree whenever the
+ * message keeps its shape, and disagree exactly when it does not -- a reflow
+ * that retypesets the message the reader is inside. Falls back to the message
+ * whenever the block cannot be re-resolved, which is the behaviour this had
+ * before blocks existed. */
 export function getThreadReaderAnchorAdjustment(
   viewport: HTMLElement,
   anchor: ThreadReaderAnchor,
@@ -417,6 +504,12 @@ export function getThreadReaderAnchorAdjustment(
   for (const candidate of [anchor, ...(anchor.fallbacks ?? [])]) {
     const message = findThreadMessageElement(viewport, candidate.messageId);
     if (!message) continue;
+    const block = candidate.block
+      ? resolveAnchorBlock(message, candidate.block.path)
+      : null;
+    if (block && candidate.block) {
+      return block.getBoundingClientRect().top - viewportTop - candidate.block.viewportOffset;
+    }
     const currentOffset = message.getBoundingClientRect().top - viewportTop;
     return currentOffset - candidate.viewportOffset;
   }
