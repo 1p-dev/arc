@@ -1,5 +1,7 @@
 Easy
-Copyright (c) 2026 Easy
+
+Copyright (c) 2026 Smart Apps Limited, trading as 'Easy'
+
 Released under the MIT licence; see LICENSE.
 
 This product includes software derived from the following projects, whose
@@ -7,9 +9,7 @@ copyright and licence notices travel with the parts derived from them.
 
 OpenClaw
   Copyright (c) 2025 Peter Steinberger
-  MIT licence. The runtime under runtime/ began as a fork of OpenClaw at
-  upstream tag v2026.3.23 and has since diverged. The original notice and
-  licence text are preserved in runtime/LICENSE.
+  MIT licence. The runtime under runtime/ began as a fork of OpenClaw at upstream tag v2026.3.23 and has since diverged. The original notice and licence text are preserved in runtime/LICENSE.
 
 Pi
   Copyright (c) Mario Zechner and contributors
