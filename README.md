@@ -6,7 +6,7 @@ Easy is provider-agnostic. An installation connects the AI accounts it is given,
 
 ## Why?
 
-AI should not belong to a handful of trillion-dollar companies. Easy puts the power of an agent harness like OpenClaw in everyone's hands, as a web app you open in a browser, and real people have been using it since March 2026. It learns as it goes: Fold, our memory store, remembers by meaning, and Engram, the curator, organises that memory and keeps it healthy.
+We needed it ourselves, for our friends and family. 90% of people can't (or don't want to) use a terminal; Easy puts the power of an agent harness in everyone's hands, as a web app. We've been battle-testing it with hundreds of customers since March 2026. This is the best way to make sure our collective future makes it into the hands of real people.
 
 ## What it consists of
 
