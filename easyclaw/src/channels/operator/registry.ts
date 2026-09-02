@@ -54,7 +54,7 @@ export type OperatorRequestSource =
  *
  * `open_chat`: clicking opens a fresh chat with `agentId` (defaults to the main
  * agent when omitted) and auto-sends `prompt` as the operator's first message.
- * `site_assist`: clicking opens Easy Support and auto-sends `prompt` in its
+ * `site_assist`: clicking opens the Help panel and auto-sends `prompt` in its
  * continual session. `open_path` navigates to an authenticated Easy page.
  */
 export type OperatorRequestAction =
@@ -826,7 +826,7 @@ export async function notifyOpenChat(
   });
 }
 
-/** Create a one-click notification that opens Easy Support with a prompt. */
+/** Create a one-click notification that opens the Help panel with a prompt. */
 export async function notifySiteAssist(
   params: NotifySiteAssistParams,
 ): Promise<NotifyInAppActionResult> {

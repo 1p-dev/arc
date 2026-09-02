@@ -55,7 +55,7 @@ export function AssistPromptButton({
           ? openWithPrompt({ promptId }, mode ? { mode } : undefined)
           : openWithPrompt(prompt!, mode ? { mode } : undefined)
       }
-      title={title ?? "Ask the site assistant"}
+      title={title ?? "Help with this page"}
       className={
         className ??
         "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary/10 text-primary text-xs font-medium hover:bg-primary/20 transition-colors"
