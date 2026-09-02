@@ -273,6 +273,40 @@ describe("rehydrateFlowRunsOnBoot", () => {
     expect(getRun(run.id)?.status).toBe("completed");
   });
 
+  it("refuses to settle a run whose row moved between the read and the write", async () => {
+    // `getActiveRuns` takes a snapshot before the loop and the dispatcher is
+    // live alongside us, so a run can be matched and flipped back to `running`
+    // in between -- and settling THAT run terminalises a live one. The write
+    // compares the row it reloads under the run's lock against the one that was
+    // classified.
+    const { getOrchestrationDb } = await import(
+      "../../easyclaw/src/easy-db/orchestration-store.js"
+    );
+    const moved = newRun("moved");
+    const still = newRun("still");
+
+    const res = await rehydrateFlowRunsOnBoot({
+      processStartedAt: AFTER_EVERYTHING(),
+      hasActiveArtifact: (id) => {
+        // Fires per run, before the write: stand in for the dispatcher.
+        if (id === moved.id) {
+          getOrchestrationDb()
+            .prepare("UPDATE flow_runs SET updatedAt = ? WHERE id = ?")
+            .run(new Date(Date.now() + 5000).toISOString(), moved.id);
+        }
+        return false;
+      },
+    });
+
+    expect(res.failed).not.toContain(moved.id);
+    expect(getRun(moved.id)?.status).toBe("running");
+    expect(listEvents({ runId: moved.id }).filter((e) => e.kind === "run_interrupted")).toHaveLength(0);
+    // CONTROL: the run whose row did NOT move is settled by the same pass, so
+    // the refusal is the compare and not an inert sweep.
+    expect(res.failed).toContain(still.id);
+    expect(getRun(still.id)?.status).toBe("failed");
+  });
+
   it("recovers the rest when one run's classification throws", async () => {
     const bad = newRun("bad");
     const good = newRun("good");

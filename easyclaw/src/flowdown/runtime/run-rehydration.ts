@@ -236,8 +236,41 @@ export async function rehydrateFlowRunsOnBoot(
     }
     if (verdict.action === "skip") continue;
 
+    // Compare-and-set on the row we classified. `getActiveRuns` took a snapshot
+    // before the loop and the dispatcher is live alongside us, so a run can be
+    // matched and flipped back to `running` between the read and the write --
+    // and settling THAT run terminalises a live one. `applyTransition` reloads
+    // under the run's lock inside the transaction, so a value that no longer
+    // matches means the row moved and this verdict is stale.
+    const unchanged = (current: FlowRun) => current.updatedAt === run.updatedAt;
+
     try {
       if (verdict.action === "rehydrate") {
+        // The transition comes FIRST, so a re-arm is never left behind for a
+        // run the write then refused: a wait created for a row that had moved
+        // would be an open subscription nobody planned.
+        let outcome: "applied" | "already_suspended" | "stale" = "stale";
+        await applyTransition(run.id, (current) => {
+          if (!unchanged(current) || TERMINAL_STATUSES.has(current.status)) {
+            return { runAfter: current, events: [] };
+          }
+          if (current.status === "suspended") {
+            outcome = "already_suspended";
+            return { runAfter: current, events: [] };
+          }
+          outcome = "applied";
+          return {
+            runAfter: { ...current, status: "suspended" },
+            events: [
+              {
+                kind: "artifact_yielded",
+                payload: { reason: `rehydrated_on_boot_${verdict.reason}` },
+                triggeredBy: "runtime",
+              },
+            ],
+          };
+        });
+        if (outcome === "stale") continue;
         if (verdict.rearmAsk) {
           // The subscription the interrupted artifact never got to register.
           // Bounded by the ask's own hard deadline: if nobody answers, the ask
@@ -251,27 +284,16 @@ export async function rehydrateFlowRunsOnBoot(
           });
           result.rearmedAsks++;
         }
-        await applyTransition(run.id, (current) => {
-          if (TERMINAL_STATUSES.has(current.status) || current.status === "suspended") {
-            return { runAfter: current, events: [] };
-          }
-          return {
-            runAfter: { ...current, status: "suspended" },
-            events: [
-              {
-                kind: "artifact_yielded",
-                payload: { reason: `rehydrated_on_boot_${verdict.reason}` },
-                triggeredBy: "runtime",
-              },
-            ],
-          };
-        });
         result.rehydrated.push(run.id);
         continue;
       }
 
+      let settled = false;
       await applyTransition(run.id, (current) => {
-        if (TERMINAL_STATUSES.has(current.status)) return { runAfter: current, events: [] };
+        if (!unchanged(current) || TERMINAL_STATUSES.has(current.status)) {
+          return { runAfter: current, events: [] };
+        }
+        settled = true;
         return {
           runAfter: {
             ...current,
@@ -300,7 +322,7 @@ export async function rehydrateFlowRunsOnBoot(
           ],
         };
       });
-      result.failed.push(run.id);
+      if (settled) result.failed.push(run.id);
     } catch {
       // best-effort per run
     }
