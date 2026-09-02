@@ -3,9 +3,11 @@
   <img src="docs/images/easy-logo-black.svg" alt="Easy" width="340">
 </picture>
 
+<br>
+
 [![Checks](https://github.com/agency-agent/agency-agent/actions/workflows/checks.yml/badge.svg)](https://github.com/agency-agent/agency-agent/actions/workflows/checks.yml)
-[![Runtime image](https://github.com/agency-agent/agency-agent/actions/workflows/gateway-build.yml/badge.svg)](https://github.com/agency-agent/agency-agent/actions/workflows/gateway-build.yml)
-[![UI image](https://github.com/agency-agent/agency-agent/actions/workflows/ui-build.yml/badge.svg)](https://github.com/agency-agent/agency-agent/actions/workflows/ui-build.yml)
+[![Runtime image](https://img.shields.io/github/actions/workflow/status/agency-agent/agency-agent/gateway-build.yml?event=push&label=runtime%20image)](https://github.com/agency-agent/agency-agent/actions/workflows/gateway-build.yml)
+[![UI image](https://img.shields.io/github/actions/workflow/status/agency-agent/agency-agent/ui-build.yml?event=push&label=ui%20image)](https://github.com/agency-agent/agency-agent/actions/workflows/ui-build.yml)
 [![Release](https://img.shields.io/github/v/tag/agency-agent/agency-agent?filter=v*&label=release&color=0f766e)](https://github.com/agency-agent/agency-agent/tags)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.19.0-339933?logo=node.js&logoColor=white)](.nvmrc)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
