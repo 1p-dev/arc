@@ -1414,8 +1414,15 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
           ownerDisplaySecretResolution.generatedSecret,
         );
         if (!AUTO_OWNER_DISPLAY_SECRET_PERSIST_IN_FLIGHT.has(configPath)) {
-          AUTO_OWNER_DISPLAY_SECRET_PERSIST_IN_FLIGHT.add(configPath);
-          void writeConfigFile(cfgWithOwnerDisplaySecret, { expectedConfigPath: configPath })
+          // Kept, not discarded: `writeConfigFile` goes on writing into the
+          // state directory after the config file itself is visible -- the
+          // `.bak` rotation and the `logs/config-audit.jsonl` append both land
+          // afterwards -- so "the secret is on disk" is not "the writer has
+          // finished". Anything that tears the state directory down has to be
+          // able to wait for this.
+          const persisted: Promise<void> = writeConfigFile(cfgWithOwnerDisplaySecret, {
+            expectedConfigPath: configPath,
+          })
             .then(() => {
               AUTO_OWNER_DISPLAY_SECRET_BY_PATH.delete(configPath);
               AUTO_OWNER_DISPLAY_SECRET_PERSIST_WARNED.delete(configPath);
@@ -1429,8 +1436,11 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
               }
             })
             .finally(() => {
-              AUTO_OWNER_DISPLAY_SECRET_PERSIST_IN_FLIGHT.delete(configPath);
+              if (AUTO_OWNER_DISPLAY_SECRET_PERSIST_IN_FLIGHT.get(configPath) === persisted) {
+                AUTO_OWNER_DISPLAY_SECRET_PERSIST_IN_FLIGHT.delete(configPath);
+              }
             });
+          AUTO_OWNER_DISPLAY_SECRET_PERSIST_IN_FLIGHT.set(configPath, persisted);
         }
       } else {
         AUTO_OWNER_DISPLAY_SECRET_BY_PATH.delete(configPath);
@@ -2986,7 +2996,12 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
 // when set after the module has been imported (tests, one-off scripts, etc.).
 const DEFAULT_CONFIG_CACHE_MS = 200;
 const AUTO_OWNER_DISPLAY_SECRET_BY_PATH = new Map<string, string>();
-const AUTO_OWNER_DISPLAY_SECRET_PERSIST_IN_FLIGHT = new Set<string>();
+// The write `loadConfig()` starts when it generates a secret, keyed by config
+// path. A Map rather than a Set so the write can be AWAITED: `loadConfig()` is
+// synchronous and returns while that write is still running, and until this
+// existed nothing -- no shutdown path, no test -- could tell when it finished.
+// See `whenOwnerDisplaySecretPersisted`.
+const AUTO_OWNER_DISPLAY_SECRET_PERSIST_IN_FLIGHT = new Map<string, Promise<void>>();
 const AUTO_OWNER_DISPLAY_SECRET_PERSIST_WARNED = new Set<string>();
 let configCache: {
   configPath: string;
@@ -3263,6 +3278,37 @@ export async function readConfigFileSnapshotForWrite(
   options: ReadConfigFileSnapshotForWriteOptions = {},
 ): Promise<ReadConfigFileSnapshotForWriteResult> {
   return await createConfigIO().readConfigFileSnapshotForWrite(options);
+}
+
+/**
+ * Wait for the background config write that `loadConfig()` starts when it has
+ * to auto-generate `commands.ownerDisplaySecret`.
+ *
+ * `loadConfig()` is synchronous, so it cannot await that write and returns
+ * while it is still going. The write is not finished when the secret becomes
+ * readable either: `writeConfigFile` publishes the config by rename and only
+ * then rotates `<config>.bak` and appends to `<state>/logs/config-audit.jsonl`,
+ * both inside the state directory. A caller that tears the state directory down
+ * on the strength of having read the secret races those two writes -- which is
+ * how `rmdir` came back ENOTEMPTY on a temp home (#670).
+ *
+ * Pass a config path to wait for that one, or nothing to wait for every pending
+ * write. The loop is bounded because a fresh generation could start while we
+ * wait; there is no supported flow that starts more than one.
+ */
+export async function whenOwnerDisplaySecretPersisted(configPath?: string): Promise<void> {
+  for (let round = 0; round < 8; round += 1) {
+    const pending =
+      configPath === undefined
+        ? [...AUTO_OWNER_DISPLAY_SECRET_PERSIST_IN_FLIGHT.values()]
+        : [AUTO_OWNER_DISPLAY_SECRET_PERSIST_IN_FLIGHT.get(configPath)].filter(
+            (entry): entry is Promise<void> => entry !== undefined,
+          );
+    if (pending.length === 0) {
+      return;
+    }
+    await Promise.all(pending);
+  }
 }
 
 export async function writeRawConfigStructuralTransaction<T>(params: {

@@ -336,11 +336,20 @@ describe("session history HTTP endpoints", () => {
     const { storePath, sessionFile } = await seedSession({ text: "catalogued" });
     expect(sessionFile).toBeTruthy();
     const indexed = readHistoryPage("sess-main", sessionFile!, { limit: 1 });
-    await SessionStore.upsert(storePath, "other", {
+    // Seeded under its CANONICAL, agent-qualified store key, the same shape
+    // `writeSessionStore` gives the main entry above. An unqualified key is
+    // legacy shape, and the catalog resolves one against the agent whose store
+    // it came from -- correct in production, where every agent owns its own
+    // store, but this fixture points every agent at ONE file. The catalog page
+    // walks the agent roster, so an unqualified key came back as
+    // `agent:<whichever agent was scanning>:other`, and the roster moves under
+    // the test while the gateway boot provisions its core agents (#671).
+    const otherSessionKey = "agent:main:other";
+    await SessionStore.upsert(storePath, otherSessionKey, {
       sessionId: "sess-other",
       updatedAt: 1,
     });
-    await SessionStore.setTitle(storePath, "other", "Other title", "user");
+    await SessionStore.setTitle(storePath, otherSessionKey, "Other title", "user");
 
     const harness = await createGatewaySuiteHarness();
     try {
