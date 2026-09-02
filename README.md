@@ -14,6 +14,22 @@ Each installation is a customer's own, with its own state, its own connected AI 
 
 Easy is provider-agnostic. An installation connects the AI accounts it is given, whether subscription sign-ins or API keys, and routes every turn through a catalogue-driven router with failover across accounts and models. Nothing in the platform is tied to one model vendor.
 
+## What it does
+
+- **A team of agents**, not one chatbot: a main assistant, a general worker, a coordinator and a gallery of specialists, with jobs that put several of them on one piece of work. [Agents](docs/parts/agents.md), [Jobs](docs/parts/jobs.md)
+- **Memory that lasts**: every agent searches and saves to Memory Spaces, recalled by meaning through Fold and curated by Engram. [Memory](docs/parts/memory.md)
+- **A real browser**: a Chromium of its own, driven by Playwright, headless for routine work and streamed live into the web UI through noVNC when you want to watch or take over. Logins are yours to type, in the same window, and are remembered in named profiles. [The browser](docs/parts/browser.md)
+- **A preview pane beside the chat**, where documents, web pages and the browser appear as they are made. [The preview pane](docs/parts/preview-pane.md)
+- **Documents**: reports, letters, spreadsheets, presentations and PDFs, built by a document toolchain rather than pasted as text. [Make things](docs/can-do/make-things.md)
+- **Channels**: Telegram, WhatsApp, Slack, Discord, email and others, reaching the same agents with the same memory. [Channels](docs/parts/channels.md)
+- **Voice**: voice messages, spoken replies and live calls. [Voice](docs/parts/voice.md)
+- **Flows**: business processes described in plain English and compiled into something that runs the same way every time, pausing for approval where you ask. [Flows](docs/parts/flows.md)
+- **Scheduled work, watchers and webhooks**, so things happen while nobody is at the desk. [Scheduled tasks and watchers](docs/parts/scheduled-tasks-and-watchers.md)
+- **Skills and tools**: a catalogue of ready-made skills for the services you already use, tools agents install for themselves, and MCP servers. [Skills](docs/parts/skills.md)
+- **Machines and networks**: over SSH an agent repairs a computer, installs and connects a server, keeps a router configured or talks to a board or sensor. [Let it see and act](docs/can-do/let-it-see-and-act.md)
+- **A vault** that holds every secret out of the agents' sight, and sandboxes for agents that face the public. [Vault and sandboxing](docs/parts/vault.md)
+- **Any AI provider**: subscription sign-ins or API keys, routed with failover across accounts and models. [Models](docs/parts/models.md)
+
 ## What it consists of
 
 | Component | Location | Role |
@@ -22,6 +38,7 @@ Easy is provider-agnostic. An installation connects the AI accounts it is given,
 | [Fold](docs/technical/memory/fold.md) and Qdrant | deployed beside the runtime | The memory store: an experimental form of proto-holographic memory that extends semantic vector search with an auto-linked knowledge graph (file, semantic, model-suggested and commit links), ACT-R recall-strength decay, structured reconstruction of results under their parent document, and tree-sitter semantic chunking of code and prose. Qdrant is its vector store, and it uses the installation's own model accounts through the runtime's endpoint |
 | [Engram](docs/technical/memory/engram.md) | `runtime/src/engram/` | The memory curator: a reserved agent that classifies what agents write down, consolidates it into an interlinked graph of knowledge per Memory Space, keeps a four-tier recall index that follows use, records dated events with recaps, and heals its own structure under a supervised, circuit-broken scheduler |
 | [Web UI](docs/technical/ui/README.md) | `ui/` | A React and TypeScript single-page application served as a static bundle, talking to the runtime over one WebSocket |
+| [Managed browser](docs/technical/subsystems/browser.md) | `runtime/src/browser/` | A Chromium the runtime launches and owns, driven by Playwright over the DevTools protocol: headless for routine automation, upgraded in place to a headed browser streamed into the web UI through noVNC when a person watches or signs in, with persistent named profiles bound per project |
 | [Flowdown](docs/technical/flowdown/README.md) | `flowdown/` | The flow language: a Markdown source format, a linter, an entry-point schema, and the runtime library that compiled flows call back through |
 | [Vault broker](docs/technical/subsystems/vault.md) | `services/vault/` | A Go binary that injects secrets into child processes over a Unix socket, so a credential can be used without entering a model's context |
 | [Search indexer](docs/technical/memory/search.md) | `services/search-indexer/` | A full-text index (SQLite FTS5) over chats, jobs, agents, skills and workspace files, fed by the runtime |

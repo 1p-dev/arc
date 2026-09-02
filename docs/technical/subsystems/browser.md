@@ -23,6 +23,8 @@ The runtime tool is `browser` (`runtime/src/agents/tools/browser-tool.ts`) and r
 | Profile administration | `create_profile`, `delete_profile`, `link_profile`, `unlink_profile`, `set_default_profile` |
 | Visible sessions | `observe`, `start_login`, `login_status`, `finish_login` |
 
+Automation is Playwright (`playwright-core`, pinned in `runtime/package.json`) over the Chrome DevTools Protocol against a Chromium the runtime launches and owns (`runtime/src/browser/chrome.ts`, with the CDP plumbing beside it). Accessibility snapshots come from Playwright's `ariaSnapshot` in `ai` mode, which is where the `[ref=…]` identifiers that `act` takes come from. The always-available `playwright` skill (`runtime/assets/skills/playwright/`) lets an agent script the same browser directly for screenshots, PDFs, scraping and video capture.
+
 Setup is agent-first: asking the assistant for a separate login runs `create_profile`, which also links the new profile to the current Project, then `set_default_profile` where it should be that Project's default.
 
 Screenshots come from `screenshot`: PNG or JPEG, whole page or one element addressed by a `ref` from `snapshot` with `snapshotFormat="ai"`, returned to the agent as an image.
