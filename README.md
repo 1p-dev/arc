@@ -1,6 +1,6 @@
 # Easy
 
-Easy is a self-hosted agentic platform, based on proto-holographic memory: a runtime that turns language models into a working team of agents with durable memory, tools, skills, channels, scheduled work and compiled business processes, plus a web application to run it from.
+> Easy is a self-hosted agentic platform, based on proto-holographic memory: a runtime that turns language models into a working team of agents with durable memory, tools, skills, channels, scheduled work and compiled business processes, plus a web application to run it from.
 
 ## Why?
 
