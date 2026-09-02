@@ -733,13 +733,23 @@ describe("handleSystemRunInvoke mac app exec host routing", () => {
   );
 
   it.runIf(process.platform !== "win32")(
-    "denies approval-based execution when cwd contains a symlink parent component",
+    "canonicalises a cwd reached through a symlinked parent component",
     async () => {
+      // This case denied until 2026-09-02, and the denial was wrong: the exec
+      // never runs in the requested spelling, it runs in `cwdReal`, which is
+      // what the revalidation re-examines too. Refusing a symlinked parent shut
+      // out every ask-approved exec on an install whose state directory is
+      // reached through a compatibility symlink (`~/.openclaw -> .easy`). A
+      // mutable symlink in the CANONICAL chain still refuses; that is pinned in
+      // invoke-system-run-plan.symlinked-cwd.test.ts.
       const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "easy-approval-cwd-parent-link-"));
       const safeRoot = path.join(tmp, "safe-root");
       const safeSub = path.join(safeRoot, "sub");
       const linkRoot = path.join(tmp, "approved-link");
+      const script = path.join(safeSub, "run.sh");
       fs.mkdirSync(safeSub, { recursive: true });
+      fs.writeFileSync(script, "#!/bin/sh\necho SAFE\n");
+      fs.chmodSync(script, 0o755);
       fs.symlinkSync(safeRoot, linkRoot, "dir");
       try {
         const { runCommand, sendInvokeResult } = await runSystemInvoke({
@@ -750,8 +760,13 @@ describe("handleSystemRunInvoke mac app exec host routing", () => {
           security: "full",
           ask: "off",
         });
-        expect(runCommand).not.toHaveBeenCalled();
-        expectInvokeErrorMessage(sendInvokeResult, { message: "no symlink path components" });
+        expectCommandPinnedToCanonicalPath({
+          runCommand,
+          expected: fs.realpathSync(script),
+          commandTail: [],
+          cwd: fs.realpathSync(safeSub),
+        });
+        expectInvokeOk(sendInvokeResult);
       } finally {
         fs.rmSync(tmp, { recursive: true, force: true });
       }

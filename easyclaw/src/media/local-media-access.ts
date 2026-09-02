@@ -27,6 +27,28 @@ export function getDefaultLocalRoots(): readonly string[] {
   return getDefaultMediaLocalRoots();
 }
 
+/**
+ * The canonical spelling of a path, whether or not its leaf exists.
+ *
+ * Every comparison in this module is between two of these, and a mixed pair --
+ * one realpath, one lexical -- is a rule that silently does not apply. A missing
+ * leaf therefore still gets the canonical spelling of the directory that holds
+ * it, rather than dropping the whole path back to lexical.
+ */
+async function realpathOrResolve(target: string): Promise<string> {
+  const resolved = path.resolve(target);
+  try {
+    return await fs.realpath(resolved);
+  } catch {
+    // Leaf absent (or unreadable): canonicalise the part that does exist.
+  }
+  try {
+    return path.join(await fs.realpath(path.dirname(resolved)), path.basename(resolved));
+  } catch {
+    return resolved;
+  }
+}
+
 export async function assertLocalMediaAllowed(
   mediaPath: string,
   localRoots: readonly string[] | "any" | undefined,
@@ -42,17 +64,19 @@ export async function assertLocalMediaAllowed(
     });
   }
   const roots = localRoots ?? getDefaultLocalRoots();
-  let resolved: string;
-  try {
-    resolved = await fs.realpath(mediaPath);
-  } catch {
-    resolved = path.resolve(mediaPath);
-  }
+  const resolved = await realpathOrResolve(mediaPath);
 
   if (localRoots === undefined) {
     const workspaceRoot = roots.find((root) => path.basename(root) === "workspace");
     if (workspaceRoot) {
-      const stateDir = path.dirname(workspaceRoot);
+      // Both sides canonical, or the comparison is meaningless. `resolved` is a
+      // realpath; the workspace root arrives from the path resolver, so on any
+      // install whose state directory is reached through a compatibility symlink
+      // (`~/.openclaw -> .easy`) the two are spelled differently, `path.relative`
+      // answers `../..`-something, and this rule -- the one that refuses a
+      // sibling per-agent `workspace-<agent>` tree -- is silently never applied.
+      // Identical behaviour where nothing is symlinked: realpath is a no-op there.
+      const stateDir = await realpathOrResolve(path.dirname(workspaceRoot));
       const rel = path.relative(stateDir, resolved);
       if (rel && !rel.startsWith("..") && !path.isAbsolute(rel)) {
         const firstSegment = rel.split(path.sep)[0] ?? "";
@@ -67,12 +91,7 @@ export async function assertLocalMediaAllowed(
   }
 
   for (const root of roots) {
-    let resolvedRoot: string;
-    try {
-      resolvedRoot = await fs.realpath(root);
-    } catch {
-      resolvedRoot = path.resolve(root);
-    }
+    const resolvedRoot = await realpathOrResolve(root);
     if (resolvedRoot === path.parse(resolvedRoot).root) {
       throw new LocalMediaAccessError(
         "invalid-root",
