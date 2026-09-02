@@ -2,7 +2,7 @@
 
 This page explains the memory store behind [Fold](../../parts/fold.md) and the semantic half of [Memory](../../parts/memory.md).
 
-Fold is the semantic memory system Easy runs beside the runtime: it stores what workspaces, Memory Spaces and code repositories contain, and recalls it by meaning. Its retrieval model is proto-holographic recall, described below. It is a separate project with its own repository, its own release line (the version shows among the component versions on Admin > Runtime, `/admin/gateway`) and its own documentation. This page covers what it is and how it recalls; [Fold, full-text search and context search](search.md) covers how Easy binds content to it and queries it, and [Search deployment](../operate/search.md) covers running it.
+Fold is the memory system Easy runs beside the runtime: it stores what workspaces, Memory Spaces and code repositories contain, and recalls it by meaning. It is a form of proto-holographic memory: it extends regular semantic vector search with an auto-linked knowledge graph, recall-strength decay modelled on human memory, and structured reconstruction of results, described below. It is a separate project with its own repository, its own release line (the version shows among the component versions on Admin > Runtime, `/admin/gateway`) and its own documentation. This page covers what it is and how it recalls; [Fold, full-text search and context search](search.md) covers how Easy binds content to it and queries it, and [Search deployment](../operate/search.md) covers running it.
 
 The division of labour with Engram is fixed: Engram classifies and curates a Memory Space; Fold stores and recalls. Neither does the other's job.
 
@@ -16,7 +16,7 @@ Fold needs a language model for summaries and an embedding model for vectors. In
 
 ## Proto-holographic recall
 
-Fold's own description of its retrieval is proto-holographic recall, and the metaphor is stated as a metaphor: any fragment reaches the whole, in the sense that the fragment you find pulls in the decisions, siblings, sessions and consequences connected to it. It does not contain the whole, which is the proto. Three mechanisms earn the description, on top of ordinary vector search.
+Proto-holographic recall means that any fragment reaches the whole: the fragment you find pulls in the decisions, siblings, sessions and consequences connected to it. It does not contain the whole, which is the proto. Three mechanisms provide it, on top of ordinary vector search.
 
 ### The knowledge graph
 
@@ -24,7 +24,7 @@ Every memory is linked to others automatically, by four signals: file-path relat
 
 ### Decay modelled on human recall
 
-Each memory carries a retrieval strength that follows the ACT-R model of memory from cognitive science. Strength decays exponentially, with a half-life of thirty days by default, and is boosted by how often the memory has been retrieved and how recently. It decays towards a floor, half strength by default, rather than towards zero, so an old memory plateaus and is never lost. The final rank blends the semantic score with that strength, weighted at 0.3 by default. The algorithm is configurable per project, and a pure-semantic mode switches the decay off. The defaults above are Fold's own and are set on the Fold side, not in Easy's configuration.
+Each memory carries a retrieval strength that follows the ACT-R model of memory from cognitive science. Strength decays exponentially, with a half-life of thirty days by default, and is boosted by how often the memory has been retrieved and how recently. It decays towards a floor, half strength by default, rather than towards zero, so an old memory plateaus and is never lost. The final rank blends the semantic score with that strength, weighted at 0.3 by default. The algorithm is configurable per project, and a pure-semantic mode switches the decay off. The defaults are set on the Fold side, not in Easy's configuration.
 
 ### Structured reconstruction
 
