@@ -156,7 +156,29 @@ export function sanitizeConfigForBoot(resolvedRaw: unknown): BootConfigSanitizeR
       return true;
     }
     const arrayItem = nearestArrayItemSegments(current, segments);
-    return arrayItem ? recordDrop(arrayItem) : false;
+    if (arrayItem && recordDrop(arrayItem)) {
+      return true;
+    }
+    // Required-field fallback (the 1.1 matrix's F1 crash-loop class): a
+    // violation at a path that cannot be dropped -- the required field is
+    // MISSING, or dropping its invalid value re-failed as required at the same
+    // path -- is repaired by dropping the nearest ENCLOSING record that does
+    // exist, loudly, so the gateway boots degraded and the reconcile/scrub
+    // machinery gets its chance (the #221/boot-order principle: the repair
+    // must run before anything fatal). Walking up stops at a protected key --
+    // dropping above an $include would discard its whole section -- and at the
+    // root, and every rung still honors MAX_DROPPED_PATHS.
+    for (let length = segments.length - 1; length >= 1; length -= 1) {
+      const ancestor = segments.slice(0, length);
+      const ancestorLast = ancestor[ancestor.length - 1];
+      if (typeof ancestorLast === "string" && isProtectedKey(ancestorLast)) {
+        return false;
+      }
+      if (recordDrop(ancestor)) {
+        return true;
+      }
+    }
+    return false;
   };
 
   for (let iteration = 0; iteration < MAX_SANITIZE_ITERATIONS; iteration += 1) {
