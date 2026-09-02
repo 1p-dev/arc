@@ -37,6 +37,8 @@ Once the scope gate confirms a possible Easy fault, make the operator's confirma
 
 Ask the operator to confirm one of these outcomes: the Admin panel offers no update; they installed the offered update and the fault still occurs after retrying the failing action; or an offered update cannot be completed. An inability to update is itself worthy of a support report. In that case, continue the workflow but report the update failure as the fault, with the original problem only as brief context. Do not submit the original fault while an offered update remains unapplied. This gate does not apply to feature requests.
 
+When an offered update is unapplied, do not simply refuse. Say in one or two plain sentences that the report has to wait until the update is on, because the support team works on the latest version and the fault may already be fixed in it. Then offer to run the update now, and if the operator agrees, hand over to the update workflow (the `main-update` skill). Keep everything gathered so far, and when the update is done, ask them to retry the failing action and pick the report up from where it stopped rather than starting again.
+
 Use the `heal` router before considering this report path. Check the smallest relevant read-only evidence that can distinguish an Easy defect from configuration, account state, expected policy and an external-service failure. For service, channel and flow failures, this check must include bounded gateway logs around the exact event time when logs are accessible; `logs_query` is that surface. Preserve that evidence when the fault still needs a person.
 
 ## Privacy rule: useful, minimal and approved
