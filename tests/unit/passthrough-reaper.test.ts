@@ -6,8 +6,11 @@ import {
   openSync,
   readFileSync,
   readdirSync,
+  realpathSync,
+  renameSync,
   rmSync,
   statSync,
+  symlinkSync,
   utimesSync,
   writeSync,
   writeFileSync,
@@ -27,6 +30,7 @@ import {
   reapPassthroughSessionsOnce,
   type PassthroughReaperDependencies,
 } from "../../easyclaw/src/sessions/passthrough-reaper.js";
+import { captureChatTrashProof } from "../../easyclaw/src/gateway/chat-trash-proof.js";
 import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../easyclaw/src/easy-db/orchestration-store.js";
 import {
   upsertCompactionReport,
@@ -2158,4 +2162,120 @@ describe("passthrough permanent retention reaper", () => {
     expect(existsSync(newFile)).toBe(true);
     expect(state.metadataDeletes).toEqual([[oldKey, "old-id"]]);
   });
+});
+
+/**
+ * The mint and the reaper must agree on how a path is spelled.
+ *
+ * The reaper realpaths the store directory and refuses any variant whose
+ * realpath differs from the path recorded in the proof. A lexically minted proof
+ * would make that comparison permanently unequal on an install whose state
+ * directory is reached through a compatibility symlink (`~/.openclaw -> .easy`):
+ * honest paths, no attacker, and passthrough reaping stopping with nothing
+ * logged anywhere. It holds because `resolvePathWithinSessionsDir` realpaths the
+ * sessions directory before joining the filename -- incidental, one helper away,
+ * and until now guarded by nothing. These drive the REAL minter, so they pin the
+ * join rather than either half.
+ */
+describe("passthrough reaping through a symlinked state directory", () => {
+  // The real minter resolves further transcript candidates from the state dir
+  // and the config home. Unstubbed, it would scan this developer's own.
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  function createSymlinkedStoreDirectory(): { real: string; spelled: string } {
+    // Realpathed: on a host whose temp directory is itself a symlink the fixture
+    // would otherwise prove the platform rather than the code.
+    const root = realpathSync(mkdtempSync(path.join(tmpdir(), "easy-passthrough-symlinked-")));
+    temporaryDirectories.push(root);
+    const home = path.join(root, "home");
+    const realState = path.join(home, ".easy");
+    const real = path.join(realState, "agents", "passthrough", "sessions");
+    mkdirSync(real, { recursive: true });
+    writeFileSync(path.join(real, ".keep"), "");
+    // Relative, exactly as the compatibility link on a re-homed install is written.
+    symlinkSync(".easy", path.join(home, ".openclaw"));
+    for (const name of ["EASY_HOME", "HOME", "USERPROFILE"]) vi.stubEnv(name, home);
+    vi.stubEnv("EASY_STATE_DIR", path.join(home, ".openclaw"));
+    return { real, spelled: path.join(home, ".openclaw", "agents", "passthrough", "sessions") };
+  }
+
+  const SYMLINKED_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+
+  it.runIf(process.platform !== "win32")(
+    "reaps a trashed transcript whose store path is spelled through the symlink",
+    async () => {
+      const directories = createSymlinkedStoreDirectory();
+      const key = "agent:passthrough:symlinked-state";
+      const live = transcript(path.join(directories.real, `${SYMLINKED_ID}.jsonl`), SYMLINKED_ID);
+      const spelledFile = path.join(directories.spelled, `${SYMLINKED_ID}.jsonl`);
+      const state = harness({
+        directory: directories.spelled,
+        storeRows: [[key, { sessionId: SYMLINKED_ID, updatedAt: EXPIRED_AT, sessionFile: spelledFile }]],
+        proofByKey: new Map(),
+      });
+      // The real minter, driven by the reaper's own storePath.
+      state.dependencies.captureProof = captureChatTrashProof;
+
+      const result = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+
+      expect(result).toMatchObject({ expiredCandidates: 1, removed: 1, deferred: 0 });
+      expect(state.store.has(key)).toBe(false);
+      expect(existsSync(live)).toBe(false);
+      expect(state.metadataDeletes).toEqual([[key, SYMLINKED_ID]]);
+    },
+  );
+
+  it.runIf(process.platform !== "win32")(
+    "reaps the same transcript with nothing symlinked (control)",
+    async () => {
+      const directories = createSymlinkedStoreDirectory();
+      const key = "agent:passthrough:unsymlinked-state";
+      const live = transcript(path.join(directories.real, `${SYMLINKED_ID}.jsonl`), SYMLINKED_ID);
+      const state = harness({
+        directory: directories.real,
+        storeRows: [[key, { sessionId: SYMLINKED_ID, updatedAt: EXPIRED_AT, sessionFile: live }]],
+        proofByKey: new Map(),
+      });
+      state.dependencies.captureProof = captureChatTrashProof;
+
+      const result = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+
+      expect(result).toMatchObject({ expiredCandidates: 1, removed: 1, deferred: 0 });
+      expect(existsSync(live)).toBe(false);
+    },
+  );
+
+  it.runIf(process.platform !== "win32")(
+    "refuses a transcript whose directory is swapped for a symlink after the mint",
+    async () => {
+      // The guard the mint-time canonicalisation must not weaken: a component of
+      // the CANONICAL chain replaced after the proof was taken still makes
+      // realpath disagree with the recorded path, and the file is left alone.
+      const directories = createSymlinkedStoreDirectory();
+      const key = "agent:passthrough:post-mint-swap";
+      const live = transcript(path.join(directories.real, `${SYMLINKED_ID}.jsonl`), SYMLINKED_ID);
+      const decoy = path.join(path.dirname(path.dirname(directories.real)), "decoy");
+      mkdirSync(decoy, { recursive: true });
+      const state = harness({
+        directory: directories.spelled,
+        storeRows: [[key, { sessionId: SYMLINKED_ID, updatedAt: EXPIRED_AT, sessionFile: live }]],
+        proofByKey: new Map(),
+      });
+      const mint = captureChatTrashProof;
+      state.dependencies.captureProof = ((params: Parameters<typeof captureChatTrashProof>[0]) => {
+        const snapshot = mint(params);
+        // Between the proof and the sweep: `sessions` becomes a symlink.
+        renameSync(directories.real, path.join(decoy, "sessions"));
+        symlinkSync(path.join(decoy, "sessions"), directories.real);
+        return snapshot;
+      }) as typeof captureChatTrashProof;
+
+      const result = await reapPassthroughSessionsOnce(state.log, state.dependencies);
+
+      expect(result).toMatchObject({ expiredCandidates: 1, deferred: 0 });
+      expect(existsSync(path.join(decoy, "sessions", `${SYMLINKED_ID}.jsonl`))).toBe(true);
+    },
+  );
 });
