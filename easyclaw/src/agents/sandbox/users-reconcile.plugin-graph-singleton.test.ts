@@ -6,7 +6,10 @@ import {
   buildPluginLoaderAliasMap,
   buildPluginLoaderJitiOptions,
 } from "../../plugins/sdk-alias.js";
-import { reconcileSandboxUsersOnStartup } from "./users-reconcile.js";
+import {
+  reconcileSandboxUsersOnStartup,
+  resetSandboxUsersGateForTests,
+} from "./users-reconcile.js";
 
 /**
  * The boot sweep must run AT MOST ONCE per process.
@@ -47,6 +50,10 @@ describe("the sandbox-user boot gate across plugin loader module graphs", () => 
   });
 
   it("a sweep on one graph closes the gate on the other", async () => {
+    // The gate lives on globalThis, so a sibling suite in the same worker can
+    // have closed it already. Open it explicitly: without this the case can
+    // pass on the second half while the first half never ran.
+    resetSandboxUsersGateForTests();
     const first = { info: vi.fn(), warn: vi.fn() };
     const second = { info: vi.fn(), warn: vi.fn() };
 
