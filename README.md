@@ -6,18 +6,18 @@ Easy is provider-agnostic. An installation connects the AI accounts it is given,
 
 ## What it consists of
 
-| Component | Directory | Role |
+| Component | Location | Role |
 |---|---|---|
-| Runtime | `runtime/` | One Node process: agents and sessions, prompt assembly, skills, the tool registry and policy, model routing, messaging channels, jobs and orchestration, Flowdown flows, scheduling, projects and workspaces, the vault client, and the WebSocket and HTTP surfaces every client uses |
-| Fold and Qdrant | deployed beside the runtime | The memory store: a form of proto-holographic memory that extends semantic vector search with an auto-linked knowledge graph (file, semantic, model-suggested and commit links), ACT-R recall-strength decay, structured reconstruction of results under their parent document, and tree-sitter semantic chunking of code and prose. Qdrant is its vector store, and it uses the installation's own model accounts through the runtime's endpoint |
-| Web UI | `ui/` | A React and TypeScript single-page application served as a static bundle, talking to the runtime over one WebSocket |
-| Flowdown | `flowdown/` | The flow language: a Markdown source format, a linter, an entry-point schema, and the runtime library that compiled flows call back through |
-| Vault broker | `services/vault/` | A Go binary that injects secrets into child processes over a Unix socket, so a credential can be used without entering a model's context |
-| Search indexer | `services/search-indexer/` | A full-text index (SQLite FTS5) over chats, jobs, agents, skills and workspace files, fed by the runtime |
-| Voice bot | `services/voice-bot/` | A Python service that runs real-time voice calls against the same agents and memory as text |
-| Document toolchain | `services/easy-docs/` | The PDF and PowerPoint command line behind the document skills, installed in the runtime image |
-| OAuth relay | `services/relay/` | A Cloudflare Worker giving every installation one fixed OAuth callback for workspace cloud sync |
-| Sandbox images | `runtime/Dockerfile.sandbox*` | The containers agents run commands in, and the browser image for human-assisted sign-in |
+| [Runtime](docs/technical/runtime/README.md) | `runtime/` | One Node process: agents and sessions, prompt assembly, skills, the tool registry and policy, model routing, messaging channels, jobs and orchestration, Flowdown flows, scheduling, projects and workspaces, the vault client, and the WebSocket and HTTP surfaces every client uses |
+| [Fold](docs/technical/memory/fold.md) and Qdrant | deployed beside the runtime | The memory store: a form of proto-holographic memory that extends semantic vector search with an auto-linked knowledge graph (file, semantic, model-suggested and commit links), ACT-R recall-strength decay, structured reconstruction of results under their parent document, and tree-sitter semantic chunking of code and prose. Qdrant is its vector store, and it uses the installation's own model accounts through the runtime's endpoint |
+| [Web UI](docs/technical/ui/README.md) | `ui/` | A React and TypeScript single-page application served as a static bundle, talking to the runtime over one WebSocket |
+| [Flowdown](docs/technical/flowdown/README.md) | `flowdown/` | The flow language: a Markdown source format, a linter, an entry-point schema, and the runtime library that compiled flows call back through |
+| [Vault broker](docs/technical/subsystems/vault.md) | `services/vault/` | A Go binary that injects secrets into child processes over a Unix socket, so a credential can be used without entering a model's context |
+| [Search indexer](docs/technical/memory/search.md) | `services/search-indexer/` | A full-text index (SQLite FTS5) over chats, jobs, agents, skills and workspace files, fed by the runtime |
+| [Voice bot](docs/technical/subsystems/voice.md) | `services/voice-bot/` | A Python service that runs real-time voice calls against the same agents and memory as text |
+| [Document toolchain](docs/technical/services/README.md) | `services/easy-docs/` | The PDF and PowerPoint command line behind the document skills, installed in the runtime image |
+| [OAuth relay](docs/technical/services/README.md) | `services/relay/` | A Cloudflare Worker giving every installation one fixed OAuth callback for workspace cloud sync |
+| [Sandbox images](docs/technical/subsystems/sandbox.md) | `runtime/Dockerfile.sandbox*` | The containers agents run commands in, and the browser image for human-assisted sign-in |
 
 A complete installation runs all of these. The runtime and the web UI ship as two container images built from one commit; the vault broker, the document toolchain and the coding CLI travel inside the runtime image; the voice bot, the search indexer, Fold and Qdrant run as their own containers; the relay is deployed once.
 
