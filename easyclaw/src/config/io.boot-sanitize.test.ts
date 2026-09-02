@@ -8,6 +8,7 @@ import {
   clearRuntimeConfigSnapshot,
   loadConfig,
   readGatewayBootConfigSnapshot,
+  setRuntimeConfigSnapshot,
 } from "./io.js";
 import { withTempHomeConfig, writeOpenClawConfig } from "./test-helpers.js";
 
@@ -171,6 +172,34 @@ describe("readGatewayBootConfigSnapshot", () => {
         expect(snapshot.config.models?.providers?.["openai-codex"]?.models?.[0]).toMatchObject(
           validModel,
         );
+      },
+    );
+  });
+
+  it("boots degraded on an installs record missing its required source (F1, 1.1 matrix)", async () => {
+    // vr11-c2-boot1-attempt1 (2026-09-02): a `{version}`-only installs record
+    // -- written before `source` became required -- made the whole config
+    // unsalvageable, so `gateway-cli/run.ts` died at loadConfig() BEFORE the
+    // reconcile that scrubs the record. The boot read must salvage it by
+    // dropping the enclosing record, and the run.ts:223-227 contract (pin the
+    // sanitized snapshot, then loadConfig() proceeds) must hold.
+    await withTempHomeConfig(
+      {
+        ...REAL_CONFIG,
+        plugins: { installs: { "team-orchestration": { version: "0.3.171" } } },
+      },
+      async () => {
+        const snapshot = await readGatewayBootConfigSnapshot();
+        expect(snapshot.valid).toBe(true);
+        expect(snapshot.sanitized).toBe(true);
+        expect(snapshot.droppedPaths).toEqual(["plugins.installs.team-orchestration"]);
+        expect(snapshot.config.plugins?.installs?.["team-orchestration"]).toBeUndefined();
+        // Everything valid survives, the security fields included.
+        expect(snapshot.config.gateway?.auth?.token).toBe("a-secret-token");
+        // The gateway CLI's own sequence: pin the sanitized snapshot, then the
+        // strict loader returns it instead of dying.
+        setRuntimeConfigSnapshot(snapshot.config, snapshot.config);
+        expect(loadConfig().gateway?.auth?.token).toBe("a-secret-token");
       },
     );
   });

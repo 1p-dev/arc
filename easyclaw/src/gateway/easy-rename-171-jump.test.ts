@@ -123,12 +123,22 @@ async function bootOnce(): Promise<{
   autoEnableChanges: string[];
   migrations: EasyMigrationRunSummary;
   valid: boolean | null;
+  /**
+   * Whether the FIRST boot read of this boot was usable (valid as read, or
+   * salvaged by the sanitizer). This is the `gateway-cli/run.ts` life-or-death
+   * line: an unsalvageable first read dies at its fail-closed `loadConfig()`
+   * BEFORE any of the repair steps below run (the 1.1 matrix's F1,
+   * vr11-c2-boot1-attempt1: a `{version}`-only installs record -- written
+   * before `source` became required -- was exactly that death).
+   */
+  initialReadSalvageable: boolean | null;
 }> {
   clearRuntimeConfigSnapshot();
   clearConfigCache();
   clearConfigSnapshotCache();
 
   const bootSnapshot = await readGatewayBootConfigSnapshot();
+  const initialReadSalvageable = bootSnapshot.exists ? bootSnapshot.valid : null;
   if (bootSnapshot.exists) {
     await migrateAgentsListToFiles({
       config: bootSnapshot.config,
@@ -164,7 +174,13 @@ async function bootOnce(): Promise<{
   } finally {
     ownership.release();
   }
-  return { reconcile, autoEnableChanges: autoEnable.changes, migrations, valid };
+  return {
+    reconcile,
+    autoEnableChanges: autoEnable.changes,
+    migrations,
+    valid,
+    initialReadSalvageable,
+  };
 }
 
 describe("the 171 jump, tenant-shaped (env-pinned split layout)", () => {
@@ -235,6 +251,12 @@ describe("the 171 jump, tenant-shaped (env-pinned split layout)", () => {
         setEasyDbPathForTests(path.join(stateDir, "easy.db"));
 
         const first = await bootOnce();
+
+        // The FIRST read survived: the fixture's `{version}`-only installs
+        // record (a required-field violation) is salvageable, so the real
+        // boot's fail-closed loadConfig() would have proceeded to the repair
+        // steps instead of dying before them (F1, vr11-c2-boot1-attempt1).
+        expect(first.initialReadSalvageable).toBe(true);
 
         // The accumulated scrubs converged the config in the one boot.
         expect(first.reconcile.changed).toBe(true);
@@ -353,6 +375,10 @@ describe("the 171 jump, bare-metal-shaped (mai: no path env at all)", () => {
         setEasyDbPathForTests(path.join(oldHome, "easy.db"));
 
         const first = await bootOnce();
+
+        // Control for the F1 pin above: this fixture's invalidity (a dead load
+        // path) was always salvageable, and stays so.
+        expect(first.initialReadSalvageable).toBe(true);
 
         // The retirement scrub ran on the bare-metal branch too.
         const converged = JSON.parse(fs.readFileSync(configPath, "utf-8")) as {
