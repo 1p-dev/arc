@@ -343,19 +343,39 @@ interface NoteEntry {
   date: number | null;
 }
 
-/** Parse `- May 5th 2026 ...` / `- 2026-05-05 ...` entry dates. */
-function parseEntryDate(line: string): number | null {
+/** The `- May 5th 2026 ...` / `- 2026-05-05 ...` date an entry opens with. */
+const ENTRY_DATE_PREFIX = /^(?:[A-Za-z]{3,9}\s+\d{1,2}(?:st|nd|rd|th)?\s+\d{4}|\d{4}-\d{2}-\d{2})\s*/;
+
+const MONTH_NUMBER: Record<string, string> = {
+  jan: "01", feb: "02", mar: "03", apr: "04", may: "05", jun: "06",
+  jul: "07", aug: "08", sep: "09", oct: "10", nov: "11", dec: "12",
+};
+
+/**
+ * Parse `- May 5th 2026 ...` / `- 2026-05-05 ...` entry dates to `YYYY-MM-DD`.
+ * The written date is normalised rather than turned into a timestamp, so a
+ * note keeps the day its author wrote whatever timezone reads it back. An
+ * unknown month or an impossible day (`February 30th 2026`) is no date.
+ */
+function parseEntryDateIso(line: string): string | null {
+  let candidate: string | null = null;
   const friendly = line.match(/^-\s*([A-Za-z]{3,9})\s+(\d{1,2})(?:st|nd|rd|th)?\s+(\d{4})/);
   if (friendly) {
-    const t = Date.parse(`${friendly[1]} ${friendly[2]}, ${friendly[3]}`);
-    return Number.isNaN(t) ? null : t;
+    const month = MONTH_NUMBER[friendly[1].slice(0, 3).toLowerCase()];
+    if (!month) return null;
+    candidate = `${friendly[3]}-${month}-${friendly[2].padStart(2, "0")}`;
+  } else {
+    const iso = line.match(/^-\s*(\d{4}-\d{2}-\d{2})/);
+    if (iso) candidate = iso[1];
   }
-  const iso = line.match(/^-\s*(\d{4}-\d{2}-\d{2})/);
-  if (iso) {
-    const t = Date.parse(iso[1]);
-    return Number.isNaN(t) ? null : t;
-  }
-  return null;
+  if (!candidate) return null;
+  return Number.isNaN(Date.parse(candidate)) ? null : candidate;
+}
+
+/** The same entry date as a sortable timestamp. */
+function parseEntryDate(line: string): number | null {
+  const iso = parseEntryDateIso(line);
+  return iso === null ? null : Date.parse(iso);
 }
 
 /** Split NOTES.md content into bullet entries (continuation lines ride along). */
@@ -404,6 +424,66 @@ export function mergeNoteContents(existing: string, incoming: string): string {
       return b.date - a.date || a.i - b.i;
     });
   return sorted.map((e) => e.text).join("\n") + "\n";
+}
+
+// ---------------------------------------------------------------------------
+// Reading notes for display (the Skills page)
+// ---------------------------------------------------------------------------
+
+/** One stored note, split into the date it was written and what it says. */
+export interface SkillNoteEntry {
+  /** The lesson text: the entry without its bullet marker or leading date. */
+  text: string;
+  /** The date the entry opens with, as `YYYY-MM-DD`, or null when it has none. */
+  date: string | null;
+}
+
+/** Which home a note came from. `agent` is one agent's own workspace. */
+export type SkillNoteSourceKind = "shared" | "agent" | "project";
+
+/** One home's notes, newest entry first, the order the file stores them in. */
+export interface SkillNoteSourceGroup {
+  kind: SkillNoteSourceKind;
+  entries: SkillNoteEntry[];
+}
+
+/**
+ * Split one NOTES.md body into its stored entries. The file is the record, so
+ * nothing is reordered here: entries come back in file order, which is
+ * newest-first because that is where `appendSkillNote` puts a new one.
+ */
+export function readSkillNoteEntries(content: string): SkillNoteEntry[] {
+  const entries: SkillNoteEntry[] = [];
+  for (const entry of parseNoteEntries(content)) {
+    const line = entry.text.trimStart();
+    const date = parseEntryDateIso(line);
+    let text = line.replace(/^-\s*/, "");
+    if (date) text = text.replace(ENTRY_DATE_PREFIX, "");
+    text = text.trim();
+    if (text) entries.push({ text, date });
+  }
+  return entries;
+}
+
+/**
+ * Group read note sources for display, general -> specific: shared, then the
+ * agent's own, then the project's. That is the order a skill load attaches
+ * them in (see tools/load.ts), so a reader sees them the way an agent does.
+ * A home holding nothing is left out rather than shown empty.
+ */
+export function groupSkillNoteSources(sources: SkillNoteSources): SkillNoteSourceGroup[] {
+  const groups: SkillNoteSourceGroup[] = [];
+  const homes: Array<[SkillNoteSourceKind, string | null]> = [
+    ["shared", sources.shared],
+    ["agent", sources.user],
+    ["project", sources.project],
+  ];
+  for (const [kind, content] of homes) {
+    if (!content?.trim()) continue;
+    const entries = readSkillNoteEntries(content);
+    if (entries.length > 0) groups.push({ kind, entries });
+  }
+  return groups;
 }
 
 // ---------------------------------------------------------------------------

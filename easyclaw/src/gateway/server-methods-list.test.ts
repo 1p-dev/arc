@@ -418,6 +418,7 @@ const ADVERTISED = [
   "skills.content",
   "skills.files",
   "skills.install",
+  "skills.notes",
   "skills.refresh",
   "skills.search",
   "skills.status",

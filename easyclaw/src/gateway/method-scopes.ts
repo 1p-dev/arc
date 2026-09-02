@@ -183,6 +183,12 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "debug.session.list",
     "debug.session.read",
     "debug.session.tokenUsage",
+    // A skill's accumulated notes, for the Skills page. New in core rather
+    // than moved, so no migration ratchet applies and it is classified for
+    // what it does: it reads NOTES.md and writes nothing. Its skills.*
+    // neighbours sit under WRITE below only because that is what they
+    // resolved to as plugin methods.
+    "skills.notes",
   ],
   [WRITE_SCOPE]: [
     // The workspace surface, moved out of the plugin in chunk 08. WRITE is

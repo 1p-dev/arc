@@ -21,6 +21,7 @@ import {
 } from "../../projects/skills-store.js";
 import { resolveSkillWithContext } from "./resolution.js";
 import { publicSkillLocationFields } from "./output.js";
+import { registerSkillNotesRpc } from "./rpc-notes.js";
 import type { BundledRoots } from "./sync.js";
 
 /**
@@ -52,6 +53,8 @@ export type RegisterGatewayMethod = (
  *     first, then the bundled plugin skills as fallback
  *   - skills.files — browse one skill's directory: list its files, or
  *     read a single file (sandboxed) for the preview modal
+ *   - skills.notes — read one skill's accumulated notes, grouped by the home
+ *     they live in (see rpc-notes.ts); read-only
  *   - skills.search — natural-language search against the skill index
  *     (returns name + description + public source metadata + emoji + tags + tier)
  *   - skills.refresh — rebuild the skill search index from disk
@@ -279,6 +282,8 @@ export function registerSkillsRpcs(
     respond(true, { ...(resolved?.projectId ? {} : { dir }), files });
   });
 
+  registerSkillNotesRpc(register, deps);
+
   register("skills.search", async ({ params, respond }: any) => {
     const { query, limit, workspaceDir, agentId, sessionKey, projectId } = (params ?? {}) as {
       query?: string;
@@ -468,7 +473,7 @@ export function registerSkillsRpcs(
 
 /**
  * Core handlers since plugin-migration chunk 23 (cutover batch 1): the
- * thirteen skills.* and project.skills.* names in one map, bodies verbatim through the
+ * skills.* and project.skills.* names in one map, bodies verbatim through the
  * registrar above. `deps` exists for the contract suites; production takes
  * the defaults -- the canon's bundled root (the roots step), the gateway's
  * own workspace resolver and a subsystem logger.

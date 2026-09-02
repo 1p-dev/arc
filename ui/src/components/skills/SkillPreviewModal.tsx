@@ -13,12 +13,15 @@ import FileViewer from "@/components/workspace/FileViewer";
 import { GatewayContext } from "@/gateway/store";
 import { inferMimeType } from "@/lib/file-mime";
 import {
+  fetchSkillNotes,
   listSkillFiles,
   readSkillFile,
   type SkillFileEntry,
   type SkillFileScope,
+  type SkillNoteSource,
 } from "@/monitors/hooks";
 import { skillCategory, type SkillCategory, type SkillEntry } from "@/monitors/skills";
+import SkillNotesSection from "@/components/skills/SkillNotesSection";
 
 const CATEGORY_LABEL: Record<SkillCategory, string> = {
   system: "System",
@@ -39,6 +42,11 @@ export type SkillPreviewItem =
  * the shared FileViewer on the right. SKILL.md is selected by default. Skill
  * dirs are not workspaces, so this talks to the skills.files RPC rather than
  * the workspace/jobs file APIs.
+ *
+ * The skill's notes (skills.notes) sit above the file, not among the files:
+ * they are what agents corrected about the skill rather than part of it, and
+ * they are attached to every load, so a reader should meet them before the
+ * body they override.
  */
 export default function SkillPreviewModal({
   skill,
@@ -62,6 +70,10 @@ export default function SkillPreviewModal({
   const [fileLoading, setFileLoading] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
+  const [noteSources, setNoteSources] = useState<SkillNoteSource[]>([]);
+  const [noteAgentId, setNoteAgentId] = useState<string | undefined>(undefined);
+  const [notesLoading, setNotesLoading] = useState(false);
+  const [notesError, setNotesError] = useState<string | null>(null);
 
   const open = Boolean(skill);
   const skillName = skill?.name ?? "";
@@ -107,6 +119,31 @@ export default function SkillPreviewModal({
       })
       .finally(() => {
         if (!cancelled) setListLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, skillName, stableScope, gw]);
+
+  // Load the skill's notes alongside the file listing.
+  useEffect(() => {
+    if (!open || !skillName) return;
+    let cancelled = false;
+    setNotesLoading(true);
+    setNotesError(null);
+    setNoteSources([]);
+    setNoteAgentId(undefined);
+    fetchSkillNotes(gw, skillName, stableScope)
+      .then((notes) => {
+        if (cancelled) return;
+        setNoteSources(notes.sources);
+        setNoteAgentId(notes.agentId);
+      })
+      .catch((err) => {
+        if (!cancelled) setNotesError(err instanceof Error ? err.message : String(err));
+      })
+      .finally(() => {
+        if (!cancelled) setNotesLoading(false);
       });
     return () => {
       cancelled = true;
@@ -257,24 +294,32 @@ export default function SkillPreviewModal({
           </div>
         </div>
 
-        {/* Viewer */}
-        <div className="flex-1 min-w-0 overflow-y-auto">
-          {fileLoading && (
-            <div className="flex items-center gap-2 text-sm text-muted-foreground p-6">
-              <Loader2 className="w-4 h-4 animate-spin" />
-              Loading...
-            </div>
-          )}
-          {fileError && <div className="text-sm text-destructive p-6">{fileError}</div>}
-          {!fileLoading && !fileError && selectedPath && (
-            <FileViewer
-              content={content}
-              mimeType={mimeType}
-              fileName={selectedPath}
-              wideMode
-              className="h-full"
-            />
-          )}
+        {/* Notes, then the viewer */}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <SkillNotesSection
+            sources={noteSources}
+            agentId={noteAgentId}
+            loading={notesLoading}
+            error={notesError}
+          />
+          <div className="flex-1 min-w-0 overflow-y-auto">
+            {fileLoading && (
+              <div className="flex items-center gap-2 text-sm text-muted-foreground p-6">
+                <Loader2 className="w-4 h-4 animate-spin" />
+                Loading...
+              </div>
+            )}
+            {fileError && <div className="text-sm text-destructive p-6">{fileError}</div>}
+            {!fileLoading && !fileError && selectedPath && (
+              <FileViewer
+                content={content}
+                mimeType={mimeType}
+                fileName={selectedPath}
+                wideMode
+                className="h-full"
+              />
+            )}
+          </div>
         </div>
       </div>
     </div>,

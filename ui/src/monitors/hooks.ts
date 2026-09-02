@@ -1841,6 +1841,45 @@ export async function readSkillFile(
   return res.payload as SkillFileContent;
 }
 
+/** One correction an agent collected while using a skill. */
+export interface SkillNoteEntry {
+  text: string;
+  /** The date the note carries, as `YYYY-MM-DD`, or null when it has none. */
+  date: string | null;
+}
+
+/** Where a set of notes lives: shared here, one agent's own, or a project's. */
+export type SkillNoteSourceKind = "shared" | "agent" | "project";
+
+export interface SkillNoteSource {
+  kind: SkillNoteSourceKind;
+  entries: SkillNoteEntry[];
+}
+
+export interface SkillNotes {
+  /** The agent whose own notes were read, when the gateway can name it. */
+  agentId?: string;
+  /** Newest entry first within each source; empty when nothing was collected. */
+  sources: SkillNoteSource[];
+}
+
+/** Read one skill's accumulated notes. Read-only: nothing here edits them. */
+export async function fetchSkillNotes(
+  gw: GatewayClient,
+  name: string,
+  scope: SkillFileScope,
+): Promise<SkillNotes> {
+  const res = await gw.request("skills.notes", {
+    name,
+    ...skillFileScopeParams(scope),
+  });
+  if (!res.ok) {
+    throw new Error(res.error?.message ?? "skills.notes failed");
+  }
+  const payload = (res.payload ?? {}) as Partial<SkillNotes>;
+  return { agentId: payload.agentId, sources: payload.sources ?? [] };
+}
+
 // ---------------------------------------------------------------------------
 // Agent files (per-agent, on-demand fetch via gateway)
 // ---------------------------------------------------------------------------
