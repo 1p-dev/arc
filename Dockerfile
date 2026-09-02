@@ -37,8 +37,8 @@ ARG BUILD_COMMIT=unknown
 ARG BUILD_VERSION=0.0.0
 
 # Opt-in easyclaw extension dependencies at build time (space-separated
-# directory names). Example: --build-arg OPENCLAW_EXTENSIONS="matrix"
-ARG OPENCLAW_EXTENSIONS=""
+# directory names). Example: --build-arg EASY_EXTENSIONS="matrix"
+ARG EASY_EXTENSIONS=""
 
 # Node base image pinned to a SHA256 digest for reproducible builds.
 # To update: docker buildx imagetools inspect node:24-bookworm and replace.
@@ -60,10 +60,10 @@ FROM ghcr.io/agency-agent/easy-vault-bin:${EASY_VAULT_SHA} AS easy-vault-bin
 # Extracts only the package.json files of opted-in extensions so the main
 # build layer is not invalidated by unrelated extension source changes.
 FROM ${EASYCLAW_NODE_IMAGE} AS ext-deps
-ARG OPENCLAW_EXTENSIONS
+ARG EASY_EXTENSIONS
 COPY easyclaw/extensions /tmp/extensions
 RUN mkdir -p /out && \
-    for ext in $OPENCLAW_EXTENSIONS; do \
+    for ext in $EASY_EXTENSIONS; do \
       if [ -f "/tmp/extensions/$ext/package.json" ]; then \
         mkdir -p "/out/$ext" && \
         cp "/tmp/extensions/$ext/package.json" "/out/$ext/package.json"; \
@@ -411,7 +411,7 @@ RUN ln -s /app/dist/extensions /app/extensions \
     && ln -sf /app/openclaw.mjs /usr/local/bin/openclaw \
     && chmod 755 /app/openclaw.mjs
 
-ENV OPENCLAW_BUNDLED_PLUGINS_DIR=/app/dist/extensions
+ENV EASY_BUNDLED_PLUGINS_DIR=/app/dist/extensions
 
 # The plugin directory's CONTENT moved to /app/assets with ruling R4 (see the
 # assets COPY above); what remains here is the pre-flight tooling: start.sh
@@ -466,7 +466,7 @@ RUN chmod 0755 /usr/local/bin/easy-vault \
 COPY --chown=node:node ops/deploy /app/deploy
 RUN chmod +x /app/deploy/start.sh
 
-ENV OPENCLAW_STATE_DIR=/data/state
+ENV EASY_STATE_DIR=/data/state
 # V8 compile cache on the persistent state volume (PVC on k8s, host volume on
 # compose), so pod restarts and reschedules boot with warm bytecode instead of
 # recompiling the whole module graph. entry.ts already enables the cache; this
@@ -507,7 +507,7 @@ ENV MALLOC_ARENA_MAX=2
 # rollout; revert = delete these two lines.
 ENV MALLOC_TRIM_THRESHOLD_=131072
 ENV MALLOC_MMAP_THRESHOLD_=131072
-# OPENCLAW_PUBLIC_URL is intentionally NOT set image-side. It must be
+# EASY_PUBLIC_URL is intentionally NOT set image-side. It must be
 # supplied at runtime (compose env, systemd drop-in, or `docker run -e`)
 # pointing at this gateway's public base URL (no trailing slash). Required
 # for webhooks and any future feature that mints publicly-reachable URLs.

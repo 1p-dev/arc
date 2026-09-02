@@ -165,7 +165,7 @@ describe("resolvePluginTools optional tools", () => {
 
   it("forwards an explicit env to plugin loading", () => {
     setOptionalDemoRegistry();
-    const env = { OPENCLAW_HOME: "/srv/openclaw-home" } as NodeJS.ProcessEnv;
+    const env = { EASY_HOME: "/srv/openclaw-home" } as NodeJS.ProcessEnv;
 
     resolvePluginTools({
       context: createContext() as never,

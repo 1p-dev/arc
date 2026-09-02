@@ -7,7 +7,7 @@
 // allowlist), then publishes a `webhook.fired` event onto the v4 bus
 // so the matching open wait resumes.
 //
-// Capability gate: if OPENCLAW_PUBLIC_URL is unset, the route is still
+// Capability gate: if EASY_PUBLIC_URL is unset, the route is still
 // mounted (so misdirected callbacks get a clear 404 rather than going
 // to a different service), but registration is blocked elsewhere so
 // no rows ever exist to match.

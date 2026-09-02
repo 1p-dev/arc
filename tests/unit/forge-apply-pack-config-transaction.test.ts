@@ -89,12 +89,12 @@ beforeEach(async () => {
   workspace = path.join(root, "workspace");
   await fs.mkdir(workspace, { recursive: true });
   interleave.configPath = path.join(root, "openclaw.json");
-  for (const key of ["OPENCLAW_AGENT_FILES", "OPENCLAW_CONFIG_PATH", "OPENCLAW_STATE_DIR"]) {
+  for (const key of ["OPENCLAW_AGENT_FILES", "EASY_CONFIG_PATH", "EASY_STATE_DIR"]) {
     savedEnv[key] = process.env[key];
   }
   process.env.OPENCLAW_AGENT_FILES = "0";
-  process.env.OPENCLAW_CONFIG_PATH = interleave.configPath;
-  process.env.OPENCLAW_STATE_DIR = root;
+  process.env.EASY_CONFIG_PATH = interleave.configPath;
+  process.env.EASY_STATE_DIR = root;
   await fs.writeFile(
     interleave.configPath,
     `${JSON.stringify({

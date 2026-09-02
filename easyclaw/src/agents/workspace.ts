@@ -15,7 +15,7 @@ export function resolveDefaultAgentWorkspaceDir(
   homedir: () => string = os.homedir,
 ): string {
   const configHome = resolveEasyConfigHome(env, homedir);
-  const profile = env.OPENCLAW_PROFILE?.trim();
+  const profile = env.EASY_PROFILE?.trim();
   if (profile && profile.toLowerCase() !== "default") {
     return path.join(configHome, `workspace-${profile}`);
   }

@@ -117,7 +117,9 @@ function matchRotationEnvironment(params: {
   let list = false;
   for (const provider of providers) {
     const names = getProviderRotationEnvSpec(provider);
-    if (params.sourceName === names.liveSingle) {
+    // Either spelling (1.2 flip): the env being migrated was written before
+    // the flip on most hosts, so the legacy spelling must classify the same.
+    if (params.sourceName === names.liveSingle || params.sourceName === names.liveSingleLegacy) {
       matched.push({ provider, precedence: -2 });
       continue;
     }

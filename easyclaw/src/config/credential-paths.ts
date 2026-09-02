@@ -11,7 +11,7 @@ export type CredentialLayout = {
   oauthDir: string;
   /**
    * Historical home root used by legacy user-prompt credentials. Follows
-   * OPENCLAW_HOME when the run is scoped, like every other path here (#553):
+   * EASY_HOME when the run is scoped, like every other path here (#553):
    * a scoped run reads and writes inside its scope, so it will not find
    * pre-migration credentials sitting in the real home. That is what scoped
    * means, and it is deliberate -- do not restore a direct `env.HOME` read
@@ -53,7 +53,7 @@ export function resolveCredentialLayout(
   const env = params.env ?? process.env;
   const stateDir = path.resolve(params.stateDir ?? resolveStateDir(env));
   // The shared resolver, not a direct `env.HOME` read: it is the only place
-  // OPENCLAW_HOME is given precedence, and reading HOME here made the legacy
+  // EASY_HOME is given precedence, and reading HOME here made the legacy
   // credentials dir the one path in this layout a scoped run could not move
   // (#553). `allCredentialDirs` is a MUTATION list -- `security audit --fix`
   // chmods every entry -- so a run scoped to a scratch home reached into the

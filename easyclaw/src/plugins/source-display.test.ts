@@ -67,8 +67,8 @@ describe("formatPluginSourceForTable", () => {
     const roots = withPathResolutionEnv(
       homeDir,
       {
-        OPENCLAW_BUNDLED_PLUGINS_DIR: "~/bundled",
-        OPENCLAW_STATE_DIR: "~/state",
+        EASY_BUNDLED_PLUGINS_DIR: "~/bundled",
+        EASY_STATE_DIR: "~/state",
       },
       (env) =>
         resolvePluginSourceRoots({

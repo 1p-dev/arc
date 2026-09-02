@@ -19,7 +19,7 @@ describe("MCP child-process boundary", () => {
         PATH: "/usr/bin",
         HOME: "/gateway",
         OPENAI_API_KEY: "provider-secret", // pragma: allowlist secret
-        OPENCLAW_GATEWAY_TOKEN: "gateway-secret", // pragma: allowlist secret
+        EASY_GATEWAY_TOKEN: "gateway-secret", // pragma: allowlist secret
         SIDECAR__ADMIN_TOKEN: "admin-secret", // pragma: allowlist secret
         OPENCLAW_AUTH_PROFILE: "profile-secret", // pragma: allowlist secret
         VAULT_CAPABILITY: "vault-secret", // pragma: allowlist secret
@@ -35,7 +35,7 @@ describe("MCP child-process boundary", () => {
       MCP_LOG_LEVEL: "debug",
     });
     expect(env.OPENAI_API_KEY).toBeUndefined();
-    expect(env.OPENCLAW_GATEWAY_TOKEN).toBeUndefined();
+    expect(env.EASY_GATEWAY_TOKEN).toBeUndefined();
     expect(env.SIDECAR__ADMIN_TOKEN).toBeUndefined();
     expect(env.OPENCLAW_AUTH_PROFILE).toBeUndefined();
     expect(env.VAULT_CAPABILITY).toBeUndefined();
@@ -45,14 +45,14 @@ describe("MCP child-process boundary", () => {
     expect(() =>
       resolveStdioMcpServerSpawnEnv({
         configuredEnv: {
-          OPENCLAW_GATEWAY_TOKEN: "gateway-secret", // pragma: allowlist secret
+          EASY_GATEWAY_TOKEN: "gateway-secret", // pragma: allowlist secret
           AWS_ACCESS_KEY_ID: "access-key-id", // pragma: allowlist secret
           OAUTH_CLIENT_ID: "oauth-client-id", // pragma: allowlist secret
           GOOGLE_APPLICATION_CREDENTIALS: "/run/secrets/google.json",
         },
       }),
     ).toThrow(
-      /AWS_ACCESS_KEY_ID, GOOGLE_APPLICATION_CREDENTIALS, OAUTH_CLIENT_ID, OPENCLAW_GATEWAY_TOKEN/u,
+      /AWS_ACCESS_KEY_ID, GOOGLE_APPLICATION_CREDENTIALS, OAUTH_CLIENT_ID, EASY_GATEWAY_TOKEN/u,
     );
   });
 
@@ -101,7 +101,7 @@ describe("MCP child-process boundary", () => {
       agentId: "alpha",
       sourceEnv: {
         PATH: "/usr/bin",
-        OPENCLAW_GATEWAY_TOKEN: "gateway-secret", // pragma: allowlist secret
+        EASY_GATEWAY_TOKEN: "gateway-secret", // pragma: allowlist secret
       },
       prepareRuntime: prepareRuntime as typeof prepareAgentExecRuntime,
     });
@@ -123,7 +123,7 @@ describe("MCP child-process boundary", () => {
       runtimeIdentity: "runtime:alpha",
       runtimeUid: 23001,
     });
-    expect(launch.env.OPENCLAW_GATEWAY_TOKEN).toBeUndefined();
+    expect(launch.env.EASY_GATEWAY_TOKEN).toBeUndefined();
   });
 
   it("keeps non-secret execution working when isolation is unavailable", async () => {

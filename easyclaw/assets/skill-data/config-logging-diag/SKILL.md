@@ -44,7 +44,7 @@ diagnostics.otel.logs                     -- bool
 diagnostics.otel.sampleRate               -- 0..1 trace sampling
 diagnostics.otel.flushIntervalMs
 diagnostics.cacheTrace.enabled            -- default false
-diagnostics.cacheTrace.filePath           -- default $OPENCLAW_STATE_DIR/logs/cache-trace.jsonl
+diagnostics.cacheTrace.filePath           -- default $EASY_STATE_DIR/logs/cache-trace.jsonl
 diagnostics.cacheTrace.includeMessages    -- default true
 diagnostics.cacheTrace.includePrompt      -- default true
 diagnostics.cacheTrace.includeSystem      -- default true

@@ -33,7 +33,7 @@ describe("config snapshot cache (stat-validated)", () => {
   function makeIo(state: FakeState, env?: Record<string, string>) {
     return createConfigIO({
       fs: makeFakeFs(state),
-      env: { OPENCLAW_CONFIG_PATH: CONFIG_PATH, ...env } as NodeJS.ProcessEnv,
+      env: { EASY_CONFIG_PATH: CONFIG_PATH, ...env } as NodeJS.ProcessEnv,
     });
   }
 
@@ -87,7 +87,7 @@ describe("config snapshot cache (stat-validated)", () => {
     const state: FakeState = { raw, mtimeMs: 1000, size: raw.length, reads: 0 };
     const io = createConfigIO({
       fs: makeFakeFs(state, { statSync: false }),
-      env: { OPENCLAW_CONFIG_PATH: CONFIG_PATH } as NodeJS.ProcessEnv,
+      env: { EASY_CONFIG_PATH: CONFIG_PATH } as NodeJS.ProcessEnv,
     });
 
     await io.readConfigFileSnapshot();

@@ -151,8 +151,8 @@ beforeEach(async () => {
   transcriptPath = join(sessionsDir, `${SOURCE_ID}.jsonl`);
   mkdirSync(sessionsDir, { recursive: true });
 
-  previousStateDir = process.env.OPENCLAW_STATE_DIR;
-  process.env.OPENCLAW_STATE_DIR = join(root, "state");
+  previousStateDir = process.env.EASY_STATE_DIR;
+  process.env.EASY_STATE_DIR = join(root, "state");
   clearConfigCache();
   setSessionsDbPathForTests(join(root, "sessions.db"));
   setEasyDbPathForTests(join(root, "easy.db"));
@@ -201,8 +201,8 @@ afterEach(() => {
   setEasyDbPathForTests(null);
   closeSessionsDb();
   setSessionsDbPathForTests(null);
-  if (previousStateDir === undefined) delete process.env.OPENCLAW_STATE_DIR;
-  else process.env.OPENCLAW_STATE_DIR = previousStateDir;
+  if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
+  else process.env.EASY_STATE_DIR = previousStateDir;
   clearConfigCache();
   rmSync(root, { recursive: true, force: true });
 });

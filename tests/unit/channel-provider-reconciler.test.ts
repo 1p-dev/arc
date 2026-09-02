@@ -14,6 +14,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { EASY_CONFIG_PATH_ENV } from "../../easyclaw/src/canon/env-names.js";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -96,10 +97,10 @@ function metadataOf(row: FlowProvider | undefined): Record<string, unknown> {
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "channel-reconciler-"));
   configPath = join(directory, "openclaw.json");
-  for (const key of ["EASY_CONFIG_PATH", "OPENCLAW_CONFIG_PATH"]) {
+  for (const key of [EASY_CONFIG_PATH_ENV.easy, EASY_CONFIG_PATH_ENV.legacy]) {
     savedEnv.set(key, process.env[key]);
   }
-  delete process.env.OPENCLAW_CONFIG_PATH;
+  delete process.env[EASY_CONFIG_PATH_ENV.legacy];
   process.env.EASY_CONFIG_PATH = configPath;
   setDbPathForTests(join(directory, "orchestration.db"));
 });

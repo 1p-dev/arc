@@ -67,18 +67,18 @@ function recoverWith(deliver: RecoveryDelivery) {
 }
 
 beforeEach(() => {
-  previousStateDir = process.env.OPENCLAW_STATE_DIR;
+  previousStateDir = process.env.EASY_STATE_DIR;
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-active-runs-"));
-  process.env.OPENCLAW_STATE_DIR = stateDir;
+  process.env.EASY_STATE_DIR = stateDir;
   systemEntryMocks.appendSystemEntry.mockClear();
   systemEntryMocks.appendSystemEntryInSessionLane.mockClear();
 });
 
 afterEach(() => {
   if (previousStateDir === undefined) {
-    delete process.env.OPENCLAW_STATE_DIR;
+    delete process.env.EASY_STATE_DIR;
   } else {
-    process.env.OPENCLAW_STATE_DIR = previousStateDir;
+    process.env.EASY_STATE_DIR = previousStateDir;
   }
   fs.rmSync(stateDir, { recursive: true, force: true });
 });

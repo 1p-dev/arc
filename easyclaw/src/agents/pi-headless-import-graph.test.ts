@@ -225,7 +225,7 @@ process.env.EASY_TEST_HARNESS_PROVIDER_PORT = String(harnessPort);
 const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-headless-state-"));
 const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-headless-agent-"));
 const workspaceDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-headless-workspace-"));
-process.env.OPENCLAW_STATE_DIR = stateDir;
+process.env.EASY_STATE_DIR = stateDir;
 
 let stopTestHarnessServer;
 let closeProvidersStore;

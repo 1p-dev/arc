@@ -68,10 +68,10 @@ beforeEach(() => {
   agentDir = path.join(tmpDir, "agent");
   fs.mkdirSync(workspace, { recursive: true });
   fs.mkdirSync(agentDir, { recursive: true });
-  for (const key of ["OPENCLAW_STATE_DIR", "OPENCLAW_CONFIG_PATH", "HOME", "USERPROFILE"]) {
+  for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "HOME", "USERPROFILE"]) {
     savedEnv.set(key, process.env[key]);
   }
-  process.env.OPENCLAW_STATE_DIR = path.join(tmpDir, "state");
+  process.env.EASY_STATE_DIR = path.join(tmpDir, "state");
   process.env.HOME = tmpDir;
   process.env.USERPROFILE = tmpDir;
 });

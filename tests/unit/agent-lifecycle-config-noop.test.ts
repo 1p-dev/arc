@@ -108,12 +108,12 @@ function seedConfig(withList: boolean) {
 
 beforeAll(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-lifecycle-noop-"));
-  for (const key of ["OPENCLAW_STATE_DIR", "OPENCLAW_CONFIG_PATH", "OPENCLAW_AGENT_FILES", "HOME"]) {
+  for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "OPENCLAW_AGENT_FILES", "HOME"]) {
     savedEnv[key] = process.env[key];
   }
-  process.env.OPENCLAW_STATE_DIR = stateDir;
+  process.env.EASY_STATE_DIR = stateDir;
   process.env.HOME = stateDir;
-  delete process.env.OPENCLAW_CONFIG_PATH;
+  delete process.env.EASY_CONFIG_PATH;
 });
 
 afterAll(() => {

@@ -686,7 +686,7 @@ describe("config io write", () => {
         env: {
           HOME: "undefined",
           USERPROFILE: "null",
-          OPENCLAW_HOME: "undefined",
+          EASY_HOME: "undefined",
         } as NodeJS.ProcessEnv,
       });
       expect(lines.length).toBeGreaterThan(0);

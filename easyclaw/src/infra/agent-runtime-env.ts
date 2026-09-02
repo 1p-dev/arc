@@ -86,7 +86,7 @@ const POSIX_LOCALE_ENV_KEY =
 // HOME but not these resolves the default ~/.openclaw and can initialise a second,
 // empty state tree beside the real one. Under `legacy-compatible` the whole env is
 // forwarded anyway, so this only changes behaviour for strict (vault-native) installs.
-const OPENCLAW_PATH_ENV_KEYS = new Set(["OPENCLAW_STATE_DIR", "OPENCLAW_WORKSPACE_DIR"]);
+const OPENCLAW_PATH_ENV_KEYS = new Set(["EASY_STATE_DIR", "EASY_WORKSPACE_DIR"]);
 
 export type AgentRuntimePrincipalEnv = {
   username: string;

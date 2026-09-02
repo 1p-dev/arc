@@ -118,12 +118,12 @@ function resolvePaths(options) {
     }) ?? defaultStateCandidates[0];
   const stateDir = options.stateDir
     ? resolveSuppliedPath(options.stateDir)
-    : process.env.OPENCLAW_STATE_DIR
-      ? resolveSuppliedPath(process.env.OPENCLAW_STATE_DIR)
+    : process.env.EASY_STATE_DIR
+      ? resolveSuppliedPath(process.env.EASY_STATE_DIR)
       : process.env.EASY_STATE_DIR
         ? resolveSuppliedPath(process.env.EASY_STATE_DIR)
         : defaultStateDir;
-  const explicitConfigPath = options.configPath ?? process.env.OPENCLAW_CONFIG_PATH;
+  const explicitConfigPath = options.configPath ?? process.env.EASY_CONFIG_PATH;
   const configCandidates = (
     explicitConfigPath
       ? [explicitConfigPath]
@@ -181,7 +181,7 @@ function canonicalAgentId(sessionKey) {
 
 function effectiveHomeDirectory() {
   const configured =
-    process.env.OPENCLAW_HOME ?? process.env.HOME ?? process.env.USERPROFILE ?? os.homedir();
+    process.env.EASY_HOME ?? process.env.HOME ?? process.env.USERPROFILE ?? os.homedir();
   if (configured === "~") return path.resolve(os.homedir());
   if (configured.startsWith("~/") || configured.startsWith("~\\")) {
     return path.resolve(os.homedir(), configured.slice(2));
@@ -1155,7 +1155,7 @@ function buildTranscriptPlans(discovery, stateDir, candidates) {
     addTranscriptPlan(plans, sessionsDir, [agentId]);
   }
   addTranscriptPlan(plans, path.join(stateDir, "sessions"), [DEFAULT_AGENT_ID]);
-  if (process.env.OPENCLAW_HOME || path.basename(stateDir) === ".openclaw") {
+  if (process.env.EASY_HOME || path.basename(stateDir) === ".openclaw") {
     addTranscriptPlan(plans, path.join(effectiveHomeDirectory(), ".openclaw", "sessions"), [
       DEFAULT_AGENT_ID,
     ]);

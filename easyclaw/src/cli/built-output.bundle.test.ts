@@ -87,8 +87,8 @@ function runNode(args: string[]) {
     ...process.env,
     HOME: testHome,
     NO_COLOR: "1",
-    OPENCLAW_CONFIG_PATH: path.join(testState, "openclaw.json"),
-    OPENCLAW_STATE_DIR: testState,
+    EASY_CONFIG_PATH: path.join(testState, "openclaw.json"),
+    EASY_STATE_DIR: testState,
   };
   delete env.NODE_OPTIONS;
   delete env.NODE_PATH;

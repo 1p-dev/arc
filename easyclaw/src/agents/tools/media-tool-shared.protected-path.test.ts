@@ -18,8 +18,8 @@ describe("protected media source reads", () => {
     protectedConfigPath = path.join(workspaceDir, "gateway-config.json");
     await fs.mkdir(workspaceDir, { recursive: true });
     await fs.writeFile(protectedConfigPath, "protected", "utf8");
-    vi.stubEnv("OPENCLAW_STATE_DIR", stateDir);
-    vi.stubEnv("OPENCLAW_CONFIG_PATH", protectedConfigPath);
+    vi.stubEnv("EASY_STATE_DIR", stateDir);
+    vi.stubEnv("EASY_CONFIG_PATH", protectedConfigPath);
   });
 
   afterEach(async () => {

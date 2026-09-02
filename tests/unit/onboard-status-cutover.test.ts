@@ -70,14 +70,14 @@ beforeEach(() => {
   agentDir = path.join(stateDir, "agents", "default", "agent");
   authPath = path.join(agentDir, "auth-profiles.json");
   fs.mkdirSync(agentDir, { recursive: true });
-  for (const key of ["OPENCLAW_STATE_DIR", "OPENCLAW_CONFIG_PATH", "HOME", "USERPROFILE"]) {
+  for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "HOME", "USERPROFILE"]) {
     savedEnv.set(key, process.env[key]);
   }
-  process.env.OPENCLAW_STATE_DIR = stateDir;
-  process.env.OPENCLAW_CONFIG_PATH = path.join(stateDir, "openclaw.json");
+  process.env.EASY_STATE_DIR = stateDir;
+  process.env.EASY_CONFIG_PATH = path.join(stateDir, "openclaw.json");
   process.env.HOME = tmpDir;
   process.env.USERPROFILE = tmpDir;
-  fs.writeFileSync(process.env.OPENCLAW_CONFIG_PATH, "{}\n", "utf-8");
+  fs.writeFileSync(process.env.EASY_CONFIG_PATH, "{}\n", "utf-8");
 });
 
 afterEach(() => {

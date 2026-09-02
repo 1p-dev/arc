@@ -6,7 +6,7 @@ import { resolveCredentialLayout } from "./credential-paths.js";
 describe("resolveCredentialLayout", () => {
   it("describes split managed state and legacy HOME roots", () => {
     const layout = resolveCredentialLayout({
-      env: { HOME: "/home/node", OPENCLAW_STATE_DIR: "/data/state" },
+      env: { HOME: "/home/node", EASY_STATE_DIR: "/data/state" },
     });
 
     expect(layout).toEqual({
@@ -27,7 +27,7 @@ describe("resolveCredentialLayout", () => {
     const layout = resolveCredentialLayout({
       env: {
         HOME: "/home/node",
-        OPENCLAW_STATE_DIR: "/data/state",
+        EASY_STATE_DIR: "/data/state",
         OPENCLAW_OAUTH_DIR: "/mounted/oauth",
       },
     });
@@ -51,7 +51,7 @@ describe("resolveCredentialLayout", () => {
   });
 
   /**
-   * #553. A run scoped with OPENCLAW_HOME had one path it could not move: the
+   * #553. A run scoped with EASY_HOME had one path it could not move: the
    * legacy credentials dir read `env.HOME` directly instead of going through
    * the shared resolver, so `security audit --fix` under a scratch home
    * chmodded credential files in the operator's real home.
@@ -61,12 +61,12 @@ describe("resolveCredentialLayout", () => {
    * resolving a READ outside the scope, and reading the wrong tree is a
    * different failure from writing to it.
    */
-  describe("OPENCLAW_HOME scoping (#553)", () => {
+  describe("EASY_HOME scoping (#553)", () => {
     const scratch = path.resolve("/tmp/scratch-home");
 
     it("resolves the legacy credentials READ inside the scoped home", () => {
       const layout = resolveCredentialLayout({
-        env: { OPENCLAW_HOME: scratch, HOME: "/home/real" },
+        env: { EASY_HOME: scratch, HOME: "/home/real" },
       });
 
       expect(layout.legacyHomeCredentialsDir).toBe(
@@ -79,7 +79,7 @@ describe("resolveCredentialLayout", () => {
 
     it("names no MUTATION target outside the scoped home", () => {
       const layout = resolveCredentialLayout({
-        env: { OPENCLAW_HOME: scratch, HOME: "/home/real" },
+        env: { EASY_HOME: scratch, HOME: "/home/real" },
       });
 
       // allCredentialDirs is the list chmodCredentialsAndAgentState iterates
@@ -98,9 +98,9 @@ describe("resolveCredentialLayout", () => {
      * a mutation that dropped `params.legacyHomeDir` entirely survived the
      * suite: nothing was asserting the parameter did anything.
      */
-    it("lets an explicit legacyHomeDir outrank both OPENCLAW_HOME and HOME", () => {
+    it("lets an explicit legacyHomeDir outrank both EASY_HOME and HOME", () => {
       const layout = resolveCredentialLayout({
-        env: { OPENCLAW_HOME: scratch, HOME: "/home/real" },
+        env: { EASY_HOME: scratch, HOME: "/home/real" },
         legacyHomeDir: "/explicit/root",
       });
 
@@ -122,7 +122,7 @@ describe("resolveCredentialLayout", () => {
 
   it("does not treat an empty HOME value as the working directory", () => {
     const layout = resolveCredentialLayout({
-      env: { HOME: "", OPENCLAW_STATE_DIR: "/srv/easy/state" },
+      env: { HOME: "", EASY_STATE_DIR: "/srv/easy/state" },
     });
 
     expect(layout.legacyHomeCredentialsDir).toBe(

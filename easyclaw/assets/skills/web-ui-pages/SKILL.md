@@ -24,7 +24,7 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 ### Webchat vs other channels
 
 - **Webchat** (this channel): use the **relative** path verbatim — `/jobs/<id>`. The chat is on the same origin as the UI, the router resolves it.
-- **Telegram / email / voice / external channels**: the message lands outside the UI, so the user needs an absolute URL. Prepend the **Public UI base URL** from the `## System paths` block in your system prompt (sourced from `OPENCLAW_PUBLIC_URL`) — e.g. `https://easy.example.com/jobs/<id>`. If `Public UI base URL` is not present in System paths, the deployment hasn't configured it; describe the page in words rather than guess a hostname.
+- **Telegram / email / voice / external channels**: the message lands outside the UI, so the user needs an absolute URL. Prepend the **Public UI base URL** from the `## System paths` block in your system prompt (sourced from `EASY_PUBLIC_URL`) — e.g. `https://easy.example.com/jobs/<id>`. If `Public UI base URL` is not present in System paths, the deployment hasn't configured it; describe the page in words rather than guess a hostname.
 
 ## Top-level pages
 

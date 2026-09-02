@@ -78,16 +78,16 @@ function buildProviderWizardCacheKey(params: {
     workspaceDir: params.workspaceDir ?? "",
     config: params.config,
     env: {
-      OPENCLAW_BUNDLED_PLUGINS_DIR: params.env.OPENCLAW_BUNDLED_PLUGINS_DIR ?? "",
+      EASY_BUNDLED_PLUGINS_DIR: params.env.EASY_BUNDLED_PLUGINS_DIR ?? "",
       OPENCLAW_DISABLE_PLUGIN_DISCOVERY_CACHE:
         params.env.OPENCLAW_DISABLE_PLUGIN_DISCOVERY_CACHE ?? "",
       OPENCLAW_DISABLE_PLUGIN_MANIFEST_CACHE:
         params.env.OPENCLAW_DISABLE_PLUGIN_MANIFEST_CACHE ?? "",
       OPENCLAW_PLUGIN_DISCOVERY_CACHE_MS: params.env.OPENCLAW_PLUGIN_DISCOVERY_CACHE_MS ?? "",
       OPENCLAW_PLUGIN_MANIFEST_CACHE_MS: params.env.OPENCLAW_PLUGIN_MANIFEST_CACHE_MS ?? "",
-      OPENCLAW_HOME: params.env.OPENCLAW_HOME ?? "",
-      OPENCLAW_STATE_DIR: params.env.OPENCLAW_STATE_DIR ?? "",
-      OPENCLAW_CONFIG_PATH: params.env.OPENCLAW_CONFIG_PATH ?? "",
+      EASY_HOME: params.env.EASY_HOME ?? "",
+      EASY_STATE_DIR: params.env.EASY_STATE_DIR ?? "",
+      EASY_CONFIG_PATH: params.env.EASY_CONFIG_PATH ?? "",
       HOME: params.env.HOME ?? "",
       USERPROFILE: params.env.USERPROFILE ?? "",
       VITEST: params.env.VITEST ?? "",

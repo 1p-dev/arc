@@ -50,7 +50,7 @@ function register(entries: Array<Record<string, unknown> & { id: string }>): voi
       `${JSON.stringify({ schemaVersion: 1, agent: entry })}\n`,
     );
   }
-  fs.writeFileSync(process.env.OPENCLAW_CONFIG_PATH!, "{}\n");
+  fs.writeFileSync(process.env.EASY_CONFIG_PATH!, "{}\n");
   clearAgentProfileCache();
 }
 
@@ -69,20 +69,20 @@ function readCard(agentId: string): Record<string, unknown> {
 
 beforeEach(() => {
   directory = fs.mkdtempSync(path.join(os.tmpdir(), "agent-profile-composition-"));
-  previousConfigPath = process.env.OPENCLAW_CONFIG_PATH;
+  previousConfigPath = process.env.EASY_CONFIG_PATH;
   previousAgentFiles = process.env.OPENCLAW_AGENT_FILES;
-  previousStateDir = process.env.OPENCLAW_STATE_DIR;
-  process.env.OPENCLAW_STATE_DIR = directory;
-  process.env.OPENCLAW_CONFIG_PATH = path.join(directory, "openclaw.json");
+  previousStateDir = process.env.EASY_STATE_DIR;
+  process.env.EASY_STATE_DIR = directory;
+  process.env.EASY_CONFIG_PATH = path.join(directory, "openclaw.json");
   process.env.OPENCLAW_AGENT_FILES = "only";
   clearAgentProfileCache();
 });
 
 afterEach(() => {
   for (const [name, value] of [
-    ["OPENCLAW_CONFIG_PATH", previousConfigPath],
+    ["EASY_CONFIG_PATH", previousConfigPath],
     ["OPENCLAW_AGENT_FILES", previousAgentFiles],
-    ["OPENCLAW_STATE_DIR", previousStateDir],
+    ["EASY_STATE_DIR", previousStateDir],
   ] as const) {
     if (value === undefined) delete process.env[name];
     else process.env[name] = value;
@@ -404,7 +404,7 @@ describe("buildAgentSelectionBlock", () => {
   });
 
   it("still renders the rules when the registration authority is unreadable", () => {
-    fs.writeFileSync(process.env.OPENCLAW_CONFIG_PATH!, "{not json\n");
+    fs.writeFileSync(process.env.EASY_CONFIG_PATH!, "{not json\n");
 
     const block = selectionFor(["general"]);
     expect(block).toContain("(no worker agents are available in this job's Project)");

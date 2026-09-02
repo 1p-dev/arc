@@ -18,8 +18,8 @@ describe("agent-protected source paths", () => {
     protectedConfigPath = path.join(workspaceDir, "gateway-config.jsonl");
     await fs.mkdir(workspaceDir, { recursive: true });
     await fs.writeFile(protectedConfigPath, '{"protected":true}\n', "utf8");
-    vi.stubEnv("OPENCLAW_STATE_DIR", stateDir);
-    vi.stubEnv("OPENCLAW_CONFIG_PATH", protectedConfigPath);
+    vi.stubEnv("EASY_STATE_DIR", stateDir);
+    vi.stubEnv("EASY_CONFIG_PATH", protectedConfigPath);
   });
 
   afterEach(async () => {

@@ -53,7 +53,7 @@ import { getActivePluginRegistry, resetPluginRuntimeStateForTest } from "./runti
 const EMPTY_PLUGIN_SCHEMA = { type: "object", additionalProperties: false, properties: {} };
 
 let root: string;
-const previousBundledDir = process.env.OPENCLAW_BUNDLED_PLUGINS_DIR;
+const previousBundledDir = process.env.EASY_BUNDLED_PLUGINS_DIR;
 
 function writeCountingPlugin(dir: string, id: string): { file: string; counter: string } {
   fs.mkdirSync(dir, { recursive: true });
@@ -138,7 +138,7 @@ module.exports = {
 
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "loader-register-once-"));
-  process.env.OPENCLAW_BUNDLED_PLUGINS_DIR = "/nonexistent/bundled/plugins";
+  process.env.EASY_BUNDLED_PLUGINS_DIR = "/nonexistent/bundled/plugins";
   clearPluginLoaderCache();
   clearPluginCommands();
   resetGlobalHookRunner();
@@ -150,8 +150,8 @@ afterEach(() => {
   clearPluginCommands();
   resetGlobalHookRunner();
   resetPluginRuntimeStateForTest();
-  if (previousBundledDir === undefined) delete process.env.OPENCLAW_BUNDLED_PLUGINS_DIR;
-  else process.env.OPENCLAW_BUNDLED_PLUGINS_DIR = previousBundledDir;
+  if (previousBundledDir === undefined) delete process.env.EASY_BUNDLED_PLUGINS_DIR;
+  else process.env.EASY_BUNDLED_PLUGINS_DIR = previousBundledDir;
   fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -289,8 +289,8 @@ describe("the plugin loader registers each plugin once per process", () => {
   it("registers again only for genuinely different discovery inputs (the control for the counter)", () => {
     const { file, counter } = writeCountingPlugin(path.join(root, "control"), "control");
     const config = { plugins: { load: { paths: [file] }, allow: ["control"] } };
-    const envA = { ...process.env, OPENCLAW_HOME: path.join(root, "home-a") };
-    const envB = { ...process.env, OPENCLAW_HOME: path.join(root, "home-b") };
+    const envA = { ...process.env, EASY_HOME: path.join(root, "home-a") };
+    const envB = { ...process.env, EASY_HOME: path.join(root, "home-b") };
 
     loadOpenClawPlugins({ config, env: envA });
     loadOpenClawPlugins({ config, env: envA, onlyPluginIds: ["control"] });

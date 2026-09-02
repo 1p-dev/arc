@@ -168,13 +168,13 @@ describe("gateway-owned Google Workspace connection journey", () => {
     expect(
       getGoogleWorkspaceConnectionRequirements(
         { services: ["calendar"], access: "readonly" },
-        { env: { OPENCLAW_PUBLIC_URL: "https://tenant.example.test/" } },
+        { env: { EASY_PUBLIC_URL: "https://tenant.example.test/" } },
       ).callbackUrl,
     ).toBe(CALLBACK_URL);
     expect(() =>
       getGoogleWorkspaceConnectionRequirements(
         { services: ["calendar"], access: "readonly" },
-        { env: { OPENCLAW_PUBLIC_URL: "http://tenant.example.test" } },
+        { env: { EASY_PUBLIC_URL: "http://tenant.example.test" } },
       ),
     ).toThrow("public gateway URL must be a valid HTTPS URL");
   });

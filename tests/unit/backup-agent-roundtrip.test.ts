@@ -21,7 +21,7 @@ import { DEFAULT_PROJECT_ID, linkEntity } from "easy/plugin-sdk/projects";
 let tmpDir: string;
 let configPath: string;
 let agentWs: string;
-const prevConfigEnv = process.env.OPENCLAW_CONFIG_PATH;
+const prevConfigEnv = process.env.EASY_CONFIG_PATH;
 const prevWorkspaceBaseEnv = process.env.WORKSPACE_BASE_PATH;
 
 function writeConfig(agents: Record<string, unknown>[]): void {
@@ -43,7 +43,7 @@ beforeEach(() => {
   setDbPathForTests(nodePath.join(tmpDir, "data", "test.db"));
   setEasyDbPathForTests(nodePath.join(tmpDir, "easy.db"));
   configPath = nodePath.join(tmpDir, "openclaw.json");
-  process.env.OPENCLAW_CONFIG_PATH = configPath;
+  process.env.EASY_CONFIG_PATH = configPath;
   agentWs = nodePath.join(tmpDir, "agent-ws");
   process.env.WORKSPACE_BASE_PATH = nodePath.join(tmpDir, "target-workspaces");
 
@@ -77,8 +77,8 @@ afterEach(() => {
   closeEasyDb();
   setDbPathForTests(null);
   setEasyDbPathForTests(null);
-  if (prevConfigEnv === undefined) delete process.env.OPENCLAW_CONFIG_PATH;
-  else process.env.OPENCLAW_CONFIG_PATH = prevConfigEnv;
+  if (prevConfigEnv === undefined) delete process.env.EASY_CONFIG_PATH;
+  else process.env.EASY_CONFIG_PATH = prevConfigEnv;
   if (prevWorkspaceBaseEnv === undefined) delete process.env.WORKSPACE_BASE_PATH;
   else process.env.WORKSPACE_BASE_PATH = prevWorkspaceBaseEnv;
   try {

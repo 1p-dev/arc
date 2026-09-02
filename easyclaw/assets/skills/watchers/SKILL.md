@@ -34,7 +34,7 @@ For "tell me the moment this file changes", use a one-shot `inotifywait` (on the
 
 ```bash
 # self-test first (see above), then:
-STATE_DIR="${OPENCLAW_STATE_DIR:-$HOME/.openclaw}"   # the State dir from your system prompt
+STATE_DIR="${EASY_STATE_DIR:-$HOME/.openclaw}"   # the State dir from your system prompt
 nohup sh -c '
   inotifywait -e close_write,delete,modify,moved_to "<path>" &&
   openclaw message send --channel telegram -t <chat_id> -m "<path> changed"
@@ -57,7 +57,7 @@ The job's prompt does three things each fire: re-check, deliver only on change, 
 
 So the poll prompt pattern is: **fetch the value -> `watch-state(value)` -> notify the user only if `changed` is true AND `firstObservation` is false -> if the condition is now permanently satisfied, `disable-self`; otherwise exit quietly.** (On the very first run, `firstObservation` is true: record the baseline silently, do not alert.) Deliver via the task's own `announce` delivery (see `cron-scheduling`), or `message send -t -m` inside the run.
 
-A shell command inside a scheduled run can also read **`$OPENCLAW_CRON_JOB_ID`** (injected into the run's exec environment) -- so a shell-driven poll can self-disable with `openclaw cron edit "$OPENCLAW_CRON_JOB_ID" --disable`. Prefer the `disable-self` action when the agent is doing the checking; the env var is for watchers written as raw shell.
+A shell command inside a scheduled run can also read **`$EASY_CRON_JOB_ID`** (injected into the run's exec environment) -- so a shell-driven poll can self-disable with `openclaw cron edit "$EASY_CRON_JOB_ID" --disable`. Prefer the `disable-self` action when the agent is doing the checking; the env var is for watchers written as raw shell.
 
 ## Triggers -- inbound webhooks (no flow needed)
 

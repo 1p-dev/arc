@@ -16,7 +16,7 @@
 // under the wrong user (e.g. root kubectl exec in a tenant pod) can fail
 // validation for purely environmental reasons (plugin ownership gate) and
 // must never "repair" a config the gateway is happily running with.
-// OPENCLAW_CONFIG_RECOVERY overrides in both directions: 0/false/no/off
+// EASY_CONFIG_RECOVERY overrides in both directions: 0/false/no/off
 // disables recovery even in the gateway; any other non-empty value enables it
 // in any process (explicit operator opt-in).
 
@@ -89,12 +89,12 @@ export function enableConfigRecoveryForThisProcess(): void {
 }
 
 // Recovery runs when the gateway boot opted in (see module header), unless
-// OPENCLAW_CONFIG_RECOVERY overrides: 0/false/no/off forces it off anywhere,
+// EASY_CONFIG_RECOVERY overrides: 0/false/no/off forces it off anywhere,
 // any other non-empty value forces it on anywhere. Rationale for the gateway
 // default: a CrashLoopBackOff on a corrupt config is worse than a backup
 // restore the operator can inspect after the fact.
 export function isConfigRecoveryEnabled(env: NodeJS.ProcessEnv): boolean {
-  const raw = env.OPENCLAW_CONFIG_RECOVERY;
+  const raw = env.EASY_CONFIG_RECOVERY;
   if (typeof raw === "string" && raw.trim() !== "") {
     const v = raw.trim().toLowerCase();
     return !(v === "0" || v === "false" || v === "no" || v === "off");

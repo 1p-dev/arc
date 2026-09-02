@@ -28,8 +28,8 @@ describe("security fix", () => {
     ...process.env,
     HOME: path.join(fixtureRoot, "home"),
     EASY_VAULT_INSTALLATION_PROFILE: "vault-native",
-    OPENCLAW_STATE_DIR: stateDir,
-    OPENCLAW_CONFIG_PATH: configPath,
+    EASY_STATE_DIR: stateDir,
+    EASY_CONFIG_PATH: configPath,
   });
 
   const writeJsonConfig = async (configPath: string, config: Record<string, unknown>) => {

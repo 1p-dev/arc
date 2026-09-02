@@ -97,7 +97,7 @@ let modelSuppressionPromise: Promise<typeof import("./model-suppression.runtime.
 // any other config provider (e.g. cloud-ollama).
 
 function shouldLogModelCatalogTiming(): boolean {
-  return process.env.OPENCLAW_DEBUG_INGRESS_TIMING === "1";
+  return process.env.EASY_DEBUG_INGRESS_TIMING === "1";
 }
 
 function loadModelSuppression() {

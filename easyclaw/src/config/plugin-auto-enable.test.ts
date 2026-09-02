@@ -273,9 +273,9 @@ describe("applyPluginAutoEnable", () => {
       },
       env: {
         ...process.env,
-        OPENCLAW_HOME: undefined,
-        OPENCLAW_STATE_DIR: stateDir,
-        OPENCLAW_BUNDLED_PLUGINS_DIR: "/nonexistent/bundled/plugins",
+        EASY_HOME: undefined,
+        EASY_STATE_DIR: stateDir,
+        EASY_BUNDLED_PLUGINS_DIR: "/nonexistent/bundled/plugins",
       },
     });
 
@@ -321,7 +321,7 @@ describe("applyPluginAutoEnable", () => {
       },
       env: {
         ...process.env,
-        OPENCLAW_STATE_DIR: stateDir,
+        EASY_STATE_DIR: stateDir,
       },
       manifestRegistry: makeRegistry([]),
     });
@@ -465,9 +465,9 @@ describe("applyPluginAutoEnable", () => {
         config: makeApnChannelConfig(),
         env: {
           ...process.env,
-          OPENCLAW_HOME: undefined,
-          OPENCLAW_STATE_DIR: stateDir,
-          OPENCLAW_BUNDLED_PLUGINS_DIR: "/nonexistent/bundled/plugins",
+          EASY_HOME: undefined,
+          EASY_STATE_DIR: stateDir,
+          EASY_BUNDLED_PLUGINS_DIR: "/nonexistent/bundled/plugins",
         },
       });
 

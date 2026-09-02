@@ -25,10 +25,10 @@ export async function withLoopbackGateway<T>(
   const port = process.env.OPENCLAW_GATEWAY_PORT?.trim() || "18789";
   const url = `ws://127.0.0.1:${port}`;
   const token =
-    process.env.OPENCLAW_GATEWAY_TOKEN?.trim() ||
+    process.env.EASY_GATEWAY_TOKEN?.trim() ||
     process.env.FLOWDOWN_AGENT_GATEWAY_TOKEN?.trim();
   if (!token) {
-    throw new Error("OPENCLAW_GATEWAY_TOKEN is not set in the plugin environment");
+    throw new Error("EASY_GATEWAY_TOKEN is not set in the plugin environment");
   }
   const client = await connectGatewayClient({
     url,

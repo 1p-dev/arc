@@ -73,7 +73,7 @@ beforeEach(() => {
   // directory is a filesystem boundary; the classification under comparison
   // still runs for real.
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "agents-list-agreement-"));
-  env = { OPENCLAW_STATE_DIR: stateDir, OPENCLAW_TEST_FAST: "1" };
+  env = { EASY_STATE_DIR: stateDir, OPENCLAW_TEST_FAST: "1" };
   clearAgentProfileCache();
   // The card that caused the incident: the relay advertising itself as an
   // ordinary worker. Written to disk now that the real registry reads it, so

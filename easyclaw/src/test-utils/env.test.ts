@@ -121,44 +121,44 @@ describe("env test utils", () => {
   it("createPathResolutionEnv clears leaked path overrides before applying explicit ones", () => {
     const homeDir = path.join(path.sep, "tmp", "openclaw-home");
     const resolvedHomeDir = path.resolve(homeDir);
-    const previousOpenClawHome = process.env.OPENCLAW_HOME;
-    const previousStateDir = process.env.OPENCLAW_STATE_DIR;
-    const previousBundledDir = process.env.OPENCLAW_BUNDLED_PLUGINS_DIR;
-    process.env.OPENCLAW_HOME = "/srv/openclaw-home";
-    process.env.OPENCLAW_STATE_DIR = "/srv/openclaw-state";
-    process.env.OPENCLAW_BUNDLED_PLUGINS_DIR = "/srv/openclaw-bundled";
+    const previousOpenClawHome = process.env.EASY_HOME;
+    const previousStateDir = process.env.EASY_STATE_DIR;
+    const previousBundledDir = process.env.EASY_BUNDLED_PLUGINS_DIR;
+    process.env.EASY_HOME = "/srv/openclaw-home";
+    process.env.EASY_STATE_DIR = "/srv/openclaw-state";
+    process.env.EASY_BUNDLED_PLUGINS_DIR = "/srv/openclaw-bundled";
 
     try {
       const env = createPathResolutionEnv(homeDir, {
-        OPENCLAW_STATE_DIR: "~/state",
+        EASY_STATE_DIR: "~/state",
       });
 
       expect(env.HOME).toBe(resolvedHomeDir);
-      expect(env.OPENCLAW_HOME).toBeUndefined();
-      expect(env.OPENCLAW_BUNDLED_PLUGINS_DIR).toBeUndefined();
-      expect(env.OPENCLAW_STATE_DIR).toBe("~/state");
+      expect(env.EASY_HOME).toBeUndefined();
+      expect(env.EASY_BUNDLED_PLUGINS_DIR).toBeUndefined();
+      expect(env.EASY_STATE_DIR).toBe("~/state");
     } finally {
-      restoreEnvKey("OPENCLAW_HOME", previousOpenClawHome);
-      restoreEnvKey("OPENCLAW_STATE_DIR", previousStateDir);
-      restoreEnvKey("OPENCLAW_BUNDLED_PLUGINS_DIR", previousBundledDir);
+      restoreEnvKey("EASY_HOME", previousOpenClawHome);
+      restoreEnvKey("EASY_STATE_DIR", previousStateDir);
+      restoreEnvKey("EASY_BUNDLED_PLUGINS_DIR", previousBundledDir);
     }
   });
 
   it("withPathResolutionEnv only applies the explicit path env inside the callback", () => {
     const homeDir = path.join(path.sep, "tmp", "openclaw-home");
     const resolvedHomeDir = path.resolve(homeDir);
-    const previousOpenClawHome = process.env.OPENCLAW_HOME;
-    process.env.OPENCLAW_HOME = "/srv/openclaw-home";
+    const previousOpenClawHome = process.env.EASY_HOME;
+    process.env.EASY_HOME = "/srv/openclaw-home";
 
     try {
       const seen = withPathResolutionEnv(
         homeDir,
-        { OPENCLAW_BUNDLED_PLUGINS_DIR: "~/bundled" },
+        { EASY_BUNDLED_PLUGINS_DIR: "~/bundled" },
         (env) => ({
           processHome: process.env.HOME,
-          processOpenClawHome: process.env.OPENCLAW_HOME,
-          processBundledDir: process.env.OPENCLAW_BUNDLED_PLUGINS_DIR,
-          envBundledDir: env.OPENCLAW_BUNDLED_PLUGINS_DIR,
+          processOpenClawHome: process.env.EASY_HOME,
+          processBundledDir: process.env.EASY_BUNDLED_PLUGINS_DIR,
+          envBundledDir: env.EASY_BUNDLED_PLUGINS_DIR,
         }),
       );
 
@@ -168,9 +168,9 @@ describe("env test utils", () => {
         processBundledDir: "~/bundled",
         envBundledDir: "~/bundled",
       });
-      expect(process.env.OPENCLAW_HOME).toBe("/srv/openclaw-home");
+      expect(process.env.EASY_HOME).toBe("/srv/openclaw-home");
     } finally {
-      restoreEnvKey("OPENCLAW_HOME", previousOpenClawHome);
+      restoreEnvKey("EASY_HOME", previousOpenClawHome);
     }
   });
 });

@@ -18,9 +18,9 @@ const savedEnv: Record<string, string | undefined> = {};
 
 beforeAll(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-profile-update-"));
-  for (const k of ["OPENCLAW_STATE_DIR", "OPENCLAW_CONFIG_PATH", "OPENCLAW_AGENT_FILES"]) savedEnv[k] = process.env[k];
-  process.env.OPENCLAW_STATE_DIR = stateDir;
-  delete process.env.OPENCLAW_CONFIG_PATH;
+  for (const k of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "OPENCLAW_AGENT_FILES"]) savedEnv[k] = process.env[k];
+  process.env.EASY_STATE_DIR = stateDir;
+  delete process.env.EASY_CONFIG_PATH;
   process.env.OPENCLAW_AGENT_FILES = "only";
   fs.writeFileSync(path.join(stateDir, "openclaw.json"), "{}\n");
 });

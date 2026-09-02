@@ -27,9 +27,9 @@ describe("canonical gateway device startup", () => {
     const harness = await createGatewaySuiteHarness({
       serverOptions: { auth: { mode: "token", token } },
     });
-    const stateDir = process.env.OPENCLAW_STATE_DIR;
+    const stateDir = process.env.EASY_STATE_DIR;
     if (!stateDir) {
-      throw new Error("OPENCLAW_STATE_DIR is required by the gateway test harness");
+      throw new Error("EASY_STATE_DIR is required by the gateway test harness");
     }
     const identity = resolveCanonicalGatewayDeviceIdentity(stateDir);
     const identityPath = path.join(stateDir, "identity", "device.json");
@@ -129,9 +129,9 @@ describe("canonical gateway device startup", () => {
       });
       expect(patched.entry.sessionId).toEqual(expect.any(String));
 
-      const stateDir = process.env.OPENCLAW_STATE_DIR;
+      const stateDir = process.env.EASY_STATE_DIR;
       if (!stateDir) {
-        throw new Error("OPENCLAW_STATE_DIR is required by the gateway test harness");
+        throw new Error("EASY_STATE_DIR is required by the gateway test harness");
       }
       const ordinaryWs = await harness.openWs();
       try {

@@ -48,11 +48,11 @@ const baseScheduled = {
 
 beforeAll(() => {
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "site-admin-restart-"));
-  for (const key of ["OPENCLAW_STATE_DIR", "OPENCLAW_CONFIG_PATH"]) {
+  for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH"]) {
     savedEnv[key] = process.env[key];
   }
-  process.env.OPENCLAW_STATE_DIR = tempDir;
-  process.env.OPENCLAW_CONFIG_PATH = path.join(tempDir, "openclaw.json");
+  process.env.EASY_STATE_DIR = tempDir;
+  process.env.EASY_CONFIG_PATH = path.join(tempDir, "openclaw.json");
 });
 
 afterAll(() => {

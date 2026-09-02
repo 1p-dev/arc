@@ -22,16 +22,16 @@ beforeEach(() => {
   stagingDir = path.join(root, "staging");
   for (const key of [
     "OPENCLAW_AGENT_FILES",
-    "OPENCLAW_CONFIG_PATH",
+    "EASY_CONFIG_PATH",
     "OPENCLAW_DISABLE_CONFIG_CACHE",
-    "OPENCLAW_STATE_DIR",
+    "EASY_STATE_DIR",
   ]) {
     savedEnv[key] = process.env[key];
   }
   process.env.OPENCLAW_AGENT_FILES = "only";
-  process.env.OPENCLAW_CONFIG_PATH = configPath;
+  process.env.EASY_CONFIG_PATH = configPath;
   process.env.OPENCLAW_DISABLE_CONFIG_CACHE = "1";
-  process.env.OPENCLAW_STATE_DIR = root;
+  process.env.EASY_STATE_DIR = root;
   fs.mkdirSync(path.dirname(agentPath), { recursive: true });
   fs.mkdirSync(path.join(stagingDir, "agents", "work"), { recursive: true });
   fs.writeFileSync(configPath, '{"logging":{"level":"info"}}\n', "utf8");

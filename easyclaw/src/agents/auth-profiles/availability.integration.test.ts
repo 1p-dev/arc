@@ -6,7 +6,7 @@ import { captureEnv } from "../../test-utils/env.js";
 
 const envSnapshot = captureEnv([
   "OPENCLAW_AUTH_SINGLE_STORE",
-  "OPENCLAW_STATE_DIR",
+  "EASY_STATE_DIR",
   "OPENCLAW_AGENT_DIR",
   "PI_CODING_AGENT_DIR",
 ]);
@@ -33,7 +33,7 @@ describe("provider capacity over a real auth-profiles.json", () => {
     tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "provider-capacity-"));
     agentDir = path.join(tempDir, "agents", "main", "agent");
     await fs.mkdir(agentDir, { recursive: true });
-    process.env.OPENCLAW_STATE_DIR = tempDir;
+    process.env.EASY_STATE_DIR = tempDir;
     process.env.OPENCLAW_AGENT_DIR = agentDir;
     process.env.PI_CODING_AGENT_DIR = agentDir;
   });

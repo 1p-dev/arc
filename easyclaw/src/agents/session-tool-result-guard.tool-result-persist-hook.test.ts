@@ -67,7 +67,7 @@ afterEach(() => {
 describe("tool_result_persist hook", () => {
   it("does not let persistence hooks rewrite Engram tool results", () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-engram-toolpersist-"));
-    process.env.OPENCLAW_BUNDLED_PLUGINS_DIR = "/nonexistent/bundled/plugins";
+    process.env.EASY_BUNDLED_PLUGINS_DIR = "/nonexistent/bundled/plugins";
     const plugin = writeTempPlugin({
       dir: tmp,
       id: "persist-engram",
@@ -106,7 +106,7 @@ describe("tool_result_persist hook", () => {
 
   it("loads tool_result_persist hooks without breaking persistence", () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-toolpersist-"));
-    process.env.OPENCLAW_BUNDLED_PLUGINS_DIR = "/nonexistent/bundled/plugins";
+    process.env.EASY_BUNDLED_PLUGINS_DIR = "/nonexistent/bundled/plugins";
 
     const pluginA = writeTempPlugin({
       dir: tmp,
@@ -163,7 +163,7 @@ describe("tool_result_persist hook", () => {
 describe("before_message_write hook", () => {
   it("observes but cannot block or rewrite Engram transcript messages", () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-engram-before-write-"));
-    process.env.OPENCLAW_BUNDLED_PLUGINS_DIR = "/nonexistent/bundled/plugins";
+    process.env.EASY_BUNDLED_PLUGINS_DIR = "/nonexistent/bundled/plugins";
     const plugin = writeTempPlugin({
       dir: tmp,
       id: "before-write-engram",
@@ -196,7 +196,7 @@ describe("before_message_write hook", () => {
 
   it("continues persistence when a before_message_write hook throws", () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-before-write-"));
-    process.env.OPENCLAW_BUNDLED_PLUGINS_DIR = "/nonexistent/bundled/plugins";
+    process.env.EASY_BUNDLED_PLUGINS_DIR = "/nonexistent/bundled/plugins";
 
     const plugin = writeTempPlugin({
       dir: tmp,

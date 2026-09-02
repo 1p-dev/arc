@@ -32,17 +32,17 @@ let previousOpenclawHome: string | undefined;
 
 beforeEach(async () => {
   previousEasyHome = process.env.EASY_HOME;
-  previousOpenclawHome = process.env.OPENCLAW_HOME;
+  previousOpenclawHome = process.env.EASY_HOME;
   home = await mkdtemp(path.join(os.tmpdir(), "easy-user-prompt-credentials-"));
   process.env.EASY_HOME = home;
-  delete process.env.OPENCLAW_HOME;
+  delete process.env.EASY_HOME;
 });
 
 afterEach(async () => {
   if (previousEasyHome === undefined) delete process.env.EASY_HOME;
   else process.env.EASY_HOME = previousEasyHome;
-  if (previousOpenclawHome === undefined) delete process.env.OPENCLAW_HOME;
-  else process.env.OPENCLAW_HOME = previousOpenclawHome;
+  if (previousOpenclawHome === undefined) delete process.env.EASY_HOME;
+  else process.env.EASY_HOME = previousOpenclawHome;
   await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 10 });
 });
 

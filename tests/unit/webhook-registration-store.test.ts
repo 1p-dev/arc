@@ -31,7 +31,7 @@ import {
   type RegisterWebhookSuccess,
 } from "../../easyclaw/src/flowdown/ingress/webhook-registry.js";
 
-const ENV_KEY = "OPENCLAW_PUBLIC_URL";
+const ENV_KEY = "EASY_PUBLIC_URL";
 let tmpDb: string;
 let previousUrl: string | undefined;
 
@@ -71,7 +71,7 @@ describe("registerWebhook refuses before it writes", () => {
     delete process.env[ENV_KEY];
     const result = registerWebhook({ runId: "run_1", correlationId: "cid_1", expiryMs: 60_000 });
     expect(result).toMatchObject({ ok: false, error: "feature_unavailable", feature: "webhooks" });
-    expect((result as { reason: string }).reason).toContain("OPENCLAW_PUBLIC_URL");
+    expect((result as { reason: string }).reason).toContain("EASY_PUBLIC_URL");
     // The gate is BEFORE the insert: nothing may be written.
     expect(getDb().prepare("SELECT COUNT(*) AS n FROM webhook_registrations").get()).toMatchObject({
       n: 0,

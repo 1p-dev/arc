@@ -6,7 +6,7 @@ import { captureEnv } from "../../test-utils/env.js";
 
 const envSnapshot = captureEnv([
   "OPENCLAW_AUTH_SINGLE_STORE",
-  "OPENCLAW_STATE_DIR",
+  "EASY_STATE_DIR",
   "OPENCLAW_AGENT_DIR",
   "PI_CODING_AGENT_DIR",
 ]);
@@ -26,7 +26,7 @@ describe("auth profile store identity", () => {
     secondaryAgentDir = path.join(tempDir, "agents", "secondary", "agent");
     await fs.mkdir(mainAgentDir, { recursive: true });
     await fs.mkdir(secondaryAgentDir, { recursive: true });
-    process.env.OPENCLAW_STATE_DIR = tempDir;
+    process.env.EASY_STATE_DIR = tempDir;
     process.env.OPENCLAW_AGENT_DIR = mainAgentDir;
     process.env.PI_CODING_AGENT_DIR = mainAgentDir;
   });

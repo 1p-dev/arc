@@ -113,7 +113,7 @@ async function roster(): Promise<Map<string, SandboxVerdict>> {
 
 beforeEach(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "agents-list-sandbox-off-"));
-  env = { OPENCLAW_STATE_DIR: stateDir, OPENCLAW_TEST_FAST: "1" };
+  env = { EASY_STATE_DIR: stateDir, OPENCLAW_TEST_FAST: "1" };
   clearAgentProfileCache();
 });
 

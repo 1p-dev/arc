@@ -31,7 +31,7 @@ describe("auth-profiles (chutes)", () => {
     const agentDir = path.join(tempDir, "agents", "main", "agent");
     await withEnvAsync(
       {
-        OPENCLAW_STATE_DIR: tempDir,
+        EASY_STATE_DIR: tempDir,
         OPENCLAW_AGENT_DIR: agentDir,
         PI_CODING_AGENT_DIR: agentDir,
         OPENCLAW_AUTH_SINGLE_STORE: "0",
@@ -105,7 +105,7 @@ describe("auth-profiles (chutes)", () => {
     const agentDir = path.join(tempDir, "agents", "main", "agent");
     await withEnvAsync(
       {
-        OPENCLAW_STATE_DIR: tempDir,
+        EASY_STATE_DIR: tempDir,
         OPENCLAW_AGENT_DIR: agentDir,
         PI_CODING_AGENT_DIR: agentDir,
         OPENCLAW_AUTH_SINGLE_STORE: "0",

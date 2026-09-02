@@ -51,7 +51,7 @@ export function isDevFakeProviderEnabled(): boolean {
 }
 
 // Path helpers: config + agent dir come from the gateway canon state-dir
-// helper (so OPENCLAW_STATE_DIR / OPENCLAW_CONFIG_PATH overrides are honoured),
+// helper (so EASY_STATE_DIR / EASY_CONFIG_PATH overrides are honoured),
 // while workspaces stay HOME-relative to match openclaw's default workspace
 // resolver (see openclaw/src/agents/workspace.ts).
 function agentDirFor(agentId: string): string {

@@ -35,13 +35,13 @@ async function seedSession(agentId: string, sessionKey: string): Promise<void> {
 
 beforeEach(() => {
   directory = fs.mkdtempSync(path.join(os.tmpdir(), "session-loaded-tools-"));
-  previousStateDir = process.env.OPENCLAW_STATE_DIR;
-  process.env.OPENCLAW_STATE_DIR = directory;
+  previousStateDir = process.env.EASY_STATE_DIR;
+  process.env.EASY_STATE_DIR = directory;
 });
 
 afterEach(() => {
-  if (previousStateDir === undefined) delete process.env.OPENCLAW_STATE_DIR;
-  else process.env.OPENCLAW_STATE_DIR = previousStateDir;
+  if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
+  else process.env.EASY_STATE_DIR = previousStateDir;
   fs.rmSync(directory, { recursive: true, force: true });
 });
 

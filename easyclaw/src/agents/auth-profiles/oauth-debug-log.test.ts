@@ -17,9 +17,9 @@ describe("OAuth diagnostic log", () => {
   let stateDir: string;
 
   beforeEach(() => {
-    previousStateDir = process.env.OPENCLAW_STATE_DIR;
+    previousStateDir = process.env.EASY_STATE_DIR;
     stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "oauth-diagnostics-"));
-    process.env.OPENCLAW_STATE_DIR = stateDir;
+    process.env.EASY_STATE_DIR = stateDir;
     logger.warn.mockReset();
     __testing.resetWarningRateLimit();
   });
@@ -27,9 +27,9 @@ describe("OAuth diagnostic log", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     if (previousStateDir === undefined) {
-      delete process.env.OPENCLAW_STATE_DIR;
+      delete process.env.EASY_STATE_DIR;
     } else {
-      process.env.OPENCLAW_STATE_DIR = previousStateDir;
+      process.env.EASY_STATE_DIR = previousStateDir;
     }
     fs.rmSync(stateDir, { recursive: true, force: true });
   });
@@ -219,7 +219,7 @@ describe("OAuth diagnostic log", () => {
   it("never throws for write failures and rate-limits the warning", () => {
     const blockedStateDir = path.join(stateDir, "not-a-directory");
     fs.writeFileSync(blockedStateDir, "blocked");
-    process.env.OPENCLAW_STATE_DIR = blockedStateDir;
+    process.env.EASY_STATE_DIR = blockedStateDir;
     const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
 
     expect(() =>

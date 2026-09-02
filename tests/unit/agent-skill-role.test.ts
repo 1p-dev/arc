@@ -40,18 +40,18 @@ function invalidateAll(): void {
 beforeEach(() => {
   directory = fs.mkdtempSync(path.join(os.tmpdir(), "agent-skill-role-"));
   configPath = path.join(directory, "openclaw.json");
-  previousConfigPath = process.env.OPENCLAW_CONFIG_PATH;
-  previousStateDir = process.env.OPENCLAW_STATE_DIR;
-  process.env.OPENCLAW_CONFIG_PATH = configPath;
-  process.env.OPENCLAW_STATE_DIR = directory;
+  previousConfigPath = process.env.EASY_CONFIG_PATH;
+  previousStateDir = process.env.EASY_STATE_DIR;
+  process.env.EASY_CONFIG_PATH = configPath;
+  process.env.EASY_STATE_DIR = directory;
   invalidateAll();
 });
 
 afterEach(() => {
-  if (previousConfigPath === undefined) delete process.env.OPENCLAW_CONFIG_PATH;
-  else process.env.OPENCLAW_CONFIG_PATH = previousConfigPath;
-  if (previousStateDir === undefined) delete process.env.OPENCLAW_STATE_DIR;
-  else process.env.OPENCLAW_STATE_DIR = previousStateDir;
+  if (previousConfigPath === undefined) delete process.env.EASY_CONFIG_PATH;
+  else process.env.EASY_CONFIG_PATH = previousConfigPath;
+  if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
+  else process.env.EASY_STATE_DIR = previousStateDir;
   invalidateAll();
   fs.rmSync(directory, { recursive: true, force: true });
 });

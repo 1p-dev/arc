@@ -35,10 +35,10 @@ describe("OpenClaw config vault migration", () => {
   beforeEach(() => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "vault-config-migration-"));
     configPath = path.join(root, "openclaw.json");
-    previousStateDir = process.env.OPENCLAW_STATE_DIR;
-    previousConfigPath = process.env.OPENCLAW_CONFIG_PATH;
-    process.env.OPENCLAW_STATE_DIR = root;
-    process.env.OPENCLAW_CONFIG_PATH = configPath;
+    previousStateDir = process.env.EASY_STATE_DIR;
+    previousConfigPath = process.env.EASY_CONFIG_PATH;
+    process.env.EASY_STATE_DIR = root;
+    process.env.EASY_CONFIG_PATH = configPath;
     setVaultRuntimeOptionsForTests({
       dbPath: path.join(root, "vault.db"),
       keyProvider: new StaticVaultKeyProvider({
@@ -51,10 +51,10 @@ describe("OpenClaw config vault migration", () => {
 
   afterEach(() => {
     closeVaultRuntimeForTests();
-    if (previousStateDir === undefined) delete process.env.OPENCLAW_STATE_DIR;
-    else process.env.OPENCLAW_STATE_DIR = previousStateDir;
-    if (previousConfigPath === undefined) delete process.env.OPENCLAW_CONFIG_PATH;
-    else process.env.OPENCLAW_CONFIG_PATH = previousConfigPath;
+    if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
+    else process.env.EASY_STATE_DIR = previousStateDir;
+    if (previousConfigPath === undefined) delete process.env.EASY_CONFIG_PATH;
+    else process.env.EASY_CONFIG_PATH = previousConfigPath;
     fs.rmSync(root, { recursive: true, force: true });
   });
 

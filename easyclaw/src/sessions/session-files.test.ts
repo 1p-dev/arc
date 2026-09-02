@@ -19,7 +19,7 @@ import {
 /**
  * The session locators against a real state dir: a shared session store
  * seeded through the facade, transcripts and deleted transcripts on disk,
- * everything resolved through OPENCLAW_STATE_DIR so the same code path a k8s
+ * everything resolved through EASY_STATE_DIR so the same code path a k8s
  * tenant takes is the one exercised.
  */
 
@@ -60,16 +60,16 @@ function writeTranscript(
 
 beforeEach(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "session-files-"));
-  savedStateDir = process.env.OPENCLAW_STATE_DIR;
-  process.env.OPENCLAW_STATE_DIR = stateDir;
+  savedStateDir = process.env.EASY_STATE_DIR;
+  process.env.EASY_STATE_DIR = stateDir;
   setSessionsDbPathForTests(path.join(stateDir, "sessions.db"));
 });
 
 afterEach(() => {
   closeSessionsDb();
   setSessionsDbPathForTests(null);
-  if (savedStateDir === undefined) delete process.env.OPENCLAW_STATE_DIR;
-  else process.env.OPENCLAW_STATE_DIR = savedStateDir;
+  if (savedStateDir === undefined) delete process.env.EASY_STATE_DIR;
+  else process.env.EASY_STATE_DIR = savedStateDir;
   fs.rmSync(stateDir, { recursive: true, force: true });
 });
 

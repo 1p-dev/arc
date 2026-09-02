@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
+import { requireEasyEnvAlias } from "../canon/env-names.js";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { Type } from "@sinclair/typebox";
 import { type ExecHost } from "../infra/exec-approvals.js";
@@ -645,14 +646,18 @@ export async function runExecProcess(opts: {
     OPENCLAW_SHELL: "exec",
   };
   // Expose the calling cron job id to shell watchers (gap G1) so a shell-driven
-  // poll can self-disable with `openclaw cron edit "$OPENCLAW_CRON_JOB_ID"
+  // poll can self-disable with `openclaw cron edit "$EASY_CRON_JOB_ID"
   // --disable` instead of hardcoding its id. Derived from the run's own session
   // key (`agent:<agentId>:cron:<jobId>`); empty for non-cron runs. Injected after
   // env sanitization like OPENCLAW_SHELL -- the value is gateway-derived, not
-  // caller-supplied, and OPENCLAW_CRON_JOB_ID is not a blocked env name.
+  // caller-supplied, and EASY_CRON_JOB_ID is not a blocked env name.
   const cronJobId = extractCronJobIdFromSessionKey(opts.sessionKey);
   if (cronJobId) {
-    shellRuntimeEnv.OPENCLAW_CRON_JOB_ID = cronJobId;
+    // Both spellings (1.2 flip): a tenant's saved watcher script reads whichever
+    // spelling it was written against; the legacy name is composed from the
+    // canon pair and lives until the operator ends the compat window.
+    shellRuntimeEnv.EASY_CRON_JOB_ID = cronJobId;
+    shellRuntimeEnv[requireEasyEnvAlias("EASY_CRON_JOB_ID").legacy] = cronJobId;
   }
   const session: ProcessSession = {
     id: sessionId,

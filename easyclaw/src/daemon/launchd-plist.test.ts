@@ -10,11 +10,11 @@ describe("buildLaunchAgentPlist", () => {
       stderrPath: "/tmp/easy.err",
       environment: {
         OPENCLAW_VAULT_KEY: "raw-key-material",
-        OPENCLAW_VAULT_KEY_FILE: "/run/credentials/easy-vault",
+        EASY_VAULT_KEY_FILE: "/run/credentials/easy-vault",
       },
     });
     expect(plist).not.toContain("raw-key-material");
-    expect(plist).toContain("OPENCLAW_VAULT_KEY_FILE");
+    expect(plist).toContain("EASY_VAULT_KEY_FILE");
     expect(plist).toContain("/run/credentials/easy-vault");
   });
 });

@@ -27,7 +27,7 @@ describe("createWebhookEndpoint (Plan 04 slice 2.3a)", () => {
   beforeEach(() => setOrchestrationDbPathForTests(":memory:"));
   afterEach(() => setOrchestrationDbPathForTests(null));
 
-  it("fails closed when OPENCLAW_PUBLIC_URL is unset", async () => {
+  it("fails closed when EASY_PUBLIC_URL is unset", async () => {
     const r = await createWebhookEndpoint(
       { kind: "notify", target: { channel: "telegram", to: "123" } },
       deps({ publicBaseUrl: () => null }),

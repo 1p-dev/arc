@@ -36,7 +36,7 @@ type GatewayRunSignalAction = "stop" | "restart";
  * startGatewayServer means the boot could not produce a working gateway:
  * startup has no rollback handle, and a partially-started process serving
  * traffic is the #393/#394 zombie. Under a supervisor (Kubernetes injects
- * KUBERNETES_SERVICE_HOST; the tenant wrapper sets OPENCLAW_SUPERVISED=1)
+ * KUBERNETES_SERVICE_HOST; the tenant wrapper sets EASY_SUPERVISED=1)
  * the process terminates with one SEVERE log line and lets the supervisor
  * relaunch a clean cold boot — a failure that is deterministic on cold boot
  * would already crash first starts today, so this creates no new crash
@@ -44,7 +44,7 @@ type GatewayRunSignalAction = "stop" | "restart";
  * keep the stay-alive policy (#35862, macOS TCC).
  */
 export function isSupervisedGatewayEnvironment(env: NodeJS.ProcessEnv = process.env): boolean {
-  return Boolean(env.KUBERNETES_SERVICE_HOST) || env.OPENCLAW_SUPERVISED === "1";
+  return Boolean(env.KUBERNETES_SERVICE_HOST) || env.EASY_SUPERVISED === "1";
 }
 
 export async function runGatewayLoop(params: {
@@ -109,7 +109,7 @@ export async function runGatewayLoop(params: {
       );
     } else {
       gatewayLog.info(
-        `restart mode: in-process restart (${respawn.detail ?? "OPENCLAW_NO_RESPAWN"})`,
+        `restart mode: in-process restart (${respawn.detail ?? "EASY_NO_RESPAWN"})`,
       );
     }
     if (hadLock && !(await reacquireLockForInProcessRestart())) {

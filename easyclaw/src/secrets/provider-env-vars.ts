@@ -45,20 +45,28 @@ export const PROVIDER_ENV_VARS: Record<string, readonly string[]> = {
 
 export function getProviderRotationEnvSpec(providerId: string): {
   liveSingle: string;
+  /** The legacy OpenClaw spelling; recognised for the compat window (1.2 flip). */
+  liveSingleLegacy: string;
   listVar: string;
   prefix: string;
 } {
   const provider = providerId.trim().toLowerCase();
   const base = provider === "google" ? "GEMINI" : provider.toUpperCase().replace(/-/gu, "_");
+  // Dual-spelling (1.2 flip): the Easy name is canonical; existing hosts and
+  // daemon .env files still carry the composed OPENCLAW_LIVE_* spelling, and a
+  // recogniser that forgets it mis-classifies every legacy-named key.
+  const liveSingleLegacy = `OPENCLAW_LIVE_${base}_KEY`;
   if (provider === "anthropic") {
     return {
-      liveSingle: "OPENCLAW_LIVE_ANTHROPIC_KEY",
+      liveSingle: "EASY_LIVE_ANTHROPIC_KEY",
+      liveSingleLegacy,
       listVar: "OPENCLAW_LIVE_ANTHROPIC_KEYS",
       prefix: "ANTHROPIC_API_KEY_",
     };
   }
   return {
-    liveSingle: `OPENCLAW_LIVE_${base}_KEY`,
+    liveSingle: `EASY_LIVE_${base}_KEY`,
+    liveSingleLegacy,
     listVar: `${base}_API_KEYS`,
     prefix: `${base}_API_KEY_`,
   };
@@ -76,7 +84,9 @@ const ROTATION_ENV_SPECS = Object.keys(PROVIDER_AUTH_ENV_VAR_CANDIDATES).map(
   getProviderRotationEnvSpec,
 );
 const KNOWN_ROTATION_ENV_VARS = [
-  ...new Set(ROTATION_ENV_SPECS.flatMap((spec) => [spec.liveSingle, spec.listVar])),
+  ...new Set(
+    ROTATION_ENV_SPECS.flatMap((spec) => [spec.liveSingle, spec.liveSingleLegacy, spec.listVar]),
+  ),
 ];
 
 export function isKnownProviderAuthEnvVarName(name: string): boolean {

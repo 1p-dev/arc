@@ -790,7 +790,7 @@
     "typecheck": "pnpm tsgo -p tsconfig.json",
     "tsgo": "node ./node_modules/@typescript/native/bin/tsc",
     "tui": "node scripts/run-node.mjs tui",
-    "tui:dev": "OPENCLAW_PROFILE=dev node scripts/run-node.mjs --dev tui"
+    "tui:dev": "EASY_PROFILE=dev node scripts/run-node.mjs --dev tui"
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "0.16.1",

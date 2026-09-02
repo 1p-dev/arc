@@ -75,7 +75,7 @@ describe("inspectSessionStoreNamespacesSync", () => {
     dbFile = path.join(root, "sessions.db");
     clearSessionStoreCacheForTest();
     setSessionsDbPathForTests(dbFile);
-    env = { ...process.env, OPENCLAW_STATE_DIR: root };
+    env = { ...process.env, EASY_STATE_DIR: root };
     cfg = {
       session: { store: path.join(root, "agents", "{agentId}", "sessions", "sessions.json") },
       agents: { list: [{ id: "main", default: true }] },
@@ -170,7 +170,7 @@ describe("inspectSessionStoreNamespacesSync", () => {
     const otherRoot = fs.mkdtempSync(path.join(os.tmpdir(), "session-inspection-other-"));
     try {
       const otherDbFile = path.join(otherRoot, "sessions.db");
-      const otherEnv = { ...process.env, OPENCLAW_STATE_DIR: otherRoot };
+      const otherEnv = { ...process.env, EASY_STATE_DIR: otherRoot };
       const otherCfg: OpenClawConfig = {
         session: {
           store: path.join(otherRoot, "agents", "{agentId}", "sessions", "sessions.json"),
@@ -446,7 +446,7 @@ describe("inspectSessionStoreNamespacesSync", () => {
     cfg.session = {
       store: path.join(invalidState, "agents", "{agentId}", "sessions", "sessions.json"),
     };
-    env = { ...env, OPENCLAW_STATE_DIR: path.join(root, "separate-state") };
+    env = { ...env, EASY_STATE_DIR: path.join(root, "separate-state") };
 
     const result = target("main");
     expect(result.report.complete).toBe(false);

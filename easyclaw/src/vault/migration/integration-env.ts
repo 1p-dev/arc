@@ -117,7 +117,7 @@ const INTEGRATION_ENVIRONMENT_BINDINGS: readonly IntegrationEnvironmentBinding[]
     activeWith: ["LINE_CHANNEL_ACCESS_TOKEN"],
   },
   {
-    envName: "OPENCLAW_TWITCH_ACCESS_TOKEN",
+    envName: "EASY_TWITCH_ACCESS_TOKEN",
     channelId: "twitch",
     targetPath: "channels.twitch.accessToken",
   },

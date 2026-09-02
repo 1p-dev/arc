@@ -44,7 +44,7 @@ and `webhook action:"revoke" id:"whk_..."`.
 > rebuilding it. `hooks.path` stays the gateway's own setting and is unaffected.
 
 Notes:
-- Requires `OPENCLAW_PUBLIC_URL` on the gateway; otherwise `feature_unavailable`.
+- Requires `EASY_PUBLIC_URL` on the gateway; otherwise `feature_unavailable`.
 - The target must resolve to an already-configured channel/account -- the abuse
   guard rejects free-form recipients. Default auth is `path` (the random name is
   the secret). For signed providers, use a persistent Flowdown webhook with a
@@ -318,7 +318,7 @@ export default function transform(payload, headers) {
 ### Step 2: Create transform (recommended for GitHub)
 
 ```bash
-mkdir -p "${OPENCLAW_STATE_DIR:-$HOME/.openclaw}/hooks/transforms"
+mkdir -p "${EASY_STATE_DIR:-$HOME/.openclaw}/hooks/transforms"
 ```
 
 Write `<State dir>/hooks/transforms/github.js` (the State directory is in your system prompt):

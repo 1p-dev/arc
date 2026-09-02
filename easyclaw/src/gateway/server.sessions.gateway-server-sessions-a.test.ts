@@ -196,9 +196,9 @@ afterAll(async () => {
 
 const openClient = async (opts?: Parameters<typeof connectOk>[1]) => await harness.openClient(opts);
 const openInternalClient = async () => {
-  const stateDir = process.env.OPENCLAW_STATE_DIR;
+  const stateDir = process.env.EASY_STATE_DIR;
   if (!stateDir) {
-    throw new Error("OPENCLAW_STATE_DIR is required by the gateway test harness");
+    throw new Error("EASY_STATE_DIR is required by the gateway test harness");
   }
   return await openClient({
     client: {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { requireEasyEnvAlias } from "../canon/env-names.js";
 import { applyAgentRuntimePrincipalEnv, buildAgentRuntimeBaseEnv } from "./agent-runtime-env.js";
 
 describe("agent runtime environment", () => {
@@ -16,7 +17,7 @@ describe("agent runtime environment", () => {
         LC_TIME: "en_GB.UTF-8",
         TERM: "xterm-256color",
         OPENAI_API_KEY: "not-for-children",
-        OPENCLAW_GATEWAY_TOKEN: "not-for-children",
+        EASY_GATEWAY_TOKEN: "not-for-children",
         HTTPS_PROXY: "http://name:password@proxy.invalid",
         SSH_AUTH_SOCK: "/run/user/1000/agent.sock",
         DEPLOYMENT_SECRET: "not-for-children",
@@ -36,7 +37,7 @@ describe("agent runtime environment", () => {
   });
 
   it("forwards state and workspace directory overrides to children", () => {
-    // A child that inherits HOME but not OPENCLAW_STATE_DIR resolves the default
+    // A child that inherits HOME but not EASY_STATE_DIR resolves the default
     // ~/.openclaw. In a managed container that is the wrong disk, and a CLI run there
     // will initialise a second, empty state tree beside the real one. These are paths,
     // not credentials, so they must survive the scrub.
@@ -46,18 +47,18 @@ describe("agent runtime environment", () => {
       sourceEnv: {
         PATH: "/usr/bin",
         HOME: "/home/node",
-        OPENCLAW_STATE_DIR: "/data/state",
-        OPENCLAW_WORKSPACE_DIR: "/data/workspaces",
-        OPENCLAW_GATEWAY_TOKEN: "not-for-children", // secret-scan-ok: fixture asserting the token is withheld
-        OPENCLAW_PUBLIC_URL: "https://tenant.example",
+        EASY_STATE_DIR: "/data/state",
+        EASY_WORKSPACE_DIR: "/data/workspaces",
+        EASY_GATEWAY_TOKEN: "not-for-children", // secret-scan-ok: fixture asserting the token is withheld
+        EASY_PUBLIC_URL: "https://tenant.example",
       },
     });
 
-    expect(env.OPENCLAW_STATE_DIR).toBe("/data/state");
-    expect(env.OPENCLAW_WORKSPACE_DIR).toBe("/data/workspaces");
+    expect(env.EASY_STATE_DIR).toBe("/data/state");
+    expect(env.EASY_WORKSPACE_DIR).toBe("/data/workspaces");
     // Widening the allowlist must not become a general OPENCLAW_* passthrough.
-    expect(env.OPENCLAW_GATEWAY_TOKEN).toBeUndefined();
-    expect(env.OPENCLAW_PUBLIC_URL).toBeUndefined();
+    expect(env.EASY_GATEWAY_TOKEN).toBeUndefined();
+    expect(env.EASY_PUBLIC_URL).toBeUndefined();
   });
 
   it("pins identity-bearing variables to the isolated principal", () => {
@@ -176,7 +177,9 @@ describe("agent runtime environment", () => {
         GROQ_API_KEY: "managed-infrastructure-key", // secret-scan-ok
         CUSTOMER_SETTING: "kept",
         EASY_GATEWAY_TOKEN: "never-projected", // secret-scan-ok
-        OPENCLAW_GATEWAY_TOKEN: "never-projected", // secret-scan-ok
+        // The legacy twin, composed from the canon pair: neither spelling of a
+        // platform token is ever projected into an agent runtime.
+        [requireEasyEnvAlias("EASY_GATEWAY_TOKEN").legacy]: "never-projected", // secret-scan-ok
         EASY_ADMIN_INSTANCE_TOKEN: "never-projected", // secret-scan-ok
         OPENCLAW_VAULT_KEY: "never-projected", // secret-scan-ok
         EASY_VAULT_CAPABILITY: "never-projected", // secret-scan-ok

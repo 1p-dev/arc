@@ -39,9 +39,9 @@ function hasDiagnosticSourceSuffix(
 
 function buildDiscoveryEnv(stateDir: string): NodeJS.ProcessEnv {
   return {
-    OPENCLAW_STATE_DIR: stateDir,
-    OPENCLAW_HOME: undefined,
-    OPENCLAW_BUNDLED_PLUGINS_DIR: "/nonexistent/bundled/plugins",
+    EASY_STATE_DIR: stateDir,
+    EASY_HOME: undefined,
+    EASY_BUNDLED_PLUGINS_DIR: "/nonexistent/bundled/plugins",
   };
 }
 
@@ -538,8 +538,8 @@ describe("discoverOpenClawPlugins", () => {
       const result = discoverOpenClawPlugins({
         env: {
           ...process.env,
-          OPENCLAW_STATE_DIR: stateDir,
-          OPENCLAW_BUNDLED_PLUGINS_DIR: bundledDir,
+          EASY_STATE_DIR: stateDir,
+          EASY_BUNDLED_PLUGINS_DIR: bundledDir,
         },
       });
 
@@ -780,9 +780,9 @@ describe("bundled plugin root completeness diagnostics", () => {
     return discoverOpenClawPlugins({
       cache: false,
       env: {
-        OPENCLAW_STATE_DIR: stateDir,
-        OPENCLAW_HOME: undefined,
-        OPENCLAW_BUNDLED_PLUGINS_DIR: bundledRoot,
+        EASY_STATE_DIR: stateDir,
+        EASY_HOME: undefined,
+        EASY_BUNDLED_PLUGINS_DIR: bundledRoot,
       },
     });
   }

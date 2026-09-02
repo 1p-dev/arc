@@ -39,9 +39,9 @@ let previousState: string | undefined;
 beforeAll(async () => {
   home = mkdtempSync(join(tmpdir(), "catalog-two-graph-"));
   previousHome = process.env.EASY_HOME;
-  previousState = process.env.OPENCLAW_STATE_DIR;
+  previousState = process.env.EASY_STATE_DIR;
   process.env.EASY_HOME = home;
-  process.env.OPENCLAW_STATE_DIR = join(home, "state");
+  process.env.EASY_STATE_DIR = join(home, "state");
   mkdirSync(join(home, ".openclaw"), { recursive: true });
 
   const modulePath = fileURLToPath(import.meta.url);
@@ -62,8 +62,8 @@ afterAll(() => {
   resetSkillCatalogForTest();
   if (previousHome === undefined) delete process.env.EASY_HOME;
   else process.env.EASY_HOME = previousHome;
-  if (previousState === undefined) delete process.env.OPENCLAW_STATE_DIR;
-  else process.env.OPENCLAW_STATE_DIR = previousState;
+  if (previousState === undefined) delete process.env.EASY_STATE_DIR;
+  else process.env.EASY_STATE_DIR = previousState;
   rmSync(home, { recursive: true, force: true });
 });
 

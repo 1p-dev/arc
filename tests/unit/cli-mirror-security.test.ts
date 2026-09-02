@@ -111,7 +111,7 @@ describe("cli_mirror runtime boundary", () => {
         runtimeIdentity: "uid:22001",
       };
       const env = await input.augmentEnvironment({
-        env: { PATH: "/usr/bin", OPENCLAW_GATEWAY_TOKEN: "must-not-pass" },
+        env: { PATH: "/usr/bin", EASY_GATEWAY_TOKEN: "must-not-pass" },
         runtimeIdentity: principal.runtimeIdentity,
         principal,
       });

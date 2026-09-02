@@ -98,12 +98,12 @@ describe("backfillAccountProfiles", () => {
     previousEnv = {
       HOME: process.env.HOME,
       USERPROFILE: process.env.USERPROFILE,
-      OPENCLAW_STATE_DIR: process.env.OPENCLAW_STATE_DIR,
+      EASY_STATE_DIR: process.env.EASY_STATE_DIR,
       OPENCLAW_AUTH_SINGLE_STORE: process.env.OPENCLAW_AUTH_SINGLE_STORE,
     };
     process.env.HOME = root;
     process.env.USERPROFILE = root;
-    process.env.OPENCLAW_STATE_DIR = root;
+    process.env.EASY_STATE_DIR = root;
     process.env.OPENCLAW_AUTH_SINGLE_STORE = "1";
     delete (globalThis as Record<string, unknown>).__g1_accountBackfillAttempts;
 

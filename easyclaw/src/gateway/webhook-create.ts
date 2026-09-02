@@ -13,7 +13,7 @@
 // resolveDeliveryTarget (the exact resolver the dispatch path uses), so there is
 // no second, weaker code path. agent_turn additionally honours
 // hooks.allowedAgents via isHookAgentAllowed. Capability-gated on
-// OPENCLAW_PUBLIC_URL and on hooks being enabled; fails closed otherwise.
+// EASY_PUBLIC_URL and on hooks being enabled; fails closed otherwise.
 
 import { resolveDefaultAgentId } from "../agents/agent-scope.js";
 import type { OpenClawConfig } from "../config/config.js";
@@ -69,7 +69,7 @@ const WEBHOOK_NAME_PATTERN = /^[A-Za-z0-9._~-]{1,128}$/;
 
 /** Externally-reachable base URL, or null if unset (capability gate). */
 export function webhookPublicBaseUrl(): string | null {
-  const raw = process.env.OPENCLAW_PUBLIC_URL?.trim();
+  const raw = process.env.EASY_PUBLIC_URL?.trim();
   if (!raw) return null;
   return raw.replace(/\/+$/, "");
 }
@@ -84,7 +84,7 @@ export async function createWebhookEndpoint(
       ok: false,
       error: "feature_unavailable",
       reason:
-        "OPENCLAW_PUBLIC_URL is not configured on this gateway; set it to the externally-reachable base URL to enable inbound webhooks.",
+        "EASY_PUBLIC_URL is not configured on this gateway; set it to the externally-reachable base URL to enable inbound webhooks.",
     };
   }
 

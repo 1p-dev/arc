@@ -719,7 +719,7 @@ export function runEasyBootSequence({
   // the current build version, and drops UPDATE.md into main's workspace
   // if the version moved forward. Cleared permanently via site_admin
   // (clear_update) or the update.clear RPC. Escape hatch:
-  // OPENCLAW_UPDATE_GATE=off|skip|disabled.
+  // EASY_UPDATE_GATE=off|skip|disabled.
   //
   // Before onboarding completes, only seed a missing update-db.json at the
   // current version. After onboarding, run the full pending-update check.

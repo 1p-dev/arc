@@ -27,13 +27,13 @@ const config = { agents: { list: [{ id: "main", default: true }] } };
 
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "oc-vault-manage-migration-"));
-  previousConfigPath = process.env.OPENCLAW_CONFIG_PATH;
-  previousStateDir = process.env.OPENCLAW_STATE_DIR;
+  previousConfigPath = process.env.EASY_CONFIG_PATH;
+  previousStateDir = process.env.EASY_STATE_DIR;
   previousHome = process.env.EASY_HOME;
-  process.env.OPENCLAW_CONFIG_PATH = path.join(root, "openclaw.json");
-  process.env.OPENCLAW_STATE_DIR = root;
+  process.env.EASY_CONFIG_PATH = path.join(root, "openclaw.json");
+  process.env.EASY_STATE_DIR = root;
   process.env.EASY_HOME = root;
-  fs.writeFileSync(process.env.OPENCLAW_CONFIG_PATH, JSON.stringify(config));
+  fs.writeFileSync(process.env.EASY_CONFIG_PATH, JSON.stringify(config));
   invalidateSandboxCache();
   setVaultRuntimeOptionsForTests({
     dbPath: path.join(root, "vault.db"),
@@ -50,8 +50,8 @@ afterEach(() => {
   clearVaultMigrationEntryPointsForTests();
   invalidateSandboxCache();
   for (const [key, value] of [
-    ["OPENCLAW_CONFIG_PATH", previousConfigPath],
-    ["OPENCLAW_STATE_DIR", previousStateDir],
+    ["EASY_CONFIG_PATH", previousConfigPath],
+    ["EASY_STATE_DIR", previousStateDir],
     ["EASY_HOME", previousHome],
   ] as const) {
     if (value === undefined) delete process.env[key];

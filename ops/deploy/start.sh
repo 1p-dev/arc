@@ -30,25 +30,31 @@ export EASY_ADMIN_INSTANCE_TOKEN="${EASY_ADMIN_INSTANCE_TOKEN:-${Sidecar__Instan
 
 # ── Easy naming transition ─────────────────────────────────────────
 # The same idea one step further out: a chart or compose file may set either
-# spelling of a tenant-facing name. The EASY_* one is canonical and wins; the
-# OPENCLAW_* one is what most of the gateway still reads, so it is exported
-# from the Easy name whenever that carries a value. Everything downstream --
-# the vault classification below, docker-setup.mjs, the gateway itself -- then
-# sees one answer, which is the whole point: the canon resolver reads the three
-# PATH pairs itself, and a name mapped here differently from the way the canon
-# reads it would be a split brain.
+# spelling of a tenant-facing name. Since the 1.2 flip (2026-09-02) the read
+# sites -- the gateway, docker-setup.mjs, this script's own lines below -- ask
+# for the EASY_* spelling, so the mapping runs in BOTH directions of neglect:
+# an Easy value is exported under the legacy name for any surviving legacy
+# reader, and a value present only under the legacy name is exported under the
+# Easy one so the flipped read sites see it. The Easy name wins when both are
+# set. Everything downstream then sees one answer, which is the whole point:
+# the canon resolver reads the three PATH pairs itself, and a name mapped here
+# differently from the way the canon reads it would be a split brain.
 #
 # The pair list is owned by easyclaw/src/canon/env-names.ts and this copy is
 # pinned to it by easyclaw/src/canon/start-sh-env-mapping.test.ts; the
 # behaviour is proven by ops/deploy/start-sh-env-mapping-harness.sh. An absent
-# name stays absent: nothing here ever exports an empty value.
+# name stays absent, and an empty value is not a value: nothing here ever
+# exports an empty string.
 # >>> easy-env-mapping (extracted by start-sh-env-mapping-harness.sh)
 map_easy_env() {
     _easy_name="$1"
     _legacy_name="$2"
     eval "_easy_value=\${$_easy_name-}"
+    eval "_legacy_value=\${$_legacy_name-}"
     if [ -n "$_easy_value" ]; then
         eval "export $_legacy_name=\"\$_easy_value\""
+    elif [ -n "$_legacy_value" ]; then
+        eval "export $_easy_name=\"\$_legacy_value\""
     fi
 }
 
@@ -133,7 +139,7 @@ map_easy_env EASY_TURN_TIMING OPENCLAW_TURN_TIMING
 # Classify the installation before this script creates any persistent state.
 # Existing or uncertain volumes keep their legacy execution contract. A truly
 # empty volume starts vault-native. The gateway treats this marker as immutable.
-VAULT_STATE_DIR="${OPENCLAW_STATE_DIR:-/data/state}"
+VAULT_STATE_DIR="${EASY_STATE_DIR:-${OPENCLAW_STATE_DIR:-/data/state}}"
 VAULT_INSTALLATION_MARKER="$VAULT_STATE_DIR/vault-installation.json"
 if [ ! -e "$VAULT_INSTALLATION_MARKER" ]; then
     requested_profile="${EASY_VAULT_INSTALLATION_PROFILE:-}"
@@ -171,12 +177,17 @@ if [ ! -e "$VAULT_INSTALLATION_MARKER" ]; then
     log "Vault installation profile initialised as $requested_profile ($profile_source)."
 fi
 
-# Keep the vault KEK outside OPENCLAW_STATE_DIR so normal state backups never
+# Keep the vault KEK outside EASY_STATE_DIR so normal state backups never
 # contain both vault.db and its wrapping key. Platform operators can override
-# this with a read-only mounted key ring or an external key provider.
-if [ -z "${OPENCLAW_VAULT_KEY_FILE:-}" ]; then
-    export OPENCLAW_VAULT_KEY_FILE=/home/node/.openclaw/vault-keys/keyring.json
-    export OPENCLAW_VAULT_AUTO_INIT="${OPENCLAW_VAULT_AUTO_INIT:-1}"
+# this with a read-only mounted key ring or an external key provider. The
+# mapping block above has already equalised the two spellings, so checking the
+# Easy one is checking both; the defaults are exported under BOTH spellings
+# for any surviving legacy reader.
+if [ -z "${EASY_VAULT_KEY_FILE:-}" ]; then
+    export EASY_VAULT_KEY_FILE=/home/node/.openclaw/vault-keys/keyring.json
+    export OPENCLAW_VAULT_KEY_FILE="$EASY_VAULT_KEY_FILE"
+    export EASY_VAULT_AUTO_INIT="${EASY_VAULT_AUTO_INIT:-1}"
+    export OPENCLAW_VAULT_AUTO_INIT="$EASY_VAULT_AUTO_INIT"
     mkdir -p /home/node/.openclaw/vault-keys
     chown node:node /home/node/.openclaw/vault-keys
     chmod 700 /home/node/.openclaw/vault-keys
@@ -215,7 +226,7 @@ mkdir -p /home/node/.openclaw/workspaces
 chown node:node /home/node/.openclaw/workspaces
 
 EASY_VAULT_UID="$(id -u easy-vault 2>/dev/null || true)"
-RUNTIME_PRINCIPAL_STATE="${OPENCLAW_STATE_DIR:-/data/state}/runtime-principals"
+RUNTIME_PRINCIPAL_STATE="${EASY_STATE_DIR:-${OPENCLAW_STATE_DIR:-/data/state}}/runtime-principals"
 # "Wrong-owned" is ONE policy, defined once and shared by every reclaim below:
 # not the gateway (uid 1000), not a sandbox or runtime principal (uid >= 20000,
 # SANDBOX_UID_MIN in sandbox-agent.sh), and not the vault broker. Used unquoted so
@@ -633,20 +644,25 @@ fi
 
 # ── Start gateway ───────────────────────────────────────────────────
 log "Starting OpenClaw gateway..."
-# OPENCLAW_NO_RESPAWN disables the "full process restart" (spawn child +
-# exit parent) that OpenClaw uses by default on Linux.  With this flag,
+# EASY_NO_RESPAWN disables the "full process restart" (spawn child +
+# exit parent) that the gateway uses by default on Linux.  With this flag,
 # SIGUSR1 triggers an in-process restart: the server tears down and
 # restarts within the same Node process.  This avoids Docker detecting
 # the parent exit and restarting the entire container (~8s overhead).
-export OPENCLAW_NO_RESPAWN=1
-# OPENCLAW_SUPERVISED tells the gateway run loop that this script (and the
+# EASY_SUPERVISED tells the gateway run loop that this script (and the
 # container runtime behind it) relaunches a dead gateway, so a restart that
 # fails with the port still bound by the previous listener may exit for a
 # clean relaunch instead of staying alive as a half-dead process (#416).
+# Both are set under BOTH spellings: this script supervises whatever build
+# is installed, and during a deploy interim that can be one from before the
+# 1.2 flip, which reads only the legacy names.
+export EASY_NO_RESPAWN=1
+export OPENCLAW_NO_RESPAWN=1
+export EASY_SUPERVISED=1
 export OPENCLAW_SUPERVISED=1
 # util-linux su forwards TERM to its direct child. Replace the intermediary
 # shell so Kubernetes shutdown reaches the gateway's clean-shutdown handler.
-su -s /bin/sh node -c "exec env OPENCLAW_NO_RESPAWN=1 OPENCLAW_SUPERVISED=1 node /app/openclaw.mjs gateway --bind lan --port 18789" &
+su -s /bin/sh node -c "exec env EASY_NO_RESPAWN=1 OPENCLAW_NO_RESPAWN=1 EASY_SUPERVISED=1 OPENCLAW_SUPERVISED=1 node /app/openclaw.mjs gateway --bind lan --port 18789" &
 OPENCLAW_PID=$!
 log "Gateway started (pid $OPENCLAW_PID)."
 

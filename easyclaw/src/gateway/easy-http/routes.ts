@@ -80,7 +80,7 @@ export function installEasyHttpRoutes(): void {
   // Autostart permanently-hosted apps so a gateway/pod restart doesn't take the
   // operator's properties down. The container only relaunches the gateway on
   // boot, so this in-process reconciler IS the autostart. Guarded so an
-  // in-process SIGUSR1 restart (OPENCLAW_NO_RESPAWN=1) doesn't double-run, and
+  // in-process SIGUSR1 restart (EASY_NO_RESPAWN=1) doesn't double-run, and
   // fired async so it never blocks plugin registration.
   const bootGlobal = globalThis as Record<string, unknown>;
   if (!bootGlobal.__hostAppReconcilerStarted) {
@@ -214,7 +214,7 @@ export function createAgentAvatarHttpHandler(deps: {
       // one-time reconciliation cannot make existing avatars disappear.
       const openclawHome = getConfigHome();
       const configCandidates = [
-        process.env.OPENCLAW_CONFIG_PATH?.trim() || nodePath.join(deps.stateDir, "openclaw.json"),
+        process.env.EASY_CONFIG_PATH?.trim() || nodePath.join(deps.stateDir, "openclaw.json"),
       ];
       const homeConfig = nodePath.join(openclawHome, "openclaw.json");
       if (homeConfig !== configCandidates[0]) configCandidates.push(homeConfig);
@@ -309,7 +309,7 @@ export function createAgentAvatarHttpHandler(deps: {
 
       if (!workspaceDir) {
         // HOME-relative on purpose: agent workspaces live under
-        // $HOME/.openclaw/workspaces even when OPENCLAW_STATE_DIR points
+        // $HOME/.openclaw/workspaces even when EASY_STATE_DIR points
         // elsewhere (k8s /data/state) — the provisioner writes avatar.webp
         // there (agent-provision copyAvatarToWorkspace) and the gateway
         // resolves workspaces from HOME, never the state dir. Joining

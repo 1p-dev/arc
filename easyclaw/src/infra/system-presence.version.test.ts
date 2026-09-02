@@ -37,21 +37,21 @@ describe("system-presence version fallback", () => {
     });
   }
 
-  it.skipIf(!STAMPED_BUILD)("uses runtime VERSION when OPENCLAW_VERSION is not set", async () => {
+  it.skipIf(!STAMPED_BUILD)("uses runtime VERSION when EASY_VERSION is not set", async () => {
     await expectSelfVersion(
       {
-        OPENCLAW_SERVICE_VERSION: "2.4.6-service",
+        EASY_SERVICE_VERSION: "2.4.6-service",
         npm_package_version: "1.0.0-package",
       },
       async () => (await import("../version.js")).VERSION,
     );
   });
 
-  it("prefers OPENCLAW_VERSION over runtime VERSION", async () => {
+  it("prefers EASY_VERSION over runtime VERSION", async () => {
     await expectSelfVersion(
       {
-        OPENCLAW_VERSION: "9.9.9-cli",
-        OPENCLAW_SERVICE_VERSION: "2.4.6-service",
+        EASY_VERSION: "9.9.9-cli",
+        EASY_SERVICE_VERSION: "2.4.6-service",
         npm_package_version: "1.0.0-package",
       },
       "9.9.9-cli",
@@ -59,12 +59,12 @@ describe("system-presence version fallback", () => {
   });
 
   it.skipIf(!STAMPED_BUILD)(
-    "still prefers runtime VERSION over OPENCLAW_SERVICE_VERSION when OPENCLAW_VERSION is blank",
+    "still prefers runtime VERSION over EASY_SERVICE_VERSION when EASY_VERSION is blank",
     async () => {
       await expectSelfVersion(
         {
-          OPENCLAW_VERSION: " ",
-          OPENCLAW_SERVICE_VERSION: "2.4.6-service",
+          EASY_VERSION: " ",
+          EASY_SERVICE_VERSION: "2.4.6-service",
           npm_package_version: "1.0.0-package",
         },
         async () => (await import("../version.js")).VERSION,
@@ -77,8 +77,8 @@ describe("system-presence version fallback", () => {
     async () => {
       await expectSelfVersion(
         {
-          OPENCLAW_VERSION: " ",
-          OPENCLAW_SERVICE_VERSION: "\t",
+          EASY_VERSION: " ",
+          EASY_SERVICE_VERSION: "\t",
           npm_package_version: "1.0.0-package",
         },
         async () => (await import("../version.js")).VERSION,
@@ -87,12 +87,12 @@ describe("system-presence version fallback", () => {
   );
 
   it.skipIf(!STAMPED_BUILD)(
-    "uses runtime VERSION when OPENCLAW_VERSION and OPENCLAW_SERVICE_VERSION are blank",
+    "uses runtime VERSION when EASY_VERSION and EASY_SERVICE_VERSION are blank",
     async () => {
       await expectSelfVersion(
         {
-          OPENCLAW_VERSION: " ",
-          OPENCLAW_SERVICE_VERSION: "\t",
+          EASY_VERSION: " ",
+          EASY_SERVICE_VERSION: "\t",
           npm_package_version: "1.0.0-package",
         },
         async () => (await import("../version.js")).VERSION,

@@ -77,11 +77,11 @@ function makeLogger() {
 beforeEach(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "lane13-boot-idem-"));
   configPath = path.join(stateDir, "openclaw.json");
-  for (const key of ["OPENCLAW_STATE_DIR", "OPENCLAW_CONFIG_PATH", "HOME", "USERPROFILE"]) {
+  for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "HOME", "USERPROFILE"]) {
     savedEnv.set(key, process.env[key]);
   }
-  process.env.OPENCLAW_STATE_DIR = stateDir;
-  process.env.OPENCLAW_CONFIG_PATH = configPath;
+  process.env.EASY_STATE_DIR = stateDir;
+  process.env.EASY_CONFIG_PATH = configPath;
   process.env.HOME = stateDir;
   process.env.USERPROFILE = stateDir;
   fs.writeFileSync(configPath, `${JSON.stringify({ agents: { list: [] } }, null, 2)}\n`, "utf-8");

@@ -150,8 +150,8 @@ function callbackUrl(deps: EasyTestServiceConnectionAdapterDependencies): string
   if (deps.testCallbackUrl) return validateCallbackUrl(deps.testCallbackUrl);
   const env = deps.env ?? process.env;
   const raw =
-    env.OPENCLAW_GATEWAY_PUBLIC_URL?.trim() ||
-    env.OPENCLAW_PUBLIC_URL?.trim() ||
+    env.EASY_GATEWAY_PUBLIC_URL?.trim() ||
+    env.EASY_PUBLIC_URL?.trim() ||
     env.OPENCLAW_GATEWAY_URL?.trim();
   if (!raw) throw new Error("This Easy instance has no public gateway URL for OAuth callbacks");
   return validateCallbackUrl(new URL(CALLBACK_PATH, `${raw.replace(/\/+$/u, "")}/`).toString());

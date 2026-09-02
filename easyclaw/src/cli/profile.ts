@@ -111,7 +111,7 @@ export function applyCliProfileEnv(params: {
   }
 
   // Convenience only: fill defaults, never override explicit env values.
-  env.OPENCLAW_PROFILE = profile;
+  env.EASY_PROFILE = profile;
 
   // An explicit value in EITHER spelling is respected (the canon prefers the
   // Easy name, so a legacy-spelled default here would silently lose to a

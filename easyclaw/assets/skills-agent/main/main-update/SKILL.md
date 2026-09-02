@@ -14,7 +14,7 @@ Load this skill when any of these is true:
 
 - Your system prompt shows a **"Platform update pending"** directive at the top. The platform has been upgraded since you last caught up and there are release notes to walk the user through.
 - The first line of main's `AGENTS.md` says **"Update from X -> Y was skipped and must be resumed as soon as possible."** Treat that line as a durable instruction to resume the exact `(X, Y]` range now.
-- The user asks you to check for or run platform updates (e.g. on a host where `OPENCLAW_UPDATE_GATE=off` disables the automatic directive).
+- The user asks you to check for or run platform updates (e.g. on a host where `EASY_UPDATE_GATE=off` disables the automatic directive).
 - The user asks you to **rerun a specific version range** -- "run update from 0.1.10 to 0.1.13", "process 0.1.11 and 0.1.12", "rerun 0.1.8 through 0.1.10", etc. See **Invocation modes** below; the flow is the same but the filter in Step 1 is derived from the user's words instead of `update-db.json`.
 
 This is a coordination task, not silent work. The user should feel informed, not surprised.

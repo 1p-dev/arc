@@ -182,7 +182,7 @@ describe("resolveProviderCapabilities", () => {
 
   it("consults the plugin lookup only for providers unknown to the gateway", () => {
     const config = { plugins: { enabled: true } };
-    const env = { OPENCLAW_HOME: "/tmp/openclaw-home" } as NodeJS.ProcessEnv;
+    const env = { EASY_HOME: "/tmp/openclaw-home" } as NodeJS.ProcessEnv;
 
     const resolved = resolveProviderCapabilities("workspace-fake", {
       config,

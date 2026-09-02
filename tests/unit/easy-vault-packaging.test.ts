@@ -134,7 +134,7 @@ describe("easy-vault packaging contract", () => {
 
     expect(start).toContain('EASY_VAULT_UID="$(id -u easy-vault');
     expect(start).toContain(
-      'RUNTIME_PRINCIPAL_STATE="${OPENCLAW_STATE_DIR:-/data/state}/runtime-principals"',
+      'RUNTIME_PRINCIPAL_STATE="${EASY_STATE_DIR:-/data/state}/runtime-principals"',
     );
     expect(start).toContain('-path "$RUNTIME_PRINCIPAL_STATE/*"');
     expect(start).toContain('WRONG_OWNED_UIDS="! -uid 1000 ! -uid +19999"');
@@ -182,7 +182,7 @@ describe("easy-vault packaging contract", () => {
     // The contract is that `su` runs the gateway via `exec`, so util-linux su
     // forwards TERM to the gateway itself instead of an intermediary shell that
     // would swallow it. Match the env assignments as a group rather than a fixed
-    // literal: pinning the exact list meant adding one variable (OPENCLAW_SUPERVISED,
+    // literal: pinning the exact list meant adding one variable (EASY_SUPERVISED,
     // #416) failed this test while the contract it guards was untouched.
     const ENV_ASSIGNMENTS = String.raw`(?:[A-Z_][A-Z0-9_]*=\S+ )*`;
     const GATEWAY_CMD = String.raw`node /app/openclaw\.mjs gateway --bind lan --port 18789`;

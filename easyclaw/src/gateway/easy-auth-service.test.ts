@@ -41,16 +41,16 @@ describe("easy auth service", () => {
     expect(
       resolveEasyAuthEnvironment({
         Sidecar__GatewayUrl: "wss://configured.example.test/socket",
-        OPENCLAW_GATEWAY_PUBLIC_URL: "https://public.example.test",
+        EASY_GATEWAY_PUBLIC_URL: "https://public.example.test",
       }).gatewayUrl,
     ).toBe("wss://configured.example.test/socket");
 
     expect(
       resolveEasyAuthEnvironment({
         Sidecar__GatewayUrl: "",
-        OPENCLAW_GATEWAY_PUBLIC_URL: "https://tenant.example.test",
+        EASY_GATEWAY_PUBLIC_URL: "https://tenant.example.test",
         OPENCLAW_GATEWAY_URL: "https://ignored-gateway.example.test",
-        OPENCLAW_PUBLIC_URL: "https://ignored-ui.example.test",
+        EASY_PUBLIC_URL: "https://ignored-ui.example.test",
       }).gatewayUrl,
     ).toBe("wss://tenant.example.test/ws");
 
@@ -63,7 +63,7 @@ describe("easy auth service", () => {
     expect(
       resolveEasyAuthEnvironment({
         Sidecar__GatewayUrl: "",
-        OPENCLAW_PUBLIC_URL: "https://ui.example.test",
+        EASY_PUBLIC_URL: "https://ui.example.test",
       }).gatewayUrl,
     ).toBe("wss://ui.example.test/ws");
   });

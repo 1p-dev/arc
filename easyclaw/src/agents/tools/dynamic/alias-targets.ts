@@ -137,7 +137,7 @@ export function aliasTargetRejectionReason(target: string): string | null {
 let _cachedConfigToken: string | null | undefined;
 function resolveGatewayToken(): string | undefined {
   const env =
-    process.env.OPENCLAW_GATEWAY_TOKEN?.trim() ||
+    process.env.EASY_GATEWAY_TOKEN?.trim() ||
     process.env.CLAWDBOT_GATEWAY_TOKEN?.trim() ||
     process.env.FLOWDOWN_AGENT_GATEWAY_TOKEN?.trim();
   if (env) return env;
@@ -182,7 +182,7 @@ export async function invokeAliasTarget(
   const port = process.env.OPENCLAW_GATEWAY_PORT?.trim() || "18789";
   const token = resolveGatewayToken();
   if (!token) {
-    throw new Error("no gateway token available (OPENCLAW_GATEWAY_TOKEN / CLAWDBOT_GATEWAY_TOKEN / FLOWDOWN_AGENT_GATEWAY_TOKEN / gateway.auth.token)");
+    throw new Error("no gateway token available (EASY_GATEWAY_TOKEN / CLAWDBOT_GATEWAY_TOKEN / FLOWDOWN_AGENT_GATEWAY_TOKEN / gateway.auth.token)");
   }
 
   const controller = new AbortController();

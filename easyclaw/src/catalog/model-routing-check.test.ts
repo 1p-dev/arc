@@ -42,18 +42,18 @@ beforeEach(() => {
   configPath = nodePath.join(tmpDir, "openclaw.json");
   // After the 2026-06-07 paths-central-resolver refactor, checkAndFixModelRouting
   // resolves openclaw.json via getConfigPath() from the gateway canon (easy-paths seam),
-  // which prefers OPENCLAW_CONFIG_PATH over <stateDir>/openclaw.json. The test's
+  // which prefers EASY_CONFIG_PATH over <stateDir>/openclaw.json. The test's
   // `stateDir` param is retained for logging only; we point the resolver at the
   // per-test tmp file by setting the env var here.
-  previousConfigPath = process.env.OPENCLAW_CONFIG_PATH;
-  process.env.OPENCLAW_CONFIG_PATH = configPath;
+  previousConfigPath = process.env.EASY_CONFIG_PATH;
+  process.env.EASY_CONFIG_PATH = configPath;
 });
 
 afterEach(() => {
   if (previousConfigPath === undefined) {
-    delete process.env.OPENCLAW_CONFIG_PATH;
+    delete process.env.EASY_CONFIG_PATH;
   } else {
-    process.env.OPENCLAW_CONFIG_PATH = previousConfigPath;
+    process.env.EASY_CONFIG_PATH = previousConfigPath;
   }
   try {
     nodeFs.rmSync(tmpDir, { recursive: true, force: true });

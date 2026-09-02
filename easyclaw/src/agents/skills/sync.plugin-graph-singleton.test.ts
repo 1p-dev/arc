@@ -87,9 +87,9 @@ beforeEach(() => {
   bundle = join(home, "bundle");
   mkdirSync(bundle, { recursive: true });
   previousHome = process.env.EASY_HOME;
-  previousState = process.env.OPENCLAW_STATE_DIR;
+  previousState = process.env.EASY_STATE_DIR;
   process.env.EASY_HOME = home;
-  process.env.OPENCLAW_STATE_DIR = join(home, "state");
+  process.env.EASY_STATE_DIR = join(home, "state");
   mkdirSync(join(home, ".openclaw"), { recursive: true });
   buildBundle();
   // The index is process-global. Without this a case passes on the previous
@@ -101,8 +101,8 @@ beforeEach(() => {
 afterEach(() => {
   if (previousHome === undefined) delete process.env.EASY_HOME;
   else process.env.EASY_HOME = previousHome;
-  if (previousState === undefined) delete process.env.OPENCLAW_STATE_DIR;
-  else process.env.OPENCLAW_STATE_DIR = previousState;
+  if (previousState === undefined) delete process.env.EASY_STATE_DIR;
+  else process.env.EASY_STATE_DIR = previousState;
   rmSync(home, { recursive: true, force: true });
 });
 

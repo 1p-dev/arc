@@ -10,7 +10,7 @@ import {
 
 function createEnv(stateDir: string): NodeJS.ProcessEnv {
   return {
-    OPENCLAW_STATE_DIR: stateDir,
+    EASY_STATE_DIR: stateDir,
     OPENCLAW_TEST_FAST: "1",
   };
 }

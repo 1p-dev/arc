@@ -32,7 +32,7 @@ export function buildSystemPathPromptSections(
     `State dir (gateway runtime; read freely; do NOT write \`openclaw.json\` directly, use \`site_admin\` action=\`update_config\` or \`update_agent\`): \`${stateDir}\``,
     "  openclaw.json (gateway config), agents/ (per-agent runtime state), config-backups/ (atomic .bak ring), engram/ (platform memory), services.json (registered services), models.json (auto), jobs/ (flow runs)",
     "",
-    `Config file (single source of truth, ${configLivesInState ? "lives inside the state dir above" : "explicit override via OPENCLAW_CONFIG_PATH"}): \`${configFile}\``,
+    `Config file (single source of truth, ${configLivesInState ? "lives inside the state dir above" : "explicit override via EASY_CONFIG_PATH"}): \`${configFile}\``,
     "Keep runtime state in the State directory, your own files in the Workspace directory, and skills or credentials in their platform-managed locations. If a required file is missing, check its old location once, recover and verify it in the resolved location, then remove the old copy; never keep using a legacy path, and preserve the old copy if recovery is uncertain.",
   ];
 

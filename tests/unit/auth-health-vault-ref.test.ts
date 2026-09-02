@@ -50,9 +50,9 @@ describe("auth health OAuth delegation", () => {
   // constraint, which no concrete spy satisfies; name the spied function.
   let killSpy: MockInstance<typeof process.kill>;
   const previousEnv = {
-    OPENCLAW_STATE_DIR: process.env.OPENCLAW_STATE_DIR,
+    EASY_STATE_DIR: process.env.EASY_STATE_DIR,
     OPENCLAW_AUTH_SINGLE_STORE: process.env.OPENCLAW_AUTH_SINGLE_STORE,
-    OPENCLAW_HOME: process.env.OPENCLAW_HOME,
+    EASY_HOME: process.env.EASY_HOME,
     HOME: process.env.HOME,
     OPENCLAW_AGENT_DIR: process.env.OPENCLAW_AGENT_DIR,
     PI_CODING_AGENT_DIR: process.env.PI_CODING_AGENT_DIR,
@@ -80,8 +80,8 @@ describe("auth health OAuth delegation", () => {
     vi.clearAllMocks();
     __testing.clearRefreshAttempts();
     stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth-health-refresh-"));
-    process.env.OPENCLAW_STATE_DIR = stateDir;
-    process.env.OPENCLAW_HOME = stateDir;
+    process.env.EASY_STATE_DIR = stateDir;
+    process.env.EASY_HOME = stateDir;
     process.env.HOME = stateDir;
     process.env.OPENCLAW_AUTH_SINGLE_STORE = "1";
     process.env.OPENCLAW_AGENT_DIR = path.join(stateDir, "agents", "main", "agent");

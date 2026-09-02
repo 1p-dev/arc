@@ -26,7 +26,7 @@
  *   removal sites: this file, the register lines in plugin/index.ts, and
  *   the `export` markers in easyclaw/src/gateway/loopback/client.ts.
  *
- * Authentication: the plugin process is given OPENCLAW_GATEWAY_TOKEN at
+ * Authentication: the plugin process is given EASY_GATEWAY_TOKEN at
  * boot. Using the same loopback pattern as the shared client keeps
  * the auth path identical and avoids reinventing the device-key dance.
  */

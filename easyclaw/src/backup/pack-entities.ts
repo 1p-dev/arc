@@ -218,7 +218,7 @@ export interface OpenClawAgentEntry {
 }
 
 // Read agents EXACTLY as the gateway/applier does: resolve the config path via
-// getConfigPath() (honours OPENCLAW_CONFIG_PATH / OPENCLAW_STATE_DIR on k8s
+// getConfigPath() (honours EASY_CONFIG_PATH / EASY_STATE_DIR on k8s
 // tenants) and compose the per-agent mirror files in. In the default "only"
 // mode openclaw.json carries no agents.list — the agents live in
 // <state>/agents/<id>/agent.json, and only composeAgentsIntoConfig surfaces

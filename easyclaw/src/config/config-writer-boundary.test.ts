@@ -146,14 +146,14 @@ function expressionCanResolveToCanonicalConfig(
   ) {
     return true;
   }
-  if (ts.isPropertyAccessExpression(current) && current.name.text === "OPENCLAW_CONFIG_PATH") {
+  if (ts.isPropertyAccessExpression(current) && current.name.text === "EASY_CONFIG_PATH") {
     return true;
   }
   if (
     ts.isElementAccessExpression(current) &&
     current.argumentExpression &&
     ts.isStringLiteralLike(current.argumentExpression) &&
-    current.argumentExpression.text === "OPENCLAW_CONFIG_PATH"
+    current.argumentExpression.text === "EASY_CONFIG_PATH"
   ) {
     return true;
   }
@@ -670,7 +670,7 @@ describe("production config writer boundary", () => {
         `
         import fs from "node:fs";
         function renamedWriter(target, body) { fs.writeFileSync(target, body); }
-        const livePath = path.join(process.env.OPENCLAW_STATE_DIR, "openclaw.json");
+        const livePath = path.join(process.env.EASY_STATE_DIR, "openclaw.json");
         renamedWriter(livePath, "{}");
       `,
         { assumeConfigNamesCanonical: true, traceLocalWrappers: true },

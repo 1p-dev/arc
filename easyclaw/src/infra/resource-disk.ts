@@ -351,7 +351,7 @@ function resolveWorkspaceRoots(
   if (base === null) {
     return [];
   }
-  const profile = env.OPENCLAW_PROFILE?.trim();
+  const profile = env.EASY_PROFILE?.trim();
   const workspace =
     profile && profile.toLowerCase() !== "default"
       ? path.join(base, `workspace-${profile}`)

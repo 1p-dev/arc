@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { requireEasyEnvAlias } from "../canon/env-names.js";
 import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
 import { loadConfig } from "../config/config.js";
 import {
@@ -705,7 +706,10 @@ export function createExecTool(
         const runtimeEnv: Record<string, string> = { ...env, OPENCLAW_SHELL: "exec" };
         const cronJobId = extractCronJobIdFromSessionKey(notifySessionKey);
         if (cronJobId) {
-          runtimeEnv.OPENCLAW_CRON_JOB_ID = cronJobId;
+          // Both spellings (1.2 flip): tenant scripts read either; legacy composed
+          // from the canon pair.
+          runtimeEnv.EASY_CRON_JOB_ID = cronJobId;
+          runtimeEnv[requireEasyEnvAlias("EASY_CRON_JOB_ID").legacy] = cronJobId;
         }
         const shell = getShellConfig();
         const runtime = await prepareAgentExecRuntime({
@@ -868,7 +872,10 @@ export function createExecTool(
             const runtimeEnv: Record<string, string> = { ...env, OPENCLAW_SHELL: "exec" };
             const cronJobId = extractCronJobIdFromSessionKey(notifySessionKey);
             if (cronJobId) {
-              runtimeEnv.OPENCLAW_CRON_JOB_ID = cronJobId;
+              // Both spellings (1.2 flip): tenant scripts read either; legacy
+              // composed from the canon pair.
+              runtimeEnv.EASY_CRON_JOB_ID = cronJobId;
+              runtimeEnv[requireEasyEnvAlias("EASY_CRON_JOB_ID").legacy] = cronJobId;
             }
             const shell = getShellConfig();
             const runtimeShell =

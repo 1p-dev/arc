@@ -101,7 +101,7 @@ describe("resolveAcpClientSpawnEnv", () => {
       OPENAI_API_KEY: "openai-secret", // pragma: allowlist secret
       GITHUB_TOKEN: "github-secret", // pragma: allowlist secret
       OPENCLAW_API_KEY: "openclaw-secret", // pragma: allowlist secret
-      OPENCLAW_GATEWAY_TOKEN: "gateway-secret", // pragma: allowlist secret
+      EASY_GATEWAY_TOKEN: "gateway-secret", // pragma: allowlist secret
       SIDECAR__ADMIN_TOKEN: "admin-secret", // pragma: allowlist secret
       OPENCLAW_AUTH_PROFILE: "profile-secret", // pragma: allowlist secret
       VAULT_CAPABILITY: "vault-secret", // pragma: allowlist secret
@@ -112,7 +112,7 @@ describe("resolveAcpClientSpawnEnv", () => {
     expect(env.OPENAI_API_KEY).toBeUndefined();
     expect(env.GITHUB_TOKEN).toBeUndefined();
     expect(env.OPENCLAW_API_KEY).toBeUndefined();
-    expect(env.OPENCLAW_GATEWAY_TOKEN).toBeUndefined();
+    expect(env.EASY_GATEWAY_TOKEN).toBeUndefined();
     expect(env.SIDECAR__ADMIN_TOKEN).toBeUndefined();
     expect(env.OPENCLAW_AUTH_PROFILE).toBeUndefined();
     expect(env.VAULT_CAPABILITY).toBeUndefined();
@@ -125,11 +125,11 @@ describe("resolveAcpClientSpawnEnv", () => {
   it("uses the clean boundary for custom ACP servers too", () => {
     const env = resolveAcpClientSpawnEnv({
       OPENAI_API_KEY: "openai-secret", // pragma: allowlist secret
-      OPENCLAW_GATEWAY_TOKEN: "gateway-secret", // pragma: allowlist secret
+      EASY_GATEWAY_TOKEN: "gateway-secret", // pragma: allowlist secret
     });
 
     expect(env.OPENAI_API_KEY).toBeUndefined();
-    expect(env.OPENCLAW_GATEWAY_TOKEN).toBeUndefined();
+    expect(env.EASY_GATEWAY_TOKEN).toBeUndefined();
     expect(env.OPENCLAW_SHELL).toBe("acp-client");
   });
 });
@@ -190,7 +190,7 @@ describe("ACP runtime capability boundary", () => {
     });
     const env = resolveAcpClientSpawnEnv({
       PATH: "/usr/bin",
-      OPENCLAW_GATEWAY_TOKEN: "broad-gateway-secret", // pragma: allowlist secret
+      EASY_GATEWAY_TOKEN: "broad-gateway-secret", // pragma: allowlist secret
       OPENAI_API_KEY: "provider-secret", // pragma: allowlist secret
     }) as Record<string, string>;
 
@@ -217,7 +217,7 @@ describe("ACP runtime capability boundary", () => {
         workdir: "/workspaces/alpha",
         workspaceRoot: "/workspaces/alpha",
         env: expect.not.objectContaining({
-          OPENCLAW_GATEWAY_TOKEN: expect.anything(),
+          EASY_GATEWAY_TOKEN: expect.anything(),
           OPENAI_API_KEY: expect.anything(),
         }),
       }),
@@ -235,7 +235,7 @@ describe("ACP runtime capability boundary", () => {
       args: ["easy_acp@127.0.0.1", "remote-command"],
       capabilityId: "acp-capability-1",
     });
-    expect(prepared.env.OPENCLAW_GATEWAY_TOKEN).toBeUndefined();
+    expect(prepared.env.EASY_GATEWAY_TOKEN).toBeUndefined();
     expect(prepared.env.OPENAI_API_KEY).toBeUndefined();
     expect(readAcpRuntimeGatewayCapability(prepared.env)).toBeUndefined();
 

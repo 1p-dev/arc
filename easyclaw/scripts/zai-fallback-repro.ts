@@ -102,8 +102,8 @@ async function main() {
 
   const baseEnv: NodeJS.ProcessEnv = {
     ...process.env,
-    OPENCLAW_CONFIG_PATH: configPath,
-    OPENCLAW_STATE_DIR: stateDir,
+    EASY_CONFIG_PATH: configPath,
+    EASY_STATE_DIR: stateDir,
     ZAI_API_KEY: zaiKey,
     Z_AI_API_KEY: "",
   };

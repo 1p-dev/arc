@@ -78,13 +78,13 @@ let handlers: Map<string, Handler>;
 
 beforeEach(() => {
   directory = fs.mkdtempSync(path.join(os.tmpdir(), "stored-override-precedence-"));
-  previousStateDir = process.env.OPENCLAW_STATE_DIR;
-  previousConfigPath = process.env.OPENCLAW_CONFIG_PATH;
+  previousStateDir = process.env.EASY_STATE_DIR;
+  previousConfigPath = process.env.EASY_CONFIG_PATH;
   previousAgentFiles = process.env.OPENCLAW_AGENT_FILES;
-  process.env.OPENCLAW_STATE_DIR = directory;
-  process.env.OPENCLAW_CONFIG_PATH = path.join(directory, "openclaw.json");
+  process.env.EASY_STATE_DIR = directory;
+  process.env.EASY_CONFIG_PATH = path.join(directory, "openclaw.json");
   process.env.OPENCLAW_AGENT_FILES = "only";
-  fs.writeFileSync(process.env.OPENCLAW_CONFIG_PATH, "{}\n");
+  fs.writeFileSync(process.env.EASY_CONFIG_PATH, "{}\n");
 
   state.entry = { id: AGENT, tools: { ...MINIMAL } };
   state.mutations = 0;
@@ -111,10 +111,10 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  if (previousStateDir === undefined) delete process.env.OPENCLAW_STATE_DIR;
-  else process.env.OPENCLAW_STATE_DIR = previousStateDir;
-  if (previousConfigPath === undefined) delete process.env.OPENCLAW_CONFIG_PATH;
-  else process.env.OPENCLAW_CONFIG_PATH = previousConfigPath;
+  if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
+  else process.env.EASY_STATE_DIR = previousStateDir;
+  if (previousConfigPath === undefined) delete process.env.EASY_CONFIG_PATH;
+  else process.env.EASY_CONFIG_PATH = previousConfigPath;
   if (previousAgentFiles === undefined) delete process.env.OPENCLAW_AGENT_FILES;
   else process.env.OPENCLAW_AGENT_FILES = previousAgentFiles;
   fs.rmSync(directory, { recursive: true, force: true });

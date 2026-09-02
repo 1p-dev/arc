@@ -92,7 +92,7 @@ export function registerWebhookVerbs(api: OpenClawPluginApi): void {
   //     flow triggers; lifecycle owned by flow.build)
   //   - subscription_registrations (non-flow callback / event-topic consumers)
   //
-  // Each row carries `kind`, `url` (already-resolved against OPENCLAW_PUBLIC_URL),
+  // Each row carries `kind`, `url` (already-resolved against EASY_PUBLIC_URL),
   // and surface-specific metadata. UI uses this to render /manage/webhooks.
   registerRuntimeMethod(api, "webhook.list", async () => {
     const baseUrl = getPublicBaseUrl();

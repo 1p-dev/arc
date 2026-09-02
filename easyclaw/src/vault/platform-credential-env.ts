@@ -1,3 +1,5 @@
+import { requireEasyEnvAlias } from "../canon/env-names.js";
+
 const PLATFORM_CREDENTIAL_ENV_NAMES = new Set([
   "CLAWDBOT_GATEWAY_PASSWORD",
   "CLAWDBOT_GATEWAY_TOKEN",
@@ -11,7 +13,10 @@ const PLATFORM_CREDENTIAL_ENV_NAMES = new Set([
   "FLOWDOWN_AGENT_GATEWAY_TOKEN",
   "GROQ_API_KEY",
   "OPENCLAW_GATEWAY_PASSWORD",
-  "OPENCLAW_GATEWAY_TOKEN",
+  // The legacy spelling of the gateway token, composed from the canon pair:
+  // BOTH spellings are platform credentials for as long as the compat window
+  // lives, and at boot the alias mapping means whichever one is set, both are.
+  requireEasyEnvAlias("EASY_GATEWAY_TOKEN").legacy,
   "SIDECAR_ADMIN_INSTANCE_TOKEN",
   "SIDECAR_INSTANCE_TOKEN",
   "SIDECAR_INTERNAL_SECRET",

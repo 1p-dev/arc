@@ -28,7 +28,7 @@ async function makeStateDir(
     await fs.mkdir(dir, { recursive: true });
     await fs.writeFile(path.join(dir, "sessions.json"), JSON.stringify(store), "utf8");
   }
-  return { OPENCLAW_STATE_DIR: stateDir, HOME: stateDir };
+  return { EASY_STATE_DIR: stateDir, HOME: stateDir };
 }
 
 const renamed = { telegram: { accounts: { "frank-mai-telegram-test": {} } } };
@@ -72,7 +72,7 @@ describe("scanOrphanedAccountSessions", () => {
     const dir = path.join(stateDir, "agents", "main", "sessions");
     await fs.mkdir(dir, { recursive: true });
     await fs.writeFile(path.join(dir, "sessions.json"), "{ not json", "utf8");
-    const env = { OPENCLAW_STATE_DIR: stateDir, HOME: stateDir };
+    const env = { EASY_STATE_DIR: stateDir, HOME: stateDir };
     expect((await scanOrphanedAccountSessions({ channels: renamed, env })).orphaned).toEqual([]);
 
     // A store that parses but is the wrong shape is the same non-event.
@@ -96,9 +96,9 @@ describe("scanOrphanedAccountSessions", () => {
     // deliberately EMPTY of sessions.json, which is the shape on a migrated box.
     await fs.mkdir(path.join(stateDir, "agents", "main", "sessions"), { recursive: true });
 
-    const env = { OPENCLAW_STATE_DIR: stateDir, HOME: stateDir };
-    const prevStateDir = process.env.OPENCLAW_STATE_DIR;
-    process.env.OPENCLAW_STATE_DIR = stateDir;
+    const env = { EASY_STATE_DIR: stateDir, HOME: stateDir };
+    const prevStateDir = process.env.EASY_STATE_DIR;
+    process.env.EASY_STATE_DIR = stateDir;
     setSessionsDbPathForTests(path.join(stateDir, "sessions.db"));
     try {
       const storePath = resolveDefaultSessionStorePath("main");
@@ -110,8 +110,8 @@ describe("scanOrphanedAccountSessions", () => {
       expect(scan.orphaned.map((entry) => entry.accountId)).toEqual(["frank-mai-test"]);
     } finally {
       setSessionsDbPathForTests(null);
-      if (prevStateDir === undefined) delete process.env.OPENCLAW_STATE_DIR;
-      else process.env.OPENCLAW_STATE_DIR = prevStateDir;
+      if (prevStateDir === undefined) delete process.env.EASY_STATE_DIR;
+      else process.env.EASY_STATE_DIR = prevStateDir;
     }
   });
 
@@ -123,7 +123,7 @@ describe("scanOrphanedAccountSessions", () => {
     await fs.mkdir(path.join(stateDir, "agents", "main", "sessions"), { recursive: true });
     const scan = await scanOrphanedAccountSessions({
       channels: renamed,
-      env: { OPENCLAW_STATE_DIR: stateDir, HOME: stateDir },
+      env: { EASY_STATE_DIR: stateDir, HOME: stateDir },
     });
     expect(scan.orphaned).toEqual([]);
     expect(scan.sessionStoreFound).toBe(false);
@@ -131,7 +131,7 @@ describe("scanOrphanedAccountSessions", () => {
 
   it("survives a state directory that does not exist", async () => {
     const env = {
-      OPENCLAW_STATE_DIR: path.join(os.tmpdir(), "orphan-scan-missing-abc123"),
+      EASY_STATE_DIR: path.join(os.tmpdir(), "orphan-scan-missing-abc123"),
       HOME: os.tmpdir(),
     };
     expect((await scanOrphanedAccountSessions({ channels: renamed, env })).orphaned).toEqual([]);

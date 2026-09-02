@@ -138,8 +138,8 @@ function canonicalHttpsUrl(value: string, label: string): string {
 
 export function resolveGoogleWorkspaceCallbackUrl(env: NodeJS.ProcessEnv = process.env): string {
   const raw =
-    env.OPENCLAW_GATEWAY_PUBLIC_URL?.trim() ||
-    env.OPENCLAW_PUBLIC_URL?.trim() ||
+    env.EASY_GATEWAY_PUBLIC_URL?.trim() ||
+    env.EASY_PUBLIC_URL?.trim() ||
     env.OPENCLAW_GATEWAY_URL?.trim();
   if (!raw) {
     throw new Error("This Easy instance has no public gateway URL configured for OAuth callbacks");

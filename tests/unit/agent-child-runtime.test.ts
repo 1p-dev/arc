@@ -16,7 +16,7 @@ describe("agent child runtime boundary", () => {
         PATH: "/usr/bin",
         HOME: "/gateway",
         OPENAI_API_KEY: "provider-secret", // pragma: allowlist secret
-        OPENCLAW_GATEWAY_TOKEN: "gateway-secret", // pragma: allowlist secret
+        EASY_GATEWAY_TOKEN: "gateway-secret", // pragma: allowlist secret
         SIDECAR__ADMIN_TOKEN: "admin-secret", // pragma: allowlist secret
         OPENCLAW_AUTH_PROFILE: "profile-secret", // pragma: allowlist secret
         VAULT_CAPABILITY: "vault-secret", // pragma: allowlist secret
@@ -36,11 +36,11 @@ describe("agent child runtime boundary", () => {
       buildCleanAgentChildEnvironment({
         installationProfile: "vault-native",
         requestedEnv: {
-          OPENCLAW_GATEWAY_TOKEN: "gateway-secret", // pragma: allowlist secret
+          EASY_GATEWAY_TOKEN: "gateway-secret", // pragma: allowlist secret
           FLOW_PROVIDER_GRANT: "grant-secret", // pragma: allowlist secret
         },
       }),
-    ).toThrow(/FLOW_PROVIDER_GRANT, OPENCLAW_GATEWAY_TOKEN/u);
+    ).toThrow(/FLOW_PROVIDER_GRANT, EASY_GATEWAY_TOKEN/u);
   });
 
   it("keeps legacy source and requested credentials on compatibility installations", () => {

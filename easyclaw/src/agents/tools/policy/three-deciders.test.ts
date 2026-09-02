@@ -126,8 +126,8 @@ describe("load, advertise and dispatch agree on the effective tool set", () => {
     };
     const configPath = path.join(directory, "openclaw.json");
     fs.writeFileSync(configPath, JSON.stringify(config));
-    vi.stubEnv("OPENCLAW_CONFIG_PATH", configPath);
-    vi.stubEnv("OPENCLAW_STATE_DIR", path.join(directory, "state"));
+    vi.stubEnv("EASY_CONFIG_PATH", configPath);
+    vi.stubEnv("EASY_STATE_DIR", path.join(directory, "state"));
     clearAllowlistCache();
     return config as unknown as OpenClawConfig;
   }

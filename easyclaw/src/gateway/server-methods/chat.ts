@@ -1102,7 +1102,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       sessionKey: string;
       limit?: number;
     };
-    const perfLog = process.env.OPENCLAW_CHAT_HISTORY_PERF === "1";
+    const perfLog = process.env.EASY_CHAT_HISTORY_PERF === "1";
     const perfStart = perfLog ? Date.now() : 0;
     const { cfg, storePath, entry, canonicalKey } = loadSessionEntry(sessionKey);
     const sessionId = entry?.sessionId;

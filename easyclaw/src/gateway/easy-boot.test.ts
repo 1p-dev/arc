@@ -24,6 +24,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { EASY_CONFIG_PATH_ENV, EASY_STATE_DIR_ENV } from "../canon/env-names.js";
 
 const stepMocks = vi.hoisted(() => {
   const order: string[] = [];
@@ -181,7 +182,13 @@ const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
 let root: string;
 let workspace: string;
 const savedEnv = new Map<string, string | undefined>();
-const ENV_KEYS = ["OPENCLAW_CONFIG_PATH", "EASY_CONFIG_PATH", "OPENCLAW_STATE_DIR", "EASY_BOOT_HEAPSNAPSHOT"] as const;
+const ENV_KEYS = [
+  EASY_CONFIG_PATH_ENV.easy,
+  EASY_CONFIG_PATH_ENV.legacy,
+  EASY_STATE_DIR_ENV.easy,
+  EASY_STATE_DIR_ENV.legacy,
+  "EASY_BOOT_HEAPSNAPSHOT",
+] as const;
 
 function resetBootState() {
   delete (globalThis as Record<PropertyKey, unknown>)[Symbol.for("easy.boot.state")];
@@ -230,8 +237,8 @@ beforeEach(() => {
   for (const key of ENV_KEYS) savedEnv.set(key, process.env[key]);
   const configPath = join(root, "openclaw.json");
   writeFileSync(configPath, JSON.stringify({ agents: { list: [] } }), "utf-8");
-  process.env.OPENCLAW_CONFIG_PATH = configPath;
-  process.env.OPENCLAW_STATE_DIR = join(root, "state");
+  process.env.EASY_CONFIG_PATH = configPath;
+  process.env.EASY_STATE_DIR = join(root, "state");
   mkdirSync(join(root, "state"), { recursive: true });
   delete process.env.EASY_BOOT_HEAPSNAPSHOT;
 });

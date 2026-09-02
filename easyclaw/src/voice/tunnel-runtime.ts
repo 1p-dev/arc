@@ -31,7 +31,7 @@ const tunnelState = voiceTunnelSlot();
  */
 export function resolveVoiceTunnelGatewayToken(): string | undefined {
   const fromEnv =
-    process.env.OPENCLAW_GATEWAY_TOKEN?.trim() || process.env.CLAWDBOT_GATEWAY_TOKEN?.trim();
+    process.env.EASY_GATEWAY_TOKEN?.trim() || process.env.CLAWDBOT_GATEWAY_TOKEN?.trim();
   if (fromEnv) return fromEnv;
   try {
     const parsed = JSON.parse(fs.readFileSync(resolveEasyConfigPath(), "utf-8")) as {

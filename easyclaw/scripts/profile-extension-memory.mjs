@@ -225,7 +225,7 @@ async function main() {
     XDG_DATA_HOME: path.join(tmpHome, ".local", "share"),
     XDG_CACHE_HOME: path.join(tmpHome, ".cache"),
     NODE_DISABLE_COMPILE_CACHE: "1",
-    OPENCLAW_NO_RESPAWN: "1",
+    EASY_NO_RESPAWN: "1",
     TERM: process.env.TERM ?? "dumb",
     LANG: process.env.LANG ?? "C.UTF-8",
   };

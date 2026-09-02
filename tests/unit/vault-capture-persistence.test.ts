@@ -209,7 +209,7 @@ function captureIntent(persist: Record<string, unknown> | undefined) {
 describe("vault capture persistence", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubEnv("OPENCLAW_GATEWAY_TOKEN", TOKEN);
+    vi.stubEnv("EASY_GATEWAY_TOKEN", TOKEN);
     mocks.vaultCorsHeaders.mockReturnValue({});
     mocks.vaultRequestOrigin.mockReturnValue("https://tenant.test");
     mocks.getVaultService.mockResolvedValue({});

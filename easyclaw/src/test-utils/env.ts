@@ -34,9 +34,9 @@ const PATH_RESOLUTION_ENV_KEYS = [
   "USERPROFILE",
   "HOMEDRIVE",
   "HOMEPATH",
-  "OPENCLAW_HOME",
-  "OPENCLAW_STATE_DIR",
-  "OPENCLAW_BUNDLED_PLUGINS_DIR",
+  "EASY_HOME",
+  "EASY_STATE_DIR",
+  "EASY_BUNDLED_PLUGINS_DIR",
 ] as const;
 
 function resolveWindowsHomeParts(homeDir: string): { homeDrive?: string; homePath?: string } {
@@ -62,9 +62,9 @@ export function createPathResolutionEnv(
     ...process.env,
     HOME: resolvedHome,
     USERPROFILE: resolvedHome,
-    OPENCLAW_HOME: undefined,
-    OPENCLAW_STATE_DIR: undefined,
-    OPENCLAW_BUNDLED_PLUGINS_DIR: undefined,
+    EASY_HOME: undefined,
+    EASY_STATE_DIR: undefined,
+    EASY_BUNDLED_PLUGINS_DIR: undefined,
   };
 
   const windowsHome = resolveWindowsHomeParts(resolvedHome);

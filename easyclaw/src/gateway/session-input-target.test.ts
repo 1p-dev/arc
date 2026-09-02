@@ -29,8 +29,8 @@ describe("session input target creation", () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "session-input-target-"));
     stateDir = path.join(root, "state");
     storePath = path.join(stateDir, "agents", "main", "sessions", "sessions.json");
-    previousStateDir = process.env.OPENCLAW_STATE_DIR;
-    process.env.OPENCLAW_STATE_DIR = stateDir;
+    previousStateDir = process.env.EASY_STATE_DIR;
+    process.env.EASY_STATE_DIR = stateDir;
     clearConfigCache();
     setSessionsDbPathForTests(path.join(root, "sessions.db"));
     setChatCatalogDbPathForTests(path.join(root, "easy.db"));
@@ -42,9 +42,9 @@ describe("session input target creation", () => {
     closeSessionsDb();
     setSessionsDbPathForTests(null);
     if (previousStateDir === undefined) {
-      delete process.env.OPENCLAW_STATE_DIR;
+      delete process.env.EASY_STATE_DIR;
     } else {
-      process.env.OPENCLAW_STATE_DIR = previousStateDir;
+      process.env.EASY_STATE_DIR = previousStateDir;
     }
     clearConfigCache();
     fs.rmSync(root, { recursive: true, force: true });

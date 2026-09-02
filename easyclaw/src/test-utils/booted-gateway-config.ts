@@ -103,9 +103,9 @@ export async function withBootedGateway(
     await withEnvAsync(
       {
         OPENCLAW_AGENT_FILES: "only",
-        OPENCLAW_CONFIG_PATH: configPath,
+        EASY_CONFIG_PATH: configPath,
         OPENCLAW_DISABLE_CONFIG_CACHE: "1",
-        OPENCLAW_STATE_DIR: root,
+        EASY_STATE_DIR: root,
         OPENCLAW_TEST_FAST: "1",
       },
       async () => {

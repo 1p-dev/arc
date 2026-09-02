@@ -74,8 +74,8 @@ describe("docker setup config concurrency", () => {
       env: {
         ...process.env,
         HOME: homeDir,
-        OPENCLAW_CONFIG_PATH: configPath,
-        OPENCLAW_STATE_DIR: stateDir,
+        EASY_CONFIG_PATH: configPath,
+        EASY_STATE_DIR: stateDir,
         OPENCLAW_BUNDLED_PLUGIN_ROOT: path.join(root, "bundled"),
       },
       encoding: "utf8",

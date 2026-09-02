@@ -101,18 +101,18 @@ beforeEach(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "lane13-capture-"));
   workspace = path.join(stateDir, "workspaces", AGENT);
   fs.mkdirSync(workspace, { recursive: true });
-  for (const key of ["OPENCLAW_STATE_DIR", "OPENCLAW_CONFIG_PATH", "HOME", "USERPROFILE"]) {
+  for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "HOME", "USERPROFILE"]) {
     savedEnv.set(key, process.env[key]);
   }
-  process.env.OPENCLAW_STATE_DIR = stateDir;
-  process.env.OPENCLAW_CONFIG_PATH = path.join(stateDir, "openclaw.json");
+  process.env.EASY_STATE_DIR = stateDir;
+  process.env.EASY_CONFIG_PATH = path.join(stateDir, "openclaw.json");
   process.env.HOME = stateDir;
   process.env.USERPROFILE = stateDir;
   // A real registration, so the real workspace resolver answers -- the capture
   // paths are resolved through the same authority the rest of the plugin uses,
   // and a test that stubbed it would not notice if that stopped being true.
   fs.writeFileSync(
-    process.env.OPENCLAW_CONFIG_PATH,
+    process.env.EASY_CONFIG_PATH,
     `${JSON.stringify({ agents: { list: [{ id: AGENT, name: "Ada", workspace }] } }, null, 2)}\n`,
     "utf-8",
   );

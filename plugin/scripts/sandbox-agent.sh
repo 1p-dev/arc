@@ -179,14 +179,14 @@ allocate_gid() {
 # this script runs on every deployment (bare-metal, docker, k8s tenants)
 # and the gateway user differs per host.
 detect_openclaw_config() {
-  if [ -n "${OPENCLAW_CONFIG_PATH:-}" ] && [ -f "$OPENCLAW_CONFIG_PATH" ]; then
-    echo "$OPENCLAW_CONFIG_PATH"; return 0
+  if [ -n "${EASY_CONFIG_PATH:-}" ] && [ -f "$EASY_CONFIG_PATH" ]; then
+    echo "$EASY_CONFIG_PATH"; return 0
   fi
   if [ -n "${OPENCLAW_CONFIG:-}" ] && [ -f "$OPENCLAW_CONFIG" ]; then
     echo "$OPENCLAW_CONFIG"; return 0
   fi
-  if [ -n "${OPENCLAW_STATE_DIR:-}" ] && [ -f "${OPENCLAW_STATE_DIR%/}/openclaw.json" ]; then
-    echo "${OPENCLAW_STATE_DIR%/}/openclaw.json"; return 0
+  if [ -n "${EASY_STATE_DIR:-}" ] && [ -f "${EASY_STATE_DIR%/}/openclaw.json" ]; then
+    echo "${EASY_STATE_DIR%/}/openclaw.json"; return 0
   fi
   # Under sudo, the invoking user IS the gateway user -- probe their home.
   if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ]; then
@@ -677,7 +677,7 @@ PY
 # required, skip, or config.
 agent_sandbox_identity_status() {
   local cfg="$1" agent_id="$2" fallback_key_dir="$3" gateway_home="$4"
-  python3 - "$cfg" "$agent_id" "${OPENCLAW_STATE_DIR:-}" "$fallback_key_dir" "$gateway_home" 2>/dev/null <<'PY' \
+  python3 - "$cfg" "$agent_id" "${EASY_STATE_DIR:-}" "$fallback_key_dir" "$gateway_home" 2>/dev/null <<'PY' \
     || printf '%s\n' '{"status":"config","value":"unable to inspect sandbox configuration"}'
 import json
 import re
@@ -837,9 +837,9 @@ if not isinstance(cfg, dict):
 
 roots = []
 if state_override.strip():
-    state_root = expand_gateway_home(state_override.strip(), "OPENCLAW_STATE_DIR")
+    state_root = expand_gateway_home(state_override.strip(), "EASY_STATE_DIR")
     if not Path(state_root).is_absolute():
-        emit("config", "OPENCLAW_STATE_DIR is relative and cannot be checked reliably")
+        emit("config", "EASY_STATE_DIR is relative and cannot be checked reliably")
     roots.append(Path(state_root))
 else:
     try:

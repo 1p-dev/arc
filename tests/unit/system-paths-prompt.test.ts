@@ -42,7 +42,7 @@ describe("cache-ordered system paths", () => {
       workspaceDir: "/workspaces/assistant",
     });
 
-    expect(result.shared).toContain("explicit override via OPENCLAW_CONFIG_PATH");
+    expect(result.shared).toContain("explicit override via EASY_CONFIG_PATH");
   });
 });
 

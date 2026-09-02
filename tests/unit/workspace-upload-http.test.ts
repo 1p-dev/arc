@@ -225,7 +225,7 @@ beforeEach(async () => {
   state.workspacePath = nodePath.join(state.managedRoot, "workspace");
   state.committedBytes = Buffer.alloc(0);
   await nodeFs.mkdir(state.workspacePath, { recursive: true });
-  vi.stubEnv("OPENCLAW_GATEWAY_TOKEN", TOKEN);
+  vi.stubEnv("EASY_GATEWAY_TOKEN", TOKEN);
   vi.clearAllMocks();
   mocks.workspaceGet.mockResolvedValue({
     id: "workspace-test",

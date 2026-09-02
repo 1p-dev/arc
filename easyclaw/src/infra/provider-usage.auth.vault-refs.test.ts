@@ -119,7 +119,7 @@ describe("provider usage auth native vault refs", () => {
       const { resolveProviderAuths } = await import("./provider-usage.auth.js");
       const env: NodeJS.ProcessEnv = {
         HOME: root,
-        OPENCLAW_STATE_DIR: root,
+        EASY_STATE_DIR: root,
         KIMI_API_KEY: undefined,
         KIMICODE_API_KEY: undefined,
         MOONSHOT_API_KEY: undefined,

@@ -605,7 +605,7 @@ describe("runGatewayLoop", () => {
 
   it("terminates a supervised process when a restart dies on the bound port", async () => {
     vi.clearAllMocks();
-    process.env.OPENCLAW_SUPERVISED = "1";
+    process.env.EASY_SUPERVISED = "1";
     try {
       await withIsolatedSignals(async ({ captureSignal }) => {
         const { GatewayLockError } = await import("../../infra/gateway-lock.js");
@@ -623,13 +623,13 @@ describe("runGatewayLoop", () => {
         );
       });
     } finally {
-      delete process.env.OPENCLAW_SUPERVISED;
+      delete process.env.EASY_SUPERVISED;
     }
   });
 
   it("terminates a supervised process on any other severe startup failure", async () => {
     vi.clearAllMocks();
-    process.env.OPENCLAW_SUPERVISED = "1";
+    process.env.EASY_SUPERVISED = "1";
     try {
       await withIsolatedSignals(async ({ captureSignal }) => {
         const { exited } = await runRestartIntoStartupFailure(
@@ -643,13 +643,13 @@ describe("runGatewayLoop", () => {
         );
       });
     } finally {
-      delete process.env.OPENCLAW_SUPERVISED;
+      delete process.env.EASY_SUPERVISED;
     }
   });
 
   it("stays alive on the same failure without a supervisor", async () => {
     vi.clearAllMocks();
-    delete process.env.OPENCLAW_SUPERVISED;
+    delete process.env.EASY_SUPERVISED;
     const kubernetesHost = process.env.KUBERNETES_SERVICE_HOST;
     delete process.env.KUBERNETES_SERVICE_HOST;
     try {
@@ -721,12 +721,12 @@ describe("isSupervisedGatewayEnvironment", () => {
 
   it("detects the tenant wrapper's explicit declaration", async () => {
     const isSupervised = await subject();
-    expect(isSupervised({ OPENCLAW_SUPERVISED: "1" })).toBe(true);
+    expect(isSupervised({ EASY_SUPERVISED: "1" })).toBe(true);
   });
 
   it("treats everything else as unsupervised (macOS/dev stay-alive policy)", async () => {
     const isSupervised = await subject();
     expect(isSupervised({})).toBe(false);
-    expect(isSupervised({ OPENCLAW_SUPERVISED: "0" })).toBe(false);
+    expect(isSupervised({ EASY_SUPERVISED: "0" })).toBe(false);
   });
 });

@@ -21,7 +21,7 @@ const SWEEP_INTERVAL_MS = 5 * 60 * 1000;
 /**
  * The skills trees are populated by the plugin under the USER CONFIG HOME
  * (~/.openclaw). Do NOT use easyclaw's CONFIG_DIR here: resolveConfigDir
- * returns OPENCLAW_STATE_DIR when set, which on k8s is /data/state -- a root
+ * returns EASY_STATE_DIR when set, which on k8s is /data/state -- a root
  * that holds no skills. The roots must resolve the way their writer does.
  * (Found live on tenant 1a2b3c4e: catalog ready with entries=0, sources=14 --
  * six empty fixed roots plus the eight dirs of /data/state/workspaces.)
@@ -30,9 +30,9 @@ function skillsHome(): string {
   return resolveEasyConfigHome();
 }
 
-/** Agent workspaces root: the gateway honors OPENCLAW_WORKSPACE_DIR on k8s. */
+/** Agent workspaces root: the gateway honors EASY_WORKSPACE_DIR on k8s. */
 function workspacesRoot(): string {
-  const env = process.env.OPENCLAW_WORKSPACE_DIR?.trim();
+  const env = process.env.EASY_WORKSPACE_DIR?.trim();
   return env ? env : path.join(skillsHome(), "workspaces");
 }
 

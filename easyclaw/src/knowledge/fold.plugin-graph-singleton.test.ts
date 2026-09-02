@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { EASY_CONFIG_PATH_ENV } from "../canon/env-names.js";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../plugins/sdk-alias.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { FoldClient, getFoldBaseUrl, isFoldConfigured } from "./fold-client.js";
@@ -42,7 +43,7 @@ let pluginGraph: PluginSdkFold;
 let stateDir: string;
 let configPath: string;
 const savedEnv: Record<string, string | undefined> = {};
-const ENV_KEYS = ["FOLD_URL", "EASY_CONFIG_PATH", "OPENCLAW_CONFIG_PATH"] as const;
+const ENV_KEYS = ["FOLD_URL", EASY_CONFIG_PATH_ENV.easy, EASY_CONFIG_PATH_ENV.legacy] as const;
 
 beforeAll(async () => {
   for (const key of ENV_KEYS) {

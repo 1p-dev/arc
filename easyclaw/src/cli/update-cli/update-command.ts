@@ -70,9 +70,9 @@ import { suppressDeprecations } from "./suppress-deprecations.js";
 const CLI_NAME = resolveCliName();
 const SERVICE_REFRESH_TIMEOUT_MS = 60_000;
 const SERVICE_REFRESH_PATH_ENV_KEYS = [
-  "OPENCLAW_HOME",
-  "OPENCLAW_STATE_DIR",
-  "OPENCLAW_CONFIG_PATH",
+  "EASY_HOME",
+  "EASY_STATE_DIR",
+  "EASY_CONFIG_PATH",
 ] as const;
 
 const UPDATE_QUIPS = [

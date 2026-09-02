@@ -70,9 +70,9 @@ describe("test environment isolation", () => {
   });
 
   it("leaves the config and state paths unset so they derive from the temp HOME", () => {
-    expect(process.env.OPENCLAW_CONFIG_PATH).toBeUndefined();
+    expect(process.env.EASY_CONFIG_PATH).toBeUndefined();
     if (process.platform !== "win32") {
-      expect(process.env.OPENCLAW_STATE_DIR).toBeUndefined();
+      expect(process.env.EASY_STATE_DIR).toBeUndefined();
     }
   });
 });

@@ -42,8 +42,8 @@ describe("Fold endpoint credential migration", () => {
     configPath = path.join(stateDir, "openclaw.json");
     await mkdir(stateDir, { recursive: true });
     for (const name of [
-      "OPENCLAW_STATE_DIR",
-      "OPENCLAW_CONFIG_PATH",
+      "EASY_STATE_DIR",
+      "EASY_CONFIG_PATH",
       "EASY_VAULT_INSTALLATION_PROFILE",
       "FOLD_URL",
       "FOLD_TOKEN",
@@ -51,8 +51,8 @@ describe("Fold endpoint credential migration", () => {
     ]) {
       savedEnv[name] = process.env[name];
     }
-    process.env.OPENCLAW_STATE_DIR = stateDir;
-    process.env.OPENCLAW_CONFIG_PATH = configPath;
+    process.env.EASY_STATE_DIR = stateDir;
+    process.env.EASY_CONFIG_PATH = configPath;
     process.env.EASY_VAULT_INSTALLATION_PROFILE = "vault-native";
     process.env.FOLD_URL = "https://fold.example.test";
     process.env.FOLD_TOKEN = "process-fold-token"; // secret-scan-ok

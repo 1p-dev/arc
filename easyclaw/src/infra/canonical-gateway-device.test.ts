@@ -66,7 +66,7 @@ describe("canonical gateway device pairing", () => {
       role: "operator",
       token,
       scopes: before?.tokens?.operator?.scopes,
-      env: { OPENCLAW_STATE_DIR: stateDir },
+      env: { EASY_STATE_DIR: stateDir },
     });
     await removePairedDevice(identity.deviceId, stateDir);
     await requestDevicePairing(

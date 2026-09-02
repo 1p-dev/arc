@@ -163,7 +163,7 @@ describe("registerQrCli", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     runtimeCapture.resetRuntimeCapture();
-    vi.stubEnv("OPENCLAW_GATEWAY_TOKEN", "");
+    vi.stubEnv("EASY_GATEWAY_TOKEN", "");
     vi.stubEnv("OPENCLAW_GATEWAY_PASSWORD", "");
     runtime.exit.mockImplementation(() => {
       throw new Error("exit");

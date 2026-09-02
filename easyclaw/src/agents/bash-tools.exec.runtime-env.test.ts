@@ -31,13 +31,13 @@ describe.skipIf(!identity.available)(
       workspaceDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-runtime-env-"));
       envSnapshot = captureEnv([
         "OPENAI_API_KEY",
-        "OPENCLAW_GATEWAY_TOKEN",
+        "EASY_GATEWAY_TOKEN",
         "HTTPS_PROXY",
         "SSH_AUTH_SOCK",
         "DEPLOYMENT_SECRET",
       ]);
       process.env.OPENAI_API_KEY = "gateway-openai-key";
-      process.env.OPENCLAW_GATEWAY_TOKEN = "gateway-token";
+      process.env.EASY_GATEWAY_TOKEN = "gateway-token";
       process.env.HTTPS_PROXY = "http://name:password@proxy.invalid";
       process.env.SSH_AUTH_SOCK = "/tmp/gateway-agent.sock";
       process.env.DEPLOYMENT_SECRET = "gateway-deployment-secret";
@@ -60,7 +60,7 @@ describe.skipIf(!identity.available)(
       const command =
         'node -e "process.stdout.write(JSON.stringify([' +
         "process.env.OPENAI_API_KEY || ''," +
-        "process.env.OPENCLAW_GATEWAY_TOKEN || ''," +
+        "process.env.EASY_GATEWAY_TOKEN || ''," +
         "process.env.HTTPS_PROXY || ''," +
         "process.env.SSH_AUTH_SOCK || ''," +
         "process.env.DEPLOYMENT_SECRET || ''" +
