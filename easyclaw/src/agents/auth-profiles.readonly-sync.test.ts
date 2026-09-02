@@ -41,7 +41,7 @@ describe("auth profiles read-only external CLI sync", () => {
   });
 
   it("syncs external CLI credentials in-memory without writing auth-profiles.json in read-only mode", () => {
-    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-auth-readonly-sync-"));
+    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-auth-readonly-sync-"));
     try {
       const authPath = path.join(agentDir, "auth-profiles.json");
       const baseline: AuthProfileStore = {
@@ -80,7 +80,7 @@ describe("auth profiles read-only external CLI sync", () => {
   });
 
   it("keeps the main-store load API write-free while exposing CLI credentials in memory", () => {
-    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-auth-main-load-"));
+    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-auth-main-load-"));
     const previousAgentDir = process.env.OPENCLAW_AGENT_DIR;
     const previousPiAgentDir = process.env.PI_CODING_AGENT_DIR;
     try {
@@ -120,7 +120,7 @@ describe("auth profiles read-only external CLI sync", () => {
   });
 
   it("keeps an ordinary load write-free and persists the CLI sync only inside a locked mutation", async () => {
-    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-auth-sync-lock-"));
+    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-auth-sync-lock-"));
     try {
       const authPath = path.join(agentDir, "auth-profiles.json");
       const baseline: AuthProfileStore = {

@@ -19,7 +19,7 @@ describe("bundle plugin hooks", () => {
   let previousBundledHooksDir: string | undefined;
 
   beforeAll(async () => {
-    fixtureRoot = await fsp.mkdtemp(path.join(os.tmpdir(), "openclaw-plugin-hooks-"));
+    fixtureRoot = await fsp.mkdtemp(path.join(os.tmpdir(), "easy-plugin-hooks-"));
   });
 
   beforeEach(async () => {

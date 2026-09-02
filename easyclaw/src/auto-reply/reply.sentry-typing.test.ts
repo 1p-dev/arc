@@ -24,7 +24,7 @@ vi.mock("../../extensions/whatsapp/src/session.js", () => webMocks);
 import { getReplyFromConfig } from "./reply.js";
 
 const { withTempHome } = createTempHomeHarness({
-  prefix: "openclaw-typing-",
+  prefix: "easy-typing-",
   beforeEachCase: () => runEmbeddedPiAgentMock.mockClear(),
 });
 

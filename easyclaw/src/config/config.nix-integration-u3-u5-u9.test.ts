@@ -114,7 +114,7 @@ describe("Nix integration (U3, U5, U9)", () => {
       expect(
         resolveConfigPathCandidate(
           envWith({ EASY_STATE_DIR: "/custom/state", OPENCLAW_TEST_FAST: "1" }),
-          () => path.join(path.sep, "tmp", "openclaw-config-home"),
+          () => path.join(path.sep, "tmp", "easy-config-home"),
         ),
       ).toBe(path.join(path.resolve("/custom/state"), "openclaw.json"));
     });

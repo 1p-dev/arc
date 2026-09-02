@@ -43,7 +43,7 @@ function mkdirSafe(dir: string) {
   chmodSafeDir(dir);
 }
 
-const fixtureRoot = mkdtempSafe(path.join(os.tmpdir(), "openclaw-sdk-alias-"));
+const fixtureRoot = mkdtempSafe(path.join(os.tmpdir(), "easy-sdk-alias-"));
 let tempDirIndex = 0;
 
 function makeTempDir() {

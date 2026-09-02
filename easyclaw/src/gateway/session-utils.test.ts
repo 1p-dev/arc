@@ -303,7 +303,7 @@ describe("gateway session utils", () => {
   });
 
   test("listAgentsForGateway keeps explicit agents.list scope over disk-only agents (scope boundary)", async () => {
-    await withStateDirEnv("openclaw-agent-list-scope-", async ({ stateDir }) => {
+    await withStateDirEnv("easy-agent-list-scope-", async ({ stateDir }) => {
       fs.mkdirSync(path.join(stateDir, "agents", "main"), { recursive: true });
       fs.mkdirSync(path.join(stateDir, "agents", "codex"), { recursive: true });
 
@@ -318,7 +318,7 @@ describe("gateway session utils", () => {
   });
 
   test("listAgentsForGateway does not treat an agent directory as registration", async () => {
-    await withStateDirEnv("openclaw-agent-list-authority-", async ({ stateDir }) => {
+    await withStateDirEnv("easy-agent-list-authority-", async ({ stateDir }) => {
       fs.mkdirSync(path.join(stateDir, "agents", "ghost"), { recursive: true });
 
       const { agents } = listAgentsForGateway({} as EasyConfig);
@@ -878,7 +878,7 @@ describe("listSessionsFromStore search", () => {
   });
 
   test("prefers persisted estimated session cost from the store", () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-session-utils-store-cost-"));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-session-utils-store-cost-"));
     const storePath = path.join(tmpDir, "sessions.json");
     fs.writeFileSync(
       path.join(tmpDir, "sess-main.jsonl"),
@@ -967,7 +967,7 @@ describe("listSessionsFromStore search", () => {
   });
 
   test("falls back to transcript usage for totalTokens and zero estimatedCostUsd", () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-session-utils-zero-cost-"));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-session-utils-zero-cost-"));
     const storePath = path.join(tmpDir, "sessions.json");
     fs.writeFileSync(
       path.join(tmpDir, "sess-main.jsonl"),
@@ -1020,7 +1020,7 @@ describe("listSessionsFromStore search", () => {
   });
 
   test("falls back to transcript usage for totalTokens and estimatedCostUsd, and derives contextTokens from the resolved model", () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-session-utils-"));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-session-utils-"));
     const storePath = path.join(tmpDir, "sessions.json");
     const cfg = {
       session: { mainKey: "main" },
@@ -1085,7 +1085,7 @@ describe("listSessionsFromStore search", () => {
   });
 
   test("uses subagent run model immediately for child sessions while transcript usage fills live totals", () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-session-utils-subagent-"));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-session-utils-subagent-"));
     const storePath = path.join(tmpDir, "sessions.json");
     const now = Date.now();
     const cfg = {
@@ -1399,7 +1399,7 @@ describe("listSessionsFromStore subagent metadata", () => {
   });
 
   test("uses persisted active subagent runs when the local worker only has terminal snapshots", async () => {
-    await withStateDirEnv("openclaw-session-utils-subagent-", async ({ stateDir }) => {
+    await withStateDirEnv("easy-session-utils-subagent-", async ({ stateDir }) => {
       const now = Date.now();
       const childSessionKey = "agent:main:subagent:disk-live";
       const registryPath = path.join(stateDir, "subagents", "runs.json");

@@ -42,7 +42,7 @@ describe("createEasyCodingTools", () => {
   });
 
   it("coerces structured content blocks for write", async () => {
-    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-structured-write-"));
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-structured-write-"));
     try {
       const tools = createEasyCodingTools({ workspaceDir: tmpDir });
       const writeTool = tools.find((tool) => tool.name === "write");
@@ -72,7 +72,7 @@ describe("createEasyCodingTools", () => {
   });
 
   it("allows write to create an empty file", async () => {
-    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-empty-write-"));
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-empty-write-"));
     try {
       const tools = createEasyCodingTools({ workspaceDir: tmpDir });
       const writeTool = tools.find((tool) => tool.name === "write");
@@ -90,7 +90,7 @@ describe("createEasyCodingTools", () => {
   });
 
   it("coerces structured old/new text blocks for edit", async () => {
-    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-structured-edit-"));
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-structured-edit-"));
     try {
       const filePath = path.join(tmpDir, "structured-edit.js");
       await fs.writeFile(filePath, "const value = 'old';\n", "utf8");
@@ -113,7 +113,7 @@ describe("createEasyCodingTools", () => {
   });
 
   it("executes the canonical batched edit schema without legacy top-level fields", async () => {
-    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-batched-edit-"));
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-batched-edit-"));
     try {
       const filePath = path.join(tmpDir, "batched-edit.txt");
       await fs.writeFile(filePath, "alpha beta gamma\n", "utf8");
@@ -137,7 +137,7 @@ describe("createEasyCodingTools", () => {
   });
 
   it("deduplicates callers that supply both batched and legacy edit fields", async () => {
-    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-dual-edit-"));
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-dual-edit-"));
     try {
       const filePath = path.join(tmpDir, "dual-edit.txt");
       await fs.writeFile(filePath, "before\n", "utf8");

@@ -44,7 +44,7 @@ describe("worker ledger", () => {
       coordinatorSessionKey: "agent:coordinator:subagent:coord-1",
       spawnIdempotencyKey: "spawn-1",
     });
-    recordWorkerSpawnResult("agent:coder:subagent:worker-1", "run-openclaw-1");
+    recordWorkerSpawnResult("agent:coder:subagent:worker-1", "run-easy-1");
 
     closeOrchestrationDb();
     setOrchestrationDbPathForTests(tmpDb);
@@ -57,7 +57,7 @@ describe("worker ledger", () => {
       taskId: "task-1",
       agentId: "coder",
       workerSessionKey: "agent:coder:subagent:worker-1",
-      subagentRunId: "run-openclaw-1",
+      subagentRunId: "run-easy-1",
       status: "running",
     });
   });
@@ -73,7 +73,7 @@ describe("worker ledger", () => {
 
     markWorkerEndedFromHook({
       targetSessionKey: "agent:coder:subagent:worker-2",
-      runId: "run-openclaw-2",
+      runId: "run-easy-2",
       outcome: "error",
       error: "provider rate limit",
       endedAt: Date.now(),
@@ -81,7 +81,7 @@ describe("worker ledger", () => {
 
     expect(getWorkerRunBySession("agent:coder:subagent:worker-2")).toMatchObject({
       status: "failed",
-      subagentRunId: "run-openclaw-2",
+      subagentRunId: "run-easy-2",
       error: "provider rate limit",
     });
   });

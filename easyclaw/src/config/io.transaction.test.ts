@@ -85,7 +85,7 @@ async function withFixture<T>(
   options: FixtureOptions,
   run: (fixture: Fixture) => Promise<T>,
 ): Promise<T> {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-config-transaction-"));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-config-transaction-"));
   const configPath = path.join(root, "openclaw.json");
   if (options.initialRaw !== null) {
     await fs.writeFile(configPath, options.initialRaw, "utf-8");
@@ -2732,7 +2732,7 @@ describe("config transaction side-effect boundary", () => {
 describe("raw structural config transaction durability", () => {
   it("fsyncs the pending artifact and root before publishing the final artifact", async () => {
     const initialRaw = jsonRaw({ logging: { level: "info" } });
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-structural-durability-"));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-structural-durability-"));
     const configPath = path.join(root, "openclaw.json");
     const stagedArtifactPath = path.join(root, "openclaw-agents-backup.json.pending");
     const finalArtifactPath = path.join(root, "openclaw-agents-backup.json");
@@ -2797,7 +2797,7 @@ describe("raw structural config transaction durability", () => {
   it("cleans the pending artifact and never publishes the final artifact on conflict", async () => {
     const initialRaw = jsonRaw({ logging: { level: "info" } });
     const winnerRaw = jsonRaw({ logging: { level: "warn" } });
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-structural-conflict-"));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-structural-conflict-"));
     const configPath = path.join(root, "openclaw.json");
     const stagedArtifactPath = path.join(root, "openclaw-agents-backup.json.pending");
     const finalArtifactPath = path.join(root, "openclaw-agents-backup.json");

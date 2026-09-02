@@ -107,7 +107,7 @@ describe("canvas host", () => {
     const wsModule = await vi.importActual<typeof import("ws")>("ws");
     WebSocketClient = wsModule.WebSocket;
     WebSocketServerClass = wsModule.WebSocketServer;
-    fixtureRoot = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-canvas-fixtures-"));
+    fixtureRoot = await fs.mkdtemp(path.join(os.tmpdir(), "easy-canvas-fixtures-"));
   });
 
   beforeEach(() => {

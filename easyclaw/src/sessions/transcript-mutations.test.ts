@@ -64,7 +64,7 @@ function assistantMessage(text: string, timestamp: number) {
 }
 
 function createPersistedSession(): { sessionManager: SessionManager; sessionFile: string } {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-transcript-mutation-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-transcript-mutation-"));
   cleanupPaths.push(dir);
   const sessionManager = SessionManager.create(dir, dir);
   sessionManager.appendMessage({ role: "user", content: "seed", timestamp: 1 });
@@ -373,7 +373,7 @@ describe("session transcript mutation certificates", () => {
   });
 
   it("bounds mutation path state with LRU eviction while retaining an active head", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-transcript-lru-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-transcript-lru-"));
     cleanupPaths.push(dir);
     const mutations: SessionTranscriptMutation[] = [];
     cleanupListeners.push(onSessionTranscriptMutation((mutation) => mutations.push(mutation)));

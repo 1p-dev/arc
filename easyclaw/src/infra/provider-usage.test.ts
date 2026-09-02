@@ -308,7 +308,7 @@ describe("provider usage loading", () => {
         env: {
           EASY_STATE_DIR: (home) => path.join(home, ".openclaw"),
         },
-        prefix: "openclaw-provider-usage-",
+        prefix: "easy-provider-usage-",
       },
     );
   });

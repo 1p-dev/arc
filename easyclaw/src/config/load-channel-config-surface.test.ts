@@ -20,7 +20,7 @@ afterEach(() => {
 
 describe("loadChannelConfigSurfaceModule", () => {
   it("retries from an isolated package copy when extension-local node_modules is broken", async () => {
-    const repoRoot = makeTempRoot("openclaw-config-surface-");
+    const repoRoot = makeTempRoot("easy-config-surface-");
     const packageRoot = path.join(repoRoot, "extensions", "demo");
     const modulePath = path.join(packageRoot, "src", "config-schema.js");
 

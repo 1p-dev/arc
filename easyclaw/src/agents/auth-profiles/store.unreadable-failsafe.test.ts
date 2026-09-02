@@ -49,7 +49,7 @@ describe("auth store unreadable fail-safe", () => {
   };
 
   beforeEach(() => {
-    agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-auth-failsafe-"));
+    agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-auth-failsafe-"));
     authPath = path.join(agentDir, "auth-profiles.json");
     setEnv("OPENCLAW_AUTH_SINGLE_STORE", "0");
     setEnv("OPENCLAW_AGENT_DIR", agentDir);

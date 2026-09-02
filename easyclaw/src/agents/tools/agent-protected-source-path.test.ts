@@ -10,7 +10,7 @@ describe("agent-protected source paths", () => {
   let protectedConfigPath = "";
 
   beforeEach(async () => {
-    rootDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-protected-source-"));
+    rootDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-protected-source-"));
     const rawStateDir = path.join(rootDir, "state");
     await fs.mkdir(rawStateDir, { recursive: true });
     stateDir = await fs.realpath(rawStateDir);

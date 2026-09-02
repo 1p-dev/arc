@@ -12,8 +12,8 @@ export function setTempStateDir(workspaceDir: string): string {
 export async function withTempWorkspace(
   run: (params: { workspaceDir: string; stateDir: string }) => Promise<void>,
 ) {
-  const tempHome = await createTempHomeEnv("openclaw-skills-install-home-");
-  const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-skills-install-"));
+  const tempHome = await createTempHomeEnv("easy-skills-install-home-");
+  const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-skills-install-"));
   try {
     const stateDir = setTempStateDir(workspaceDir);
     await run({ workspaceDir, stateDir });

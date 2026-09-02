@@ -62,7 +62,7 @@ describe("ensureAuthProfileStore usageStats overlay (live cooldowns over the fro
   });
 
   it("reflects a cooldown written to disk after the snapshot was frozen", () => {
-    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-usage-overlay-set-"));
+    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-usage-overlay-set-"));
     try {
       process.env.OPENCLAW_AGENT_DIR = agentDir;
       process.env.PI_CODING_AGENT_DIR = agentDir;
@@ -92,7 +92,7 @@ describe("ensureAuthProfileStore usageStats overlay (live cooldowns over the fro
   });
 
   it("reflects a cooldown CLEARED on disk after the snapshot was frozen with one", () => {
-    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-usage-overlay-clear-"));
+    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-usage-overlay-clear-"));
     try {
       process.env.OPENCLAW_AGENT_DIR = agentDir;
       process.env.PI_CODING_AGENT_DIR = agentDir;

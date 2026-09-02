@@ -21,7 +21,7 @@ vi.mock("../../extensions/telegram/src/update-offset-store.js", async (importOri
 async function withLegacyConfig(
   run: (params: { root: string; configPath: string }) => Promise<void>,
 ): Promise<void> {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-channel-add-transaction-"));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-channel-add-transaction-"));
   const configPath = path.join(root, "openclaw.json");
   await fs.writeFile(configPath, "{}\n", "utf8");
   try {

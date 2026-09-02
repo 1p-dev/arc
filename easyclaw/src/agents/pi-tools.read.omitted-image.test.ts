@@ -23,7 +23,7 @@ const CORRUPT_1X1_PNG = Buffer.from(
 );
 
 async function readImage(buffer: Buffer, name: string) {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-omitted-image-"));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-omitted-image-"));
   try {
     const file = path.join(dir, name);
     await fs.writeFile(file, buffer);

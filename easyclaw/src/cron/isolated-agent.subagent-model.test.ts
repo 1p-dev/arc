@@ -21,7 +21,7 @@ const MAIN_MODEL_REF = `${DEFAULT_PROVIDER}/${DEFAULT_MODEL}`;
 const OPENAI_OVERRIDE_REF = `openai/${CURATED.openai[0].id}`;
 
 async function withTempHome<T>(fn: (home: string) => Promise<T>): Promise<T> {
-  return withTempHomeHelper(fn, { prefix: "openclaw-cron-submodel-" });
+  return withTempHomeHelper(fn, { prefix: "easy-cron-submodel-" });
 }
 
 async function writeSessionStore(home: string) {

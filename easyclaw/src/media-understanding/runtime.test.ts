@@ -17,7 +17,7 @@ describe("media-understanding runtime helpers", () => {
   });
 
   it("describes images through the active media-understanding registry", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-media-runtime-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-media-runtime-"));
     const imagePath = path.join(tempDir, "sample.jpg");
     await fs.writeFile(imagePath, Buffer.from("image-bytes"));
 
@@ -66,7 +66,7 @@ describe("media-understanding runtime helpers", () => {
   });
 
   it("returns undefined when no media output is produced", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-media-runtime-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-media-runtime-"));
     const imagePath = path.join(tempDir, "sample.jpg");
     await fs.writeFile(imagePath, Buffer.from("image-bytes"));
 
@@ -95,7 +95,7 @@ describe("media-understanding runtime helpers", () => {
   });
 
   it("transcribes through exactly the requested provider", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-media-runtime-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-media-runtime-"));
     const audioPath = path.join(tempDir, "sample.webm");
     await fs.writeFile(audioPath, Buffer.alloc(2048, 1));
 
@@ -141,7 +141,7 @@ describe("media-understanding runtime helpers", () => {
   });
 
   it("does not auto-detect a fallback when the requested provider fails", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-media-runtime-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-media-runtime-"));
     const audioPath = path.join(tempDir, "sample.webm");
     await fs.writeFile(audioPath, Buffer.alloc(2048, 1));
 

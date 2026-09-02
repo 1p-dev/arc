@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { runNodeMain } from "../../scripts/run-node.mjs";
 
 async function withTempDir<T>(run: (dir: string) => Promise<T>): Promise<T> {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-run-node-"));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-run-node-"));
   try {
     return await run(dir);
   } finally {

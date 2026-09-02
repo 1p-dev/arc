@@ -34,7 +34,7 @@ function acpMeta() {
 
 describe("updateSessionStoreAfterAgentRun", () => {
   it("persists final-call output separately from accumulated tool-loop output", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-usage-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-usage-"));
     const storePath = path.join(dir, "sessions.json");
     const sessionKey = `agent:main:aa:${randomUUID()}`;
     const sessionId = randomUUID();
@@ -73,7 +73,7 @@ describe("updateSessionStoreAfterAgentRun", () => {
   });
 
   it("records owner authority for an owner run so later platform turns inherit it", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-owner-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-owner-"));
     const storePath = path.join(dir, "sessions.json");
     const sessionKey = `agent:main:aa:${randomUUID()}`;
     const sessionId = randomUUID();
@@ -103,7 +103,7 @@ describe("updateSessionStoreAfterAgentRun", () => {
     // Scoped external `ek_` API-key runs come through the same post-run write with
     // senderIsOwner false. They must neither set the stamp nor clear one the
     // operator's own turns established.
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-owner-keep-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-owner-keep-"));
     const storePath = path.join(dir, "sessions.json");
     const sessionKey = `agent:main:aa:${randomUUID()}`;
     const sessionId = randomUUID();
@@ -130,7 +130,7 @@ describe("updateSessionStoreAfterAgentRun", () => {
   });
 
   it("does not stamp owner authority for a run that never had it", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-owner-none-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-owner-none-"));
     const storePath = path.join(dir, "sessions.json");
     const sessionKey = `agent:main:aa:${randomUUID()}`;
     const sessionId = randomUUID();
@@ -438,7 +438,7 @@ describe("updateSessionStoreAfterAgentRun", () => {
   });
 
   it("does not overwrite a replacement session or recreate a deleted session", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-generation-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-generation-"));
     const storePath = path.join(dir, "sessions.json");
     const sessionKey = `agent:legal:main:${randomUUID()}`;
     const oldSession: SessionEntry = {
@@ -520,7 +520,7 @@ describe("updateSessionStoreAfterAgentRun", () => {
   ])(
     "keeps selection-derived runtime fields cleared after a concurrent $name",
     async (testCase) => {
-      const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-selection-"));
+      const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-selection-"));
       const storePath = path.join(dir, "sessions.json");
       const sessionKey = `agent:legal:main:${randomUUID()}`;
       const runStart: SessionEntry = {
@@ -589,7 +589,7 @@ describe("updateSessionStoreAfterAgentRun", () => {
 
 describe("promoteSessionFallbackModel", () => {
   it("promotes from the fresh row without restoring stale lifecycle state", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-promotion-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-promotion-"));
     const storePath = path.join(dir, "sessions.json");
     const sessionKey = `agent:legal:main:${randomUUID()}`;
     const sessionId = randomUUID();
@@ -652,7 +652,7 @@ describe("promoteSessionFallbackModel", () => {
   });
 
   it("does not overwrite a model or account changed while the run was active", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-promotion-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-promotion-"));
     const storePath = path.join(dir, "sessions.json");
     const sessionKey = `agent:legal:main:${randomUUID()}`;
     const sessionId = randomUUID();
@@ -696,7 +696,7 @@ describe("promoteSessionFallbackModel", () => {
   });
 
   it("does not promote a replacement session or recreate a deleted session", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-promotion-generation-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-promotion-generation-"));
     const storePath = path.join(dir, "sessions.json");
     const sessionKey = `agent:legal:main:${randomUUID()}`;
     const oldSession: SessionEntry = {
@@ -738,7 +738,7 @@ describe("promoteSessionFallbackModel", () => {
   });
 
   it("lets accounting record the model selected by a successful automatic promotion", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-session-promoted-accounting-"));
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-session-promoted-accounting-"));
     const storePath = path.join(dir, "sessions.json");
     const sessionKey = `agent:legal:main:${randomUUID()}`;
     const runStart: SessionEntry = {

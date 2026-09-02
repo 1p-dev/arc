@@ -25,7 +25,7 @@ describe("Codex refresh projection", () => {
   let authPath: string;
 
   beforeEach(() => {
-    root = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-codex-refresh-projection-"));
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "easy-codex-refresh-projection-"));
     agentDir = path.join(root, "agent");
     homeDir = path.join(root, "home");
     authPath = path.join(agentDir, "auth-profiles.json");

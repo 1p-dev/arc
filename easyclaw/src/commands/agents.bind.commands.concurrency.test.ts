@@ -131,7 +131,7 @@ async function withTempConfig(
   initialConfig: EasyConfig,
   run: (configPath: string) => Promise<void>,
 ): Promise<void> {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-bind-concurrency-"));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-bind-concurrency-"));
   const configPath = path.join(root, "openclaw.json");
   await fs.writeFile(configPath, `${JSON.stringify(initialConfig, null, 2)}\n`, "utf-8");
   try {

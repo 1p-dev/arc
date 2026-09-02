@@ -24,7 +24,7 @@ import {
  */
 describe("config writes persist only what the caller set", () => {
   it("adds no schema defaults the candidate never carried", async () => {
-    await withTempHome("openclaw-write-defaults-", async (home) => {
+    await withTempHome("easy-write-defaults-", async (home) => {
       const configPath = path.join(home, ".openclaw", "openclaw.json");
       await fs.mkdir(path.dirname(configPath), { recursive: true });
       const seed = {

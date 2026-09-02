@@ -65,7 +65,7 @@ async function expectBedrockAuthSource(params: {
 
 describe("getApiKeyForModel", () => {
   it("migrates legacy oauth.json and persists it on the first locked mutation", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-oauth-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-oauth-"));
 
     try {
       const agentDir = path.join(tempDir, "agent");
@@ -539,7 +539,7 @@ describe("getApiKeyForModel", () => {
   });
 
   it("resolveEnvApiKey('anthropic-vertex') accepts GOOGLE_APPLICATION_CREDENTIALS with project_id", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-adc-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-adc-"));
     const credentialsPath = path.join(tempDir, "adc.json");
     await fs.writeFile(credentialsPath, JSON.stringify({ project_id: "vertex-project" }), "utf8");
 
@@ -556,7 +556,7 @@ describe("getApiKeyForModel", () => {
   });
 
   it("resolveEnvApiKey('anthropic-vertex') accepts GOOGLE_APPLICATION_CREDENTIALS without a local project field", async () => {
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-adc-"));
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-adc-"));
     const credentialsPath = path.join(tempDir, "adc.json");
     await fs.writeFile(credentialsPath, "{}", "utf8");
 

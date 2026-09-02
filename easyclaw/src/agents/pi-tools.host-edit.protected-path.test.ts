@@ -12,7 +12,7 @@ describe("host edit recovery protected paths", () => {
 
   beforeEach(async () => {
     previousStateDir = process.env.EASY_STATE_DIR;
-    root = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-edit-protected-"));
+    root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-edit-protected-"));
     stateDir = path.join(root, "state");
     workspaceDir = path.join(stateDir, "workspace");
     await fs.mkdir(workspaceDir, { recursive: true });

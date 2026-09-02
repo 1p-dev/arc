@@ -52,7 +52,7 @@ function isExplicitConflict(value: unknown): boolean {
 
 describe("config io write concurrency", () => {
   it("rejects a stale candidate instead of losing a successful independent write", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-config-cas-"));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-config-cas-"));
     const configPath = path.join(root, "openclaw.json");
     await fs.writeFile(configPath, "{}\n", "utf-8");
     try {

@@ -70,7 +70,7 @@ function ensureSuiteTempRoot() {
   }
   const bundleTempRoot = path.join(process.cwd(), ".tmp");
   fs.mkdirSync(bundleTempRoot, { recursive: true });
-  suiteTempRoot = fs.mkdtempSync(path.join(bundleTempRoot, "openclaw-plugin-install-"));
+  suiteTempRoot = fs.mkdtempSync(path.join(bundleTempRoot, "easy-plugin-install-"));
   return suiteTempRoot;
 }
 

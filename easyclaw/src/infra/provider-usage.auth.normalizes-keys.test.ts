@@ -42,7 +42,7 @@ describe("resolveProviderAuths key normalization", () => {
   } satisfies Record<string, string | undefined>;
 
   beforeAll(async () => {
-    suiteRoot = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-provider-auth-suite-"));
+    suiteRoot = await fs.mkdtemp(path.join(os.tmpdir(), "easy-provider-auth-suite-"));
     ({ resolveProviderAuths } = await import("./provider-usage.auth.js"));
   });
 

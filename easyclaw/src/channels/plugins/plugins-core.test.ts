@@ -128,7 +128,7 @@ describe("channel plugin catalog", () => {
   });
 
   it("includes external catalog entries", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-catalog-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-catalog-"));
     const catalogPath = path.join(dir, "catalog.json");
     fs.writeFileSync(
       catalogPath,
@@ -161,7 +161,7 @@ describe("channel plugin catalog", () => {
   });
 
   it("preserves plugin ids when they differ from channel ids", () => {
-    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-channel-catalog-state-"));
+    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-channel-catalog-state-"));
     const pluginDir = path.join(stateDir, "extensions", "demo-channel-plugin");
     fs.mkdirSync(pluginDir, { recursive: true });
     fs.writeFileSync(
@@ -204,7 +204,7 @@ describe("channel plugin catalog", () => {
   });
 
   it("uses the provided env for external catalog path resolution", () => {
-    const home = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-catalog-home-"));
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "easy-catalog-home-"));
     const catalogPath = path.join(home, "catalog.json");
     fs.writeFileSync(
       catalogPath,
@@ -243,7 +243,7 @@ describe("channel plugin catalog", () => {
   });
 
   it("uses the provided env for default catalog paths", () => {
-    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-catalog-state-"));
+    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-catalog-state-"));
     const catalogPath = path.join(stateDir, "plugins", "catalog.json");
     fs.mkdirSync(path.dirname(catalogPath), { recursive: true });
     fs.writeFileSync(
@@ -280,7 +280,7 @@ describe("channel plugin catalog", () => {
   });
 
   it("includes bundled metadata-only channel entries even when the runtime entrypoint is omitted", () => {
-    const packageRoot = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-bundled-catalog-"));
+    const packageRoot = fs.mkdtempSync(path.join(os.tmpdir(), "easy-bundled-catalog-"));
     const bundledDir = path.join(packageRoot, "dist", "extensions", "whatsapp");
     fs.mkdirSync(bundledDir, { recursive: true });
     fs.writeFileSync(
@@ -329,7 +329,7 @@ describe("channel plugin catalog", () => {
   });
 
   it("includes shipped official channel catalog entries when bundled metadata is omitted", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-official-catalog-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-official-catalog-"));
     const catalogPath = path.join(dir, "channel-catalog.json");
     fs.writeFileSync(
       catalogPath,
@@ -370,7 +370,7 @@ describe("channel plugin catalog", () => {
   });
 
   it("lets external catalogs override shipped fallback channel metadata", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-fallback-catalog-"));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-fallback-catalog-"));
     const bundledDir = path.join(dir, "dist", "extensions", "whatsapp");
     const officialCatalogPath = path.join(dir, "channel-catalog.json");
     const externalCatalogPath = path.join(dir, "catalog.json");
@@ -456,7 +456,7 @@ describe("channel plugin catalog", () => {
   });
 
   it("keeps discovered plugins ahead of external catalog overrides", () => {
-    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-catalog-state-"));
+    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-catalog-state-"));
     const pluginDir = path.join(stateDir, "extensions", "demo-channel-plugin");
     const catalogPath = path.join(stateDir, "catalog.json");
     fs.mkdirSync(pluginDir, { recursive: true });

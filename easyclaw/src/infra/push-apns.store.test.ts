@@ -13,7 +13,7 @@ import {
 const tempDirs: string[] = [];
 
 async function makeTempDir(): Promise<string> {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-push-apns-store-test-"));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-push-apns-store-test-"));
   tempDirs.push(dir);
   return dir;
 }

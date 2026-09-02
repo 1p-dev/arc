@@ -34,7 +34,7 @@ const existingFiles = (entries) =>
 let tempArtifactDir = null;
 const ensureTempArtifactDir = () => {
   if (tempArtifactDir === null) {
-    tempArtifactDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-test-parallel-"));
+    tempArtifactDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-test-parallel-"));
   }
   return tempArtifactDir;
 };

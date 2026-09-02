@@ -153,7 +153,7 @@ describe("spawnSubagentDirect filename validation", () => {
     callGatewayMock.mockClear();
     setupGatewayMock();
     workspaceDirOverride = fs.mkdtempSync(
-      path.join(os.tmpdir(), `openclaw-subagent-attachments-${process.pid}-${Date.now()}-`),
+      path.join(os.tmpdir(), `easy-subagent-attachments-${process.pid}-${Date.now()}-`),
     );
     configPathOverride = path.join(workspaceDirOverride, "openclaw.test.json");
     fs.writeFileSync(configPathOverride, JSON.stringify(configOverride, null, 2));

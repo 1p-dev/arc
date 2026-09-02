@@ -149,7 +149,7 @@ describe("stripRedundantSubsystemPrefixForConsole", () => {
 });
 
 function pathForTest() {
-  const file = path.join(os.tmpdir(), `openclaw-log-${crypto.randomUUID()}.log`);
+  const file = path.join(os.tmpdir(), `easy-log-${crypto.randomUUID()}.log`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   return file;
 }

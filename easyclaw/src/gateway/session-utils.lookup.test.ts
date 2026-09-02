@@ -164,7 +164,7 @@ describe("resolveGatewaySessionStoreTarget", () => {
   test("uses canonical key for main alias", () => {
     const storeTemplate = path.join(
       os.tmpdir(),
-      "openclaw-session-utils",
+      "easy-session-utils",
       "{agentId}",
       "sessions.json",
     );

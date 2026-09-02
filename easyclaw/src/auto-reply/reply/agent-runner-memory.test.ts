@@ -27,7 +27,7 @@ async function createFixture(
   entry: Omit<SessionEntry, "sessionId" | "sessionFile" | "updatedAt">,
   sessionKey = "agent:main:test",
 ) {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-memory-reminder-"));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-memory-reminder-"));
   tempDirs.push(dir);
   const sessionId = "memory-reminder-session";
   const sessionFile = "memory-reminder-session.jsonl";

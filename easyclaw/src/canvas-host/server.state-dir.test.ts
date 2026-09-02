@@ -12,7 +12,7 @@ describe("canvas host state dir defaults", () => {
   });
 
   it("uses EASY_STATE_DIR for the default canvas root", async () => {
-    await withStateDirEnv("openclaw-canvas-state-", async ({ stateDir }) => {
+    await withStateDirEnv("easy-canvas-state-", async ({ stateDir }) => {
       const handler = await createCanvasHostHandler({
         runtime: defaultRuntime,
         allowInTests: true,

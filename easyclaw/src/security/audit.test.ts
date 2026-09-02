@@ -352,7 +352,7 @@ description: test skill
   };
 
   beforeAll(async () => {
-    fixtureRoot = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-security-audit-"));
+    fixtureRoot = await fs.mkdtemp(path.join(os.tmpdir(), "easy-security-audit-"));
     previousEasyHome = process.env.EASY_HOME;
     process.env.EASY_HOME = path.join(fixtureRoot, "home");
     await fs.mkdir(process.env.EASY_HOME, { recursive: true, mode: 0o700 });

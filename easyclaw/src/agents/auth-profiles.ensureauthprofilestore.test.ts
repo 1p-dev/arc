@@ -16,7 +16,7 @@ import { updateAuthProfileStoreWithLock } from "./auth-profiles/store.js";
 
 describe("ensureAuthProfileStore", () => {
   it("loads legacy auth.json without writing, then persists and deletes it under the mutation lock", async () => {
-    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-auth-profiles-"));
+    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-auth-profiles-"));
     const previousAgentDir = process.env.OPENCLAW_AGENT_DIR;
     const previousPiAgentDir = process.env.PI_CODING_AGENT_DIR;
     try {
@@ -81,7 +81,7 @@ describe("ensureAuthProfileStore", () => {
   });
 
   it("loads inherited main credentials without creating a local file, then persists them under the mutation lock", async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-auth-inherit-"));
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "easy-auth-inherit-"));
     const previousAgentDir = process.env.OPENCLAW_AGENT_DIR;
     const previousPiAgentDir = process.env.PI_CODING_AGENT_DIR;
     try {
@@ -137,7 +137,7 @@ describe("ensureAuthProfileStore", () => {
   });
 
   it("merges main auth profiles into agent store and keeps agent overrides", () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-auth-merge-"));
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "easy-auth-merge-"));
     const previousAgentDir = process.env.OPENCLAW_AGENT_DIR;
     const previousPiAgentDir = process.env.PI_CODING_AGENT_DIR;
     try {
@@ -267,7 +267,7 @@ describe("ensureAuthProfileStore", () => {
     ] as const;
 
     for (const testCase of cases) {
-      const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-auth-alias-"));
+      const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-auth-alias-"));
       try {
         const storeData = {
           version: AUTH_STORE_VERSION,
@@ -290,7 +290,7 @@ describe("ensureAuthProfileStore", () => {
   });
 
   it("normalizes mode/apiKey aliases while migrating legacy auth.json", () => {
-    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-auth-legacy-alias-"));
+    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-auth-legacy-alias-"));
     try {
       fs.writeFileSync(
         path.join(agentDir, "auth.json"),
@@ -320,7 +320,7 @@ describe("ensureAuthProfileStore", () => {
   });
 
   it("logs one warning with aggregated reasons for rejected auth-profiles entries", () => {
-    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-auth-invalid-"));
+    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-auth-invalid-"));
     const warnSpy = vi.spyOn(log, "warn").mockImplementation(() => undefined);
     try {
       const invalidStore = {

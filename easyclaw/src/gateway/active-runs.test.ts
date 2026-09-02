@@ -68,7 +68,7 @@ function recoverWith(deliver: RecoveryDelivery) {
 
 beforeEach(() => {
   previousStateDir = process.env.EASY_STATE_DIR;
-  stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-active-runs-"));
+  stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-active-runs-"));
   process.env.EASY_STATE_DIR = stateDir;
   systemEntryMocks.appendSystemEntry.mockClear();
   systemEntryMocks.appendSystemEntryInSessionLane.mockClear();

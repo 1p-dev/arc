@@ -33,7 +33,7 @@ afterEach(() => {
 
 describe("resolveBundledPluginsDir", () => {
   it("prefers the staged runtime bundled plugin tree from the package root", () => {
-    const repoRoot = makeRepoRoot("openclaw-bundled-dir-runtime-");
+    const repoRoot = makeRepoRoot("easy-bundled-dir-runtime-");
     fs.mkdirSync(path.join(repoRoot, "dist-runtime", "extensions"), { recursive: true });
     fs.mkdirSync(path.join(repoRoot, "dist", "extensions"), { recursive: true });
     fs.writeFileSync(
@@ -50,7 +50,7 @@ describe("resolveBundledPluginsDir", () => {
   });
 
   it("falls back to built dist/extensions in installed package roots", () => {
-    const repoRoot = makeRepoRoot("openclaw-bundled-dir-dist-");
+    const repoRoot = makeRepoRoot("easy-bundled-dir-dist-");
     fs.mkdirSync(path.join(repoRoot, "dist", "extensions"), { recursive: true });
     fs.writeFileSync(
       path.join(repoRoot, "package.json"),
@@ -66,7 +66,7 @@ describe("resolveBundledPluginsDir", () => {
   });
 
   it("prefers source extensions under vitest to avoid stale staged plugins", () => {
-    const repoRoot = makeRepoRoot("openclaw-bundled-dir-vitest-");
+    const repoRoot = makeRepoRoot("easy-bundled-dir-vitest-");
     fs.mkdirSync(path.join(repoRoot, "extensions"), { recursive: true });
     fs.mkdirSync(path.join(repoRoot, "dist-runtime", "extensions"), { recursive: true });
     fs.mkdirSync(path.join(repoRoot, "dist", "extensions"), { recursive: true });
@@ -91,7 +91,7 @@ describe("resolveBundledPluginsDir", () => {
   // extension is added. Fails against the unfixed check, which answers
   // dist-runtime/extensions here.
   it("prefers source extensions when the git marker sits above the package root", () => {
-    const repoRoot = makeRepoRoot("openclaw-bundled-dir-monorepo-");
+    const repoRoot = makeRepoRoot("easy-bundled-dir-monorepo-");
     const packageRoot = path.join(repoRoot, "easyclaw");
     fs.mkdirSync(path.join(packageRoot, "extensions"), { recursive: true });
     fs.mkdirSync(path.join(packageRoot, "src"), { recursive: true });
@@ -116,7 +116,7 @@ describe("resolveBundledPluginsDir", () => {
   // `src/` and no `extensions/`, so an install that happens to sit inside a git
   // repository is not a source checkout and keeps its staged runtime tree.
   it("keeps the staged runtime tree for an installed package inside a git repository", () => {
-    const repoRoot = makeRepoRoot("openclaw-bundled-dir-installed-");
+    const repoRoot = makeRepoRoot("easy-bundled-dir-installed-");
     const packageRoot = path.join(repoRoot, "node_modules", "openclaw");
     fs.mkdirSync(path.join(packageRoot, "dist-runtime", "extensions"), { recursive: true });
     fs.mkdirSync(path.join(packageRoot, "dist", "extensions"), { recursive: true });
@@ -136,7 +136,7 @@ describe("resolveBundledPluginsDir", () => {
   });
 
   it("prefers source extensions in a git checkout even without vitest env", () => {
-    const repoRoot = makeRepoRoot("openclaw-bundled-dir-git-");
+    const repoRoot = makeRepoRoot("easy-bundled-dir-git-");
     fs.mkdirSync(path.join(repoRoot, "extensions"), { recursive: true });
     fs.mkdirSync(path.join(repoRoot, "src"), { recursive: true });
     fs.mkdirSync(path.join(repoRoot, "dist-runtime", "extensions"), { recursive: true });

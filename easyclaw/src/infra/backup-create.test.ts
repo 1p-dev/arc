@@ -4,7 +4,7 @@ import { formatBackupCreateSummary, type BackupCreateResult } from "./backup-cre
 function makeResult(overrides: Partial<BackupCreateResult> = {}): BackupCreateResult {
   return {
     createdAt: "2026-01-01T00:00:00.000Z",
-    archiveRoot: "openclaw-backup-2026-01-01",
+    archiveRoot: "easy-backup-2026-01-01",
     archivePath: "/tmp/openclaw-backup.tar.gz",
     dryRun: false,
     includeWorkspace: true,

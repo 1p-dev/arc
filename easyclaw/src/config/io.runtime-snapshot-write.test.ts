@@ -51,7 +51,7 @@ function resetRuntimeConfigState(): void {
 
 describe("runtime config snapshot writes", () => {
   it("returns the source snapshot when runtime snapshot is active", async () => {
-    await withTempHome("openclaw-config-runtime-source-", async () => {
+    await withTempHome("easy-config-runtime-source-", async () => {
       const sourceConfig = createSourceConfig();
       const runtimeConfig = createRuntimeConfig();
       try {
@@ -64,7 +64,7 @@ describe("runtime config snapshot writes", () => {
   });
 
   it("skips source projection for non-runtime-derived configs", async () => {
-    await withTempHome("openclaw-config-runtime-projection-shape-", async () => {
+    await withTempHome("easy-config-runtime-projection-shape-", async () => {
       const sourceConfig: EasyConfig = {
         ...createSourceConfig(),
         gateway: {
@@ -113,7 +113,7 @@ describe("runtime config snapshot writes", () => {
   });
 
   it("preserves source secret refs when writeConfigFile receives runtime-resolved config", async () => {
-    await withTempHome("openclaw-config-runtime-write-", async (home) => {
+    await withTempHome("easy-config-runtime-write-", async (home) => {
       const configPath = path.join(home, ".openclaw", "openclaw.json");
       const sourceConfig = createSourceConfig();
       const runtimeConfig = createRuntimeConfig();
@@ -147,7 +147,7 @@ describe("runtime config snapshot writes", () => {
   });
 
   it("refreshes the runtime snapshot after writes so follow-up reads see persisted changes", async () => {
-    await withTempHome("openclaw-config-runtime-write-refresh-", async (home) => {
+    await withTempHome("easy-config-runtime-write-refresh-", async (home) => {
       const configPath = path.join(home, ".openclaw", "openclaw.json");
       const sourceConfig: EasyConfig = {
         models: {
@@ -225,7 +225,7 @@ describe("runtime config snapshot writes", () => {
   });
 
   it("keeps the last-known-good runtime snapshot active while a specialized refresh is pending", async () => {
-    await withTempHome("openclaw-config-runtime-refresh-pending-", async (home) => {
+    await withTempHome("easy-config-runtime-refresh-pending-", async (home) => {
       const configPath = path.join(home, ".openclaw", "openclaw.json");
       const sourceConfig = createSourceConfig();
       const runtimeConfig = createRuntimeConfig();

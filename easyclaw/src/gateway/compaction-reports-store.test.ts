@@ -129,7 +129,7 @@ function seedOffsetsIndex(params: {
 }
 
 beforeEach(() => {
-  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-compaction-reports-store-"));
+  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-compaction-reports-store-"));
   setEasyDbPathForTests(path.join(tempDir, "easy.db"));
   getEasyDb();
   resetCompactionReportsStoreForTest();

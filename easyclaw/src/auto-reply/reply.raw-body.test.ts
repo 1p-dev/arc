@@ -22,7 +22,7 @@ vi.mock("../../extensions/whatsapp/src/session.js", () => ({
 
 import { getReplyFromConfig } from "./reply.js";
 
-const { withTempHome } = createTempHomeHarness({ prefix: "openclaw-rawbody-" });
+const { withTempHome } = createTempHomeHarness({ prefix: "easy-rawbody-" });
 
 describe("RawBody directive parsing", () => {
   beforeEach(() => {

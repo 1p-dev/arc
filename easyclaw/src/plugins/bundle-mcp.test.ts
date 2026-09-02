@@ -38,8 +38,8 @@ describe("loadEnabledBundleMcpConfig", () => {
   it("loads enabled Claude bundle MCP config and absolutizes relative args", async () => {
     const env = captureEnv(["HOME", "USERPROFILE", "EASY_HOME", "EASY_STATE_DIR"]);
     try {
-      const homeDir = await tempHarness.createTempDir("openclaw-bundle-mcp-home-");
-      const workspaceDir = await tempHarness.createTempDir("openclaw-bundle-mcp-workspace-");
+      const homeDir = await tempHarness.createTempDir("easy-bundle-mcp-home-");
+      const workspaceDir = await tempHarness.createTempDir("easy-bundle-mcp-workspace-");
       process.env.HOME = homeDir;
       process.env.USERPROFILE = homeDir;
       delete process.env.EASY_HOME;
@@ -84,8 +84,8 @@ describe("loadEnabledBundleMcpConfig", () => {
   it("merges inline bundle MCP servers and skips disabled bundles", async () => {
     const env = captureEnv(["HOME", "USERPROFILE", "EASY_HOME", "EASY_STATE_DIR"]);
     try {
-      const homeDir = await tempHarness.createTempDir("openclaw-bundle-inline-home-");
-      const workspaceDir = await tempHarness.createTempDir("openclaw-bundle-inline-workspace-");
+      const homeDir = await tempHarness.createTempDir("easy-bundle-inline-home-");
+      const workspaceDir = await tempHarness.createTempDir("easy-bundle-inline-workspace-");
       process.env.HOME = homeDir;
       process.env.USERPROFILE = homeDir;
       delete process.env.EASY_HOME;
@@ -154,9 +154,9 @@ describe("loadEnabledBundleMcpConfig", () => {
   it("resolves inline Claude MCP paths from the plugin root and expands CLAUDE_PLUGIN_ROOT", async () => {
     const env = captureEnv(["HOME", "USERPROFILE", "EASY_HOME", "EASY_STATE_DIR"]);
     try {
-      const homeDir = await tempHarness.createTempDir("openclaw-bundle-inline-placeholder-home-");
+      const homeDir = await tempHarness.createTempDir("easy-bundle-inline-placeholder-home-");
       const workspaceDir = await tempHarness.createTempDir(
-        "openclaw-bundle-inline-placeholder-workspace-",
+        "easy-bundle-inline-placeholder-workspace-",
       );
       process.env.HOME = homeDir;
       process.env.USERPROFILE = homeDir;

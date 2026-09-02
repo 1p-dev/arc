@@ -6,7 +6,7 @@ import { clearPluginLoaderCache, loadEasyPlugins } from "./loader.js";
 
 const EMPTY_PLUGIN_SCHEMA = { type: "object", additionalProperties: false, properties: {} };
 const previousBundledDir = process.env.EASY_BUNDLED_PLUGINS_DIR;
-const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-utility-loader-"));
+const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), "easy-utility-loader-"));
 let fixtureIndex = 0;
 
 type TempPlugin = { id: string; file: string };

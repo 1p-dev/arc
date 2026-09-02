@@ -245,7 +245,7 @@ describe("secrets CLI", () => {
   it("forwards --allow-exec to secrets apply dry-run", async () => {
     const planPath = path.join(
       os.tmpdir(),
-      `openclaw-secrets-cli-test-${Date.now()}-${Math.random().toString(16).slice(2)}.json`,
+      `easy-secrets-cli-test-${Date.now()}-${Math.random().toString(16).slice(2)}.json`,
     );
     await fs.writeFile(
       planPath,
@@ -290,7 +290,7 @@ describe("secrets CLI", () => {
   it("forwards --allow-exec to secrets apply write mode", async () => {
     const planPath = path.join(
       os.tmpdir(),
-      `openclaw-secrets-cli-test-${Date.now()}-${Math.random().toString(16).slice(2)}.json`,
+      `easy-secrets-cli-test-${Date.now()}-${Math.random().toString(16).slice(2)}.json`,
     );
     await fs.writeFile(
       planPath,
@@ -332,7 +332,7 @@ describe("secrets CLI", () => {
   it("does not print skipped-exec note when apply dry-run skippedExecRefs is zero", async () => {
     const planPath = path.join(
       os.tmpdir(),
-      `openclaw-secrets-cli-test-${Date.now()}-${Math.random().toString(16).slice(2)}.json`,
+      `easy-secrets-cli-test-${Date.now()}-${Math.random().toString(16).slice(2)}.json`,
     );
     await fs.writeFile(
       planPath,

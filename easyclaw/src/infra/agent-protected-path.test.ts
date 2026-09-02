@@ -17,7 +17,7 @@ describe("agent protected path policy", () => {
   let env: NodeJS.ProcessEnv;
 
   beforeEach(async () => {
-    root = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-agent-protected-path-"));
+    root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-agent-protected-path-"));
     homeDir = path.join(root, "home");
     stateDir = path.join(root, "state");
     workspaceDir = path.join(stateDir, "workspace");

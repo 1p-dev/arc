@@ -43,7 +43,7 @@ process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
 // went red). mkdtemp gives uniqueness the guard is satisfied by, and it is what
 // the reply-directive harness was already doing, so the sentence above becomes
 // true rather than needing a rewrite.
-const ROTATION_TEST_DIR = mkdtempSync(path.join(os.tmpdir(), "openclaw-rotation-routing-"));
+const ROTATION_TEST_DIR = mkdtempSync(path.join(os.tmpdir(), "easy-rotation-routing-"));
 export const ROTATION_TEST_ROUTING_DB = path.join(ROTATION_TEST_DIR, "routing.db");
 process.env.OPENCLAW_TEST_ROUTING_DB = ROTATION_TEST_ROUTING_DB;
 

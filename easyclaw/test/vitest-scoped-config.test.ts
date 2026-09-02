@@ -68,7 +68,7 @@ describe("scoped vitest configs", () => {
   });
 
   it("loads channel include overrides from OPENCLAW_VITEST_INCLUDE_FILE", () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-vitest-channels-"));
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-vitest-channels-"));
     try {
       const includeFile = path.join(tempDir, "include.json");
       fs.writeFileSync(

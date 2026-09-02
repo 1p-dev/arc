@@ -23,7 +23,7 @@ afterEach(() => {
 
 describe("stageBundledPluginRuntime", () => {
   it("stages bundled dist plugins as runtime wrappers and links staged dist node_modules", () => {
-    const repoRoot = makeRepoRoot("openclaw-stage-bundled-runtime-");
+    const repoRoot = makeRepoRoot("easy-stage-bundled-runtime-");
     const distPluginDir = path.join(repoRoot, "dist", "extensions", "diffs");
     fs.mkdirSync(path.join(repoRoot, "dist"), { recursive: true });
     fs.mkdirSync(distPluginDir, { recursive: true });
@@ -52,7 +52,7 @@ describe("stageBundledPluginRuntime", () => {
   });
 
   it("writes wrappers that forward plugin entry imports into canonical dist files", async () => {
-    const repoRoot = makeRepoRoot("openclaw-stage-bundled-runtime-chunks-");
+    const repoRoot = makeRepoRoot("easy-stage-bundled-runtime-chunks-");
     fs.mkdirSync(path.join(repoRoot, "dist", "extensions", "diffs"), { recursive: true });
     fs.writeFileSync(
       path.join(repoRoot, "dist", "chunk-abc.js"),
@@ -78,7 +78,7 @@ describe("stageBundledPluginRuntime", () => {
   });
 
   it("stages root runtime sidecars that bundled plugin boundaries resolve directly", () => {
-    const repoRoot = makeRepoRoot("openclaw-stage-bundled-runtime-sidecars-");
+    const repoRoot = makeRepoRoot("easy-stage-bundled-runtime-sidecars-");
     const distPluginDir = path.join(repoRoot, "dist", "extensions", "whatsapp");
     fs.mkdirSync(distPluginDir, { recursive: true });
     fs.writeFileSync(path.join(distPluginDir, "index.js"), "export default {};\n", "utf8");
@@ -107,7 +107,7 @@ describe("stageBundledPluginRuntime", () => {
   });
 
   it("keeps plugin command registration on the canonical dist graph when loaded from dist-runtime", async () => {
-    const repoRoot = makeRepoRoot("openclaw-stage-bundled-runtime-commands-");
+    const repoRoot = makeRepoRoot("easy-stage-bundled-runtime-commands-");
     const distPluginDir = path.join(repoRoot, "dist", "extensions", "demo");
     const distCommandsDir = path.join(repoRoot, "dist", "plugins");
     fs.mkdirSync(distPluginDir, { recursive: true });
@@ -214,7 +214,7 @@ describe("stageBundledPluginRuntime", () => {
   });
 
   it("copies package metadata files but symlinks other non-js plugin artifacts into the runtime overlay", () => {
-    const repoRoot = makeRepoRoot("openclaw-stage-bundled-runtime-assets-");
+    const repoRoot = makeRepoRoot("easy-stage-bundled-runtime-assets-");
     const distPluginDir = path.join(repoRoot, "dist", "extensions", "diffs");
     fs.mkdirSync(path.join(distPluginDir, "assets"), { recursive: true });
     fs.writeFileSync(
@@ -263,7 +263,7 @@ describe("stageBundledPluginRuntime", () => {
   });
 
   it("preserves package metadata needed for bundled plugin discovery from dist-runtime", () => {
-    const repoRoot = makeRepoRoot("openclaw-stage-bundled-runtime-discovery-");
+    const repoRoot = makeRepoRoot("easy-stage-bundled-runtime-discovery-");
     const distPluginDir = path.join(repoRoot, "dist", "extensions", "demo");
     const runtimeExtensionsDir = path.join(repoRoot, "dist-runtime", "extensions");
     fs.mkdirSync(distPluginDir, { recursive: true });
@@ -340,7 +340,7 @@ describe("stageBundledPluginRuntime", () => {
   });
 
   it("removes stale runtime plugin directories that are no longer in dist", () => {
-    const repoRoot = makeRepoRoot("openclaw-stage-bundled-runtime-stale-");
+    const repoRoot = makeRepoRoot("easy-stage-bundled-runtime-stale-");
     const staleRuntimeDir = path.join(repoRoot, "dist-runtime", "extensions", "stale");
     fs.mkdirSync(staleRuntimeDir, { recursive: true });
     fs.writeFileSync(path.join(staleRuntimeDir, "index.js"), "stale\n", "utf8");
@@ -352,7 +352,7 @@ describe("stageBundledPluginRuntime", () => {
   });
 
   it("removes dist-runtime when the built bundled plugin tree is absent", () => {
-    const repoRoot = makeRepoRoot("openclaw-stage-bundled-runtime-missing-");
+    const repoRoot = makeRepoRoot("easy-stage-bundled-runtime-missing-");
     const runtimeRoot = path.join(repoRoot, "dist-runtime", "extensions", "diffs");
     fs.mkdirSync(runtimeRoot, { recursive: true });
 
@@ -362,7 +362,7 @@ describe("stageBundledPluginRuntime", () => {
   });
 
   it("tolerates EEXIST when an identical runtime symlink is materialized concurrently", () => {
-    const repoRoot = makeRepoRoot("openclaw-stage-bundled-runtime-eexist-");
+    const repoRoot = makeRepoRoot("easy-stage-bundled-runtime-eexist-");
     const distPluginDir = path.join(repoRoot, "dist", "extensions", "feishu");
     const distSkillDir = path.join(distPluginDir, "skills", "feishu-doc");
     fs.mkdirSync(distSkillDir, { recursive: true });

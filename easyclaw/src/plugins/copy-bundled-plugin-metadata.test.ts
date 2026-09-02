@@ -42,7 +42,7 @@ describe("rewritePackageExtensions", () => {
 
 describe("copyBundledPluginMetadata", () => {
   it("copies plugin manifests, package metadata, and local skill directories", () => {
-    const repoRoot = makeRepoRoot("openclaw-bundled-plugin-meta-");
+    const repoRoot = makeRepoRoot("easy-bundled-plugin-meta-");
     const pluginDir = path.join(repoRoot, "extensions", "acpx");
     fs.mkdirSync(path.join(pluginDir, "skills", "acp-router"), { recursive: true });
     fs.writeFileSync(
@@ -85,7 +85,7 @@ describe("copyBundledPluginMetadata", () => {
   });
 
   it("relocates node_modules-backed skill paths into bundled-skills and rewrites the manifest", () => {
-    const repoRoot = makeRepoRoot("openclaw-bundled-plugin-node-modules-");
+    const repoRoot = makeRepoRoot("easy-bundled-plugin-node-modules-");
     const pluginDir = path.join(repoRoot, "extensions", "tlon");
     const storeSkillDir = path.join(
       repoRoot,
@@ -158,7 +158,7 @@ describe("copyBundledPluginMetadata", () => {
   });
 
   it("falls back to repo-root hoisted node_modules skill paths", () => {
-    const repoRoot = makeRepoRoot("openclaw-bundled-plugin-hoisted-skill-");
+    const repoRoot = makeRepoRoot("easy-bundled-plugin-hoisted-skill-");
     const pluginDir = path.join(repoRoot, "extensions", "tlon");
     const hoistedSkillDir = path.join(repoRoot, "node_modules", "@tloncorp", "tlon-skill");
     fs.mkdirSync(hoistedSkillDir, { recursive: true });
@@ -201,7 +201,7 @@ describe("copyBundledPluginMetadata", () => {
   });
 
   it("omits missing declared skill paths and removes stale generated outputs", () => {
-    const repoRoot = makeRepoRoot("openclaw-bundled-plugin-missing-skill-");
+    const repoRoot = makeRepoRoot("easy-bundled-plugin-missing-skill-");
     const pluginDir = path.join(repoRoot, "extensions", "tlon");
     fs.mkdirSync(pluginDir, { recursive: true });
     writeJson(path.join(pluginDir, "openclaw.plugin.json"), {
@@ -243,7 +243,7 @@ describe("copyBundledPluginMetadata", () => {
   });
 
   it("retries transient skill copy races from concurrent runtime postbuilds", () => {
-    const repoRoot = makeRepoRoot("openclaw-bundled-plugin-retry-");
+    const repoRoot = makeRepoRoot("easy-bundled-plugin-retry-");
     const pluginDir = path.join(repoRoot, "extensions", "diffs");
     fs.mkdirSync(path.join(pluginDir, "skills", "diffs"), { recursive: true });
     fs.writeFileSync(path.join(pluginDir, "skills", "diffs", "SKILL.md"), "# Diffs\n", "utf8");
@@ -284,7 +284,7 @@ describe("copyBundledPluginMetadata", () => {
   });
 
   it("removes generated outputs for plugins no longer present in source", () => {
-    const repoRoot = makeRepoRoot("openclaw-bundled-plugin-removed-");
+    const repoRoot = makeRepoRoot("easy-bundled-plugin-removed-");
     const staleBundledSkillDir = path.join(
       repoRoot,
       "dist",
@@ -325,7 +325,7 @@ describe("copyBundledPluginMetadata", () => {
   });
 
   it("removes stale dist outputs when a source extension directory no longer has a manifest", () => {
-    const repoRoot = makeRepoRoot("openclaw-bundled-plugin-manifestless-source-");
+    const repoRoot = makeRepoRoot("easy-bundled-plugin-manifestless-source-");
     const sourcePluginDir = path.join(repoRoot, "extensions", "google-gemini-cli-auth");
     fs.mkdirSync(path.join(sourcePluginDir, "node_modules"), { recursive: true });
     const staleDistDir = path.join(repoRoot, "dist", "extensions", "google-gemini-cli-auth");
@@ -345,7 +345,7 @@ describe("copyBundledPluginMetadata", () => {
   });
 
   it("skips metadata for optional bundled clusters only when explicitly disabled", () => {
-    const repoRoot = makeRepoRoot("openclaw-bundled-plugin-optional-skip-");
+    const repoRoot = makeRepoRoot("easy-bundled-plugin-optional-skip-");
     const pluginDir = path.join(repoRoot, "extensions", "acpx");
     fs.mkdirSync(pluginDir, { recursive: true });
     writeJson(path.join(pluginDir, "openclaw.plugin.json"), {
@@ -363,7 +363,7 @@ describe("copyBundledPluginMetadata", () => {
   });
 
   it("still bundles previously released optional plugins without the opt-in env", () => {
-    const repoRoot = makeRepoRoot("openclaw-bundled-plugin-released-optional-");
+    const repoRoot = makeRepoRoot("easy-bundled-plugin-released-optional-");
     const pluginDir = path.join(repoRoot, "extensions", "whatsapp");
     fs.mkdirSync(pluginDir, { recursive: true });
     writeJson(path.join(pluginDir, "openclaw.plugin.json"), {

@@ -110,7 +110,7 @@ describe("chat.send command turn stamping", () => {
 
   beforeEach(() => {
     setEasyDbPathForTests(":memory:");
-    fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-chat-command-turn-"));
+    fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-chat-command-turn-"));
     state.transcriptPath = path.join(fixtureDir, "session.jsonl");
     fs.writeFileSync(
       state.transcriptPath,

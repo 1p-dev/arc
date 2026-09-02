@@ -111,7 +111,7 @@ describe("session transcript sequence tracker", () => {
   });
 
   it("recovers exact sequences after a disk-backed session performs its initial flush", () => {
-    const sessionDir = mkdtempSync(path.join(tmpdir(), "openclaw-transcript-seq-"));
+    const sessionDir = mkdtempSync(path.join(tmpdir(), "easy-transcript-seq-"));
     try {
       const sessionManager = SessionManager.create(process.cwd(), sessionDir);
       installSessionTranscriptSeqTracker(sessionManager);

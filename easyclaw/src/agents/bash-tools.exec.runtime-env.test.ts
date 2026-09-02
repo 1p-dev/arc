@@ -28,7 +28,7 @@ describe.skipIf(!identity.available)(
       // Runtime isolation refuses without a trusted absolute workspace root, and
       // on Linux exec refuses outright when isolation is unavailable. Mocking the
       // runtime instead would bypass the env projection this case exists to check.
-      workspaceDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-runtime-env-"));
+      workspaceDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-runtime-env-"));
       envSnapshot = captureEnv([
         "OPENAI_API_KEY",
         "EASY_GATEWAY_TOKEN",

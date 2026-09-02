@@ -15,8 +15,8 @@ describe("loadEnabledClaudeBundleCommands", () => {
   it("loads enabled Claude bundle markdown commands and skips disabled-model-invocation entries", async () => {
     const env = captureEnv(["HOME", "USERPROFILE", "EASY_HOME", "EASY_STATE_DIR"]);
     try {
-      const homeDir = await tempHarness.createTempDir("openclaw-bundle-commands-home-");
-      const workspaceDir = await tempHarness.createTempDir("openclaw-bundle-commands-workspace-");
+      const homeDir = await tempHarness.createTempDir("easy-bundle-commands-home-");
+      const workspaceDir = await tempHarness.createTempDir("easy-bundle-commands-workspace-");
       process.env.HOME = homeDir;
       process.env.USERPROFILE = homeDir;
       delete process.env.EASY_HOME;
