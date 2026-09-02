@@ -28,7 +28,11 @@ import path from "node:path";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readConfigFileSnapshot } from "../config/config.js";
-import { clearConfigCache, clearConfigSnapshotCache } from "../config/io.js";
+import {
+  clearConfigCache,
+  clearConfigSnapshotCache,
+  clearRuntimeConfigSnapshot,
+} from "../config/io.js";
 import { withEnvAsync } from "../test-utils/env.js";
 
 const runtime = vi.hoisted(() => ({
@@ -90,7 +94,18 @@ type Fixture = {
   env: Record<string, string | undefined>;
 };
 
-async function createContainerFixture(): Promise<Fixture> {
+async function createContainerFixture(
+  options: {
+    /**
+     * The `plugins.installs.team-orchestration` record to persist. The default
+     * is the shape 0.3.177 wrote (`source: "path"`). The 1.1 matrix's F1 shape
+     * is `{ version }` ONLY: written before `source` became required, so the
+     * config is not merely invalid but UNSALVAGEABLE by dropping the reported
+     * path -- the field is missing, there is nothing to drop.
+     */
+    installsRecord?: Record<string, unknown>;
+  } = {},
+): Promise<Fixture> {
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), "container-boot-order-"));
   // The image as 0.3.177 ships it: the two extensions live under
   // `dist/extensions/<id>`, and the roots the persisted config still names are
@@ -132,7 +147,7 @@ async function createContainerFixture(): Promise<Fixture> {
           load: { paths: retiredRoots },
           entries: { "team-orchestration": { enabled: true } },
           installs: {
-            "team-orchestration": {
+            "team-orchestration": options.installsRecord ?? {
               source: "path",
               installPath: path.join(imageRoot, "team-orchestration"),
               version: "1.0.0",
@@ -200,6 +215,11 @@ describe("container gateway boot order", () => {
     configGuardTestHooks.resetConfigGuardStateForTests();
     clearConfigCache();
     clearConfigSnapshotCache();
+    // run.ts pins the sanitized snapshot process-wide (setRuntimeConfigSnapshot)
+    // and loadConfig() serves the pin first: a pin left by an earlier case makes
+    // a later case's loadConfig() read another fixture's config and pass for
+    // the wrong reason (this suite's F1 case did exactly that before this line).
+    clearRuntimeConfigSnapshot();
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.spyOn(console, "log").mockImplementation(() => {});
@@ -210,6 +230,7 @@ describe("container gateway boot order", () => {
     configGuardTestHooks.resetConfigGuardStateForTests();
     clearConfigCache();
     clearConfigSnapshotCache();
+    clearRuntimeConfigSnapshot();
   });
 
   it("reads the shipped container argv as `gateway lan`, not as a bare `gateway`", () => {
@@ -280,6 +301,74 @@ describe("container gateway boot order", () => {
 
   it("still fails closed for an ordinary CLI command on the same config", async () => {
     const fixture = await createContainerFixture();
+    try {
+      await withEnvAsync(fixture.env, async () => {
+        const { ensureConfigReady } = await import("./program/config-guard.js");
+        const { defaultRuntime } = await import("../runtime.js");
+        await expect(
+          ensureConfigReady({ runtime: defaultRuntime, commandPath: ["message"] }),
+        ).rejects.toThrow("__exit__:1");
+        expect(runtime.exitCodes).toEqual([1]);
+        expect(runtime.errors.join("\n")).toContain("Config invalid");
+      });
+    } finally {
+      await fsp.rm(fixture.root, { recursive: true, force: true });
+    }
+  });
+
+  // The 1.1 Docker matrix's F1 (vr11-c2-boot1-attempt1, 2026-09-02): the same
+  // boot-order family one level deeper. The guard lets `gateway` through, but
+  // when the persisted installs record predates the now-required `source`
+  // field, sanitize cannot repair it by dropping the reported path, run.ts's
+  // own loadConfig() dies fail-closed, and the reconcile that scrubs exactly
+  // this record never runs: any future tightened/required field in any
+  // persisted record resurrects the ai.host.example.com crash-loop shape.
+  it("boots and converges when an installs record predates the required source field", async () => {
+    const fixture = await createContainerFixture({ installsRecord: { version: "1.0.0" } });
+    try {
+      await withEnvAsync(fixture.env, async () => {
+        // Control: the fixture is the crashing shape, and the required-field
+        // violation is the reason.
+        const before = await readConfigFileSnapshot();
+        expect(before.exists).toBe(true);
+        expect(before.valid).toBe(false);
+        expect(before.issues.map((issue) => `${issue.path}: ${issue.message}`).join("\n")).toContain(
+          "plugins.installs.team-orchestration.source",
+        );
+
+        runtime.startGatewayServer.mockImplementation(async () => {
+          await reconcileContainerConfigBeforePluginDiscovery({
+            env: process.env,
+            logger: { info: () => {}, warn: () => {} },
+          });
+          return { close: async () => {} };
+        });
+
+        await runBootProgram(CONTAINER_ARGV);
+
+        expect(runtime.exitCodes).toEqual([]);
+        expect(runtime.startGatewayServer).toHaveBeenCalledTimes(1);
+
+        // The reconcile got its chance and converged the record off the disk.
+        const persisted = JSON.parse(await fsp.readFile(fixture.configPath, "utf-8"));
+        expect(persisted.plugins.installs?.["team-orchestration"]).toBeUndefined();
+        expect(persisted.plugins.entries["team-orchestration"]).toBeUndefined();
+
+        clearConfigCache();
+        clearConfigSnapshotCache();
+        const after = await readConfigFileSnapshot();
+        expect(after.valid).toBe(true);
+      });
+    } finally {
+      await fsp.rm(fixture.root, { recursive: true, force: true });
+    }
+  });
+
+  it("still fails closed for an ordinary CLI command on the source-less config", async () => {
+    // The human contract is the config-guard's gateway-only allowance, and the
+    // F1 salvage must not widen it: sanitize is a boot-path read, the guard
+    // reads the STRICT snapshot, and `message` on this config still exits 1.
+    const fixture = await createContainerFixture({ installsRecord: { version: "1.0.0" } });
     try {
       await withEnvAsync(fixture.env, async () => {
         const { ensureConfigReady } = await import("./program/config-guard.js");

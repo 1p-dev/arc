@@ -139,4 +139,63 @@ describe("sanitizeConfigForBoot", () => {
     expect(result?.droppedPaths).toEqual(expect.arrayContaining(["bogusOne", "bogusTwo"]));
     expect(result?.config.channels?.whatsapp?.dmPolicy).toBe("allowlist");
   });
+
+  // The 1.1 Docker matrix's F1 (vr11-c2-boot1-attempt1, 2026-09-02):
+  // `plugins.installs.<id>.source` became REQUIRED after fleet configs had
+  // already persisted `{version}`-only records. A required-field violation
+  // cannot be repaired by dropping the reported path -- the field is MISSING,
+  // so the drop fails (and for an invalid VALUE, dropping the field re-fails
+  // as required at the same path) -- and sanitize bailed to null, which killed
+  // the gateway fail-closed at `gateway-cli/run.ts` loadConfig() BEFORE the
+  // container reconcile that scrubs exactly these records. The salvage is to
+  // drop the ENCLOSING record, loudly, and let the reconcile machinery run:
+  // the #221/boot-order principle that the repair must get its chance before
+  // anything fatal.
+  describe("required-field violations fall back to dropping the enclosing record", () => {
+    it("salvages an installs record missing its required source", () => {
+      const result = sanitizeConfigForBoot({
+        agents: { list: [{ id: "main" }] },
+        plugins: {
+          entries: { "team-orchestration": { enabled: true } },
+          installs: { "team-orchestration": { version: "0.3.171" } },
+          allow: ["team-orchestration"],
+        },
+      });
+      expect(result).not.toBeNull();
+      expect(result?.droppedPaths).toEqual(["plugins.installs.team-orchestration"]);
+      expect(result?.config.plugins?.installs?.["team-orchestration"]).toBeUndefined();
+      // Only the enclosing record went. The id-level siblings are warn-only and
+      // survive for the reconcile's retirement scrub to converge on disk.
+      expect(result?.config.plugins?.entries?.["team-orchestration"]).toEqual({ enabled: true });
+      expect(result?.config.plugins?.allow).toEqual(["team-orchestration"]);
+    });
+
+    it("salvages an invalid value on a required field via the field, then the record", () => {
+      const result = sanitizeConfigForBoot({
+        agents: { list: [{ id: "main" }] },
+        plugins: {
+          installs: { probe: { source: "not-a-real-source", version: "1.0.0" } },
+        },
+      });
+      expect(result).not.toBeNull();
+      // The two-step trace stays visible: the offending field first, then the
+      // record its absence re-condemned.
+      expect(result?.droppedPaths).toEqual([
+        "plugins.installs.probe.source",
+        "plugins.installs.probe",
+      ]);
+      expect(result?.config.plugins?.installs?.probe).toBeUndefined();
+    });
+
+    it("control: a config needing more than the drop cap still refuses (fail-closed)", () => {
+      // The fallback must not turn "too far gone to trust" into a boot: past
+      // MAX_DROPPED_PATHS every further drop -- enclosing-record fallback
+      // included -- is refused and sanitize returns null.
+      const tooFarGone: Record<string, unknown> = { agents: { list: [{ id: "main" }] } };
+      for (let index = 0; index < 101; index += 1) {
+        tooFarGone[`unknownKey${index}`] = index;
+      }
+      expect(sanitizeConfigForBoot(tooFarGone)).toBeNull();
+    });
+  });
 });

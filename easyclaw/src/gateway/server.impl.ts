@@ -854,9 +854,19 @@ async function startOwnedGatewayServer(
 
   let cfgAtStart: OpenClawConfig;
   const startupRuntimeConfig = applyConfigOverrides(configSnapshot.config);
+  // A writer derives its CAS baseline from a read taken AFTER the last writer
+  // before it, never carried across one (#664). The initial for-write read
+  // above predates the legacy migration, the container reconcile and plugin
+  // auto-enable, each of which may have rewritten the config; handing its
+  // baseline to the startup-auth persist made every token-less boot whose
+  // reconcile wrote die once with ConfigWriteConflictError (the 1.1 matrix's
+  // F2: "Gateway failed to start" on the first boot of every token-less jump).
+  const startupAuthConfigRead = await readConfigFileSnapshotForWrite({
+    writerLabel: "gateway-startup-auth",
+  });
   const authBootstrap = await prepareGatewayStartupConfig({
     configSnapshot,
-    configWriteOptions: initialConfigRead.writeOptions,
+    configWriteOptions: startupAuthConfigRead.writeOptions,
     runtimeConfig: startupRuntimeConfig,
     authOverride: opts.auth,
     tailscaleOverride: opts.tailscale,
