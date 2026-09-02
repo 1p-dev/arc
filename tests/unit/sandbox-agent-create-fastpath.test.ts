@@ -1,0 +1,371 @@
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
+const sandboxScript = path.join(repoRoot, "plugin", "scripts", "sandbox-agent.sh");
+
+/**
+ * Issue #669. The boot sweep (`sandbox-users: ensured jail users for N/M`) runs
+ * `sudo -n sandbox-agent agent create <id> --no-register` once per sandboxed
+ * agent and measured ~4.5s PER CALL on a live tenant. `agent create` writes
+ * every artefact unconditionally on every run: four `sudo install`s, a `tee` of
+ * the sshd drop-in, a full `sshd -t` config parse and an sshd SIGHUP reload --
+ * paid in full even when nothing has changed.
+ *
+ * The idempotent re-run is NOT the defect and does not go away. On k8s the
+ * container overlay is wiped on every pod roll: the oc-<id> user, its home, its
+ * /etc/ssh/authorized_keys entry and its sshd drop-in all vanish while the PVC
+ * keeps the agent and its identity key. Without the sweep a sandboxed agent's
+ * SSH jail is dead after every roll.
+ *
+ * So the ONE forbidden regression is a wrong skip. A skip is only ever safe
+ * when every OVERLAY-side artefact is present AND matches what this command
+ * would write. PVC-side state (the key pair) is a necessary condition, never a
+ * sufficient one -- skipping on it alone would leave a dead jail after every
+ * roll, which is exactly the failure the sweep exists to prevent.
+ *
+ * Both directions are pinned here: the warm case short-circuits, and every
+ * single-artefact damage case does the full work. The damage cases are the
+ * controls -- they pass with the fast path present AND absent, so a green
+ * warm-case pin cannot come from a broken harness.
+ */
+
+const AGENT = "fastpath-test";
+const USER = `oc-${AGENT}`;
+const FAKE_UID = "20000";
+
+const POLICY = (authKeysDir: string) =>
+  [
+    `Match User ${USER}`,
+    `    AuthorizedKeysFile ${authKeysDir}/%u`,
+    "    X11Forwarding no",
+    "    AllowTcpForwarding no",
+    "    AllowAgentForwarding no",
+    "    PermitTunnel no",
+    "    PermitUserRC no",
+    "    PasswordAuthentication no",
+    "    KbdInteractiveAuthentication no",
+    "",
+  ].join("\n");
+
+type Damage =
+  | "user"
+  | "home"
+  | "workspace"
+  | "home-mode"
+  | "key-dir-mode"
+  | "authorized-keys-dir-mode"
+  | "sshd-dropin"
+  | "sshd-dropin-content"
+  | "authorized-keys"
+  | "authorized-keys-content"
+  | "identity-key";
+
+let tempDir = "";
+
+beforeEach(() => {
+  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "sandbox-create-fastpath-"));
+});
+
+afterEach(() => {
+  fs.rmSync(tempDir, { recursive: true, force: true });
+});
+
+type Layout = {
+  keyDir: string;
+  authKeysDir: string;
+  sshdDir: string;
+  homeRoot: string;
+  agentHome: string;
+  workspace: string;
+  trace: string;
+  userMarker: string;
+  configPath: string;
+};
+
+function layout(): Layout {
+  const keyDir = path.join(tempDir, "keys");
+  const authKeysDir = path.join(tempDir, "authorized_keys");
+  const sshdDir = path.join(tempDir, "sshd_config.d");
+  const homeRoot = path.join(tempDir, "home");
+  const agentHome = path.join(homeRoot, USER);
+  const configPath = path.join(tempDir, "state", "openclaw.json");
+  for (const dir of [keyDir, authKeysDir, sshdDir, homeRoot, path.dirname(configPath)]) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  fs.writeFileSync(configPath, JSON.stringify({ agents: { defaults: {}, list: [] } }));
+  return {
+    keyDir,
+    authKeysDir,
+    sshdDir,
+    homeRoot,
+    agentHome,
+    workspace: path.join(agentHome, "workspace"),
+    trace: path.join(tempDir, "trace.log"),
+    userMarker: path.join(tempDir, "user-exists"),
+    configPath,
+  };
+}
+
+/** Everything the overlay wipes on a pod roll, plus the PVC-side key pair. */
+function provisionFully(l: Layout): void {
+  fs.writeFileSync(path.join(l.keyDir, AGENT), "PRIVATE KEY\n");
+  fs.writeFileSync(path.join(l.keyDir, `${AGENT}.pub`), "ssh-ed25519 AAAA fastpath\n");
+  fs.copyFileSync(path.join(l.keyDir, `${AGENT}.pub`), path.join(l.authKeysDir, USER));
+  fs.writeFileSync(path.join(l.sshdDir, `51-sandbox-${USER}.conf`), POLICY(l.authKeysDir));
+  fs.mkdirSync(l.workspace, { recursive: true });
+  fs.chmodSync(l.agentHome, 0o700);
+  fs.chmodSync(l.workspace, 0o700);
+  // The two directories create repairs the MODE of on every run.
+  fs.chmodSync(l.keyDir, 0o700);
+  fs.chmodSync(l.authKeysDir, 0o755);
+  fs.writeFileSync(l.userMarker, "1");
+}
+
+function applyDamage(l: Layout, damage: Damage): void {
+  switch (damage) {
+    case "user":
+      fs.rmSync(l.userMarker);
+      break;
+    case "home":
+      fs.rmSync(l.agentHome, { recursive: true });
+      break;
+    case "workspace":
+      fs.rmSync(l.workspace, { recursive: true });
+      break;
+    case "home-mode":
+      fs.chmodSync(l.agentHome, 0o755);
+      break;
+    case "key-dir-mode":
+      // A jail that is intact but a gateway key dir the whole box can read.
+      fs.chmodSync(l.keyDir, 0o755);
+      break;
+    case "authorized-keys-dir-mode":
+      fs.chmodSync(l.authKeysDir, 0o700);
+      break;
+    case "sshd-dropin":
+      fs.rmSync(path.join(l.sshdDir, `51-sandbox-${USER}.conf`));
+      break;
+    case "sshd-dropin-content":
+      // The shape a policy change in a new image leaves behind: the file is
+      // there, but it is not what this build would write.
+      fs.writeFileSync(
+        path.join(l.sshdDir, `51-sandbox-${USER}.conf`),
+        `Match User ${USER}\n    AllowTcpForwarding yes\n`,
+      );
+      break;
+    case "authorized-keys":
+      fs.rmSync(path.join(l.authKeysDir, USER));
+      break;
+    case "authorized-keys-content":
+      fs.writeFileSync(path.join(l.authKeysDir, USER), "ssh-ed25519 AAAA someone-else\n");
+      break;
+    case "identity-key":
+      fs.rmSync(path.join(l.keyDir, AGENT));
+      break;
+  }
+}
+
+/**
+ * Stubs that stand between the script and the host: the four commands that need
+ * root (useradd, install, ssh-keygen, sshd) plus the two NSS lookups. Everything
+ * the fast path actually decides on -- `cmp` over the drop-in and the
+ * authorized_keys, the directory mode, file presence -- runs for real against
+ * real files in a temp tree.
+ */
+function harness(l: Layout): string {
+  const q = (v: string) => `'${v.replaceAll("'", `'\\''`)}'`;
+  return `
+set -euo pipefail
+TRACE=${q(l.trace)}
+HOME_ROOT=${q(l.homeRoot)}
+USER_MARKER=${q(l.userMarker)}
+: >"$TRACE"
+
+# Rewrite the script's hardcoded /home/<user> onto the temp tree.
+_map() { case "$1" in /home/*) printf '%s' "$HOME_ROOT/\${1#/home/}" ;; *) printf '%s' "$1" ;; esac; }
+_trace() { printf '%s\\n' "$*" >>"$TRACE"; }
+
+source ${q(sandboxScript)}
+
+SSHD_DROPIN_DIR=${q(l.sshdDir)}
+AUTH_KEYS_DIR=${q(l.authKeysDir)}
+
+require_privilege() { :; }
+require_sudo() { :; }
+sudo() { while [ "\${1:-}" = "-n" ] || [ "\${1:-}" = "-u" ]; do [ "$1" = "-u" ] && shift 2 || shift; done; "$@"; }
+
+useradd() { _trace "useradd $*"; : >"$USER_MARKER"; }
+ssh-keygen() {
+  _trace "ssh-keygen $*"
+  local out=""
+  while [ $# -gt 0 ]; do [ "$1" = "-f" ] && { out="$2"; shift 2; continue; }; shift; done
+  printf 'PRIVATE KEY\\n' >"$out"
+  printf 'ssh-ed25519 AAAA regenerated\\n' >"$out.pub"
+}
+sshd() { _trace "sshd $*"; }
+reload_sshd() { _trace "reload_sshd"; }
+setfacl() { _trace "setfacl $*"; }
+tee() { _trace "tee \${*: -1}"; command tee "$@"; }
+
+install() {
+  _trace "install $*"
+  local args=() a
+  while [ $# -gt 0 ]; do
+    a="$1"
+    case "$a" in
+      -o|-g) shift 2; continue ;;
+    esac
+    args+=("$(_map "$a")")
+    shift
+  done
+  command install "\${args[@]}"
+}
+
+# stat is the one probe the fast path makes that cannot run for real here: a
+# temp directory is owned by this test user, not by uid 20000 or root. Only the
+# OWNER half is forged; the MODE is read off the real directory, so the
+# mode-damage cases below exercise the real comparison.
+stat() {
+  if [ "\${1:-}" = "-c" ] && [ "\${2:-}" = "%u:%g:%a" ]; then
+    local target; target=$(_map "$4")
+    [ -d "$target" ] || return 1
+    printf '%s:%s:%s\\n' ${FAKE_UID} ${FAKE_UID} "$(command stat -c %a -- "$target")"
+    return 0
+  fi
+  if [ "\${1:-}" = "-c" ] && [ "\${2:-}" = "%U:%G:%a" ]; then
+    local target; target=$(_map "$4") owner
+    [ -d "$target" ] || return 1
+    if [ "$target" = "$AUTH_KEYS_DIR" ]; then owner=root; else owner=$(command stat -c %U -- "$target"); fi
+    printf '%s:%s:%s\\n' "$owner" "$owner" "$(command stat -c %a -- "$target")"
+    return 0
+  fi
+  command stat "$@"
+}
+
+_user_exists() { [ -f "$USER_MARKER" ]; }
+getent() {
+  case "\${1:-}" in
+    passwd)
+      if [ "\${2:-}" = ${q(USER)} ]; then
+        _user_exists || return 2
+        printf '%s\\n' ${q(`${USER}:x:${FAKE_UID}:${FAKE_UID}::/home/${USER}:/bin/bash`)}
+        return 0
+      fi
+      return 2 ;;
+  esac
+  return 2
+}
+id() {
+  case "\${1:-}" in
+    -u) [ $# -eq 1 ] && { printf '0\\n'; return 0; }; _user_exists || return 1; printf '%s\\n' ${FAKE_UID} ;;
+    -g) _user_exists || return 1; printf '%s\\n' ${FAKE_UID} ;;
+    -Gn) printf '\\n' ;;
+    *) printf '0\\n' ;;
+  esac
+}
+
+cmd_agent_create ${q(AGENT)} --no-register
+`;
+}
+
+function runCreate(opts: { damage?: Damage } = {}): {
+  trace: string[];
+  stdout: string;
+  status: number | null;
+  stderr: string;
+} {
+  const l = layout();
+  provisionFully(l);
+  if (opts.damage) applyDamage(l, opts.damage);
+
+  const scriptPath = path.join(tempDir, "harness.sh");
+  fs.writeFileSync(scriptPath, harness(l));
+  const result = spawnSync("bash", [scriptPath], {
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      SANDBOX_KEY_DIR: l.keyDir,
+      EASY_CONFIG_PATH: l.configPath,
+      SUDO_USER: "",
+    },
+  });
+  const trace = fs.existsSync(l.trace)
+    ? fs.readFileSync(l.trace, "utf8").split("\n").filter(Boolean)
+    : [];
+  return { trace, stdout: result.stdout ?? "", status: result.status, stderr: result.stderr ?? "" };
+}
+
+/** The commands that cost the boot span: privileged writes, sshd parse, reload. */
+function mutations(trace: string[]): string[] {
+  return trace.filter((line) =>
+    /^(useradd|install|ssh-keygen|sshd|reload_sshd|tee) /.test(line) || line === "reload_sshd",
+  );
+}
+
+describe.skipIf(process.platform !== "linux")("sandbox-agent `agent create` fast path (#669)", () => {
+  it("does NO work when every overlay-side artefact is already correct", () => {
+    const { trace, stdout, status, stderr } = runCreate();
+    expect(status, stderr).toBe(0);
+
+    // The whole point: not one privileged write, no sshd config parse, no reload.
+    expect(mutations(trace)).toEqual([]);
+
+    // ...and the caller still gets the same answer it gets from the full path.
+    const info = JSON.parse(stdout);
+    expect(info).toEqual({
+      agentId: AGENT,
+      user: USER,
+      uid: Number(FAKE_UID),
+      home: `/home/${USER}`,
+      workspace: `/home/${USER}/workspace`,
+      identityFile: expect.stringMatching(/keys\/fastpath-test$/),
+      sshTarget: `${USER}@localhost:22`,
+      sshdConfigPresent: true,
+      shares: { rw: [], ro: [] },
+      present: true,
+      admin: false,
+      configStatus: "owned-by-easyclaw",
+    });
+  });
+
+  // Controls. Each one is the post-roll shape of a single artefact, and each
+  // must still do the full work -- these pass with the fast path present and
+  // absent, so they prove the harness can see the work happening at all.
+  const damageCases: Array<[Damage, RegExp]> = [
+    ["user", /^useradd /],
+    ["home", /^install .*-d/],
+    ["workspace", /^install .*-d/],
+    ["home-mode", /^install .*-d/],
+    ["key-dir-mode", /^install .*-d/],
+    ["authorized-keys-dir-mode", /^install .*-d/],
+    ["sshd-dropin", /^tee /],
+    ["sshd-dropin-content", /^tee /],
+    ["authorized-keys", /^install /],
+    ["authorized-keys-content", /^install /],
+    ["identity-key", /^ssh-keygen /],
+  ];
+
+  for (const [damage, expected] of damageCases) {
+    it(`re-provisions in full when ${damage} is missing or wrong (post-roll)`, () => {
+      const { trace, status, stderr } = runCreate({ damage });
+      expect(status, stderr).toBe(0);
+      const done = mutations(trace);
+      expect(done.some((line) => expected.test(line)), done.join("\n")).toBe(true);
+      // The sshd policy is re-validated and reloaded on every real pass.
+      expect(done).toContain("sshd -t");
+      expect(done).toContain("reload_sshd");
+    });
+  }
+
+  it("never skips on the PVC-side key alone -- the wrong-skip regression", () => {
+    // The key pair survives a pod roll; nothing else does. A check that reads
+    // only PVC state would call this agent provisioned and leave a dead jail.
+    const { trace } = runCreate({ damage: "user" });
+    expect(mutations(trace)).not.toEqual([]);
+  });
+});
