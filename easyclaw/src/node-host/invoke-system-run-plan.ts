@@ -875,7 +875,17 @@ function resolveCanonicalApprovalCwdSync(cwd: string):
       message: "SYSTEM_RUN_DENIED: approval requires cwd to be a directory",
     };
   }
-  if (hasMutableSymlinkPathComponentSync(requestedCwd)) {
+  // Walk the CANONICAL chain, not the requested spelling. The hardened cwd this
+  // function hands back is `cwdReal`, and `revalidateApprovedCwdSnapshot` re-runs
+  // this same check against it, so the requested spelling is not what the exec
+  // ever uses -- a symlink in it is a naming detail, not an exposure. Judging the
+  // requested spelling refused every ask-approved exec on any install whose state
+  // directory is reached through a compatibility symlink under a writable parent
+  // (`~/.openclaw -> .easy` after a re-home), which is every workspace cwd there.
+  // The swap race the predicate exists for is unaffected: a component of the
+  // canonical chain that is a symlink under a writable parent still refuses, and
+  // the identity comparison below still catches a cwd swapped under us.
+  if (hasMutableSymlinkPathComponentSync(cwdReal)) {
     return {
       ok: false,
       message: "SYSTEM_RUN_DENIED: approval requires canonical cwd (no symlink path components)",
