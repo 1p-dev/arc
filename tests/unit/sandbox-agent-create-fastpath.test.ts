@@ -238,7 +238,8 @@ stat() {
     return 0
   fi
   if [ "\${1:-}" = "-c" ] && [ "\${2:-}" = "%U:%G:%a" ]; then
-    local target; target=$(_map "$4") owner
+    local target owner
+    target=$(_map "$4")
     [ -d "$target" ] || return 1
     if [ "$target" = "$AUTH_KEYS_DIR" ]; then owner=root; else owner=$(command stat -c %U -- "$target"); fi
     printf '%s:%s:%s\\n' "$owner" "$owner" "$(command stat -c %a -- "$target")"
