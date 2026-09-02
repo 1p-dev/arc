@@ -1015,19 +1015,18 @@ describe("update-cli", () => {
   });
 
   // 002d343cf removed the post-restart doctor run from the update flow. The
-  // flow must finish on its own and leave no update-in-progress flag behind
-  // (that flag only ever existed to mark the doctor sub-step).
-  it("updateCommand finishes the restart step without doctor and leaves no update flag", async () => {
+  // flow must finish on its own (the update-in-progress env flag is gone:
+  // its only reader left with the post-restart doctor run, 002d343cf, and the
+  // setters were deleted per the 2026-09-02 env classification's DEAD ruling).
+  it("updateCommand finishes the restart step without doctor", async () => {
     const randomSpy = vi.spyOn(Math, "random").mockReturnValue(0);
     try {
-      await withEnvAsync({ OPENCLAW_UPDATE_IN_PROGRESS: undefined }, async () => {
+      await withEnvAsync({}, async () => {
         vi.mocked(runGatewayUpdate).mockResolvedValue(makeOkUpdateResult());
         vi.mocked(runDaemonRestart).mockResolvedValue(true);
         vi.mocked(defaultRuntime.log).mockClear();
 
         await updateCommand({});
-
-        expect(process.env.OPENCLAW_UPDATE_IN_PROGRESS).toBeUndefined();
 
         const logLines = vi.mocked(defaultRuntime.log).mock.calls.map((call) => String(call[0]));
         expect(

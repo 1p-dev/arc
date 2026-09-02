@@ -95,10 +95,6 @@ RUN for dir in /app/extensions /app/.agent /app/.agents; do \
       fi; \
     done
 
-# Opt-in flag so scripts/write-build-info.ts stamps +<minutes> into package.json
-# during the Docker build. The guard refuses to stamp on dev machines to keep
-# the checked-in file clean; Docker builds always opt in.
-ENV OPENCLAW_STAMP_VERSION=1
 RUN pnpm build:docker
 
 # Prune dev dependencies and strip build-only metadata before copying
