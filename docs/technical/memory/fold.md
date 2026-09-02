@@ -30,6 +30,51 @@ Each memory carries a retrieval strength that follows the ACT-R model of memory 
 
 Results are grouped under a parent document, with up to five related sections nested beneath the best hit, so a question lands on the passage and brings the surrounding structure with it. A separate context endpoint assembles curated task context for an agent, rather than returning a list of hits to sift.
 
+## A worked example
+
+A coding agent working on the Fold codebase itself was asked: "If I need to create a new LLM provider, what has to be done?"
+
+Without Fold that means reading through several crates, tracing the call paths between them and piecing the picture together by hand: easily thirty minutes of exploration and thousands of tokens spent on file reads. With Fold the agent calls one memory search, gets the indexed architecture back in seconds, and produces a complete checklist with exact file paths and line numbers.
+
+![The question, and the agent searching Fold then reading the five files it named](images/fold-provider-question.png)
+
+![The checklist the agent produced, with file paths and line numbers for each step](images/fold-provider-checklist.png)
+
+Asked afterwards whether Fold had helped, the agent listed what the search gave it (the purpose, the architecture, the schema, the crate history and the API design, from indexed summaries of the code and its git history) and what it still did itself (directory listings and the deployment notes), and concluded that Fold supplied the understanding while the filesystem supplied the structure.
+
+![The agent's own account of what the Fold search contributed](images/fold-mcp-help.png)
+
+## What it offers
+
+| Feature | What it does |
+|---|---|
+| Proto-holographic recall | Any fragment reconstructs the context around it |
+| Semantic search | Natural-language queries across everything indexed |
+| Knowledge graph | Memories linked to each other: code, decisions, specifications, sessions |
+| Git integration | Auto-indexing from repository webhooks on push |
+| MCP protocol | Works with Claude Code and other MCP clients such as Cursor and Windsurf |
+| ACT-R decay | Recent and frequently used memories surface first, and old ones never vanish |
+| Tree-sitter chunking | Semantic splitting of code across more than twenty-five languages |
+| Multi-provider models | Several language-model providers with priority fallback |
+| Multi-provider embeddings | Several embedding providers with automatic failover |
+| Background jobs | Asynchronous indexing, syncing and commit processing |
+| OAuth and role-based access | Sign-in through code-hosting accounts or OIDC, with per-project access control |
+| Real-time events | Server-sent events for job progress and system activity |
+
+## Technology
+
+Rust throughout, organised as a workspace of focused crates: core services (linking, graph, decay, search), models, providers, embeddings and the HTTP API. Qdrant holds the vectors; SQLite holds projects, memories and links; the HTTP layer is Axum with SSE streaming; tree-sitter does the chunking; background workers run indexing and commit processing.
+
+## Further reading
+
+Fold began from a reference implementation and stands on four older ideas.
+
+- **Reference implementation.** A-MEM: Agentic Memory for LLM Agents, Wujiang Xu and others, NeurIPS 2025 ([arXiv:2502.12110](https://arxiv.org/abs/2502.12110)). Dynamic memory organisation on Zettelkasten principles, with auto-generated metadata and links between memories. The codebase Fold initially referenced.
+- **Sparse Distributed Memory**, Pentti Kanerva, 1988 (MIT Press; also a NASA technical report). Distributed storage in a very high-dimensional address space, where a partial cue retrieves a whole ([overview](https://en.wikipedia.org/wiki/Sparse_distributed_memory)).
+- **Holographic Reduced Representations**, Tony Plate, 1995 (IEEE Transactions on Neural Networks; book edition CSLI, 2003). Compositional structure encoded in fixed-width vectors that can be superposed and unbound ([overview](https://en.wikipedia.org/wiki/Holographic_reduced_representation)).
+- **Vector Symbolic Architectures**, Ross Gayler, 2003 ([arXiv:cs/0412059](https://arxiv.org/abs/cs/0412059)). The family of representations that includes the above, proposed as a building material for general intelligence.
+- **The Zettelkasten method**, Niklas Luhmann. A slip-box of atomic notes linked by reference rather than filed by category, the working practice A-MEM and Fold automate ([overview](https://en.wikipedia.org/wiki/Zettelkasten)).
+
 ## How Easy uses it
 
 - **Bindings.** A Memory Space, a workspace with its knowledge switch on, or a standalone source is bound to a Fold project; the binding lives on the Easy side and is verified and healed on attach. Agent workspaces index their `fold` subdirectory automatically once Fold is configured.

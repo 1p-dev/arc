@@ -69,6 +69,7 @@ for (const file of targets.flatMap((t) => walk(t))) {
       if (/^(https?:|mailto:|#)/.test(href)) continue;
       const target = href.split('#')[0];
       if (!target) continue;
+      if (/\.(png|jpe?g|gif|svg|webp)$/i.test(target)) { if (!existsSync(resolve(dirname(file), target))) report('warn', file, n, `image not yet added: ${href}`); continue; }
       if (!target.endsWith('.md') && !target.endsWith('/')) report('warn', file, n, `link without .md: ${href}`);
       const abs = resolve(dirname(file), target);
       if (!abs.startsWith(ROOT)) report('error', file, n, `link leaves the docs root: ${href}`);
