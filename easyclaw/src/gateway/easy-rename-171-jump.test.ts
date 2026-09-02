@@ -181,11 +181,15 @@ async function bootOnce(): Promise<{
   }
 
   // The startup-auth persist, as server.impl.ts ships it: the CAS baseline is
-  // the boot read captured ABOVE, before the reconcile and auto-enable wrote.
+  // a FRESH for-write read taken after the reconcile and auto-enable -- the
+  // #664 read-before-derive discipline. Deriving it from the initial read
+  // above is the 1.1 matrix's F2 (one ConfigWriteConflictError crash per
+  // token-less jump), and the source pin below holds the shipped pairing.
+  const startupAuthRead = await readConfigFileSnapshotForWrite();
   const authBootstrap = await ensureGatewayStartupAuth({
     cfg: applyConfigOverrides(validated.config),
     env: process.env,
-    writeOptions: initialRead.writeOptions,
+    writeOptions: startupAuthRead.writeOptions,
     persist: true,
   });
 
@@ -599,6 +603,13 @@ describe("the shipped boot order (source pin)", () => {
       "await reconcileContainerConfigBeforePluginDiscovery({",
       "assertValidGatewayStartupConfigSnapshot(configSnapshot, { includeDoctorHint: true })",
       "applyPluginAutoEnable({",
+      // F2's fix, held by position: the startup-auth persist derives its CAS
+      // baseline from a for-write read taken AFTER every boot config writer
+      // above (legacy migration, container reconcile, plugin auto-enable) --
+      // never from the initial read those writers invalidated (#664).
+      "const startupAuthConfigRead = await readConfigFileSnapshotForWrite({",
+      "const authBootstrap = await prepareGatewayStartupConfig({",
+      "configWriteOptions: startupAuthConfigRead.writeOptions,",
       "migrateProvidersStore(",
       "runEasyMigrations()",
       'coreBootMark("before-plugins")',
