@@ -25,6 +25,7 @@ And then there was memory. An assistant that forgets everything between conversa
 ## What it does
 
 - **A team of agents**, not one chatbot: a main assistant, a general worker, a coordinator and a gallery of specialists, with jobs that put several of them on one piece of work. [Agents](docs/parts/agents.md), [Jobs](docs/parts/jobs.md)
+- **Any AI provider, several at once**: connect as many accounts and providers as you like, subscription sign-ins or API keys, and every turn is routed across them with failover between accounts and models. Nothing is tied to one vendor. [Models](docs/parts/models.md)
 - **The Forge**: a catalogue of 77 ready-made specialists beside the chat. Describe the job, pick one or have a role written from scratch, and your assistant builds the agent in one pass. [The Forge](docs/parts/forge.md)
 - **Memory that lasts**: every agent searches and saves to Memory Spaces, recalled by meaning through Fold and curated by Engram. [Memory](docs/parts/memory.md)
 - **Flows**: processes you write in plain English that compile into a new class of hybrid programme, where deterministic code runs as one with a language model and has access to your agents and LLMs. A flow runs the same way every time and pauses for your approval where you ask. [Flows](docs/parts/flows.md)
@@ -37,7 +38,6 @@ And then there was memory. An assistant that forgets everything between conversa
 - **Channels**: Telegram, WhatsApp, Slack, Discord, email and others, reaching the same agents with the same memory. [Channels](docs/parts/channels.md)
 - **Voice**: voice messages, spoken replies and live calls. [Voice](docs/parts/voice.md)
 - **Skills and tools**: a catalogue of ready-made skills for the services you already use, tools agents install for themselves, and MCP servers. [Skills](docs/parts/skills.md)
-- **Any AI provider**: subscription sign-ins or API keys, routed with failover across accounts and models. [Models](docs/parts/models.md)
 
 Each installation is a customer's own, with its own state, its own connected AI accounts and its own data.
 
