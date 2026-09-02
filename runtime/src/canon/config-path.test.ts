@@ -20,6 +20,7 @@ import {
   resolveLegacyStateDirs,
   resolveNewStateDir,
   resolveStateDir,
+  setSplitSpellingNoticeEmitterForTests,
 } from "./config-path.js";
 
 function readRepoFile(relativeFromRepoRoot: string): string {
@@ -138,19 +139,93 @@ describe("canon config-path: pre-canon behaviour pinned", () => {
 
     const env = envWithHome(home, { EASY_STATE_DIR: stateDir });
     const resolvedState = path.resolve(stateDir);
-    // R1 stage 1 appends the Easy names at the END of both axes: an older name
-    // present always wins, so a stray `~/.easy` or `easy.json` cannot displace
-    // a real install. Only an EXISTING candidate is ever returned, so on an
-    // install without the Easy names this list answers as it always did.
-    const filenames = [CONFIG_FILENAME, ...LEGACY_CONFIG_FILENAMES, EASY_CONFIG_FILENAME];
-    const inDir = (dir: string) => filenames.map((name) => path.join(dir, name));
+    // The PREFERRED spelling leads on both axes (the 2026-09-02 ruling), and
+    // MEMBERSHIP is unchanged: every directory and every filename is still
+    // listed, which is what keeps `infra/agent-protected-path.ts` guarding
+    // both spellings of the config file. Nothing exists in this fixture, so
+    // the preference is the fresh-install one -- Easy first -- and only an
+    // EXISTING candidate is ever returned, so order decides nothing here.
+    const easyFirst = [EASY_CONFIG_FILENAME, CONFIG_FILENAME, ...LEGACY_CONFIG_FILENAMES];
+    const inDir = (dir: string) => easyFirst.map((name) => path.join(dir, name));
     const expected = [
       ...inDir(resolvedState),
+      ...inDir(path.join(home, EASY_STATE_DIRNAME)),
       ...inDir(path.join(home, NEW_STATE_DIRNAME)),
       ...LEGACY_STATE_DIRNAMES.flatMap((dir) => inDir(path.join(home, dir))),
-      ...inDir(path.join(home, EASY_STATE_DIRNAME)),
     ];
     expect(resolveDefaultConfigCandidates(env)).toEqual(expected);
+    // Membership, stated separately from order: the guard depends on it.
+    expect([...resolveDefaultConfigCandidates(env)].sort()).toEqual(
+      [
+        ...[resolvedState, ...[EASY_STATE_DIRNAME, NEW_STATE_DIRNAME, ...LEGACY_STATE_DIRNAMES].map((dir) => path.join(home, dir))].flatMap(
+          (dir) =>
+            [CONFIG_FILENAME, ...LEGACY_CONFIG_FILENAMES, EASY_CONFIG_FILENAME].map((name) =>
+              path.join(dir, name),
+            ),
+        ),
+      ].sort(),
+    );
+  });
+});
+
+describe("canon config-path: the split-spelling valve says so out loud", () => {
+  afterEach(() => {
+    setSplitSpellingNoticeEmitterForTests(null);
+  });
+
+  it("names both paths once when the two spellings are distinct real trees", () => {
+    const home = makeTempHome();
+    const oldDir = path.join(home, NEW_STATE_DIRNAME);
+    const easyDir = path.join(home, EASY_STATE_DIRNAME);
+    fs.mkdirSync(oldDir, { recursive: true });
+    fs.mkdirSync(easyDir, { recursive: true });
+    const lines: string[] = [];
+    setSplitSpellingNoticeEmitterForTests((line) => lines.push(line));
+
+    const env = envWithHome(home);
+    expect(resolveStateDir(env)).toBe(oldDir);
+    // Asked twice, said once. The dedupe set lives on a `Symbol.for` slot
+    // rather than a module-scoped one, so a second evaluation of this module
+    // (the extension loader's own graph) shares it rather than starting a
+    // fresh set. That sharing is not asserted here -- what is asserted is the
+    // dedupe itself, which is what keeps a boot journal to one line.
+    expect(resolveStateDir(env)).toBe(oldDir);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(oldDir);
+    expect(lines[0]).toContain(easyDir);
+    expect(lines[0]).toContain("[easy-name-split]");
+  });
+
+  it("is SILENT on an alias pair, which is the shape it must not fire on", () => {
+    // The control: without this the pin above would pass for a notice that
+    // fires on every migrated install in the fleet.
+    const home = makeTempHome();
+    const oldDir = path.join(home, NEW_STATE_DIRNAME);
+    fs.mkdirSync(oldDir, { recursive: true });
+    fs.symlinkSync(NEW_STATE_DIRNAME, path.join(home, EASY_STATE_DIRNAME));
+    const lines: string[] = [];
+    setSplitSpellingNoticeEmitterForTests((line) => lines.push(line));
+
+    const env = envWithHome(home);
+    expect(resolveStateDir(env)).toBe(path.join(home, EASY_STATE_DIRNAME));
+    expect(lines).toEqual([]);
+  });
+
+  it("fires for the config FILE pair too, and keeps the old file live", () => {
+    const home = makeTempHome();
+    const stateDir = path.join(home, NEW_STATE_DIRNAME);
+    fs.mkdirSync(stateDir, { recursive: true });
+    const live = path.join(stateDir, CONFIG_FILENAME);
+    fs.writeFileSync(live, '{"probe":"live"}\n', "utf-8");
+    fs.writeFileSync(path.join(stateDir, EASY_CONFIG_FILENAME), "", "utf-8");
+    const lines: string[] = [];
+    setSplitSpellingNoticeEmitterForTests((line) => lines.push(line));
+
+    const env = envWithHome(home);
+    expect(resolveConfigPath(env)).toBe(live);
+    expect(resolveCanonicalConfigPath(env)).toBe(live);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(EASY_CONFIG_FILENAME);
   });
 });
 

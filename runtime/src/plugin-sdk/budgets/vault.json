@@ -1,6 +1,6 @@
 {
   "subpath": "vault",
-  "modules": 3507,
+  "modules": 3508,
   "note": [
     "First measured 2026-08-30 (chunk 23, ruling R10): 8,711 modules with a",
     "405-extension-module reach through two chains the shipped seam carried --",
@@ -21,6 +21,8 @@
     "",
     "3,505 from 2026-08-31 (cooldowns lane): +1 for canon/duration.ts, the new single owner of the remaining-time wording. It is a leaf with no imports of its own, reached through canon/displacement.ts and agents/auth-profiles/usage.ts, both already inside this graph -- so the delta is the one file and drags in no subtree. Measured by the guard: 3,505 against the 3,504 ceiling. Raised by the cooldowns lane, not chunk 18/23.",
     "",
-    "3,507 from 2026-09-01 (#649, sandboxoff lane): +2 for agents/sandbox/sandboxed-agents.ts and the config/mutate.ts it imports, reached through agents/agent-registry.ts, which now asks the shared classifier whether an agent's sandbox block is ACTIVE instead of restating the question as `!!entry.sandbox`. Measured by diffing the guard's own reached-module set with and without that one edge: exactly those two files, no subtree, no extension reach, no third-party package. The alternative to the two modules is a fourth hand-rolled copy of the predicate, which is the defect #649 reports. Raised by the sandboxoff lane."
+    "3,507 from 2026-09-01 (#649, sandboxoff lane): +2 for agents/sandbox/sandboxed-agents.ts and the config/mutate.ts it imports, reached through agents/agent-registry.ts, which now asks the shared classifier whether an agent's sandbox block is ACTIVE instead of restating the question as `!!entry.sandbox`. Measured by diffing the guard's own reached-module set with and without that one edge: exactly those two files, no subtree, no extension reach, no third-party package. The alternative to the two modules is a fourth hand-rolled copy of the predicate, which is the defect #649 reports. Raised by the sandboxoff lane.",
+    "",
+    "3,508 from 2026-09-02 (resolver-real-dir lane, the Easy-spelling flip): +1 for canon/path-spellings.ts, the canonical form persisted-path comparisons go through now that the resolver answers a different spelling from the one the rows were written under. It is reached only from canon/paths.ts, which this graph already pulls, and its own imports (node:os, node:path, infra/home-dir.ts, canon/config-path.ts) are all already inside it -- so the delta is the one file and drags in no subtree, no extension and no third-party package. Measured with the guard's own esbuild recipe: 3,508 against the 3,507 ceiling, and the metafile names canon/paths.ts as the sole importer. The same series' other new edge, canon/config-path.ts -> shared/global-singleton.ts (the split-notice slot), costs NOTHING here: canon/env-names.ts already reaches that module, along with thirty others in this graph. Raised by the resolver-real-dir lane."
   ]
 }

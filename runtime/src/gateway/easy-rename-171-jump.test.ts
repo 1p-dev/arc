@@ -518,6 +518,14 @@ describe("the 171 jump, bare-metal-shaped (mai: no path env at all)", () => {
         // Agents intact byte-for-byte.
         expect(fs.readFileSync(agentFile)).toEqual(agentBytes);
 
+        // THE SPELLING FLIP (operator ruling, 2026-09-02): the moment the
+        // links exist, the resolver answers the Easy names -- through the
+        // link, on a tree that never moved. No host re-home is required for
+        // the product to stop displaying `.openclaw`, and the answer still
+        // opens the one real config.
+        expect(resolveConfigPath()).toBe(path.join(home, ".easy", "easy.json"));
+        expect(fs.realpathSync(resolveConfigPath())).toBe(fs.realpathSync(configPath));
+
         // Second boot: byte-level no-op outside the runner's own database.
         const before = snapshotTree(home);
         const second = await bootOnce();
@@ -531,6 +539,99 @@ describe("the 171 jump, bare-metal-shaped (mai: no path env at all)", () => {
             Object.entries(rows).filter(([rel]) => !path.basename(rel).startsWith("easy.db")),
           );
         expect(stripDb(snapshotTree(home))).toEqual(stripDb(before));
+      },
+    );
+  });
+});
+
+describe("the re-homed install (mai, 2026-09-02: the real tree carries the Easy name)", () => {
+  it("boots on the Easy names, writes into the real easy.json, and leaves the old link standing", async () => {
+    // Per-install re-homing was always allowed by the 1.1 ruling: operator
+    // driven, never automatic. It inverts BOTH pairs -- real `~/.easy` with
+    // `~/.openclaw` a relative link, real `easy.json` with `openclaw.json` a
+    // relative link -- and this boot proves the inverted shape is as ordinary
+    // as the other one: the resolver answers the Easy names, io.ts's realpath
+    // targeting puts the startup-auth write in the real file, and the old
+    // link survives it (an atomic rename replaces the final component, so a
+    // write addressed AT the link would have destroyed it).
+    const root = makeTempRoot();
+    const home = path.join(root, "home");
+    const realHome = path.join(home, ".easy");
+    const emptyApp = path.join(root, "app-empty");
+    fs.mkdirSync(realHome, { recursive: true });
+    fs.mkdirSync(emptyApp, { recursive: true });
+    fs.symlinkSync(".easy", path.join(home, ".openclaw"));
+
+    const realConfig = path.join(realHome, "easy.json");
+    fs.writeFileSync(
+      realConfig,
+      `${JSON.stringify(
+        {
+          agents: { defaults: {} },
+          logging: { level: "info" },
+          plugins: {
+            load: { paths: [path.join(realHome, "extensions", "team-orchestration")] },
+            entries: { "team-orchestration": { enabled: true } },
+            allow: ["team-orchestration"],
+          },
+        },
+        null,
+        2,
+      )}\n`,
+      "utf-8",
+    );
+    fs.symlinkSync("easy.json", path.join(realHome, "openclaw.json"));
+
+    await withEnvAsync(
+      {
+        HOME: home,
+        USERPROFILE: undefined,
+        OPENCLAW_TEST_FAST: undefined,
+        EASY_STATE_DIR: undefined,
+        EASY_CONFIG_DIR: undefined,
+        EASY_CONFIG_PATH: undefined,
+        OPENCLAW_BUNDLED_PLUGIN_ROOT: emptyApp,
+        OPENCLAW_DISABLE_CONFIG_CACHE: "1",
+      },
+      async () => {
+        setEasyDbPathForTests(path.join(realHome, "easy.db"));
+
+        // The resolver answers the Easy names because they are what exists.
+        expect(resolveConfigPath()).toBe(realConfig);
+
+        const first = await bootOnce();
+        expect(first.reconcile.changed).toBe(true);
+        expect(first.authPersistedGeneratedToken).toBe(true);
+
+        // The write landed in the REAL file, addressed by the Easy spelling.
+        const converged = JSON.parse(fs.readFileSync(realConfig, "utf-8")) as {
+          gateway?: { auth?: { token?: string } };
+          plugins: { load: { paths: string[] } };
+        };
+        expect(converged.gateway?.auth?.token).toBe(first.authGeneratedToken);
+        expect(converged.plugins.load.paths).toEqual([]);
+        // The old-named link survived the atomic replace and still opens the
+        // same bytes: a hardcoded `openclaw.json` path keeps working.
+        const oldSpelled = path.join(realHome, "openclaw.json");
+        expect(fs.lstatSync(oldSpelled).isSymbolicLink()).toBe(true);
+        expect(fs.readlinkSync(oldSpelled)).toBe("easy.json");
+        expect(fs.readFileSync(oldSpelled, "utf-8")).toBe(fs.readFileSync(realConfig, "utf-8"));
+        // ... and so does the old-named home.
+        expect(fs.realpathSync(path.join(home, ".openclaw", "openclaw.json"))).toBe(
+          fs.realpathSync(realConfig),
+        );
+
+        // The alias step found both pairs already aliased (in the other
+        // direction) before it ran, so the runner ADOPTS the marker with zero
+        // filesystem writes -- the same shape a tenant takes, for the opposite
+        // reason. (The journal line and the audit record that name the Easy
+        // spelling are pinned in the migration's own suite, where `run` can be
+        // driven past the adopt.)
+        const aliasResult = first.migrations.results.at(-1);
+        expect(aliasResult?.id).toBe("2026-09-01-easy-name-aliases");
+        expect(aliasResult?.outcome).toBe("adopted");
+        expect(fs.lstatSync(realHome).isSymbolicLink()).toBe(false);
+        expect(fs.readlinkSync(path.join(home, ".openclaw"))).toBe(".easy");
       },
     );
   });
