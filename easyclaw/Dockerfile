@@ -12,13 +12,25 @@
 # Two runtime variants:
 #   Default (bookworm):      docker build .
 #   Slim (bookworm-slim):    docker build --build-arg EASY_VARIANT=slim .
-ARG EASY_EXTENSIONS=""
-ARG EASY_VARIANT=default
-ARG EASY_DOCKER_APT_UPGRADE=1
-ARG EASY_NODE_BOOKWORM_IMAGE="node:24-bookworm@sha256:3a09aa6354567619221ef6c45a5051b671f953f0a1924d1f819ffb236e520e6b"
-ARG EASY_NODE_BOOKWORM_DIGEST="sha256:3a09aa6354567619221ef6c45a5051b671f953f0a1924d1f819ffb236e520e6b"
-ARG EASY_NODE_BOOKWORM_SLIM_IMAGE="node:24-bookworm-slim@sha256:e8e2e91b1378f83c5b2dd15f0247f34110e2fe895f6ca7719dbb780f929368eb"
-ARG EASY_NODE_BOOKWORM_SLIM_DIGEST="sha256:e8e2e91b1378f83c5b2dd15f0247f34110e2fe895f6ca7719dbb780f929368eb"
+# 1.2 flip (2026-09-02): the EASY_* build args are canonical; each legacy
+# OPENCLAW_* arg is declared beside its pair and keeps working for the compat
+# window (operator ruling 2026-09-01). The legacy arg carries the default; the
+# Easy arg defaults to the legacy value, so either --build-arg works and the
+# Easy one wins when both are passed.
+ARG OPENCLAW_EXTENSIONS=""
+ARG EASY_EXTENSIONS=${OPENCLAW_EXTENSIONS}
+ARG OPENCLAW_VARIANT=default
+ARG EASY_VARIANT=${OPENCLAW_VARIANT}
+ARG OPENCLAW_DOCKER_APT_UPGRADE=1
+ARG EASY_DOCKER_APT_UPGRADE=${OPENCLAW_DOCKER_APT_UPGRADE}
+ARG OPENCLAW_NODE_BOOKWORM_IMAGE="node:24-bookworm@sha256:3a09aa6354567619221ef6c45a5051b671f953f0a1924d1f819ffb236e520e6b"
+ARG EASY_NODE_BOOKWORM_IMAGE=${OPENCLAW_NODE_BOOKWORM_IMAGE}
+ARG OPENCLAW_NODE_BOOKWORM_DIGEST="sha256:3a09aa6354567619221ef6c45a5051b671f953f0a1924d1f819ffb236e520e6b"
+ARG EASY_NODE_BOOKWORM_DIGEST=${OPENCLAW_NODE_BOOKWORM_DIGEST}
+ARG OPENCLAW_NODE_BOOKWORM_SLIM_IMAGE="node:24-bookworm-slim@sha256:e8e2e91b1378f83c5b2dd15f0247f34110e2fe895f6ca7719dbb780f929368eb"
+ARG EASY_NODE_BOOKWORM_SLIM_IMAGE=${OPENCLAW_NODE_BOOKWORM_SLIM_IMAGE}
+ARG OPENCLAW_NODE_BOOKWORM_SLIM_DIGEST="sha256:e8e2e91b1378f83c5b2dd15f0247f34110e2fe895f6ca7719dbb780f929368eb"
+ARG EASY_NODE_BOOKWORM_SLIM_DIGEST=${OPENCLAW_NODE_BOOKWORM_SLIM_DIGEST}
 
 # Base images are pinned to SHA256 digests for reproducible builds.
 # Trade-off: digests must be updated manually when upstream tags move.
@@ -147,7 +159,12 @@ COPY --from=runtime-assets --chown=node:node /app/extensions ./extensions
 
 # In npm-installed Docker images, prefer the copied source extension tree for
 # bundled discovery so package metadata that points at source entries stays valid.
-ENV EASY_BUNDLED_PLUGINS_DIR=/app/extensions
+# DELIBERATELY the legacy spelling (1.2 flip): an image-baked EASY_* default
+# would outrank a chart-set legacy override under the Easy-wins mapping in
+# start.sh. On the legacy name the chart's env override collides with this ENV
+# by NAME and wins, and the mapping block then carries the winner to both
+# spellings. Flips to the Easy spelling only with the infra chart migration.
+ENV OPENCLAW_BUNDLED_PLUGINS_DIR=/app/extensions
 
 # Keep pnpm available in the runtime image for container-local workflows.
 # Use a shared Corepack home so the non-root `node` user does not need a
@@ -168,7 +185,8 @@ RUN install -d -m 0755 "$COREPACK_HOME" && \
 
 # Install additional system packages needed by your skills or extensions.
 # Example: docker build --build-arg EASY_DOCKER_APT_PACKAGES="python3 wget" .
-ARG EASY_DOCKER_APT_PACKAGES=""
+ARG OPENCLAW_DOCKER_APT_PACKAGES=""
+ARG EASY_DOCKER_APT_PACKAGES=${OPENCLAW_DOCKER_APT_PACKAGES}
 RUN --mount=type=cache,id=openclaw-bookworm-apt-cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,id=openclaw-bookworm-apt-lists,target=/var/lib/apt,sharing=locked \
     if [ -n "$EASY_DOCKER_APT_PACKAGES" ]; then \
@@ -180,7 +198,8 @@ RUN --mount=type=cache,id=openclaw-bookworm-apt-cache,target=/var/cache/apt,shar
 # Build with: docker build --build-arg EASY_INSTALL_BROWSER=1 ...
 # Adds ~300MB but eliminates the 60-90s Playwright install on every container start.
 # Must run after node_modules COPY so playwright-core is available.
-ARG EASY_INSTALL_BROWSER=""
+ARG OPENCLAW_INSTALL_BROWSER=""
+ARG EASY_INSTALL_BROWSER=${OPENCLAW_INSTALL_BROWSER}
 RUN --mount=type=cache,id=openclaw-bookworm-apt-cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,id=openclaw-bookworm-apt-lists,target=/var/lib/apt,sharing=locked \
     if [ -n "$EASY_INSTALL_BROWSER" ]; then \
@@ -198,8 +217,10 @@ RUN --mount=type=cache,id=openclaw-bookworm-apt-cache,target=/var/cache/apt,shar
 # Build with: docker build --build-arg EASY_INSTALL_DOCKER_CLI=1 ...
 # Adds ~50MB. Only the CLI is installed — no Docker daemon.
 # Required for agents.defaults.sandbox to function in Docker deployments.
-ARG EASY_INSTALL_DOCKER_CLI=""
-ARG EASY_DOCKER_GPG_FINGERPRINT="9DC858229FC7DD38854AE2D88D81803C0EBFCD88"
+ARG OPENCLAW_INSTALL_DOCKER_CLI=""
+ARG EASY_INSTALL_DOCKER_CLI=${OPENCLAW_INSTALL_DOCKER_CLI}
+ARG OPENCLAW_DOCKER_GPG_FINGERPRINT="9DC858229FC7DD38854AE2D88D81803C0EBFCD88"
+ARG EASY_DOCKER_GPG_FINGERPRINT=${OPENCLAW_DOCKER_GPG_FINGERPRINT}
 RUN --mount=type=cache,id=openclaw-bookworm-apt-cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,id=openclaw-bookworm-apt-lists,target=/var/lib/apt,sharing=locked \
     if [ -n "$EASY_INSTALL_DOCKER_CLI" ]; then \

@@ -10,6 +10,8 @@ const PROVIDER_PREFIX_OVERRIDES: Record<string, string> = {
 
 type ProviderApiKeyConfig = {
   liveSingle?: string;
+  /** The legacy OpenClaw spelling of liveSingle; accepted for the compat window (1.2 flip). */
+  liveSingleLegacy?: string;
   listVar?: string;
   primaryVar?: string;
   prefixedVar?: string;
@@ -73,7 +75,12 @@ function resolveProviderApiKeyConfig(provider: string): ProviderApiKeyConfig {
   const custom = PROVIDER_API_KEY_CONFIG[normalized];
   const base = PROVIDER_PREFIX_OVERRIDES[normalized] ?? normalized.toUpperCase().replace(/-/g, "_");
 
-  const liveSingle = custom?.liveSingle ?? `OPENCLAW_LIVE_${base}_KEY`;
+  // Dual-probe (1.2 flip): the Easy spelling is canonical and wins; the
+  // composed legacy OPENCLAW_LIVE_* spelling stays accepted for the compat
+  // window -- a daemon .env or shell profile loads after the boot alias
+  // mapping, so the probe itself must know both spellings.
+  const liveSingle = custom?.liveSingle ?? `EASY_LIVE_${base}_KEY`;
+  const liveSingleLegacy = `OPENCLAW_LIVE_${base}_KEY`;
   const listVar = custom?.listVar ?? `${base}_API_KEYS`;
   const primaryVar = custom?.primaryVar ?? `${base}_API_KEY`;
   const prefixedVar = custom?.prefixedVar ?? `${base}_API_KEY_`;
@@ -81,6 +88,7 @@ function resolveProviderApiKeyConfig(provider: string): ProviderApiKeyConfig {
   if (normalized === "google" || normalized === "google-vertex") {
     return {
       liveSingle,
+      liveSingleLegacy,
       listVar,
       primaryVar,
       prefixedVar,
@@ -90,6 +98,7 @@ function resolveProviderApiKeyConfig(provider: string): ProviderApiKeyConfig {
 
   return {
     liveSingle,
+    liveSingleLegacy,
     listVar,
     primaryVar,
     prefixedVar,
@@ -100,7 +109,9 @@ function resolveProviderApiKeyConfig(provider: string): ProviderApiKeyConfig {
 export function collectProviderApiKeys(provider: string): string[] {
   const config = resolveProviderApiKeyConfig(provider);
 
-  const forcedSingle = config.liveSingle ? process.env[config.liveSingle]?.trim() : undefined;
+  const forcedSingle =
+    (config.liveSingle ? process.env[config.liveSingle]?.trim() : undefined) ||
+    (config.liveSingleLegacy ? process.env[config.liveSingleLegacy]?.trim() : undefined);
   if (forcedSingle) {
     return [forcedSingle];
   }

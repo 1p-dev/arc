@@ -93,7 +93,9 @@ class AppConfig:
 
 
 def load_config() -> AppConfig:
-    openclaw_gateway_token = os.getenv("EASY_GATEWAY_TOKEN")
+    # 1.2 flip: EASY_* is canonical; the legacy spelling set by an existing
+    # deployment keeps working for the compat window (operator ruling 2026-09-01).
+    openclaw_gateway_token = os.getenv("EASY_GATEWAY_TOKEN") or os.getenv("OPENCLAW_GATEWAY_TOKEN")
 
     runtime = RuntimeConfig(
         host=os.getenv("VOICE_BOT_HOST", "0.0.0.0"),

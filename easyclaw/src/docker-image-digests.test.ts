@@ -53,7 +53,18 @@ function resolveFirstFromReference(dockerfile: string): string | undefined {
   if (!argName) {
     return imageRef;
   }
-  return argDefaults.get(argName);
+  // Follow ARG-to-ARG defaults (the 1.2 flip's dual-ARG compat: the Easy ARG
+  // defaults to its legacy twin, which carries the pinned digest). Bounded so
+  // a cycle cannot hang the guard.
+  let value = argDefaults.get(argName);
+  for (let hops = 0; hops < 4 && value; hops++) {
+    const ref = value.match(/^\$\{([A-Z0-9_]+)\}$/)?.[1] ?? value.match(/^\$([A-Z0-9_]+)$/)?.[1];
+    if (!ref) {
+      break;
+    }
+    value = argDefaults.get(ref);
+  }
+  return value;
 }
 
 describe("docker base image pinning", () => {

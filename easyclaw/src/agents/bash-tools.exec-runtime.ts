@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
+import { requireEasyEnvAlias } from "../canon/env-names.js";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { Type } from "@sinclair/typebox";
 import { type ExecHost } from "../infra/exec-approvals.js";
@@ -652,7 +653,11 @@ export async function runExecProcess(opts: {
   // caller-supplied, and EASY_CRON_JOB_ID is not a blocked env name.
   const cronJobId = extractCronJobIdFromSessionKey(opts.sessionKey);
   if (cronJobId) {
+    // Both spellings (1.2 flip): a tenant's saved watcher script reads whichever
+    // spelling it was written against; the legacy name is composed from the
+    // canon pair and lives until the operator ends the compat window.
     shellRuntimeEnv.EASY_CRON_JOB_ID = cronJobId;
+    shellRuntimeEnv[requireEasyEnvAlias("EASY_CRON_JOB_ID").legacy] = cronJobId;
   }
   const session: ProcessSession = {
     id: sessionId,

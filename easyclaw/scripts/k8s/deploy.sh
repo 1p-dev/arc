@@ -16,7 +16,8 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MANIFESTS="$SCRIPT_DIR/manifests"
-NS="${EASY_NAMESPACE:-openclaw}"
+# 1.2 flip: the legacy OpenClaw spelling stays accepted (nested fallback).
+NS="${EASY_NAMESPACE:-${OPENCLAW_NAMESPACE:-openclaw}}"
 
 # Check prerequisites
 for cmd in kubectl openssl; do
