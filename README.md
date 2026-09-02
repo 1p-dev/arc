@@ -6,11 +6,9 @@ Easy is provider-agnostic. An installation connects the AI accounts it is given,
 
 ## Why?
 
-The power of AI should not stay with trillion-dollar companies and private closed-source projects. If it is not accessible, it leaves out nine tenths of the world. Keeping AI decentralised, and putting these systems in everyone's hands, is the reason Easy exists.
+AI should not belong to a handful of trillion-dollar companies. We want it in everyone's hands: friends, family, the shop down the road. So Easy is a web app you open in a browser, like the chat products from OpenAI and Anthropic, with the power of an agent harness like OpenClaw underneath. Real people have been using it since March 2026, and they are not shy about what is wrong with it.
 
-That shaped what it is. Easy is a web application, not a terminal tool, and it sits beside the chat products of OpenAI and Anthropic as something a person opens in a browser. It carries the power of an agent harness like OpenClaw to friends and family, colleagues and small businesses, so it is designed interface first: simple, and easy to understand. We put it in front of people early and have been field testing it with real users since March 2026.
-
-Beyond accessibility, the part we approached differently is learning and memory. From the start Easy ran a self-learning loop on two systems of our own. Fold, the memory store, was built in 2025 because the systems that did this well were becoming more closed, and we wanted the opposite. Engram, the curator, classifies and organises what agents remember into a linked graph of knowledge, keeps a recall index that follows how the memory is used, and tends and heals its own structure as it goes. We know of nothing else that does that part.
+And because an assistant that forgets is just a very polite search box, Easy learns. Fold, our memory store, remembers by meaning. We built it in 2025, when the systems that did this well started closing their doors. Engram, the curator, tidies it all while you sleep, and gets better at knowing where things go.
 
 ## What it consists of
 
