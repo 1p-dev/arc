@@ -933,7 +933,8 @@
     },
     "patchedDependencies": {
       "@whiskeysockets/baileys@7.0.0-rc14": "patches/@whiskeysockets__baileys@7.0.0-rc14.patch",
-      "@earendil-works/pi-coding-agent@0.82.0": "patches/@earendil-works__pi-coding-agent@0.82.0.patch"
+      "@earendil-works/pi-coding-agent@0.82.0": "patches/@earendil-works__pi-coding-agent@0.82.0.patch",
+      "@earendil-works/pi-ai@0.82.0": "patches/@earendil-works__pi-ai@0.82.0.patch"
     }
   }
 }
