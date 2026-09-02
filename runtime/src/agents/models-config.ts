@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import {
@@ -84,7 +85,12 @@ async function ensureModelsFileMode(pathname: string): Promise<void> {
 }
 
 async function writeModelsFileAtomic(targetPath: string, contents: string): Promise<void> {
-  const tempPath = `${targetPath}.${process.pid}.${Date.now()}.tmp`;
+  // randomUUID, not the clock: `${pid}.${Date.now()}` is unique BETWEEN
+  // processes and not WITHIN one, so two writers starting in the same
+  // millisecond share a temp path, both fill it, and the second rename finds
+  // nothing (the site-mounts.json ENOENT of 2026-08-04). The write lock keeps
+  // this module's own callers apart, but worker threads share a pid.
+  const tempPath = `${targetPath}.${process.pid}.${crypto.randomUUID()}.tmp`;
   await fs.writeFile(tempPath, contents, { mode: 0o600 });
   await fs.rename(tempPath, targetPath);
 }
@@ -116,6 +122,25 @@ function resolveModelsConfigInput(config?: EasyConfig): {
   };
 }
 
+/**
+ * Serialize models.json work for one target path.
+ *
+ * THE GUARANTEE: at most one write is ever in flight for a target path, and the
+ * file is replaced by rename (see `writeModelsFileAtomic`), so every reader
+ * sees one writer's complete document and never a blend of two.
+ *
+ * NOT GUARANTEED: the order two concurrent callers write in. A caller only
+ * reaches this queue after `buildModelsJsonFingerprint` has stat'ed
+ * auth-profiles.json and models.json, and two calls issued in the same tick
+ * resume from those stats in libuv completion order rather than in the order
+ * they were made -- measured at roughly one inversion in a hundred on an idle
+ * box, and far more often under a loaded test lane, which is how #670 surfaced.
+ * `withConfigWriteLease` behaves the same way for the same reason (it awaits
+ * `canonicalizeConfigPath` before taking its turn). Nothing in the runtime
+ * depends on the order, because concurrent callers regenerate the same document
+ * from the same live config; a caller that does care must await the first write
+ * before starting the second.
+ */
 async function withModelsJsonWriteLock<T>(targetPath: string, run: () => Promise<T>): Promise<T> {
   const prior = MODELS_JSON_WRITE_LOCKS.get(targetPath) ?? Promise.resolve();
   let release: () => void = () => {};
