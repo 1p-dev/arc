@@ -13,6 +13,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import JSON5 from "json5";
+import { isWithinAnyHomeSpelling } from "../canon/path-spellings.js";
 import { canUseBoundaryFileOpen, openBoundaryFileSync } from "../infra/boundary-file-read.js";
 import { isPathInside } from "../security/scan-paths.js";
 import { isPlainObject } from "../utils.js";
@@ -195,7 +196,15 @@ class IncludeProcessor {
     const normalized = path.normalize(resolved);
 
     // SECURITY: Reject paths outside top-level config directory (CWE-22: Path Traversal)
-    if (!isPathInside(this.rootDir, normalized)) {
+    //
+    // Spelling-aware, because `rootDir` is derived from the resolver's answer
+    // for the config path while an absolute `$include` is PERSISTED and may
+    // still say `~/.openclaw`. A raw test refuses the include, the whole
+    // config fails to load, and the operator gets "Include path escapes config
+    // directory" for a file sitting in that very directory (deploy 93's
+    // class). The realpath re-check below is unaffected and still runs; it was
+    // simply unreachable behind the raw test.
+    if (!isWithinAnyHomeSpelling(this.rootDir, normalized)) {
       throw new ConfigIncludeError(
         `Include path escapes config directory: ${includePath} (root: ${this.rootDir})`,
         includePath,

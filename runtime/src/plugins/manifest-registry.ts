@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { isSameHomeSpellingPath, isWithinAnyHomeSpelling } from "../canon/path-spellings.js";
 import type { EasyConfig } from "../config/config.js";
 import { resolveUserPath } from "../utils.js";
 import { resolveRuntimeServiceVersion } from "../version.js";
@@ -12,7 +13,7 @@ import {
 } from "./discovery.js";
 import { loadPluginManifest, type PluginManifest } from "./manifest.js";
 import { checkMinHostVersion } from "./min-host-version.js";
-import { isPathInside, safeRealpathSync } from "./path-safety.js";
+import { safeRealpathSync } from "./path-safety.js";
 import { resolvePluginCacheInputs } from "./roots.js";
 import type {
   PluginBundleFormat,
@@ -274,8 +275,15 @@ function matchesInstalledPluginRecord(params: {
   if (trackedPaths.length === 0) {
     return false;
   }
+  // Spelling-aware: the tracked paths are PERSISTED in `plugins.installs`
+  // while the candidate source is DERIVED from the config home. Raw, an
+  // explicitly installed plugin is judged not to match its own install record
+  // after the 2026-09-02 spelling flip.
   return trackedPaths.some((trackedPath) => {
-    return candidateSource === trackedPath || isPathInside(trackedPath, candidateSource);
+    return (
+      isSameHomeSpellingPath(trackedPath, candidateSource) ||
+      isWithinAnyHomeSpelling(trackedPath, candidateSource)
+    );
   });
 }
 

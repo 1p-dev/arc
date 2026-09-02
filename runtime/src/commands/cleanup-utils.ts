@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { resolveDefaultAgentWorkspaceDir } from "../agents/workspace.js";
+import { isWithinAnyHomeSpelling } from "../canon/path-spellings.js";
 import type { EasyConfig } from "../config/config.js";
 import type { RuntimeEnv } from "../runtime.js";
 import { resolveHomeDir, resolveUserPath, shortenHomeInString } from "../utils.js";
@@ -48,9 +49,19 @@ export function buildCleanupPlan(params: {
   oauthInsideState: boolean;
   workspaceDirs: string[];
 } {
+  // Spelling-aware, and ONLY here: both of these compare the resolver-derived
+  // state dir against a path resolved through a DIFFERENT route --
+  // `resolveConfigPath` honours `EASY_CONFIG_PATH` and prefers an existing
+  // candidate file, and the OAuth dir comes off the credential layout. Raw, a
+  // config that IS inside the state dir under the other spelling read as
+  // outside, and `uninstall --state` removed the state tree and then deleted
+  // the config path a second time as a separate "linked path".
+  //
+  // `isPathWithin` itself stays a plain lexical test: its other callers are the
+  // backup archive-containment checks, which were not part of this census.
   return {
-    configInsideState: isPathWithin(params.configPath, params.stateDir),
-    oauthInsideState: isPathWithin(params.oauthDir, params.stateDir),
+    configInsideState: isWithinAnyHomeSpelling(params.stateDir, params.configPath),
+    oauthInsideState: isWithinAnyHomeSpelling(params.stateDir, params.oauthDir),
     workspaceDirs: collectWorkspaceDirs(params.cfg),
   };
 }

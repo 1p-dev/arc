@@ -2,6 +2,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { createJiti } from "jiti";
+import { isSameHomeSpellingPath, isWithinAnyHomeSpelling } from "../canon/path-spellings.js";
 import type { ChannelPlugin } from "../channels/plugins/types.js";
 import { isChannelConfigured } from "../config/channel-configured.js";
 import type { EasyConfig } from "../config/config.js";
@@ -30,7 +31,7 @@ import { discoverEasyPlugins } from "./discovery.js";
 import { initializeGlobalHookRunner } from "./hook-runner-global.js";
 import { clearPluginInteractiveHandlers } from "./interactive.js";
 import { loadPluginManifestRegistry } from "./manifest-registry.js";
-import { isPathInside, safeStatSync } from "./path-safety.js";
+import { safeStatSync } from "./path-safety.js";
 import {
   createEmptyPluginRegistry,
   createPluginRegistry,
@@ -591,7 +592,17 @@ function matchesPathMatcher(matcher: PathMatcher, sourcePath: string): boolean {
   if (matcher.exact.has(sourcePath)) {
     return true;
   }
-  return matcher.dirs.some((dirPath) => isPathInside(dirPath, sourcePath));
+  // Spelling-aware on both halves: the matcher holds CONFIGURED paths
+  // (`plugins.load.paths`, `plugins.installs[*].installPath`) while the
+  // candidate source is DERIVED from `resolveEasyConfigHome`. Raw, a plugin
+  // recorded before the 2026-09-02 spelling flip stops matching its own
+  // registration and loses explicit-install precedence to a bundled copy.
+  for (const exactPath of matcher.exact) {
+    if (isSameHomeSpellingPath(exactPath, sourcePath)) {
+      return true;
+    }
+  }
+  return matcher.dirs.some((dirPath) => isWithinAnyHomeSpelling(dirPath, sourcePath));
 }
 
 function buildProvenanceIndex(params: {

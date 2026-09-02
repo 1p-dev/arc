@@ -6,6 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 import JSON5 from "json5";
 import { ensureOwnerDisplaySecret } from "../agents/owner-display.js";
 import { applyProvidersOverlay } from "../agents/providers/overlay.js";
+import { isSameHomeSpellingPath } from "../canon/path-spellings.js";
 import { loadDotEnv } from "../infra/dotenv.js";
 import { resolveRequiredHomeDir } from "../infra/home-dir.js";
 import {
@@ -339,7 +340,11 @@ export async function tightenStateDirPermissionsIfNeeded(params: {
   }
   const stateDir = resolveStateDir(params.env, params.homedir);
   const configDir = path.dirname(params.configPath);
-  if (path.resolve(configDir) !== path.resolve(stateDir)) {
+  // Spelling-aware: `configPath` reaches here through the caller's own
+  // resolution (an existing candidate, or `EASY_CONFIG_PATH`), the state dir
+  // through the canonical resolver. Raw, one directory wearing both names
+  // reads as two and the hardening silently never runs.
+  if (!isSameHomeSpellingPath(configDir, stateDir, params.env, params.homedir)) {
     return;
   }
   try {
