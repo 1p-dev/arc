@@ -1,5 +1,6 @@
 import { randomUUID } from "crypto";
 import type { EasyPluginApi } from "../plugins/types.js";
+import type { GatewayClient } from "../gateway/server-methods/types.js";
 import { getTaggedLogger } from "../logging/tagged-log.js";
 
 import type { MailboxMessage, Run, WorkspaceRef } from "../orchestration/types.js";
@@ -112,6 +113,23 @@ export function filterOperatorInboxJobsByProject<T extends { id: string }>(
   if (!projectId) return jobs;
   const allowedJobIds = projectMembershipSet(projectId, "job");
   return jobs.filter((job) => allowedJobIds.has(job.id));
+}
+
+// How an operator-initiated job.* call names its caller to the agents it
+// interrupts. "the operator" is a fact the auth gate enforces rather than a
+// guess: job.cancel is not a node-role method, so `isRoleAuthorizedForMethod`
+// refuses every role but `operator` before a handler runs.
+//
+// The connecting client is added where there is one, because "which surface
+// did they press it in" is the part that is actually informative -- the same
+// thing `resolveControlPlaneActor` records as `actor` in the audit line.
+// The client ID and NOT `displayName`: `id` is a closed union the connect
+// schema validates (GatewayClientIdSchema), while `displayName` is caller-set
+// free text, and this string lands in the prompt of a worker mid-turn.
+export function operatorCallerLabel(client: GatewayClient | null | undefined): string {
+  const clientId = client?.connect?.client?.id;
+  const named = typeof clientId === "string" ? clientId.trim() : "";
+  return named ? `the operator (${named})` : "the operator";
 }
 
 const log = getTaggedLogger("job-rpc");
@@ -323,7 +341,7 @@ export function registerJobRpcs(api: EasyPluginApi): void {
   const cancellationSubagentRun = (runParams: { sessionKey: string; message: string; deliver: boolean; idempotencyKey?: string }) =>
     api.runtime.subagent.run(runParams);
 
-  api.registerGatewayMethod("job.cancel", async ({ params, respond }: any) => {
+  api.registerGatewayMethod("job.cancel", async ({ params, client, respond }: any) => {
     const { jobId, reason } = params as { jobId: string; reason?: string };
     if (!jobId) { respond(false, { error: "missing jobId" }); return; }
     try {
@@ -334,6 +352,11 @@ export function registerJobRpcs(api: EasyPluginApi): void {
         // Stop, so the button supplies the note rather than being refused for
         // not typing one; the UI's own reason wins when it sends one.
         reason: typeof reason === "string" && reason.trim() ? reason : "Stopped by the operator.",
+        // No caller session -- the job page is not a chat -- but that is not
+        // the same as an unknown caller, which is what the worker was being
+        // told. `callerSessionKey` stays empty so the activity row keeps an
+        // honest (absent) session; the label carries the identity instead.
+        callerLabel: operatorCallerLabel(client),
         cancellationDeliver,
         subagentRun: cancellationSubagentRun,
       });
