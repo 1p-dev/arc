@@ -703,6 +703,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "job.delete",
     "job.runDelete",
     "job.close",
+    "job.cancel",
+    "job.resume",
     "job.workspaces.update",
     "job.get",
     "job.runs",

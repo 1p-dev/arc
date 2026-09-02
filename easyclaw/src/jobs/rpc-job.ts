@@ -15,6 +15,9 @@ import { backfillRunSessionKeys, ensureJobWorkspace, ensureJobWorkspaceSelection
 import { buildJobResumePrompt } from "./model/prompt.js";
 import { orderJobRuns } from "./model/run-order.js";
 import { clearOperatorAttention, deriveRunStatus, resumeBudgetExhausted } from "./model/safety.js";
+import type { SessionInputDeliver } from "./orchestrator/completion-turn.js";
+import { cancelJob } from "./lifecycle/cancel.js";
+import { rearmJobForResume } from "./lifecycle/resume.js";
 import { withJobLock } from "./orchestrator/job-mutex.js";
 import { resumeJob } from "./orchestrator/orchestrator.js";
 import { createTaggedLogger } from "../logging/tagged-log.js";
@@ -303,6 +306,77 @@ export function registerJobRpcs(api: EasyPluginApi): void {
       respond(true, { ok: true, status: "completed" });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to close job" });
+    }
+  });
+
+  // Stop and Resume on the job page, the operator's half of `job_cancel` and
+  // `job_resume`. Both call the same jobs-domain function the tool calls -- the
+  // rules about what cancelling writes, and what resume refuses, are not the
+  // kind of thing that survives being written twice.
+  //
+  // The delivery surfaces are the ones core-tools-install wires the tools with,
+  // so an operator stop reaches the coordinator and the workers exactly as an
+  // agent-driven one does. Both are lazy: nothing touches `api.runtime` until a
+  // cancellation actually has somewhere to send a stop.
+  const cancellationDeliver: SessionInputDeliver = (deliveryParams) =>
+    api.runtime.sessionInput.deliver(deliveryParams as never) as never;
+  const cancellationSubagentRun = (runParams: { sessionKey: string; message: string; deliver: boolean; idempotencyKey?: string }) =>
+    api.runtime.subagent.run(runParams);
+
+  api.registerGatewayMethod("job.cancel", async ({ params, respond }: any) => {
+    const { jobId, reason } = params as { jobId: string; reason?: string };
+    if (!jobId) { respond(false, { error: "missing jobId" }); return; }
+    try {
+      const outcome = await cancelJob({
+        jobId,
+        // The tool refuses a blank reason because an agent has one and should
+        // say it. An operator pressing Stop has already said it by pressing
+        // Stop, so the button supplies the note rather than being refused for
+        // not typing one; the UI's own reason wins when it sends one.
+        reason: typeof reason === "string" && reason.trim() ? reason : "Stopped by the operator.",
+        cancellationDeliver,
+        subagentRun: cancellationSubagentRun,
+      });
+      if (outcome.status === "error") {
+        respond(false, { error: outcome.error, message: outcome.message });
+        return;
+      }
+      emitJobUpdated(jobId, { field: "status", status: "cancelled" });
+      // `cancellation: "requested"` rides along deliberately: this returns
+      // BEFORE the workers have stopped, so a caller that reports "stopped" on
+      // the strength of `ok` is wrong and the payload says so.
+      respond(true, { ...outcome, ok: true, status: "cancelled" });
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "Failed to cancel job" });
+    }
+  });
+
+  api.registerGatewayMethod("job.resume", async ({ params, respond }: any) => {
+    const { jobId, reason } = params as { jobId: string; reason?: string };
+    if (!jobId) { respond(false, { error: "missing jobId" }); return; }
+    try {
+      const outcome = await rearmJobForResume({
+        jobId,
+        reason: typeof reason === "string" && reason.trim() ? reason : "Resumed by the operator.",
+        // No caller session: the job page is not a chat, so the job keeps
+        // whatever operator session it already talks to (#525).
+        dispatchResume: async (id: string) => {
+          // The same funnel as the orchestrator timer and job.healthCheck, so
+          // the resume cap, load governor and provider-capacity holds all still
+          // apply to an operator-initiated resume.
+          const job = await getJob(id);
+          if (!job) return false;
+          return await resumeJob(job, (p) => api.runtime.subagent.run(p), createTaggedLogger(api.logger, "job-resume"));
+        },
+      });
+      if (outcome.status === "error") {
+        respond(false, { error: outcome.error, message: outcome.message });
+        return;
+      }
+      emitJobUpdated(jobId, { field: "status", status: "active" });
+      respond(true, { ...outcome, ok: true, status: "active" });
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "Failed to resume job" });
     }
   });
 
