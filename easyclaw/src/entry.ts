@@ -1,4 +1,10 @@
 #!/usr/bin/env node
+// 1.2 env flip (2026-09-02): evaluate the canon env-alias mapping FIRST, so a
+// legacy-only environment (bare metal, an older daemon unit) reaches the
+// flipped EASY_* read sites before any import below can read one (cli/profile
+// and the respawn plan read pair names at startup). Module evaluation order
+// follows import order; this line stays the first import.
+import "./canon/env-names.js";
 import { spawn } from "node:child_process";
 import { enableCompileCache } from "node:module";
 import process from "node:process";

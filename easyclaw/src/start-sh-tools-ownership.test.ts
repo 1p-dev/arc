@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { EASY_STATE_DIR_ENV } from "./canon/env-names.js";
 
 const repoRoot = resolve(fileURLToPath(new URL(".", import.meta.url)), "..");
 const startShPath = resolve(repoRoot, "..", "ops", "deploy", "start.sh");
@@ -189,7 +190,11 @@ describe("ops/deploy/start.sh persistent tool ownership", () => {
     // start.sh would leave it diligently chowning a directory nothing installs into.
     expect(dockerfile).toContain("ENV EASY_TOOLS=/data/state/tools");
     expect(dockerfile).toContain("ENV NPM_CONFIG_PREFIX=${EASY_TOOLS}/npm");
-    expect(startSh).toContain('VAULT_STATE_DIR="${OPENCLAW_STATE_DIR:-/data/state}"');
+    // Composed from the canon pair so no legacy literal lands here for a
+    // future sweep to flip (1.2 flip, 2026-09-02).
+    expect(startSh).toContain(
+      `VAULT_STATE_DIR="\${${EASY_STATE_DIR_ENV.easy}:-\${${EASY_STATE_DIR_ENV.legacy}:-/data/state}}"`,
+    );
     expect(startSh).toContain('TOOLS_ROOT="$VAULT_STATE_DIR/tools"');
   });
 });
