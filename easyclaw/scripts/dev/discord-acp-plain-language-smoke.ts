@@ -57,7 +57,7 @@ type Args = {
   mentionUserId?: string;
   instruction?: string;
   threadBindingsPath: string;
-  openclawBin: string;
+  easyBin: string;
   json: boolean;
 };
 
@@ -231,7 +231,7 @@ function parseArgs(): Args {
     resolveArg("--thread-bindings-path") ||
     process.env.OPENCLAW_DISCORD_SMOKE_THREAD_BINDINGS_PATH ||
     defaultBindingsPath;
-  const openclawBin =
+  const easyBin =
     resolveArg("--openclaw-bin") || process.env.OPENCLAW_DISCORD_SMOKE_OPENCLAW_BIN || "openclaw";
   const json = hasFlag("--json");
 
@@ -258,13 +258,13 @@ function parseArgs(): Args {
     mentionUserId,
     instruction,
     threadBindingsPath,
-    openclawBin,
+    easyBin,
     json,
   };
 }
 
-async function openclawCliJson<T>(params: { openclawBin: string; args: string[] }): Promise<T> {
-  const result = await execFileAsync(params.openclawBin, params.args, {
+async function easyCliJson<T>(params: { easyBin: string; args: string[] }): Promise<T> {
+  const result = await execFileAsync(params.easyBin, params.args, {
     maxBuffer: 8 * 1024 * 1024,
     env: process.env,
   });
@@ -275,17 +275,17 @@ async function openclawCliJson<T>(params: { openclawBin: string; args: string[] 
   return JSON.parse(stdout) as T;
 }
 
-async function readMessagesWithOpenclaw(params: {
-  openclawBin: string;
+async function readMessagesWithEasy(params: {
+  easyBin: string;
   target: string;
   limit: number;
 }): Promise<DiscordMessage[]> {
-  const response = await openclawCliJson<{
+  const response = await easyCliJson<{
     payload?: {
       messages?: DiscordMessage[];
     };
   }>({
-    openclawBin: params.openclawBin,
+    easyBin: params.easyBin,
     args: [
       "message",
       "read",
@@ -467,8 +467,8 @@ async function loadParentRecentMessages(params: {
   readAuthHeader: string;
 }): Promise<DiscordMessage[]> {
   if (params.args.driverMode === "openclaw") {
-    return await readMessagesWithOpenclaw({
-      openclawBin: params.args.openclawBin,
+    return await readMessagesWithEasy({
+      easyBin: params.args.easyBin,
       target: params.args.channelId,
       limit: 20,
     });
@@ -646,14 +646,14 @@ async function run(): Promise<SuccessResult | FailureResult> {
       senderAuthorId = sent.author?.id;
     } else {
       setupStage = "send-message";
-      const sent = await openclawCliJson<{
+      const sent = await easyCliJson<{
         payload?: {
           result?: {
             messageId?: string;
           };
         };
       }>({
-        openclawBin: args.openclawBin,
+        easyBin: args.easyBin,
         args: [
           "message",
           "send",
@@ -735,8 +735,8 @@ async function run(): Promise<SuccessResult | FailureResult> {
       try {
         const threadMessages =
           args.driverMode === "openclaw"
-            ? await readMessagesWithOpenclaw({
-                openclawBin: args.openclawBin,
+            ? await readMessagesWithEasy({
+                easyBin: args.easyBin,
                 target: threadId,
                 limit: 50,
               })

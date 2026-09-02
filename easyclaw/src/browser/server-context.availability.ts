@@ -19,10 +19,10 @@ import {
   isChromeCdpReady,
   isChromeReachable,
   isOwnedChromeByCdp,
-  launchOpenClawChrome,
-  resolveOpenClawUserDataDir,
-  stopOpenClawChrome,
-  stopUntrackedOpenClawChrome,
+  launchEasyChrome,
+  resolveEasyUserDataDir,
+  stopEasyChrome,
+  stopUntrackedEasyChrome,
 } from "./chrome.js";
 import type { ResolvedBrowserProfile } from "./config.js";
 import { BrowserProfileUnavailableError } from "./errors.js";
@@ -109,7 +109,7 @@ export function createProfileAvailability({
     if (existing) {
       return existing;
     }
-    const stopping = stopOpenClawChrome(running).finally(() => {
+    const stopping = stopEasyChrome(running).finally(() => {
       if (stoppingByRunning.get(running) === stopping) {
         stoppingByRunning.delete(running);
       }
@@ -193,7 +193,7 @@ export function createProfileAvailability({
   };
 
   const waitForCdpReadyAfterLaunch = async (): Promise<void> => {
-    // launchOpenClawChrome() can return before Chrome is fully ready to serve /json/version + CDP WS.
+    // launchEasyChrome() can return before Chrome is fully ready to serve /json/version + CDP WS.
     // If a follow-up call races ahead, we can hit PortInUseError trying to launch again on the same port.
     const deadlineMs = Date.now() + CDP_READY_AFTER_LAUNCH_WINDOW_MS;
     while (Date.now() < deadlineMs) {
@@ -294,7 +294,7 @@ export function createProfileAvailability({
             (await isOwnedChromeByCdp({
               cdpUrl: profile.cdpUrl,
               cdpPort: profile.cdpPort,
-              userDataDir: resolveOpenClawUserDataDir(profile.name, profile.userDataDir),
+              userDataDir: resolveEasyUserDataDir(profile.name, profile.userDataDir),
               timeoutMs: PROFILE_ATTACH_RETRY_TIMEOUT_MS,
               ssrfPolicy: current.resolved.ssrfPolicy,
             })))
@@ -328,7 +328,7 @@ export function createProfileAvailability({
         `evt=browser.launch profile="${profile.name}" reason=cdp-http-unreachable ` +
           `replacedRunning=${Boolean(previousRunning)}`,
       );
-      const launched = await launchOpenClawChrome(current.resolved, profile);
+      const launched = await launchEasyChrome(current.resolved, profile);
       attachRunning(launched);
       try {
         await waitForCdpReadyAfterLaunch();
@@ -357,7 +357,7 @@ export function createProfileAvailability({
         await isOwnedChromeByCdp({
           cdpUrl: profile.cdpUrl,
           cdpPort: profile.cdpPort,
-          userDataDir: resolveOpenClawUserDataDir(profile.name, profile.userDataDir),
+          userDataDir: resolveEasyUserDataDir(profile.name, profile.userDataDir),
           ssrfPolicy: current.resolved.ssrfPolicy,
         })
       ) {
@@ -408,7 +408,7 @@ export function createProfileAvailability({
     log.info(
       `evt=browser.launch profile="${profile.name}" reason=cdp-ws-unreachable replacedRunning=true`,
     );
-    const relaunched = await launchOpenClawChrome(current.resolved, profile);
+    const relaunched = await launchEasyChrome(current.resolved, profile);
     attachRunning(relaunched);
 
     if (!(await isReachable(PROFILE_POST_RESTART_WS_TIMEOUT_MS))) {
@@ -438,7 +438,7 @@ export function createProfileAvailability({
     }
     const profileState = getProfileState();
     if (!profileState.running) {
-      return { stopped: await stopUntrackedOpenClawChrome(state().resolved, profile) };
+      return { stopped: await stopUntrackedEasyChrome(state().resolved, profile) };
     }
     const previousRunning = profileState.running;
     await stopOwnedRunning(previousRunning);

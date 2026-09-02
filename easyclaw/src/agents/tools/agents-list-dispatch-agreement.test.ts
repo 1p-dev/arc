@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import { clearAgentProfileCache, loadAgentRegistry } from "../agent-registry.js";
 import { resolveSandboxRuntimeStatus } from "../sandbox/runtime-status.js";
 import { isAuthorizedSessionAgent } from "../session-agent-authority.js";
@@ -61,7 +61,7 @@ const cfg = {
       { id: "optedout", name: "Opted out", sandbox: { mode: "off" } },
     ],
   },
-} as unknown as OpenClawConfig;
+} as unknown as EasyConfig;
 
 const AGENT_IDS = ["main", "wanda", "passthrough", "engram", "concierge", "optedout"] as const;
 
@@ -94,7 +94,7 @@ afterEach(() => {
 
 const deps = {
   loadConfig: () => cfg,
-  loadAgentRegistry: (config: OpenClawConfig) => loadAgentRegistry(config, { env }),
+  loadAgentRegistry: (config: EasyConfig) => loadAgentRegistry(config, { env }),
   getSessionProjectId: () => "project-a",
   projectMembershipSet: () => new Set<string>(AGENT_IDS),
 };

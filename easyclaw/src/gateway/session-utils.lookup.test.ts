@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { clearConfigCache, writeConfigFile } from "../config/config.js";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import {
   resolveSessionEntryByKey,
   saveSessionStore,
@@ -49,7 +49,7 @@ function writeJsonStore(storePath: string, entries: Record<string, Partial<Sessi
 async function withLoadedConfig<T>(
   params: {
     prefix: string;
-    config: (stateDir: string) => OpenClawConfig;
+    config: (stateDir: string) => EasyConfig;
     stores: (stateDir: string) => Record<string, Record<string, Partial<SessionEntry>>>;
   },
   fn: (ctx: { stateDir: string }) => T,
@@ -69,18 +69,18 @@ async function withLoadedConfig<T>(
   }
 }
 
-const opsWorkConfig = (store: string): OpenClawConfig =>
+const opsWorkConfig = (store: string): EasyConfig =>
   ({
     session: { mainKey: "work", store },
     agents: { list: [{ id: "ops", default: true }] },
-  }) as OpenClawConfig;
+  }) as EasyConfig;
 
 describe("resolveSessionStoreKey", () => {
   test("maps main aliases to default agent main", () => {
     const cfg = {
       session: { mainKey: "work" },
       agents: { list: [{ id: "ops", default: true }] },
-    } as OpenClawConfig;
+    } as EasyConfig;
     expect(resolveSessionStoreKey({ cfg, sessionKey: "main" })).toBe("agent:ops:work");
     expect(resolveSessionStoreKey({ cfg, sessionKey: "work" })).toBe("agent:ops:work");
     expect(resolveSessionStoreKey({ cfg, sessionKey: "agent:ops:main" })).toBe("agent:ops:work");
@@ -93,7 +93,7 @@ describe("resolveSessionStoreKey", () => {
     const cfg = {
       session: { mainKey: "main" },
       agents: { list: [{ id: "ops", default: true }] },
-    } as OpenClawConfig;
+    } as EasyConfig;
     expect(resolveSessionStoreKey({ cfg, sessionKey: "discord:group:123" })).toBe(
       "agent:ops:discord:group:123",
     );
@@ -106,7 +106,7 @@ describe("resolveSessionStoreKey", () => {
     const cfg = {
       session: { mainKey: "main" },
       agents: { list: [{ id: "ops" }, { id: "review" }] },
-    } as OpenClawConfig;
+    } as EasyConfig;
     expect(resolveSessionStoreKey({ cfg, sessionKey: "main" })).toBe("agent:ops:main");
     expect(resolveSessionStoreKey({ cfg, sessionKey: "discord:group:123" })).toBe(
       "agent:ops:discord:group:123",
@@ -116,7 +116,7 @@ describe("resolveSessionStoreKey", () => {
   test("falls back to main when agents.list is missing", () => {
     const cfg = {
       session: { mainKey: "work" },
-    } as OpenClawConfig;
+    } as EasyConfig;
     expect(resolveSessionStoreKey({ cfg, sessionKey: "main" })).toBe("agent:main:work");
     expect(resolveSessionStoreKey({ cfg, sessionKey: "thread-1" })).toBe("agent:main:thread-1");
   });
@@ -125,7 +125,7 @@ describe("resolveSessionStoreKey", () => {
     const cfg = {
       session: { mainKey: "main" },
       agents: { list: [{ id: "ops", default: true }] },
-    } as OpenClawConfig;
+    } as EasyConfig;
     // Bare keys with different casing must resolve to the same canonical key
     expect(resolveSessionStoreKey({ cfg, sessionKey: "CoP" })).toBe(
       resolveSessionStoreKey({ cfg, sessionKey: "cop" }),
@@ -142,7 +142,7 @@ describe("resolveSessionStoreKey", () => {
     const cfg = {
       session: { scope: "global", mainKey: "work" },
       agents: { list: [{ id: "ops", default: true }] },
-    } as OpenClawConfig;
+    } as EasyConfig;
     expect(resolveSessionStoreKey({ cfg, sessionKey: "main" })).toBe("global");
     const target = resolveGatewaySessionStoreTarget({ cfg, key: "main" });
     expect(target.canonicalKey).toBe("global");
@@ -153,7 +153,7 @@ describe("resolveSessionStoreKey", () => {
     const cfg = {
       session: { mainKey: "work" },
       agents: { list: [{ id: "ops", default: true }] },
-    } as OpenClawConfig;
+    } as EasyConfig;
     expect(resolveSessionStoreKey({ cfg, sessionKey: "GLOBAL" })).toBe("global");
     expect(resolveSessionStoreKey({ cfg, sessionKey: " unknown " })).toBe("unknown");
     expect(resolveSessionStoreKey({ cfg, sessionKey: "   " })).toBe("");
@@ -171,7 +171,7 @@ describe("resolveGatewaySessionStoreTarget", () => {
     const cfg = {
       session: { mainKey: "main", store: storeTemplate },
       agents: { list: [{ id: "ops", default: true }] },
-    } as OpenClawConfig;
+    } as EasyConfig;
     const target = resolveGatewaySessionStoreTarget({ cfg, key: "main" });
     expect(target.canonicalKey).toBe("agent:ops:main");
     expect(target.storeKeys).toEqual(expect.arrayContaining(["agent:ops:main", "main"]));
@@ -186,7 +186,7 @@ describe("resolveGatewaySessionStoreTarget", () => {
     const cfg = {
       session: { mainKey: "main", store: storePath },
       agents: { list: [{ id: "ops", default: true }] },
-    } as OpenClawConfig;
+    } as EasyConfig;
     // Client passes the lowercased canonical key (as returned by sessions.list)
     const target = resolveGatewaySessionStoreTarget({ cfg, key: "agent:ops:mysession" });
     expect(target.canonicalKey).toBe("agent:ops:mysession");
@@ -212,7 +212,7 @@ describe("resolveGatewaySessionStoreTarget", () => {
     const cfg = {
       session: { mainKey: "main", store: storePath },
       agents: { list: [{ id: "ops", default: true }] },
-    } as OpenClawConfig;
+    } as EasyConfig;
     const target = resolveGatewaySessionStoreTarget({ cfg, key: "agent:ops:mysession" });
     // The SQLite migration collapses case variants, so delete/reset/patch only
     // ever has one key to act on and no duplicate can survive the migration.
@@ -259,7 +259,7 @@ describe("resolveGatewaySessionStoreTarget", () => {
           store: path.join(stateDir, "agents", "{agentId}", "sessions", "sessions.json"),
         },
         agents: { list: [{ id: "main", default: true }] },
-      } as OpenClawConfig;
+      } as EasyConfig;
 
       const target = resolveGatewaySessionStoreTarget({ cfg, key: "agent:retired-agent:main" });
 
@@ -271,7 +271,7 @@ describe("resolveGatewaySessionStoreTarget", () => {
     const cfg = {
       session: { mainKey: "main", store: path.join(os.tmpdir(), "never-read", "sessions.json") },
       agents: { list: [{ id: "ops", default: true }] },
-    } as OpenClawConfig;
+    } as EasyConfig;
     const store = {
       "agent:ops:mysession": { sessionId: "s-lower", updatedAt: 2 },
       "agent:ops:MySession": { sessionId: "s-mixed", updatedAt: 1 },
@@ -305,7 +305,7 @@ describe("resolveGatewaySessionStoreTarget", () => {
     const cfg = {
       session: { scope: "global", mainKey: "work", store: path.join(os.tmpdir(), "x.json") },
       agents: { list: [{ id: "ops", default: true }] },
-    } as OpenClawConfig;
+    } as EasyConfig;
     expect(resolveGatewaySessionStoreTarget({ cfg, key: "main", store: {} }).storeKeys).toEqual([
       "global",
       "main",
@@ -444,7 +444,7 @@ describe("loadSessionEntry", () => {
           ({
             session: { scope: "global", mainKey: "work", store: path.join(stateDir, "s.json") },
             agents: { list: [{ id: "ops", default: true }] },
-          }) as OpenClawConfig,
+          }) as EasyConfig,
         stores: (stateDir) => ({
           [path.join(stateDir, "s.json")]: {
             global: { sessionId: "s-global", updatedAt: 1 },
@@ -475,7 +475,7 @@ describe("loadSessionEntry", () => {
               store: path.join(stateDir, "agents", "{agentId}", "sessions", "sessions.json"),
             },
             agents: { list: [{ id: "main", default: true }] },
-          }) as OpenClawConfig,
+          }) as EasyConfig,
         stores: (stateDir) => ({
           [path.join(stateDir, "agents", "Retired Agent", "sessions", "sessions.json")]: {
             "agent:retired-agent:main": { sessionId: "sess-retired", updatedAt: 7 },
@@ -502,7 +502,7 @@ describe("loadSessionEntry", () => {
           store: path.join(stateDir, "agents", "{agentId}", "sessions", "sessions.json"),
         },
         agents: { list: [{ id: "main", default: true }] },
-      }) as OpenClawConfig;
+      }) as EasyConfig;
     const templatePath = (stateDir: string) =>
       path.join(stateDir, "agents", "retired-agent", "sessions", "sessions.json");
     const discoveredPath = (stateDir: string) =>
@@ -637,7 +637,7 @@ describe("canonicalizeSpawnedByForAgent", () => {
   const cfg = {
     session: { mainKey: "work" },
     agents: { list: [{ id: "ops", default: true }] },
-  } as OpenClawConfig;
+  } as EasyConfig;
 
   test("returns undefined for a blank value", () => {
     expect(canonicalizeSpawnedByForAgent(cfg, "ops", undefined)).toBeUndefined();

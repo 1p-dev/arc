@@ -30,8 +30,8 @@ import type { VaultMigrationImportResult, VaultMigrationScanResult } from "./typ
 export type VaultMigrationEntryPoints = {
   scanProviderEnvironment: (runtime: MigrationRuntime) => Promise<VaultMigrationScanResult>;
   importProviderEnvironment: (runtime: MigrationRuntime) => Promise<VaultMigrationImportResult>;
-  scanOpenClawConfig: (runtime: ConfigMigrationRuntime) => Promise<VaultMigrationScanResult>;
-  importOpenClawConfig: (runtime: ConfigMigrationRuntime) => Promise<VaultMigrationImportResult>;
+  scanEasyConfig: (runtime: ConfigMigrationRuntime) => Promise<VaultMigrationScanResult>;
+  importEasyConfig: (runtime: ConfigMigrationRuntime) => Promise<VaultMigrationImportResult>;
 };
 
 const VAULT_MIGRATION_ENTRY_POINTS_KEY = Symbol.for("easy.vault.migration.entry-points");
@@ -86,14 +86,14 @@ export async function importProviderEnvironmentMigration(
   return await entryPoints("import provider environment").importProviderEnvironment(runtime);
 }
 
-export async function scanOpenClawConfigMigration(
+export async function scanEasyConfigMigration(
   runtime: ConfigMigrationRuntime,
 ): Promise<VaultMigrationScanResult> {
-  return await entryPoints("scan openclaw config").scanOpenClawConfig(runtime);
+  return await entryPoints("scan openclaw config").scanEasyConfig(runtime);
 }
 
-export async function importOpenClawConfigMigration(
+export async function importEasyConfigMigration(
   runtime: ConfigMigrationRuntime,
 ): Promise<VaultMigrationImportResult> {
-  return await entryPoints("import openclaw config").importOpenClawConfig(runtime);
+  return await entryPoints("import openclaw config").importEasyConfig(runtime);
 }

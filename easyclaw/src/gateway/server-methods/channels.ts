@@ -14,7 +14,7 @@ import type {
   ChannelPlugin,
 } from "../../channels/plugins/types.js";
 import { listChatChannels } from "../../channels/registry.js";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import { loadConfig, readConfigFileSnapshot } from "../../config/config.js";
 import { getChannelActivity } from "../../infra/channel-activity.js";
 import { getActivePluginRegistry } from "../../plugins/runtime.js";
@@ -62,7 +62,7 @@ function channelAccountCheckError(base: {
 
 export async function checkChannelIngress(params: {
   plugin: ChannelPlugin;
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   accountId: string;
   expectation: ChannelIngressExpectation;
 }): Promise<ChannelIngressCheckPayload> {
@@ -202,7 +202,7 @@ function concisePluginError(error: string | undefined): string {
 export async function logoutChannelAccount(params: {
   channelId: ChannelId;
   accountId?: string | null;
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   // Narrowed so non-RPC callers (e.g. the in-process logout bridge in
   // server.impl.ts) can pass just the channel-manager surface they have.
   context: Pick<GatewayRequestContext, "stopChannel" | "markChannelLoggedOut">;

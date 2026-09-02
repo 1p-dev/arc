@@ -6,7 +6,7 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import { KeyedAsyncQueue } from "easy/plugin-sdk/keyed-async-queue";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import type { CliBackendConfig } from "../../config/types.js";
 import { createManagedTempDir } from "../../infra/managed-temp.js";
 import { buildTtsSystemPromptHint } from "../../tts/tts.js";
@@ -88,7 +88,7 @@ export type CliOutput = {
 
 export function buildSystemPrompt(params: {
   workspaceDir: string;
-  config?: OpenClawConfig;
+  config?: EasyConfig;
   defaultThinkLevel?: ThinkLevel;
   extraSystemPrompt?: string;
   ownerNumbers?: string[];

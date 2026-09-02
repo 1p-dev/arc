@@ -1,4 +1,4 @@
-import type { OpenClawPluginApi, PluginRuntime } from "easy/plugin-sdk/core";
+import type { EasyPluginApi, PluginRuntime } from "easy/plugin-sdk/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import emailEntry from "../index.js";
 import { getEmailChannelRuntime, shutdownEmailChannel } from "../src/channel.js";
@@ -36,7 +36,7 @@ function createApi(config: unknown) {
     config,
     registerChannel,
     registerService,
-  } as unknown as OpenClawPluginApi;
+  } as unknown as EasyPluginApi;
   return { api, registerChannel, registerService, resolveStateDir };
 }
 

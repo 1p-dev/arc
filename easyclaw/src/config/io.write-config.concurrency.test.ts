@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { createConfigIO } from "./io.js";
-import type { OpenClawConfig } from "./types.js";
+import type { EasyConfig } from "./types.js";
 
 type Deferred = {
   promise: Promise<void>;
@@ -77,11 +77,11 @@ describe("config io write concurrency", () => {
         readAtSharedBaseline(),
       ]);
 
-      const firstCandidate: OpenClawConfig = {
+      const firstCandidate: EasyConfig = {
         ...firstRead.snapshot.config,
         logging: { level: "debug" },
       };
-      const secondCandidate: OpenClawConfig = {
+      const secondCandidate: EasyConfig = {
         ...secondRead.snapshot.config,
         gateway: { port: 18790 },
       };

@@ -201,7 +201,7 @@ type EmailGlobals = {
   resolveStateDir?: () => string;
 };
 
-const GKEY = "__openclawEmailChannelGlobals__";
+const GKEY = "__easyEmailChannelGlobals__";
 
 function emailGlobals(): EmailGlobals {
   const g = globalThis as unknown as Record<string, EmailGlobals | undefined>;

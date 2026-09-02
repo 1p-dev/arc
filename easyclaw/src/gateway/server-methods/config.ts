@@ -28,14 +28,14 @@ import {
   type ConfigSchemaResponse,
 } from "../../config/schema.js";
 import { extractDeliveryInfo } from "../../config/sessions.js";
-import type { ConfigValidationIssue, OpenClawConfig } from "../../config/types.openclaw.js";
+import type { ConfigValidationIssue, EasyConfig } from "../../config/types.openclaw.js";
 import {
   formatDoctorNonInteractiveHint,
   type RestartSentinelPayload,
   writeRestartSentinel,
 } from "../../infra/restart-sentinel.js";
 import { scheduleGatewaySigusr1Restart } from "../../infra/restart.js";
-import { loadOpenClawPlugins } from "../../plugins/loader.js";
+import { loadEasyPlugins } from "../../plugins/loader.js";
 import { buildGatewayReloadPlan } from "../config-reload-plan.js";
 import { diffConfigPaths } from "../config-reload.js";
 import {
@@ -64,7 +64,7 @@ const MAX_CONFIG_ISSUES_IN_ERROR_MESSAGE = 3;
 const CONFIG_WRITE_CONFLICT_MESSAGE = "config changed since last load; re-run config.get and retry";
 
 async function writeConfigOrRespond(
-  config: OpenClawConfig,
+  config: EasyConfig,
   options: NonNullable<Parameters<typeof writeConfigFile>[1]>,
   respond: RespondFn,
 ): Promise<boolean> {
@@ -162,8 +162,8 @@ function requireConfigBaseHash(
 }
 
 function requireReservedEngramUnchanged(
-  currentSource: OpenClawConfig,
-  next: OpenClawConfig,
+  currentSource: EasyConfig,
+  next: EasyConfig,
   respond: RespondFn,
 ): boolean {
   if (
@@ -219,7 +219,7 @@ function parseValidateConfigFromRawOrRespond(
   requestName: string,
   snapshot: Awaited<ReturnType<typeof readConfigFileSnapshot>>,
   respond: RespondFn,
-): { config: OpenClawConfig; schema: ConfigSchemaResponse } | null {
+): { config: EasyConfig; schema: ConfigSchemaResponse } | null {
   const rawValue = parseRawConfigOrRespond(params, requestName, respond);
   if (!rawValue) {
     return null;
@@ -327,7 +327,7 @@ async function tryWriteRestartSentinelPayload(
 function loadSchemaWithPlugins(): ConfigSchemaResponse {
   const cfg = loadConfig();
   const workspaceDir = resolveAgentWorkspaceDir(cfg, resolveDefaultAgentId(cfg));
-  const pluginRegistry = loadOpenClawPlugins({
+  const pluginRegistry = loadEasyPlugins({
     config: cfg,
     cache: true,
     workspaceDir,
@@ -342,7 +342,7 @@ function loadSchemaWithPlugins(): ConfigSchemaResponse {
     },
   });
   // Note: We can't easily cache this, as there are no callback that can invalidate
-  // our cache. However, both loadConfig() and loadOpenClawPlugins() already cache
+  // our cache. However, both loadConfig() and loadEasyPlugins() already cache
   // their results, and buildConfigSchema() is just a cheap transformation.
   return buildConfigSchema({
     plugins: pluginRegistry.plugins.map((plugin) => ({

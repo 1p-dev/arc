@@ -6,7 +6,7 @@ import type {
   ProviderStreamOptions,
 } from "@earendil-works/pi-ai";
 import { registerProtocolProxyModelSource } from "../agents/protocol-proxy-model-source.js";
-import { resolveOpenClawAgentDir } from "../agents/agent-paths.js";
+import { resolveEasyCodingAgentDir } from "../agents/agent-paths.js";
 import { isNonSecretApiKeyMarker } from "../agents/model-auth-markers.js";
 import {
   applyLocalNoAuthHeaderOverride,
@@ -21,7 +21,7 @@ import {
   type DiscoveredModelRegistry,
 } from "../agents/pi-model-discovery.js";
 import { TEST_HARNESS_PROVIDER_ID } from "../agents/test-harness/catalog.js";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
 
@@ -41,7 +41,7 @@ export type ProtocolProxyModel = {
 type RawRegistry = Pick<DiscoveredModelRegistry, "find" | "getAll">;
 
 async function loadRawRegistry(): Promise<RawRegistry> {
-  const agentDir = resolveOpenClawAgentDir();
+  const agentDir = resolveEasyCodingAgentDir();
   const credentials = discoverAuthStorage(agentDir);
   return discoverModels(credentials, agentDir, {
     apiProviderResolver: getBuiltInApiProvider,
@@ -57,7 +57,7 @@ function hasImmutableTransport(model: Model<Api>): boolean {
 
 async function resolveApiKeyBackedAuth(params: {
   model: Model<Api>;
-  cfg?: OpenClawConfig;
+  cfg?: EasyConfig;
   agentDir: string;
 }): Promise<ResolvedProviderAuth | undefined> {
   const knownMode = resolveModelAuthMode(params.model.provider, params.cfg);
@@ -88,7 +88,7 @@ async function resolveApiKeyBackedAuth(params: {
 
 async function resolveEligibleModel(params: {
   model: Model<Api>;
-  cfg?: OpenClawConfig;
+  cfg?: EasyConfig;
   agentDir: string;
 }): Promise<ProtocolProxyModel | undefined> {
   if (params.model.provider === TEST_HARNESS_PROVIDER_ID) {
@@ -111,8 +111,8 @@ async function resolveEligibleModel(params: {
   };
 }
 
-export async function listProtocolProxyModels(cfg?: OpenClawConfig): Promise<ProtocolProxyModel[]> {
-  const agentDir = resolveOpenClawAgentDir();
+export async function listProtocolProxyModels(cfg?: EasyConfig): Promise<ProtocolProxyModel[]> {
+  const agentDir = resolveEasyCodingAgentDir();
   const registry = await loadRawRegistry();
   const unique = new Map<string, Model<Api>>();
   for (const model of registry.getAll()) {
@@ -148,13 +148,13 @@ export async function listProtocolProxyModels(cfg?: OpenClawConfig): Promise<Pro
 
 export async function resolveProtocolProxyModel(params: {
   requested: string | undefined;
-  cfg?: OpenClawConfig;
+  cfg?: EasyConfig;
 }): Promise<ProtocolProxyModel | undefined> {
   const parsed = parseProtocolProxyModel(params.requested);
   if (!parsed) {
     return undefined;
   }
-  const agentDir = resolveOpenClawAgentDir();
+  const agentDir = resolveEasyCodingAgentDir();
   const registry = await loadRawRegistry();
   const model = registry.find(parsed.provider, parsed.model) as Model<Api> | null;
   if (!model || model.provider !== parsed.provider || model.id !== parsed.model) {

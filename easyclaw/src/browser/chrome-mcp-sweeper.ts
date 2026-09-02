@@ -10,7 +10,7 @@ import {
   listLiveChromeMcpFootprint,
   type ChromeMcpSessionInfo,
 } from "./chrome-mcp.js";
-import { resolveOpenClawUserDataDir } from "./chrome.js";
+import { resolveEasyUserDataDir } from "./chrome.js";
 import type { ResolvedBrowserConfig } from "./config.js";
 import type {
   NativeBrowserRuntimeInfo,
@@ -365,15 +365,15 @@ export async function runChromeMcpSweep(
 
   try {
     const live = operations.listFootprint();
-    const configuredOpenClawUserDataDirs = Object.entries(resolved.profiles)
+    const configuredEasyUserDataDirs = Object.entries(resolved.profiles)
       .filter(([, profile]) => profile.driver !== "existing-session")
       .map(([profileName, profile]) =>
-        resolveOpenClawUserDataDir(profileName, profile.userDataDir),
+        resolveEasyUserDataDir(profileName, profile.userDataDir),
       );
     const reaped = await operations.reapOrphans({
       managedRoot,
       excludePids: live.pids,
-      excludeUserDataDirs: [...new Set([...live.userDataDirs, ...configuredOpenClawUserDataDirs])],
+      excludeUserDataDirs: [...new Set([...live.userDataDirs, ...configuredEasyUserDataDirs])],
       onWarn: params.onWarn,
     });
     reapedPids = reaped.reaped;

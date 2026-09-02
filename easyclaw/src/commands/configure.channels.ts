@@ -1,6 +1,6 @@
 import { getChannelPlugin, listChannelPlugins } from "../channels/plugins/index.js";
 import { formatCliCommand } from "../cli/command-format.js";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { CONFIG_PATH } from "../config/config.js";
 import type { RuntimeEnv } from "../runtime.js";
 import { note } from "../terminal/note.js";
@@ -9,9 +9,9 @@ import { confirm, select } from "./configure.shared.js";
 import { guardCancel } from "./onboard-helpers.js";
 
 export async function removeChannelConfigWizard(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   runtime: RuntimeEnv,
-): Promise<OpenClawConfig> {
+): Promise<EasyConfig> {
   let next = { ...cfg };
 
   const listConfiguredChannels = () =>
@@ -68,7 +68,7 @@ export async function removeChannelConfigWizard(
     next = {
       ...next,
       channels: Object.keys(nextChannels).length
-        ? (nextChannels as OpenClawConfig["channels"])
+        ? (nextChannels as EasyConfig["channels"])
         : undefined,
     };
 

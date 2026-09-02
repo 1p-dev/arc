@@ -33,7 +33,7 @@
  *    `diffJitiCache` watch the cache directories, not the loader, and the
  *    2026-07 blockage is still read off `compiledDuringWarmup`.
  *  - `dist-path.ts` and `createRequire` therefore do NOT go, which the hand-in
- *    expected them to. `resolveOpenClawDistDir` has a second caller: it supplies
+ *    expected them to. `resolveEasyDistDir` has a second caller: it supplies
  *    `snapshotJitiCache` with the `<dist>/../node_modules/.cache/jiti`
  *    candidate, which is the k8s shape where the cache lives in the image layer
  *    rather than in /tmp. Package RESOLUTION stays; module LOADING moved.
@@ -49,15 +49,15 @@ import fsSync from "node:fs";
 import os from "node:os";
 import * as nodePath from "node:path";
 import { bootEmitNow, bootRecord } from "../infra/boot-profiler.js";
-import type { OpenClawPluginApi } from "../plugins/types.js";
-import { resolveOpenClawDistDir } from "./dist-path.js";
+import type { EasyPluginApi } from "../plugins/types.js";
+import { resolveEasyDistDir } from "./dist-path.js";
 
 /**
  * What the warm-up reads of its caller: whether the process owns the gateway
  * lifecycle, and a logger. The plugin api satisfies it; the gateway's own
  * `health.ready` handler passes a host that says so directly.
  */
-export type GatewayWarmupHost = Pick<OpenClawPluginApi, "logger"> & {
+export type GatewayWarmupHost = Pick<EasyPluginApi, "logger"> & {
   runtime: { process?: { isGateway?: boolean } };
 };
 
@@ -233,9 +233,9 @@ export function ensureGatewayWarmup(api: GatewayWarmupHost): Promise<void> {
     try {
       // Only the jiti instrument needs this now: it supplies the
       // `<dist>/../node_modules/.cache/jiti` candidate. It cannot throw
-      // (`resolveOpenClawDistDir` falls back rather than failing), and a wrong
+      // (`resolveEasyDistDir` falls back rather than failing), and a wrong
       // answer costs a diagnostic candidate, not readiness.
-      const distDir = resolveOpenClawDistDir(cjsRequire.resolve, process.argv[1]);
+      const distDir = resolveEasyDistDir(cjsRequire.resolve, process.argv[1]);
       const cacheBefore = snapshotJitiCache(distDir);
       api.logger.info(
         `[warm-up] loading model catalog (jiti cache: ${cacheBefore.files.size} files in ${cacheBefore.dirs.join(", ") || "no cache dir yet"})...`,

@@ -8,7 +8,7 @@ import {
   applyAgentRuntimePrincipalEnv,
   buildAgentRuntimeBaseEnv,
 } from "../../infra/agent-runtime-env.js";
-import type { OpenClawPluginApi } from "../../plugins/types.js";
+import type { EasyPluginApi } from "../../plugins/types.js";
 import { secureAgentRuntimePrincipalId } from "../../runtime-principals/identity.js";
 import {
   ensureAgentRuntimePrincipal,
@@ -178,7 +178,7 @@ const DEFAULT_FLOW_PATH = "/usr/local/bin:/usr/bin:/bin";
 const flowVaultInvocations = new Map<string, FlowVaultInvocation>();
 /**
  * The catalogue rows this file reads, declared structurally rather than derived
- * from `OpenClawPluginApi["runtime"]["connections"]["catalogue"]`.
+ * from `EasyPluginApi["runtime"]["connections"]["catalogue"]`.
  *
  * The two test lanes resolve different plugin-sdk types: under the plugin
  * project `api.runtime` is typed, under `tests/tsconfig.json` it is `unknown`,

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const hoisted = vi.hoisted(() => ({
   completeMock: vi.fn(),
   minimaxUnderstandImageMock: vi.fn(),
-  ensureOpenClawModelsJsonMock: vi.fn(async () => {}),
+  ensureEasyModelsJsonMock: vi.fn(async () => {}),
   getApiKeyForModelMock: vi.fn(async () => ({
     apiKey: "oauth-test", // pragma: allowlist secret
     source: "test",
@@ -21,7 +21,7 @@ const hoisted = vi.hoisted(() => ({
 const {
   completeMock,
   minimaxUnderstandImageMock,
-  ensureOpenClawModelsJsonMock,
+  ensureEasyModelsJsonMock,
   getApiKeyForModelMock,
   resolveApiKeyForProviderMock,
   requireApiKeyMock,
@@ -44,7 +44,7 @@ vi.mock("../agents/minimax-vlm.js", () => ({
 }));
 
 vi.mock("../agents/models-config.js", () => ({
-  ensureOpenClawModelsJson: ensureOpenClawModelsJsonMock,
+  ensureEasyModelsJson: ensureEasyModelsJsonMock,
 }));
 
 vi.mock("../agents/model-auth.js", () => ({
@@ -78,7 +78,7 @@ describe("describeImageWithModel", () => {
       minimaxUnderstandImage: minimaxUnderstandImageMock,
     }));
     vi.doMock("../agents/models-config.js", () => ({
-      ensureOpenClawModelsJson: ensureOpenClawModelsJsonMock,
+      ensureEasyModelsJson: ensureEasyModelsJsonMock,
     }));
     vi.doMock("../agents/model-auth.js", () => ({
       getApiKeyForModel: getApiKeyForModelMock,
@@ -121,7 +121,7 @@ describe("describeImageWithModel", () => {
       text: "portal ok",
       model: "MiniMax-VL-01",
     });
-    expect(ensureOpenClawModelsJsonMock).toHaveBeenCalled();
+    expect(ensureEasyModelsJsonMock).toHaveBeenCalled();
     expect(getApiKeyForModelMock).toHaveBeenCalled();
     expect(requireApiKeyMock).toHaveBeenCalled();
     expect(setRuntimeApiKeyMock).toHaveBeenCalledWith("minimax-portal", "oauth-test");

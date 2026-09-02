@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import type { AgentRegistryRecord } from "../agent-registry.js";
 import { isActiveSandboxMode } from "../sandbox/sandboxed-agents.js";
 import { createAgentsListTool } from "./agents-list-tool.js";
@@ -13,7 +13,7 @@ function readJsonResult(result: unknown): Record<string, unknown> {
 
 /** Stand-in registry so tests never touch the developer's real state dir. */
 function registryOf(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   profiles: Record<string, Partial<AgentRegistryRecord>> = {},
 ): () => Map<string, AgentRegistryRecord> {
   return () => {
@@ -53,7 +53,7 @@ describe("agents_list Project scope", () => {
           { id: "other-worker", name: "Other worker" },
         ],
       },
-    } as OpenClawConfig;
+    } as EasyConfig;
     const tool = createAgentsListTool(
       { agentSessionKey: "agent:coordinator:subagent:job-project-run" },
       {
@@ -97,7 +97,7 @@ describe("agents_list Project scope", () => {
         },
         list: [{ id: "coordinator" }, { id: "project-worker" }, { id: "other-worker" }],
       },
-    } as OpenClawConfig;
+    } as EasyConfig;
     const tool = createAgentsListTool(
       { agentSessionKey: "agent:coordinator:subagent:job-project-run" },
       {
@@ -129,7 +129,7 @@ describe("agents_list detail", () => {
         },
       ],
     },
-  } as OpenClawConfig;
+  } as EasyConfig;
 
   const deps = {
     loadConfig: () => cfg,
@@ -222,7 +222,7 @@ describe("agents_list instance scope", () => {
         { id: "concierge", name: "Concierge", sandbox: { mode: "all" } },
       ],
     },
-  } as OpenClawConfig;
+  } as EasyConfig;
 
   const deps = {
     loadConfig: () => cfg,
@@ -290,7 +290,7 @@ describe("agents_list instance-view authorisation", () => {
       defaults: { subagents: { allowAgents: ["*"] } },
       list: [{ id: "aardvark", default: true }, { id: "main" }, { id: "wanda" }],
     },
-  } as OpenClawConfig;
+  } as EasyConfig;
 
   const deps = {
     loadConfig: () => cfg,
@@ -382,7 +382,7 @@ describe("agents_list dispatchability", () => {
         { id: "concierge", name: "Concierge", sandbox: { mode: "all" } },
       ],
     },
-  } as OpenClawConfig;
+  } as EasyConfig;
 
   const deps = {
     loadConfig: () => cfg,
@@ -452,7 +452,7 @@ describe("agents_list tool policy is opt-in", () => {
         { id: "wanda", name: "Wanda", tools: { profile: "coding", alsoAllow: ["exec", "browser"] } },
       ],
     },
-  } as OpenClawConfig;
+  } as EasyConfig;
 
   const deps = {
     loadConfig: () => cfg,

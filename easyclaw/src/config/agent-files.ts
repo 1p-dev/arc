@@ -26,7 +26,7 @@ import path from "node:path";
 import { agentProfilePath, clearAgentProfileCache } from "../agents/agent-registry.js";
 import { resolveEasyAgentsDir } from "../canon/paths.js";
 import { isValidAgentId, normalizeAgentId } from "../routing/session-key.js";
-import type { OpenClawConfig } from "./config.js";
+import type { EasyConfig } from "./config.js";
 import {
   assertConfigWriteLeaseForPath,
   ConfigWriteConflictError,
@@ -34,7 +34,7 @@ import {
 } from "./write-transaction.js";
 import { AgentEntrySchema } from "./zod-schema.agent-runtime.js";
 
-export type AgentEntry = NonNullable<NonNullable<OpenClawConfig["agents"]>["list"]>[number];
+export type AgentEntry = NonNullable<NonNullable<EasyConfig["agents"]>["list"]>[number];
 
 export const AGENT_FILE_BASENAME = "agent.json";
 export const AGENT_FILE_SCHEMA_VERSION = 1;
@@ -80,9 +80,9 @@ export function agentFilesEnabled(env: NodeJS.ProcessEnv = process.env): boolean
  * when there is no list to strip.
  */
 export function stripAgentsListForDisk(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   env: NodeJS.ProcessEnv = process.env,
-): OpenClawConfig {
+): EasyConfig {
   if (agentFilesMode(env) !== "only") {
     return cfg;
   }
@@ -469,9 +469,9 @@ export function readAgentEntryFile(
  * files exist, so legacy behavior stays bit-identical.
  */
 export function composeAgentsListFromFiles(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   opts: { env?: NodeJS.ProcessEnv; logger?: AgentFileLogger; fsModule?: typeof fs } = {},
-): OpenClawConfig {
+): EasyConfig {
   const env = opts.env ?? process.env;
   if (!agentFilesEnabled(env)) {
     return cfg;
@@ -572,7 +572,7 @@ export type AgentFileTransactionStage = {
   rollback: () => void;
 };
 
-function canonicalAgentEntries(config: OpenClawConfig): Map<string, AgentEntry> | null {
+function canonicalAgentEntries(config: EasyConfig): Map<string, AgentEntry> | null {
   if (!Array.isArray(config.agents?.list)) {
     return null;
   }
@@ -594,7 +594,7 @@ function canonicalAgentEntries(config: OpenClawConfig): Map<string, AgentEntry> 
  * same way the stage will, rather than re-deriving the normalisation and
  * drifting from it.
  */
-export function canonicalAgentEntryIds(config: OpenClawConfig): string[] {
+export function canonicalAgentEntryIds(config: EasyConfig): string[] {
   return [...(canonicalAgentEntries(config)?.keys() ?? [])];
 }
 
@@ -608,7 +608,7 @@ export function canonicalAgentEntryIds(config: OpenClawConfig): string[] {
  * and can never be mistaken for a partial roster.
  */
 function fileBackedAgentIds(env: NodeJS.ProcessEnv, fsModule: typeof fs): Set<string> {
-  const composed = composeAgentsListFromFiles({} as OpenClawConfig, { env, fsModule });
+  const composed = composeAgentsListFromFiles({} as EasyConfig, { env, fsModule });
   const ids = new Set<string>();
   for (const entry of composed.agents?.list ?? []) {
     const id = entry?.id ? normalizeAgentId(entry.id) : "";
@@ -839,7 +839,7 @@ function applyExpectedAgentDirectoryCreation(
 export function stageAgentEntryFileChanges(params: {
   configPath: string;
   lease: ConfigWriteLease;
-  candidateConfig: OpenClawConfig;
+  candidateConfig: EasyConfig;
   deleteAgentIds?: readonly string[];
   reviveAgentIds?: readonly string[];
   /** Ids whose candidate entry is the whole entry, roster coverage aside. */
@@ -1256,7 +1256,7 @@ export function deleteAgentEntryFile(agentId: string, env: NodeJS.ProcessEnv = p
  * failure must never fail the config write that triggered it.
  */
 export function syncAgentEntryFilesBestEffort(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   opts: { env?: NodeJS.ProcessEnv; logger?: AgentFileLogger } = {},
 ): number {
   const env = opts.env ?? process.env;

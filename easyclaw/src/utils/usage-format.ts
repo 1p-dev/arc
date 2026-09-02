@@ -1,10 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
-import { resolveOpenClawAgentDir } from "../agents/agent-paths.js";
+import { resolveEasyCodingAgentDir } from "../agents/agent-paths.js";
 import { modelKey, normalizeModelRef, normalizeProviderId } from "../agents/model-selection.js";
 import type { NormalizedUsage } from "../agents/usage.js";
 import { CURATED } from "../catalog/curated-models.js";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import type { ModelProviderConfig } from "../config/types.models.js";
 import { getCachedGatewayModelPricing } from "../gateway/model-pricing-cache.js";
 
@@ -116,7 +116,7 @@ function buildProviderCostIndex(
 }
 
 function loadModelsJsonCostIndex(): Map<string, ModelCostConfig> {
-  const modelsPath = path.join(resolveOpenClawAgentDir(), "models.json");
+  const modelsPath = path.join(resolveEasyCodingAgentDir(), "models.json");
   try {
     const stat = fs.statSync(modelsPath);
     if (
@@ -151,7 +151,7 @@ function loadModelsJsonCostIndex(): Map<string, ModelCostConfig> {
 function findConfiguredProviderCost(params: {
   provider?: string;
   model?: string;
-  config?: OpenClawConfig;
+  config?: EasyConfig;
 }): ModelCostConfig | undefined {
   const key = toResolvedModelKey(params);
   if (!key) {
@@ -163,7 +163,7 @@ function findConfiguredProviderCost(params: {
 export function resolveModelCostConfig(params: {
   provider?: string;
   model?: string;
-  config?: OpenClawConfig;
+  config?: EasyConfig;
 }): ModelCostConfig | undefined {
   const key = toResolvedModelKey(params);
   if (!key) {

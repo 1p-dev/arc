@@ -4,7 +4,7 @@ import {
   type AuthProfileCredential,
   type AuthProfileStore,
 } from "../../agents/auth-profiles.js";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import { oauthVaultSourceId, serializeOAuthCredentialBundle } from "../oauth-credentials.js";
 import { discoverIntegrationEnvironmentCandidates } from "./integration-env.js";
 import {
@@ -118,7 +118,7 @@ function oauthProfileCandidate(params: {
 
 function discoverAuthProfileCandidates(input: {
   store: AuthProfileStore;
-  config?: OpenClawConfig;
+  config?: EasyConfig;
   chutesClientSecret?: string;
 }): {
   candidates: VaultMigrationCandidate[];

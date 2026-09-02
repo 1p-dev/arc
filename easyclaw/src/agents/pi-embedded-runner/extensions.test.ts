@@ -1,12 +1,12 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { describe, expect, it } from "vitest";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import { getCompactionSafeguardRuntime } from "../pi-extensions/compaction-safeguard-runtime.js";
 import compactionSafeguardExtension from "../pi-extensions/compaction-safeguard.js";
 import { buildEmbeddedExtensionFactories } from "./extensions.js";
 
-function buildSafeguardFactories(cfg: OpenClawConfig) {
+function buildSafeguardFactories(cfg: EasyConfig) {
   const sessionManager = {} as SessionManager;
   const model = {
     id: "claude-sonnet-4-20250514",
@@ -25,7 +25,7 @@ function buildSafeguardFactories(cfg: OpenClawConfig) {
 }
 
 function expectSafeguardRuntime(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   expectedRuntime: {
     safeguardEnabled?: boolean;
     qualityGuardEnabled: boolean;
@@ -43,7 +43,7 @@ describe("buildEmbeddedExtensionFactories", () => {
   it("keeps explicit default mode on Pi-native compaction", () => {
     const cfg = {
       agents: { defaults: { compaction: { mode: "default" } } },
-    } as OpenClawConfig;
+    } as EasyConfig;
     const { factories, sessionManager } = buildSafeguardFactories(cfg);
 
     expect(factories).not.toContain(compactionSafeguardExtension);
@@ -59,7 +59,7 @@ describe("buildEmbeddedExtensionFactories", () => {
           },
         },
       },
-    } as OpenClawConfig;
+    } as EasyConfig;
     expectSafeguardRuntime(cfg, {
       safeguardEnabled: true,
       qualityGuardEnabled: false,
@@ -80,7 +80,7 @@ describe("buildEmbeddedExtensionFactories", () => {
           },
         },
       },
-    } as OpenClawConfig;
+    } as EasyConfig;
     expectSafeguardRuntime(cfg, {
       qualityGuardEnabled: true,
       qualityGuardMaxRetries: 2,

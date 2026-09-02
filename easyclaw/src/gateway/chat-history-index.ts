@@ -2161,7 +2161,7 @@ export function getSessionTranscriptStats(params: {
 // Reconstruct a stored line back into a gateway-shaped message
 // ---------------------------------------------------------------------------
 
-function attachOpenClawMeta(message: unknown, meta: Record<string, unknown>): unknown {
+function attachEasyMeta(message: unknown, meta: Record<string, unknown>): unknown {
   if (!message || typeof message !== "object" || Array.isArray(message)) return message;
   const rec = message as Record<string, unknown>;
   const existing =
@@ -2307,7 +2307,7 @@ function reconstruct(
   }
 
   if (parsed.message) {
-    return attachOpenClawMeta(parsed.message, {
+    return attachEasyMeta(parsed.message, {
       ...(typeof parsed.id === "string" ? { id: parsed.id } : {}),
       seq,
     });
@@ -2605,10 +2605,10 @@ function readSeqRange(
               stampLevel ? { thinkingLevel: stampLevel } : undefined,
             );
       if (message != null && usageLedger) {
-        message = attachOpenClawMeta(message, { usageLedger });
+        message = attachEasyMeta(message, { usageLedger });
       }
       if (message != null && row.kind === "message") {
-        message = attachOpenClawMeta(message, {
+        message = attachEasyMeta(message, {
           ...(typeof row.entryId === "string" && row.entryId.length > 0 ? { id: row.entryId } : {}),
           seq: Number(row.seq),
           ...(typeof row.timestampMs === "number" && Number.isSafeInteger(row.timestampMs)

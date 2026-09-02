@@ -1,4 +1,4 @@
-import type { OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
 import type {
   DmPolicy,
   GroupPolicy,
@@ -73,7 +73,7 @@ export type SignalReceivePayload = {
 
 export type SignalEventHandlerDeps = {
   runtime: RuntimeEnv;
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   baseUrl: string;
   account?: string;
   accountUuid?: string;

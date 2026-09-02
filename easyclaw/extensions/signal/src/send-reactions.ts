@@ -3,13 +3,13 @@
  */
 
 import { loadConfig } from "easy/plugin-sdk/config-runtime";
-import type { OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
 import { resolveSignalAccount } from "./accounts.js";
 import { signalRpcRequest } from "./client.js";
 import { resolveSignalRpcContext } from "./rpc-context.js";
 
 export type SignalReactionOpts = {
-  cfg?: OpenClawConfig;
+  cfg?: EasyConfig;
   baseUrl?: string;
   account?: string;
   accountId?: string;

@@ -1,5 +1,5 @@
 import { messagingApi } from "@line/bot-sdk";
-import { loadConfig, type OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import { loadConfig, type EasyConfig } from "easy/plugin-sdk/config-runtime";
 import { recordChannelActivity } from "easy/plugin-sdk/infra-runtime";
 import { logVerbose } from "easy/plugin-sdk/runtime-env";
 import { resolveLineAccount } from "./accounts.js";
@@ -23,7 +23,7 @@ const userProfileCache = new Map<
 const PROFILE_CACHE_TTL_MS = 5 * 60 * 1000;
 
 interface LineSendOpts {
-  cfg?: OpenClawConfig;
+  cfg?: EasyConfig;
   channelAccessToken?: string;
   accountId?: string;
   verbose?: boolean;

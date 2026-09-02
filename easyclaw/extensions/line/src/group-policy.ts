@@ -1,8 +1,8 @@
 import { resolveChannelGroupRequireMention } from "easy/plugin-sdk/channel-policy";
-import { resolveExactLineGroupConfigKey, type OpenClawConfig } from "../runtime-api.js";
+import { resolveExactLineGroupConfigKey, type EasyConfig } from "../runtime-api.js";
 
 type LineGroupContext = {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   accountId?: string | null;
   groupId?: string | null;
 };

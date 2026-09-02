@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   clearVaultMigrationEntryPointsForTests,
-  importOpenClawConfigMigration,
+  importEasyConfigMigration,
   importProviderEnvironmentMigration,
   registerVaultMigrationEntryPoints,
-  scanOpenClawConfigMigration,
+  scanEasyConfigMigration,
   scanProviderEnvironmentMigration,
   vaultMigrationEntryPointsRegistered,
   type VaultMigrationEntryPoints,
@@ -20,8 +20,8 @@ function handlers(): VaultMigrationEntryPoints & Record<string, ReturnType<typeo
   return {
     scanProviderEnvironment: vi.fn(async () => scan),
     importProviderEnvironment: vi.fn(async () => imported),
-    scanOpenClawConfig: vi.fn(async () => scan),
-    importOpenClawConfig: vi.fn(async () => imported),
+    scanEasyConfig: vi.fn(async () => scan),
+    importEasyConfig: vi.fn(async () => imported),
   } as never;
 }
 
@@ -34,8 +34,8 @@ describe("the vault migration entry-point registry", () => {
     const calls: Array<[string, Promise<unknown>]> = [
       ["scan provider environment", scanProviderEnvironmentMigration(RUNTIME)],
       ["import provider environment", importProviderEnvironmentMigration(RUNTIME)],
-      ["scan openclaw config", scanOpenClawConfigMigration(RUNTIME)],
-      ["import openclaw config", importOpenClawConfigMigration(RUNTIME)],
+      ["scan openclaw config", scanEasyConfigMigration(RUNTIME)],
+      ["import openclaw config", importEasyConfigMigration(RUNTIME)],
     ];
     for (const [action, call] of calls) {
       // Each names the action it refused, says it is a wiring fault, and says in
@@ -55,15 +55,15 @@ describe("the vault migration entry-point registry", () => {
 
     await scanProviderEnvironmentMigration(RUNTIME);
     await importProviderEnvironmentMigration(RUNTIME);
-    await scanOpenClawConfigMigration(RUNTIME);
-    await importOpenClawConfigMigration(RUNTIME);
+    await scanEasyConfigMigration(RUNTIME);
+    await importEasyConfigMigration(RUNTIME);
 
     // One call each, and never crossed: a scan must not run an import.
     for (const key of [
       "scanProviderEnvironment",
       "importProviderEnvironment",
-      "scanOpenClawConfig",
-      "importOpenClawConfig",
+      "scanEasyConfig",
+      "importEasyConfig",
     ] as const) {
       expect(impl[key], key).toHaveBeenCalledTimes(1);
       expect(impl[key], key).toHaveBeenCalledWith(RUNTIME);

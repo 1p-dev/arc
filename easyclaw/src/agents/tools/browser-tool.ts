@@ -24,7 +24,7 @@ import {
   browserTabs,
 } from "../../browser/client.js";
 import { resolveBrowserConfig, resolveProfile } from "../../browser/config.js";
-import { DEFAULT_OPENCLAW_BROWSER_PROFILE_NAME } from "../../browser/constants.js";
+import { DEFAULT_EASY_BROWSER_PROFILE_NAME } from "../../browser/constants.js";
 import {
   createBrowserControlContext,
   getBrowserControlState,
@@ -611,7 +611,7 @@ export function createBrowserTool(opts?: {
         browserToolDeps.getProjectDefaultBrowserProfile(projectId) ?? undefined;
       const projectProfileBindings = browserToolDeps.listProjectBrowserProfiles(projectId);
       const projectProfileNames = new Set([
-        DEFAULT_OPENCLAW_BROWSER_PROFILE_NAME,
+        DEFAULT_EASY_BROWSER_PROFILE_NAME,
         ...projectProfileBindings.map((entry) => entry.profileName.toLowerCase()),
       ]);
       const isProjectProfile = (profileName: string | undefined) =>
@@ -725,7 +725,7 @@ export function createBrowserTool(opts?: {
         });
       }
       if (action === "start_login") {
-        const name = requireProfileName(profile ?? DEFAULT_OPENCLAW_BROWSER_PROFILE_NAME);
+        const name = requireProfileName(profile ?? DEFAULT_EASY_BROWSER_PROFILE_NAME);
         await assertHostBrowserProfile(name);
         return jsonResult(
           await browserToolDeps.startBrowserLogin({
@@ -739,7 +739,7 @@ export function createBrowserTool(opts?: {
         );
       }
       if (action === "observe") {
-        const name = requireProfileName(profile ?? DEFAULT_OPENCLAW_BROWSER_PROFILE_NAME);
+        const name = requireProfileName(profile ?? DEFAULT_EASY_BROWSER_PROFILE_NAME);
         await assertHostBrowserProfile(name);
         return jsonResult(
           await browserToolDeps.startBrowserObserve({
@@ -753,13 +753,13 @@ export function createBrowserTool(opts?: {
         );
       }
       if (action === "login_status") {
-        const name = requireProfileName(profile ?? DEFAULT_OPENCLAW_BROWSER_PROFILE_NAME);
+        const name = requireProfileName(profile ?? DEFAULT_EASY_BROWSER_PROFILE_NAME);
         return jsonResult(
           browserToolDeps.getBrowserLoginStatus(name) ?? { active: false, profile: name },
         );
       }
       if (action === "finish_login") {
-        const name = requireProfileName(profile ?? DEFAULT_OPENCLAW_BROWSER_PROFILE_NAME);
+        const name = requireProfileName(profile ?? DEFAULT_EASY_BROWSER_PROFILE_NAME);
         return jsonResult(
           await browserToolDeps.finishBrowserLogin({
             profile: name,
@@ -800,7 +800,7 @@ export function createBrowserTool(opts?: {
         target = "host";
       }
 
-      const effectiveHostProfile = profile ?? DEFAULT_OPENCLAW_BROWSER_PROFILE_NAME;
+      const effectiveHostProfile = profile ?? DEFAULT_EASY_BROWSER_PROFILE_NAME;
       if (
         target === "host" &&
         opts?.allowHostControl === false &&
@@ -826,7 +826,7 @@ export function createBrowserTool(opts?: {
             allowProjectHostControl:
               resolvedTarget === "host" &&
               (action === "profiles" ||
-                isProjectProfile(profile ?? DEFAULT_OPENCLAW_BROWSER_PROFILE_NAME)),
+                isProjectProfile(profile ?? DEFAULT_EASY_BROWSER_PROFILE_NAME)),
           });
 
       const proxyRequest = nodeTarget

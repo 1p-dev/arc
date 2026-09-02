@@ -1,5 +1,5 @@
 import { resolveDefaultAgentId } from "../agents/agent-scope.js";
-import { type OpenClawConfig, loadConfig } from "../config/config.js";
+import { type EasyConfig, loadConfig } from "../config/config.js";
 import {
   canonicalizeMainSessionAlias,
   loadSessionStore,
@@ -158,12 +158,12 @@ export function canonicalizeSessionKeyForAgent(agentId: string, key: string): st
   return `agent:${normalizeAgentId(agentId)}:${lowered}`;
 }
 
-export function resolveDefaultStoreAgentId(cfg: OpenClawConfig): string {
+export function resolveDefaultStoreAgentId(cfg: EasyConfig): string {
   return normalizeAgentId(resolveDefaultAgentId(cfg));
 }
 
 export function resolveSessionStoreKey(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   sessionKey: string;
 }): string {
   const raw = (params.sessionKey ?? "").trim();
@@ -199,7 +199,7 @@ export function resolveSessionStoreKey(params: {
   return canonicalizeSessionKeyForAgent(agentId, lowered);
 }
 
-export function resolveSessionStoreAgentId(cfg: OpenClawConfig, canonicalKey: string): string {
+export function resolveSessionStoreAgentId(cfg: EasyConfig, canonicalKey: string): string {
   if (canonicalKey === "global" || canonicalKey === "unknown") {
     return resolveDefaultStoreAgentId(cfg);
   }
@@ -211,7 +211,7 @@ export function resolveSessionStoreAgentId(cfg: OpenClawConfig, canonicalKey: st
 }
 
 export function canonicalizeSpawnedByForAgent(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   agentId: string,
   spawnedBy?: string,
 ): string | undefined {
@@ -236,7 +236,7 @@ export function canonicalizeSpawnedByForAgent(
 }
 
 function buildGatewaySessionStoreScanTargets(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   key: string;
   canonicalKey: string;
   agentId: string;
@@ -259,7 +259,7 @@ function buildGatewaySessionStoreScanTargets(params: {
 }
 
 function resolveGatewaySessionStoreCandidates(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   agentId: string,
 ): SessionStoreTarget[] {
   const storeConfig = cfg.session?.store;
@@ -281,7 +281,7 @@ function resolveGatewaySessionStoreCandidates(
 }
 
 export function resolveGatewaySessionStoreLookup(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   key: string;
   canonicalKey: string;
   agentId: string;
@@ -378,7 +378,7 @@ export function resolveGatewaySessionStoreLookup(params: {
 }
 
 export function resolveGatewaySessionStoreTarget(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   key: string;
   scanLegacyKeys?: boolean;
   store?: Record<string, SessionEntry>;

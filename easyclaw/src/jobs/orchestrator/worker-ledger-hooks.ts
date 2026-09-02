@@ -1,4 +1,4 @@
-import type { OpenClawPluginApi } from "../../plugins/types.js";
+import type { EasyPluginApi } from "../../plugins/types.js";
 
 import { releaseClaimsForTerminalWorker } from "./worker-terminal-release.js";
 import {
@@ -10,7 +10,7 @@ import {
 
 const PRUNED = Symbol.for("easy.workerLedger.pruned");
 
-export function installWorkerLedgerHooks(api: OpenClawPluginApi): void {
+export function installWorkerLedgerHooks(api: EasyPluginApi): void {
   // The release wakes the coordinator, and a wake needs somewhere to deliver.
   // This hook is the ONLY caller that reaches the release without a session
   // input, and for two releases that made the wake a no-op: it returned at its

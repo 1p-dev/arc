@@ -1,6 +1,6 @@
 import { isAuthorizedAcpSession } from "../../acp/runtime/session-authority.js";
 import { isRegisteredAgentId, resolveSessionAgentId } from "../../agents/agent-scope.js";
-import type { OpenClawConfig } from "../../config/types.openclaw.js";
+import type { EasyConfig } from "../../config/types.openclaw.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
 import {
   isAcpSessionKey,
@@ -59,7 +59,7 @@ function reservedMutationSessionKeys(
 
 export function isReservedEngramSession(params: {
   sessionKey: string;
-  config: OpenClawConfig;
+  config: EasyConfig;
 }): boolean {
   return isEngramAgentId(
     resolveSessionAgentId({
@@ -75,7 +75,7 @@ export function isReservedEngramSession(params: {
  */
 export function rejectReservedEngramSessionMutation(params: {
   sessionKey: string;
-  config: OpenClawConfig;
+  config: EasyConfig;
   respond: RespondFn;
 }): boolean {
   if (!isReservedEngramSession(params)) {
@@ -96,7 +96,7 @@ export function rejectReservedEngramSessionMutation(params: {
 export function rejectReservedEngramGatewayMutation(params: {
   method: string;
   requestParams: Record<string, unknown>;
-  loadConfig: () => OpenClawConfig;
+  loadConfig: () => EasyConfig;
   respond: RespondFn;
 }): boolean {
   const sessionKeys = reservedMutationSessionKeys(params.method, params.requestParams);
@@ -122,7 +122,7 @@ export function rejectReservedEngramGatewayMutation(params: {
 export function rejectUnregisteredPluginChatAppend(params: {
   method: string;
   requestParams: Record<string, unknown>;
-  loadConfig: () => OpenClawConfig;
+  loadConfig: () => EasyConfig;
   respond: RespondFn;
 }): boolean {
   if (params.method !== "chat.appendMessage") return false;

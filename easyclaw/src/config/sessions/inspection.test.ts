@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
-import type { OpenClawConfig } from "../types.openclaw.js";
+import type { EasyConfig } from "../types.openclaw.js";
 import { inspectSessionStoreNamespacesSync } from "./inspection.js";
 import { resolveStorePath } from "./paths.js";
 import {
@@ -19,7 +19,7 @@ import { clearSessionStoreCacheForTest } from "./store.js";
 describe("inspectSessionStoreNamespacesSync", () => {
   let root: string;
   let dbFile: string;
-  let cfg: OpenClawConfig;
+  let cfg: EasyConfig;
   let env: NodeJS.ProcessEnv;
 
   const storePath = (agentId: string): string =>
@@ -171,7 +171,7 @@ describe("inspectSessionStoreNamespacesSync", () => {
     try {
       const otherDbFile = path.join(otherRoot, "sessions.db");
       const otherEnv = { ...process.env, EASY_STATE_DIR: otherRoot };
-      const otherCfg: OpenClawConfig = {
+      const otherCfg: EasyConfig = {
         session: {
           store: path.join(otherRoot, "agents", "{agentId}", "sessions", "sessions.json"),
         },

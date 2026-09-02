@@ -1,6 +1,6 @@
 import { resolveHarnessModel } from "../../agents/harness-model.js";
 import { harnessModelIdFor } from "../../catalog/curated-models.js";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { AcpRuntimeError, withAcpRuntimeErrorBoundary } from "../runtime/errors.js";
 import type { AcpRuntime, AcpRuntimeCapabilities, AcpRuntimeHandle } from "../runtime/types.js";
@@ -48,7 +48,7 @@ export async function resolveManagerRuntimeCapabilities(params: {
 }
 
 export async function applyManagerRuntimeControls(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   sessionKey: string;
   runtime: AcpRuntime;
   handle: AcpRuntimeHandle;

@@ -14,7 +14,7 @@ import {
 // The gate is gateway-owned and so is resolving the shipped notes (chunk 23);
 // the notes ship as a gateway asset since ruling R4.
 import { easyShippedUpdatesDirCandidates } from "../../easyclaw/src/update-gate/shipped-updates-dir.js";
-import { resolveOpenClawPackageRootSync } from "../../easyclaw/src/infra/openclaw-root.js";
+import { resolveEasyPackageRootSync } from "../../easyclaw/src/infra/openclaw-root.js";
 
 let tmpDir: string;
 // Private per test: the gate takes this directory as an argument, so nothing
@@ -306,7 +306,7 @@ describe("listPendingUpdateVersions version window", () => {
  */
 describe("shipped updates dir deploy shape", () => {
   it("resolves the committed version-updates asset tree", () => {
-    const packageRoot = resolveOpenClawPackageRootSync({
+    const packageRoot = resolveEasyPackageRootSync({
       cwd: path.resolve(process.cwd(), "..", "easyclaw"),
     });
     const [dir] = easyShippedUpdatesDirCandidates(packageRoot);

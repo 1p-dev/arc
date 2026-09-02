@@ -1,6 +1,6 @@
 import "./reply.directive.directive-behavior.e2e-mocks.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import {
   DEFAULT_TEST_MODEL_CATALOG,
   loadModelCatalog,
@@ -44,7 +44,7 @@ describe("getReplyFromConfig typing (heartbeat)", () => {
       await getReplyFromConfig(
         { Body: "hi", From: "+1000", To: "+2000", Provider: "whatsapp" },
         { onReplyStart, isSentry },
-        makeReplyConfig(home) as unknown as OpenClawConfig,
+        makeReplyConfig(home) as unknown as EasyConfig,
       );
     });
     return onReplyStart;

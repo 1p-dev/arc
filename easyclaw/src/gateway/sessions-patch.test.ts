@@ -18,14 +18,14 @@ import {
   resetModelFallbackFixture,
   seedRoutingDefaultChain,
 } from "../agents/test-helpers/model-fallback-config-fixture.js";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
 import { applySessionsPatchToStore } from "./sessions-patch.js";
 
 const SUBAGENT_MODEL = "synthetic/hf:moonshotai/Kimi-K2.5";
 const KIMI_SUBAGENT_KEY = "agent:kimi:subagent:child";
 const MAIN_SESSION_KEY = "agent:main:main";
-const EMPTY_CFG = {} as OpenClawConfig;
+const EMPTY_CFG = {} as EasyConfig;
 
 afterEach(() => {
   resetVoiceRoutingSessionsForTests();
@@ -37,7 +37,7 @@ type ApplySessionsPatchArgs = Parameters<typeof applySessionsPatchToStore>[0];
 async function runPatch(params: {
   patch: ApplySessionsPatchArgs["patch"];
   store?: Record<string, SessionEntry>;
-  cfg?: OpenClawConfig;
+  cfg?: EasyConfig;
   storeKey?: string;
   loadGatewayModelCatalog?: ApplySessionsPatchArgs["loadGatewayModelCatalog"];
 }) {
@@ -71,7 +71,7 @@ function expectPatchError(
   expect(result.error.message).toContain(message);
 }
 
-async function applySubagentModelPatch(cfg: OpenClawConfig) {
+async function applySubagentModelPatch(cfg: EasyConfig) {
   return expectPatchOk(
     await runPatch({
       cfg,
@@ -92,7 +92,7 @@ function makeKimiSubagentCfg(params: {
   agentPrimaryModel: string;
   agentSubagentModel?: string;
   defaultsSubagentModel?: string;
-}): OpenClawConfig {
+}): EasyConfig {
   return {
     agents: {
       defaults: {
@@ -112,10 +112,10 @@ function makeKimiSubagentCfg(params: {
         },
       ],
     },
-  } as OpenClawConfig;
+  } as EasyConfig;
 }
 
-function createAllowlistedAnthropicModelCfg(): OpenClawConfig {
+function createAllowlistedAnthropicModelCfg(): EasyConfig {
   return {
     agents: {
       defaults: {
@@ -125,7 +125,7 @@ function createAllowlistedAnthropicModelCfg(): OpenClawConfig {
         },
       },
     },
-  } as OpenClawConfig;
+  } as EasyConfig;
 }
 
 describe("gateway sessions patch", () => {
@@ -160,7 +160,7 @@ describe("gateway sessions patch", () => {
             models: { "anthropic/claude-haiku-4-5-20251001": {} },
           },
         },
-      } as OpenClawConfig,
+      } as EasyConfig,
       patch: {
         key: MAIN_SESSION_KEY,
         model: "anthropic/claude-haiku-4-5-20251001",
@@ -486,7 +486,7 @@ describe("gateway sessions patch", () => {
           },
         },
       },
-    } as OpenClawConfig;
+    } as EasyConfig;
 
     const entry = expectPatchOk(
       await runPatch({

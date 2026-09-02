@@ -2,7 +2,7 @@ import path from "node:path";
 import { CONFIG_DIR } from "../utils.js";
 import { reapOrphanedBrowserProcesses } from "./chrome-mcp-orphans.js";
 import { listLiveChromeMcpFootprint } from "./chrome-mcp.js";
-import { stopOpenClawChrome, stopUntrackedOpenClawChrome } from "./chrome.js";
+import { stopEasyChrome, stopUntrackedEasyChrome } from "./chrome.js";
 import { type ResolvedBrowserConfig, resolveProfile } from "./config.js";
 import {
   type BrowserServerState,
@@ -29,14 +29,14 @@ export async function reapUntrackedBrowserProfiles(params: {
       continue;
     }
     try {
-      await stopUntrackedOpenClawChrome(params.resolved, profile);
+      await stopUntrackedEasyChrome(params.resolved, profile);
     } catch (err) {
       params.onWarn(`Easy browser recovery failed for profile "${name}": ${String(err)}`);
     }
   }
 
   // The loop above cannot reach chrome-mcp profiles: it delegates to
-  // stopUntrackedOpenClawChrome, which returns immediately unless the driver is
+  // stopUntrackedEasyChrome, which returns immediately unless the driver is
   // "openclaw", and chrome-mcp profiles are exactly the "existing-session" ones.
   // Their Chromium has therefore never been reaped (#273, #335). Anything of
   // ours still running with no live session behind it is left over from a
@@ -76,7 +76,7 @@ export async function stopKnownBrowserProfiles(params: {
       try {
         const runtime = current.profiles.get(name);
         if (runtime?.running) {
-          await stopOpenClawChrome(runtime.running);
+          await stopEasyChrome(runtime.running);
           runtime.running = null;
           continue;
         }

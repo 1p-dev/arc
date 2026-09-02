@@ -45,7 +45,7 @@ import type { FlowArtifactSpec } from "../../flowdown/builds/artifact-spec.js";
 import { validateFlowRuntimeGrant } from "../../flowdown/runtime/grants.js";
 import { validateRecipientShapes, validateRecipientResolution, validateEntryPointSchema, readEntryPointFromManifest, collectGroundedAcceptanceWarnings } from "../../flowdown/runtime/recipient-gate.js";
 
-import type { OpenClawPluginApi } from "../../plugins/types.js";
+import type { EasyPluginApi } from "../../plugins/types.js";
 import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
 import {
   DEFAULT_FLOW_SHAPE,
@@ -186,7 +186,7 @@ type RuntimeToolName = keyof typeof RUNTIME_TOOL_DESCRIPTORS;
 // Module handle to the plugin api, set at registration. Used by runAcceptanceSmoke
 // (a standalone export that isn't passed api) to parse scripted replies during the
 // live-resume build check.
-export function registerFlowRuntimeGateway(api: OpenClawPluginApi): void {
+export function registerFlowRuntimeGateway(api: EasyPluginApi): void {
   configureFlowConnectionRuntime(api.runtime.connections);
   const handlers = createFlowRuntimeHandlers(api);
   for (const [method, handler] of handlers) {
@@ -198,7 +198,7 @@ export function registerFlowRuntimeGateway(api: OpenClawPluginApi): void {
   });
 }
 export function createFlowRuntimeHandlers(
-  api: OpenClawPluginApi,
+  api: EasyPluginApi,
 ): Map<string, FlowRuntimeMethodHandler> {
   const handlers = new Map<string, FlowRuntimeMethodHandler>();
 
@@ -895,7 +895,7 @@ export function createFlowRuntimeHandlers(
  * queues a normal turn with deliver:false.
  */
 export async function injectMessageIntoSession(
-  api: OpenClawPluginApi,
+  api: EasyPluginApi,
   args: { runId: string; sessionKey: string; message: string; idempotencyKey: string },
 ): Promise<{
   ok: true;
@@ -959,7 +959,7 @@ function responseShapeForRuntimeTool(name: RuntimeToolName): Record<string, unkn
 function parseUrgency(value: unknown): Urgency {
   return value === "critical" || value === "fyi" || value === "normal" ? value : "normal";
 }
-function register(api: OpenClawPluginApi, method: string, handler: FlowRuntimeMethodHandler): void {
+function register(api: EasyPluginApi, method: string, handler: FlowRuntimeMethodHandler): void {
   api.registerGatewayMethod(method, (async ({ params, respond }) => {
     try {
       const payload = await handler((params ?? {}) as Record<string, unknown>);
@@ -980,7 +980,7 @@ function validateRuntimeGrantIfPresent(method: string, params: Record<string, un
   const result = validateFlowRuntimeGrant({ grantId, method, payload: params });
   if (!result.ok) throw new Error(result.message);
 }
-export async function callAgent(api: OpenClawPluginApi, params: Record<string, unknown>) {
+export async function callAgent(api: EasyPluginApi, params: Record<string, unknown>) {
   const run = requireRun(params);
   const callId = `call_${newId()}`;
   const agentId =

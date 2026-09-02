@@ -5,7 +5,7 @@ import {
   resolveChannelPluginIds,
   resolveConfiguredChannelPluginIds,
 } from "../plugins/channel-plugin-ids.js";
-import { loadOpenClawPlugins } from "../plugins/loader.js";
+import { loadEasyPlugins } from "../plugins/loader.js";
 import { getActivePluginRegistry } from "../plugins/runtime.js";
 import type { PluginLogger } from "../plugins/types.js";
 
@@ -54,7 +54,7 @@ export function ensurePluginRegistryLoaded(options?: {
     error: (msg) => log.error(msg),
     debug: (msg) => log.debug(msg),
   };
-  loadOpenClawPlugins({
+  loadEasyPlugins({
     config,
     workspaceDir,
     logger,

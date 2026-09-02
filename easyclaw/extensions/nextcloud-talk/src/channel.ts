@@ -23,7 +23,7 @@ import {
   clearAccountEntryFields,
   DEFAULT_ACCOUNT_ID,
   type ChannelPlugin,
-  type OpenClawConfig,
+  type EasyConfig,
 } from "../runtime-api.js";
 import {
   listNextcloudTalkAccountIds,
@@ -218,7 +218,7 @@ export const nextcloudTalkPlugin: ChannelPlugin<ResolvedNextcloudTalkAccount> =
           });
         },
         logoutAccount: async ({ accountId, cfg }) => {
-          const nextCfg = { ...cfg } as OpenClawConfig;
+          const nextCfg = { ...cfg } as EasyConfig;
           const nextSection = cfg.channels?.["nextcloud-talk"]
             ? { ...cfg.channels["nextcloud-talk"] }
             : undefined;
@@ -256,7 +256,7 @@ export const nextcloudTalkPlugin: ChannelPlugin<ResolvedNextcloudTalkAccount> =
               const nextChannels = { ...nextCfg.channels } as Record<string, unknown>;
               delete nextChannels["nextcloud-talk"];
               if (Object.keys(nextChannels).length > 0) {
-                nextCfg.channels = nextChannels as OpenClawConfig["channels"];
+                nextCfg.channels = nextChannels as EasyConfig["channels"];
               } else {
                 delete nextCfg.channels;
               }

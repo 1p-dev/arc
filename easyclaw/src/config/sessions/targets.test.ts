@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { withTempHome } from "../../../test/helpers/temp-home.js";
-import type { OpenClawConfig } from "../config.js";
+import type { EasyConfig } from "../config.js";
 import { resolveStorePath } from "./paths.js";
 import {
   resolveAllAgentSessionStoreTargets,
@@ -30,7 +30,7 @@ async function createAgentSessionStores(
   return storePaths;
 }
 
-function createCustomRootCfg(customRoot: string, defaultAgentId = "ops"): OpenClawConfig {
+function createCustomRootCfg(customRoot: string, defaultAgentId = "ops"): EasyConfig {
   return {
     session: {
       store: path.join(customRoot, "agents", "{agentId}", "sessions", "sessions.json"),
@@ -66,12 +66,12 @@ function expectTargetsToContainStores(
 const discoveryResolvers = [
   {
     label: "async",
-    resolve: async (cfg: OpenClawConfig, env: NodeJS.ProcessEnv) =>
+    resolve: async (cfg: EasyConfig, env: NodeJS.ProcessEnv) =>
       await resolveAllAgentSessionStoreTargets(cfg, { env }),
   },
   {
     label: "sync",
-    resolve: async (cfg: OpenClawConfig, env: NodeJS.ProcessEnv) =>
+    resolve: async (cfg: EasyConfig, env: NodeJS.ProcessEnv) =>
       resolveAllAgentSessionStoreTargetsSync(cfg, { env }),
   },
 ] as const;
@@ -79,7 +79,7 @@ const discoveryResolvers = [
 describe("resolveSessionStoreTargets", () => {
   it("resolves all configured agent stores", async () => {
     await withTempHome(async () => {
-      const cfg: OpenClawConfig = {
+      const cfg: EasyConfig = {
         session: {
           store: "~/.openclaw/agents/{agentId}/sessions/sessions.json",
         },
@@ -104,7 +104,7 @@ describe("resolveSessionStoreTargets", () => {
   });
 
   it("dedupes shared store paths for --all-agents", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       session: {
         store: "/tmp/shared-sessions.json",
       },
@@ -119,7 +119,7 @@ describe("resolveSessionStoreTargets", () => {
   });
 
   it("rejects unknown agent ids", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       agents: {
         list: [{ id: "main", default: true }, { id: "work" }],
       },
@@ -144,7 +144,7 @@ describe("resolveAllAgentSessionStoreTargets", () => {
       const stateDir = path.join(home, ".openclaw");
       const storePaths = await createAgentSessionStores(stateDir, ["ops", "retired"]);
 
-      const cfg: OpenClawConfig = {
+      const cfg: EasyConfig = {
         agents: {
           list: [{ id: "ops", default: true }],
         },
@@ -198,7 +198,7 @@ describe("resolveAllAgentSessionStoreTargets", () => {
         ...process.env,
         EASY_STATE_DIR: envStateDir,
       };
-      const cfg: OpenClawConfig = {};
+      const cfg: EasyConfig = {};
       const mainStorePath = await resolveRealStorePath(mainSessionsDir);
       const retiredStorePath = await resolveRealStorePath(retiredSessionsDir);
 
@@ -275,7 +275,7 @@ describe("resolveAllAgentSessionStoreTargets", () => {
         await fs.writeFile(path.join(opsSessionsDir, "abc.jsonl"), "{}", "utf8");
         await fs.writeFile(path.join(opsSessionsDir, "sessions.json.premigration.bak"), "{}", "utf8");
 
-        const cfg: OpenClawConfig = { agents: { list: [{ id: "ops", default: true }] } };
+        const cfg: EasyConfig = { agents: { list: [{ id: "ops", default: true }] } };
         const targets = await resolver.resolve(cfg, process.env);
         const realDir = fsSync.realpathSync.native(opsSessionsDir);
         // The logical store path is still discovered (it is the SQLite namespace key).
@@ -297,7 +297,7 @@ describe("resolveAllAgentSessionStoreTargets", () => {
       await fs.writeFile(path.join(mainSessionsDir, "sessions.json"), "{}", "utf8");
       await fs.writeFile(path.join(junkSessionsDir, "sessions.json"), "{}", "utf8");
 
-      const cfg: OpenClawConfig = {};
+      const cfg: EasyConfig = {};
       const mainStorePath = await resolveRealStorePath(mainSessionsDir);
       const targets = await resolveAllAgentSessionStoreTargets(cfg, { env: process.env });
 

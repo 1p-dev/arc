@@ -8,7 +8,7 @@ import {
   ThreadUpdateListener,
   type User,
 } from "@buape/carbon";
-import type { OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
 import { formatDurationSeconds } from "easy/plugin-sdk/infra-runtime";
 import { enqueueSystemEvent } from "easy/plugin-sdk/infra-runtime";
 import { resolveAgentRoute } from "easy/plugin-sdk/routing";
@@ -729,7 +729,7 @@ type ThreadUpdateEvent = Parameters<ThreadUpdateListener["handle"]>[0];
 
 export class DiscordThreadUpdateListener extends ThreadUpdateListener {
   constructor(
-    private cfg: OpenClawConfig,
+    private cfg: EasyConfig,
     private accountId: string,
     private logger?: Logger,
   ) {

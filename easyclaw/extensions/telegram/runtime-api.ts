@@ -1,8 +1,8 @@
 export type {
   ChannelMessageActionAdapter,
   ChannelPlugin,
-  OpenClawConfig,
-  OpenClawPluginApi,
+  EasyConfig,
+  EasyPluginApi,
   PluginRuntime,
   TelegramAccountConfig,
   TelegramActionConfig,
@@ -10,8 +10,8 @@ export type {
 } from "easy/plugin-sdk/telegram";
 export type { TelegramApiOverride } from "./src/send.js";
 export type {
-  OpenClawPluginService,
-  OpenClawPluginServiceContext,
+  EasyPluginService,
+  EasyPluginServiceContext,
   PluginLogger,
 } from "easy/plugin-sdk/core";
 export type {

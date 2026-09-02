@@ -40,14 +40,14 @@ import {
   removeOwnedChromiumProcessSingleton,
 } from "./chrome.process-singleton.js";
 import {
-  decorateOpenClawProfile,
+  decorateEasyProfile,
   ensureProfileCleanExit,
   isProfileDecorated,
 } from "./chrome.profile-decoration.js";
 import type { ResolvedBrowserConfig, ResolvedBrowserProfile } from "./config.js";
 import {
-  DEFAULT_OPENCLAW_BROWSER_COLOR,
-  DEFAULT_OPENCLAW_BROWSER_PROFILE_NAME,
+  DEFAULT_EASY_BROWSER_COLOR,
+  DEFAULT_EASY_BROWSER_PROFILE_NAME,
 } from "./constants.js";
 
 const log = createSubsystemLogger("browser").child("chrome");
@@ -60,7 +60,7 @@ export {
   resolveBrowserExecutableForPlatform,
 } from "./chrome.executables.js";
 export {
-  decorateOpenClawProfile,
+  decorateEasyProfile,
   ensureProfileCleanExit,
   isProfileDecorated,
 } from "./chrome.profile-decoration.js";
@@ -193,8 +193,8 @@ function resolveBrowserExecutable(resolved: ResolvedBrowserConfig): BrowserExecu
   return resolveBrowserExecutableForPlatform(resolved, process.platform);
 }
 
-export function resolveOpenClawUserDataDir(
-  profileName = DEFAULT_OPENCLAW_BROWSER_PROFILE_NAME,
+export function resolveEasyUserDataDir(
+  profileName = DEFAULT_EASY_BROWSER_PROFILE_NAME,
   configuredUserDataDir?: string,
 ) {
   return configuredUserDataDir || path.join(CONFIG_DIR, "browser", profileName, "user-data");
@@ -204,7 +204,7 @@ function cdpUrlForPort(cdpPort: number) {
   return `http://127.0.0.1:${cdpPort}`;
 }
 
-export function buildOpenClawChromeLaunchArgs(params: {
+export function buildEasyChromeLaunchArgs(params: {
   resolved: ResolvedBrowserConfig;
   profile: ResolvedBrowserProfile;
   userDataDir: string;
@@ -411,7 +411,7 @@ export async function isChromeCdpReady(
   return await canRunCdpHealthCommand(wsUrl, handshakeTimeoutMs);
 }
 
-export async function launchOpenClawChrome(
+export async function launchEasyChrome(
   resolved: ResolvedBrowserConfig,
   profile: ResolvedBrowserProfile,
   opts?: { env?: NodeJS.ProcessEnv; initialUrl?: string },
@@ -428,7 +428,7 @@ export async function launchOpenClawChrome(
     );
   }
 
-  const userDataDir = resolveOpenClawUserDataDir(profile.name, profile.userDataDir);
+  const userDataDir = resolveEasyUserDataDir(profile.name, profile.userDataDir);
   fs.mkdirSync(userDataDir, { recursive: true });
   const staleSingleton = purgeStaleChromiumProcessSingleton(userDataDir);
   if (staleSingleton.purged) {
@@ -441,12 +441,12 @@ export async function launchOpenClawChrome(
   const needsDecorate = !isProfileDecorated(
     userDataDir,
     profile.name,
-    (profile.color ?? DEFAULT_OPENCLAW_BROWSER_COLOR).toUpperCase(),
+    (profile.color ?? DEFAULT_EASY_BROWSER_COLOR).toUpperCase(),
   );
 
   // First launch to create preference files if missing, then decorate and relaunch.
   const spawnOnce = (initialUrl?: string) => {
-    const args = buildOpenClawChromeLaunchArgs({
+    const args = buildEasyChromeLaunchArgs({
       resolved,
       profile,
       userDataDir,
@@ -492,7 +492,7 @@ export async function launchOpenClawChrome(
       }
       await new Promise((r) => setTimeout(r, 100));
     }
-    await stopOpenClawChrome(
+    await stopEasyChrome(
       {
         pid: bootstrap.pid ?? -1,
         exe,
@@ -507,7 +507,7 @@ export async function launchOpenClawChrome(
 
   if (needsDecorate) {
     try {
-      decorateOpenClawProfile(userDataDir, {
+      decorateEasyProfile(userDataDir, {
         name: profile.name,
         color: profile.color,
       });
@@ -544,7 +544,7 @@ export async function launchOpenClawChrome(
       process.platform === "linux" && !resolved.noSandbox
         ? "\nHint: If running in a container or as root, try setting browser.noSandbox: true in config."
         : "";
-    await stopOpenClawChrome(
+    await stopEasyChrome(
       {
         pid: proc.pid ?? -1,
         exe,
@@ -576,7 +576,7 @@ export async function launchOpenClawChrome(
   };
 }
 
-export async function stopOpenClawChrome(
+export async function stopEasyChrome(
   running: RunningChrome,
   timeoutMs = CHROME_STOP_TIMEOUT_MS,
 ) {
@@ -847,7 +847,7 @@ export async function closeOwnedChromeByCdp(params: OwnedChromeByCdpParams): Pro
   return processesGone && cdpGone;
 }
 
-export async function stopUntrackedOpenClawChrome(
+export async function stopUntrackedEasyChrome(
   resolved: ResolvedBrowserConfig,
   profile: ResolvedBrowserProfile,
   timeoutMs = CHROME_STOP_TIMEOUT_MS,
@@ -858,7 +858,7 @@ export async function stopUntrackedOpenClawChrome(
   return await closeOwnedChromeByCdp({
     cdpUrl: profile.cdpUrl,
     cdpPort: profile.cdpPort,
-    userDataDir: resolveOpenClawUserDataDir(profile.name, profile.userDataDir),
+    userDataDir: resolveEasyUserDataDir(profile.name, profile.userDataDir),
     timeoutMs,
     ssrfPolicy: resolved.ssrfPolicy,
   });

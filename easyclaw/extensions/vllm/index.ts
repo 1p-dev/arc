@@ -6,7 +6,7 @@ import {
 } from "easy/plugin-sdk/agent-runtime";
 import {
   definePluginEntry,
-  type OpenClawPluginApi,
+  type EasyPluginApi,
   type ProviderAuthMethodNonInteractiveContext,
 } from "easy/plugin-sdk/plugin-entry";
 
@@ -20,7 +20,7 @@ export default definePluginEntry({
   id: "vllm",
   name: "vLLM Provider",
   description: "Bundled vLLM provider plugin",
-  register(api: OpenClawPluginApi) {
+  register(api: EasyPluginApi) {
     api.registerProvider({
       id: PROVIDER_ID,
       label: "vLLM",

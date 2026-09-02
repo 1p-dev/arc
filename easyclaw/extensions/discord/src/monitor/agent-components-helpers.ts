@@ -12,7 +12,7 @@ import type { APIStringSelectComponent } from "discord-api-types/v10";
 import { ChannelType } from "discord-api-types/v10";
 import { createChannelPairingChallengeIssuer } from "easy/plugin-sdk/channel-pairing";
 import { resolveCommandAuthorizedFromAuthorizers } from "easy/plugin-sdk/command-auth";
-import type { OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
 import type { DiscordAccountConfig } from "easy/plugin-sdk/config-runtime";
 import { isDangerousNameMatchingEnabled } from "easy/plugin-sdk/config-runtime";
 import { upsertChannelPairingRequest } from "easy/plugin-sdk/conversation-runtime";
@@ -68,7 +68,7 @@ export type DiscordChannelContext = {
 };
 
 export type AgentComponentContext = {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   accountId: string;
   discordConfig?: DiscordAccountConfig;
   runtime?: import("easy/plugin-sdk/runtime-env").RuntimeEnv;

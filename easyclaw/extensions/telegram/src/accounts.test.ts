@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { OpenClawConfig } from "../../../src/config/config.js";
+import type { EasyConfig } from "../../../src/config/config.js";
 import * as subsystemModule from "../../../src/logging/subsystem.js";
 import { withEnv } from "../../../test/helpers/extensions/env.js";
 import {
@@ -12,9 +12,9 @@ import {
 } from "./accounts.js";
 
 const envRef = (id: string) => ({ source: "env", provider: "default", id }) as const;
-const asConfig = (value: unknown): OpenClawConfig => value as OpenClawConfig;
+const asConfig = (value: unknown): EasyConfig => value as EasyConfig;
 
-function createDisabledSecretRefConfig(source: "account" | "inherited"): OpenClawConfig {
+function createDisabledSecretRefConfig(source: "account" | "inherited"): EasyConfig {
   return asConfig({
     channels: {
       telegram: {
@@ -45,7 +45,7 @@ function expectNoMissingDefaultWarning() {
 
 function resolveAccountWithEnv(
   env: Record<string, string>,
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   accountId?: string,
 ) {
   return withEnv(env, () => resolveTelegramAccount({ cfg, ...(accountId ? { accountId } : {}) }));
@@ -152,7 +152,7 @@ describe("resolveTelegramAccount", () => {
 
   it("formats debug logs with inspect-style output when debug env is enabled", () => {
     withEnv({ TELEGRAM_BOT_TOKEN: "", OPENCLAW_DEBUG_TELEGRAM_ACCOUNTS: "1" }, () => {
-      const cfg: OpenClawConfig = {
+      const cfg: EasyConfig = {
         channels: {
           telegram: { accounts: { work: { botToken: "tok-work" } } },
         },
@@ -171,7 +171,7 @@ describe("resolveTelegramAccount", () => {
 describe("listTelegramAccountIds (#18 implicit default)", () => {
   it("starts the top-level-token default alongside configured accounts", () => {
     withEnv({ TELEGRAM_BOT_TOKEN: "" }, () => {
-      const cfg: OpenClawConfig = {
+      const cfg: EasyConfig = {
         channels: {
           telegram: { botToken: "tok-top", accounts: { work: { botToken: "tok-work" } } },
         },
@@ -184,7 +184,7 @@ describe("listTelegramAccountIds (#18 implicit default)", () => {
 
   it("adds the implicit default when only TELEGRAM_BOT_TOKEN is set + an account exists", () => {
     withEnv({ TELEGRAM_BOT_TOKEN: "env-tok" }, () => {
-      const cfg: OpenClawConfig = {
+      const cfg: EasyConfig = {
         channels: { telegram: { accounts: { work: { botToken: "tok-work" } } } },
       };
       expect(listTelegramAccountIds(cfg)).toEqual(["default", "work"]);
@@ -209,7 +209,7 @@ describe("listTelegramAccountIds (#18 implicit default)", () => {
 
   it("does NOT invent a tokenless default when there is no top-level token", () => {
     withEnv({ TELEGRAM_BOT_TOKEN: "" }, () => {
-      const cfg: OpenClawConfig = {
+      const cfg: EasyConfig = {
         channels: { telegram: { accounts: { work: { botToken: "tok-work" } } } },
       };
       expect(listTelegramAccountIds(cfg)).toEqual(["work"]);
@@ -218,7 +218,7 @@ describe("listTelegramAccountIds (#18 implicit default)", () => {
 
   it("falls back to the default account when nothing is configured", () => {
     withEnv({ TELEGRAM_BOT_TOKEN: "" }, () => {
-      expect(listTelegramAccountIds({ channels: { telegram: {} } } as OpenClawConfig)).toEqual([
+      expect(listTelegramAccountIds({ channels: { telegram: {} } } as EasyConfig)).toEqual([
         "default",
       ]);
     });
@@ -236,7 +236,7 @@ describe("resolveDefaultTelegramAccountId", () => {
   });
 
   it("warns when accounts.default is missing in multi-account setup (#32137)", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       channels: {
         telegram: {
           accounts: { work: { botToken: "tok-work" }, alerts: { botToken: "tok-alerts" } },
@@ -250,7 +250,7 @@ describe("resolveDefaultTelegramAccountId", () => {
   });
 
   it("does not warn when accounts.default exists", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       channels: {
         telegram: {
           accounts: { default: { botToken: "tok-default" }, work: { botToken: "tok-work" } },
@@ -263,7 +263,7 @@ describe("resolveDefaultTelegramAccountId", () => {
   });
 
   it("does not warn when defaultAccount is explicitly set", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       channels: {
         telegram: {
           defaultAccount: "work",
@@ -277,7 +277,7 @@ describe("resolveDefaultTelegramAccountId", () => {
   });
 
   it("does not warn when only one non-default account is configured", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       channels: {
         telegram: {
           accounts: { work: { botToken: "tok-work" } },
@@ -290,7 +290,7 @@ describe("resolveDefaultTelegramAccountId", () => {
   });
 
   it("warns only once per process lifetime", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       channels: {
         telegram: {
           accounts: { work: { botToken: "tok-work" }, alerts: { botToken: "tok-alerts" } },
@@ -309,7 +309,7 @@ describe("resolveDefaultTelegramAccountId", () => {
   });
 
   it("prefers channels.telegram.defaultAccount when it matches a configured account", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       channels: {
         telegram: {
           defaultAccount: "work",
@@ -322,7 +322,7 @@ describe("resolveDefaultTelegramAccountId", () => {
   });
 
   it("normalizes channels.telegram.defaultAccount before lookup", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       channels: {
         telegram: {
           defaultAccount: "Router D",
@@ -335,7 +335,7 @@ describe("resolveDefaultTelegramAccountId", () => {
   });
 
   it("falls back when channels.telegram.defaultAccount is not configured", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       channels: {
         telegram: {
           defaultAccount: "missing",
@@ -438,7 +438,7 @@ describe("resolveTelegramPollActionGateState", () => {
 });
 
 describe("resolveTelegramAccount groups inheritance (#30673)", () => {
-  const createMultiAccountGroupsConfig = (): OpenClawConfig => ({
+  const createMultiAccountGroupsConfig = (): EasyConfig => ({
     channels: {
       telegram: {
         groups: { "-100123": { requireMention: false } },
@@ -450,7 +450,7 @@ describe("resolveTelegramAccount groups inheritance (#30673)", () => {
     },
   });
 
-  const createDefaultAccountGroupsConfig = (includeDevAccount: boolean): OpenClawConfig => ({
+  const createDefaultAccountGroupsConfig = (includeDevAccount: boolean): EasyConfig => ({
     channels: {
       telegram: {
         groups: { "-100999": { requireMention: true } },

@@ -30,7 +30,7 @@ import * as fs from "fs/promises";
 import fsSync from "node:fs";
 import * as nodePath from "path";
 import type { PluginLogger } from "../plugins/types.js";
-import type { OpenClawConfig } from "../config/types.openclaw.js";
+import type { EasyConfig } from "../config/types.openclaw.js";
 import {
   composeAgentsIntoConfig,
   mutateConfigFile,
@@ -101,7 +101,7 @@ export function runEasyBootSequence({
   cfg,
   log,
 }: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   log: PluginLogger;
 }): void {
   setBootLogger(log);
@@ -290,7 +290,7 @@ export function runEasyBootSequence({
       const config = composeAgentsIntoConfig(JSON.parse(raw));
       const registeredAgentIds = new Set<string>([
         resolveDefaultAgentId(config),
-        ...listAgentIds((config ?? {}) as OpenClawConfig),
+        ...listAgentIds((config ?? {}) as EasyConfig),
       ]);
       const configAgents = (config?.agents?.list ?? []).filter(
         (entry: { id?: string }) => typeof entry?.id === "string" && registeredAgentIds.has(entry.id),

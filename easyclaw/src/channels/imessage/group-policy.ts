@@ -3,10 +3,10 @@ import {
   resolveChannelGroupToolsPolicy,
   type GroupToolPolicyConfig,
 } from "../../plugin-sdk/channel-policy.js";
-import type { OpenClawConfig } from "../../plugin-sdk/core.js";
+import type { EasyConfig } from "../../plugin-sdk/core.js";
 
 type IMessageGroupContext = {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   accountId?: string | null;
   groupId?: string | null;
   senderId?: string | null;

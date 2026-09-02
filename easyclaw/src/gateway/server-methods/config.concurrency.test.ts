@@ -41,7 +41,7 @@ vi.mock("../../channels/plugins/index.js", () => ({
 }));
 
 vi.mock("../../plugins/loader.js", () => ({
-  loadOpenClawPlugins: () => ({ plugins: [] }),
+  loadEasyPlugins: () => ({ plugins: [] }),
 }));
 
 import {

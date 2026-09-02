@@ -1,4 +1,4 @@
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { resolveProviderBuiltInModelSuppression } from "../plugins/provider-runtime.js";
 import { normalizeProviderId } from "./provider-id.js";
 
@@ -14,7 +14,7 @@ import { normalizeProviderId } from "./provider-id.js";
 function resolveBuiltInModelSuppression(params: {
   provider?: string | null;
   id?: string | null;
-  config?: OpenClawConfig;
+  config?: EasyConfig;
   workspaceDir?: string;
   env?: NodeJS.ProcessEnv;
 }) {
@@ -39,7 +39,7 @@ function resolveBuiltInModelSuppression(params: {
 export function shouldSuppressBuiltInModel(params: {
   provider?: string | null;
   id?: string | null;
-  config?: OpenClawConfig;
+  config?: EasyConfig;
   workspaceDir?: string;
   env?: NodeJS.ProcessEnv;
 }) {
@@ -49,7 +49,7 @@ export function shouldSuppressBuiltInModel(params: {
 export function buildSuppressedBuiltInModelError(params: {
   provider?: string | null;
   id?: string | null;
-  config?: OpenClawConfig;
+  config?: EasyConfig;
   workspaceDir?: string;
   env?: NodeJS.ProcessEnv;
 }): string | undefined {

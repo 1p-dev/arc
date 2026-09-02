@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import {
   briefFromProfile,
   clearAgentProfileCache,
@@ -34,8 +34,8 @@ function touchProfile(agentId: string): void {
  *  the real shape, and why `!!entry.sandbox` survived (issue #649). */
 function cfgWith(
   ...ids: Array<{ id: string; name?: string; sandbox?: Record<string, unknown> }>
-): OpenClawConfig {
-  return { agents: { list: ids } } as OpenClawConfig;
+): EasyConfig {
+  return { agents: { list: ids } } as EasyConfig;
 }
 
 beforeEach(() => {
@@ -266,7 +266,7 @@ describe("admission is listAgentIds, not the raw array", () => {
     // hand main another agent's name, workspace and tools.
     const cfg = {
       agents: { list: [{ id: "main", name: "Mai" }, { name: "Broken" }] },
-    } as OpenClawConfig;
+    } as EasyConfig;
 
     const registry = loadAgentRegistry(cfg, { env });
 
@@ -275,7 +275,7 @@ describe("admission is listAgentIds, not the raw array", () => {
   });
 
   it("rejects a non-canonical id", () => {
-    const cfg = { agents: { list: [{ id: "Wanda" }] } } as OpenClawConfig;
+    const cfg = { agents: { list: [{ id: "Wanda" }] } } as EasyConfig;
 
     expect([...loadAgentRegistry(cfg, { env }).keys()]).toEqual([]);
   });
@@ -283,13 +283,13 @@ describe("admission is listAgentIds, not the raw array", () => {
   it("keeps the first of duplicate ids", () => {
     const cfg = {
       agents: { list: [{ id: "w", name: "First" }, { id: "w", name: "Second" }] },
-    } as OpenClawConfig;
+    } as EasyConfig;
 
     expect(loadAgentRegistry(cfg, { env }).get("w")?.name).toBe("First");
   });
 
   it("keeps the platform's bootstrap main for an empty list", () => {
-    const registry = loadAgentRegistry({ agents: { list: [] } } as OpenClawConfig, { env });
+    const registry = loadAgentRegistry({ agents: { list: [] } } as EasyConfig, { env });
 
     expect([...registry.keys()]).toEqual(["main"]);
   });

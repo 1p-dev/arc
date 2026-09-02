@@ -20,7 +20,7 @@ export { writeJsonFileAtomically } from "easy/plugin-sdk/json-store";
 export type {
   ChannelDirectoryEntry,
   ChannelMessageActionContext,
-  OpenClawConfig,
+  EasyConfig,
   PluginRuntime,
   RuntimeLogger,
   RuntimeEnv,

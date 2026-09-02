@@ -55,7 +55,7 @@ describe("acp prompt cwd prefix", () => {
 
   async function runPromptWithCwd(cwd: string) {
     const pinnedHome = os.homedir();
-    const previousOpenClawHome = process.env.EASY_HOME;
+    const previousEasyHome = process.env.EASY_HOME;
     const previousHome = process.env.HOME;
     delete process.env.EASY_HOME;
     process.env.HOME = pinnedHome;
@@ -63,10 +63,10 @@ describe("acp prompt cwd prefix", () => {
     try {
       return await runPromptAndCaptureRequest({ cwd, prefixCwd: true });
     } finally {
-      if (previousOpenClawHome === undefined) {
+      if (previousEasyHome === undefined) {
         delete process.env.EASY_HOME;
       } else {
-        process.env.EASY_HOME = previousOpenClawHome;
+        process.env.EASY_HOME = previousEasyHome;
       }
       if (previousHome === undefined) {
         delete process.env.HOME;

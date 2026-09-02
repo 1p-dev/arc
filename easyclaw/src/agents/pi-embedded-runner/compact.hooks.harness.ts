@@ -108,7 +108,7 @@ export const truncateSessionAfterCompactionMock = vi.fn(async () => ({
   truncated: true,
   entriesRemoved: 1,
 }));
-export const createOpenClawCodingToolsMock = vi.fn(() => []);
+export const createEasyCodingToolsMock = vi.fn(() => []);
 export const resolveBootstrapContextForRunMock = vi.fn(async () => ({ contextFiles: [] }));
 export const createBundleMcpToolRuntimeMock = vi.fn(async () => ({
   tools: [],
@@ -257,8 +257,8 @@ export function resetCompactHooksHarnessMocks(): void {
     truncated: true,
     entriesRemoved: 1,
   });
-  createOpenClawCodingToolsMock.mockReset();
-  createOpenClawCodingToolsMock.mockReturnValue([]);
+  createEasyCodingToolsMock.mockReset();
+  createEasyCodingToolsMock.mockReturnValue([]);
   resolveBootstrapContextForRunMock.mockClear();
   createBundleMcpToolRuntimeMock.mockClear();
   createBundleLspToolRuntimeMock.mockClear();
@@ -393,7 +393,7 @@ export async function loadCompactHooksHarness(): Promise<{
   }));
 
   vi.doMock("../models-config.js", () => ({
-    ensureOpenClawModelsJson: vi.fn(async () => {}),
+    ensureEasyModelsJson: vi.fn(async () => {}),
   }));
 
   vi.doMock("../model-auth.js", () => ({
@@ -474,7 +474,7 @@ export async function loadCompactHooksHarness(): Promise<{
   }));
 
   vi.doMock("../pi-tools.js", () => ({
-    createOpenClawCodingTools: createOpenClawCodingToolsMock,
+    createEasyCodingTools: createEasyCodingToolsMock,
   }));
 
   vi.doMock("./google.js", () => ({
@@ -561,7 +561,7 @@ export async function loadCompactHooksHarness(): Promise<{
   }));
 
   vi.doMock("../agent-paths.js", () => ({
-    resolveOpenClawAgentDir: vi.fn(() => "/tmp"),
+    resolveEasyCodingAgentDir: vi.fn(() => "/tmp"),
   }));
 
   vi.doMock("../agent-scope.js", () => ({

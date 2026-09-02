@@ -1,4 +1,4 @@
-import type { OpenClawPluginApi } from "easy/plugin-sdk/core";
+import type { EasyPluginApi } from "easy/plugin-sdk/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   getRequiredHookHandler,
@@ -59,7 +59,7 @@ function registerHandlersForTest(
     },
   },
 ) {
-  return registerHookHandlersForTest<OpenClawPluginApi>({
+  return registerHookHandlersForTest<EasyPluginApi>({
     config,
     register: registerDiscordSubagentHooks,
   });

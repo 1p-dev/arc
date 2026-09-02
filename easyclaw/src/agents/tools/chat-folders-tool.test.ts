@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import { createChatFoldersTool, type ChatFoldersToolDependencies } from "./chat-folders-tool.js";
 
 function readJsonResult(result: unknown): Record<string, unknown> {
@@ -14,7 +14,7 @@ function dependencies(
   overrides: Partial<ChatFoldersToolDependencies> = {},
 ): ChatFoldersToolDependencies {
   return {
-    loadConfig: () => ({}) as OpenClawConfig,
+    loadConfig: () => ({}) as EasyConfig,
     getSessionProjectId: vi.fn(() => "project-a"),
     listChatFolders: vi.fn(() => ({ projectId: "project-a", folders: [] })),
     listChatFolderChats: vi.fn(() => ({

@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import type { ChannelAccountSnapshot } from "easy/plugin-sdk/channel-contract";
 import type { ChannelOutboundAdapter } from "easy/plugin-sdk/channel-send-result";
-import type { OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
 import type { ChannelPlugin } from "easy/plugin-sdk/core";
 import { createLoggerBackedRuntime } from "easy/plugin-sdk/runtime";
 import { monitorTlonProvider } from "./monitor/index.js";
@@ -90,7 +90,7 @@ async function createHttpPokeApi(params: {
 }
 
 function resolveOutboundContext(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   accountId?: string | null;
   to: string;
 }) {

@@ -854,7 +854,7 @@ const state = resolveGlobalSingleton<FoldClientState>(
   () => ({ client: null, configCache: undefined }),
 );
 
-function readFoldConfigFromOpenclaw(): { url: string | null } {
+function readFoldConfigFromEasy(): { url: string | null } {
   if (state.configCache !== undefined) return state.configCache;
   try {
     // The config path is resolved by the canon, never spelled out: k8s and bare
@@ -874,7 +874,7 @@ function resolveFoldUrl(): string | null {
   // The URL is non-secret routing metadata. Credential resolution and legacy
   // token migration are owned by fold-endpoint-credentials.
   const envUrl = process.env.FOLD_URL?.trim() || null;
-  return envUrl ?? readFoldConfigFromOpenclaw().url;
+  return envUrl ?? readFoldConfigFromEasy().url;
 }
 
 export async function getFoldClient(): Promise<FoldClient | null> {

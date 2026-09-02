@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import "./test-helpers/fast-coding-tools.js";
-import type { OpenClawConfig } from "../config/config.js";
-import { createOpenClawCodingTools } from "./pi-tools.js";
+import type { EasyConfig } from "../config/config.js";
+import { createEasyCodingTools } from "./pi-tools.js";
 
-function toolNames(cfg: OpenClawConfig, agentId: string): string[] {
-  return createOpenClawCodingTools({
+function toolNames(cfg: EasyConfig, agentId: string): string[] {
+  return createEasyCodingTools({
     config: cfg,
     sessionKey: `agent:${agentId}:subagent:a2a-test`,
     workspaceDir: `/tmp/test-${agentId}`,
@@ -14,7 +14,7 @@ function toolNames(cfg: OpenClawConfig, agentId: string): string[] {
 
 describe("ordinary-agent runtime tool floor", () => {
   it("keeps teammate for a restricted profile-backed agent", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       agents: {
         list: [
           {
@@ -33,7 +33,7 @@ describe("ordinary-agent runtime tool floor", () => {
   });
 
   it("does not widen an exclusive public/support allowlist", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       agents: {
         list: [
           {
@@ -48,7 +48,7 @@ describe("ordinary-agent runtime tool floor", () => {
   });
 
   it("does not widen an explicit deny-all relay policy", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       agents: {
         list: [
           {

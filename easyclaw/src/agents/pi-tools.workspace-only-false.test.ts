@@ -21,7 +21,7 @@ vi.mock("@earendil-works/pi-ai/oauth", async () => {
   };
 });
 
-import { createOpenClawCodingTools } from "./pi-tools.js";
+import { createEasyCodingTools } from "./pi-tools.js";
 
 describe("FS tools with workspaceOnly=false", () => {
   let tmpDir: string;
@@ -37,7 +37,7 @@ describe("FS tools with workspaceOnly=false", () => {
     });
 
   const toolsFor = (workspaceOnly: boolean | undefined) =>
-    createOpenClawCodingTools({
+    createEasyCodingTools({
       workspaceDir,
       config:
         workspaceOnly === undefined

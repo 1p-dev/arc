@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { runSentryOnce } from "./sentry-runner.js";
 import { installHeartbeatRunnerTestRuntime } from "./sentry-runner.test-harness.js";
 import { seedMainSessionStore, withTempHeartbeatSandbox } from "./sentry-runner.test-utils.js";
@@ -10,7 +10,7 @@ describe("runSentryOnce", () => {
   it("uses the delivery target as sender when lastTo differs", async () => {
     await withTempHeartbeatSandbox(
       async ({ tmpDir, storePath, replySpy }) => {
-        const cfg: OpenClawConfig = {
+        const cfg: EasyConfig = {
           agents: {
             defaults: {
               workspace: tmpDir,

@@ -6,7 +6,7 @@ import { loadModelCatalog } from "../agents/model-catalog.js";
 import { buildMigratedRoutingTable } from "../agents/routing/migrate.js";
 import { flushRouterCaches } from "../agents/routing/router.js";
 import { closeRoutingStore, writeRoutingTable } from "../agents/routing/store.js";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { loadSessionStore } from "../config/sessions.js";
 import { runEmbeddedPiAgentMock } from "./reply.directive.directive-behavior.e2e-mocks.js";
 
@@ -77,7 +77,7 @@ export function mockEmbeddedTextResult(text = "done") {
 export function seedLegacyModelRouting<T>(cfg: T): T {
   closeRoutingStore();
   flushRouterCaches();
-  writeRoutingTable(buildMigratedRoutingTable(cfg as OpenClawConfig));
+  writeRoutingTable(buildMigratedRoutingTable(cfg as EasyConfig));
   return cfg;
 }
 

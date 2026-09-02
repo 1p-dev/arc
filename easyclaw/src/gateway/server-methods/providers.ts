@@ -1,4 +1,4 @@
-import { resolveOpenClawAgentDir } from "../../agents/agent-paths.js";
+import { resolveEasyCodingAgentDir } from "../../agents/agent-paths.js";
 import { resolveEasyStateDir } from "../../canon/paths.js";
 import {
   deleteAuthProfilesForProvider,
@@ -393,7 +393,7 @@ export const providersHandlers: GatewayRequestHandlers = {
       // captured source items are retained with this integration grant revoked.
       const authRemoval = await deleteAuthProfilesForProvider({
         provider: id,
-        agentDir: resolveOpenClawAgentDir(),
+        agentDir: resolveEasyCodingAgentDir(),
       });
       if (authRemoval.status === "store_unavailable") {
         throw new Error(
@@ -513,7 +513,7 @@ export const providersHandlers: GatewayRequestHandlers = {
     }
     const { provider, order } = params as { provider: string; order: string[] };
     try {
-      await setAuthProfileOrder({ provider, order, agentDir: resolveOpenClawAgentDir() });
+      await setAuthProfileOrder({ provider, order, agentDir: resolveEasyCodingAgentDir() });
       emitCatalogChanged("providers.setAccountOrder");
       respond(true, { ok: true }, undefined);
     } catch (err) {
@@ -554,7 +554,7 @@ export const providersHandlers: GatewayRequestHandlers = {
     try {
       let found = false;
       const updated = await updateAuthProfileStoreWithLock({
-        agentDir: resolveOpenClawAgentDir(),
+        agentDir: resolveEasyCodingAgentDir(),
         updater: (store) => {
           const credential = store.profiles[profileId]; // secret-scan-ok -- profile lookup, not a literal secret
           if (!credential) return false;
@@ -608,7 +608,7 @@ export const providersHandlers: GatewayRequestHandlers = {
         profileId,
         durationMs,
         note,
-        agentDir: resolveOpenClawAgentDir(),
+        agentDir: resolveEasyCodingAgentDir(),
       });
       if (!found) {
         respond(
@@ -648,7 +648,7 @@ export const providersHandlers: GatewayRequestHandlers = {
     try {
       const cleared = await clearOperatorDisable({
         profileId,
-        agentDir: resolveOpenClawAgentDir(),
+        agentDir: resolveEasyCodingAgentDir(),
       });
       invalidateProviderUsageSummaryCache({ profileId });
       emitCatalogChanged("providers.clearAccountDisabled");
@@ -801,7 +801,7 @@ export const providersHandlers: GatewayRequestHandlers = {
           vaultMigrationSource: storedCredential.sourceId,
           vaultManaged: "provider-link-v2",
         }),
-        agentDir: resolveOpenClawAgentDir(),
+        agentDir: resolveEasyCodingAgentDir(),
       });
       if (!authStore) {
         throw new Error(`Unable to update auth profile ${providerId}:${label}`);

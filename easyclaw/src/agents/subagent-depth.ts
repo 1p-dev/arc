@@ -1,4 +1,4 @@
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { resolveStorePath } from "../config/sessions/paths.js";
 import { forEachSessionEntry, resolveSessionEntryByKey } from "../config/sessions/store.js";
 import { getSubagentDepth, parseAgentSessionKey } from "../sessions/session-key-utils.js";
@@ -65,7 +65,7 @@ function findEntryBySessionIdInStore(
   return found;
 }
 
-function buildKeyCandidates(rawKey: string, cfg?: OpenClawConfig): string[] {
+function buildKeyCandidates(rawKey: string, cfg?: EasyConfig): string[] {
   if (!cfg) {
     return [rawKey];
   }
@@ -99,7 +99,7 @@ function findEntryBySessionId(
 
 function resolveEntryForSessionKey(params: {
   sessionKey: string;
-  cfg?: OpenClawConfig;
+  cfg?: EasyConfig;
   store?: Record<string, SessionDepthEntry>;
   cache: Map<string, SessionDepthEntry | null>;
 }): SessionDepthEntry | undefined {
@@ -158,7 +158,7 @@ function resolveEntryForSessionKey(params: {
 export function getSubagentDepthFromSessionStore(
   sessionKey: string | undefined | null,
   opts?: {
-    cfg?: OpenClawConfig;
+    cfg?: EasyConfig;
     store?: Record<string, SessionDepthEntry>;
   },
 ): number {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { resolveInboundSessionProjectId } from "./bindings.js";
 
@@ -13,8 +13,8 @@ import { resolveInboundSessionProjectId } from "./bindings.js";
 const TESTING = "cdb9f4d5-13ee-4c6d-8cd1-33676e4bf37f";
 const OTHER = "f3b4c5b3-fd55-4e0c-804c-e7a1d3c3540f";
 
-function cfg(bindings: unknown[]): OpenClawConfig {
-  return { bindings } as unknown as OpenClawConfig;
+function cfg(bindings: unknown[]): EasyConfig {
+  return { bindings } as unknown as EasyConfig;
 }
 
 describe("resolveInboundSessionProjectId", () => {
@@ -91,7 +91,7 @@ describe("CLI-authored bindings", () => {
   // field exists and change it without first knowing to look for it.
   it("stamps the default Project when none is given, and honours one that is", async () => {
     const { parseBindingSpecs } = await import("../commands/agents.bindings.js");
-    const config = { agents: { list: [{ id: "bot" }] } } as unknown as OpenClawConfig;
+    const config = { agents: { list: [{ id: "bot" }] } } as unknown as EasyConfig;
 
     const fallback = parseBindingSpecs({ agentId: "bot", specs: ["telegram"], config });
     expect(fallback.errors).toEqual([]);
@@ -104,7 +104,7 @@ describe("CLI-authored bindings", () => {
 
     // ...and the value round-trips through the resolver that reads it back.
     expect(resolveInboundSessionProjectId({
-      cfg: { bindings: explicit.bindings } as unknown as OpenClawConfig,
+      cfg: { bindings: explicit.bindings } as unknown as EasyConfig,
       agentId: "bot",
       channel: "telegram",
       accountId: explicit.bindings[0]?.match.accountId,

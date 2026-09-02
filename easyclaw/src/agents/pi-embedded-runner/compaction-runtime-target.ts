@@ -1,11 +1,11 @@
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../defaults.js";
 
 export type CompactionRuntimeTargetParams = {
   provider?: string;
   model?: string;
   authProfileId?: string;
-  config?: OpenClawConfig;
+  config?: EasyConfig;
 };
 
 /**

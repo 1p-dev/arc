@@ -1,7 +1,7 @@
 import type { ImageContent } from "@earendil-works/pi-ai";
 import { resolveSentryPrompt } from "../auto-reply/sentry.js";
 import type { ThinkLevel } from "../auto-reply/thinking.js";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { shouldLogVerbose } from "../globals.js";
 import { buildAgentRuntimeBaseEnv } from "../infra/agent-runtime-env.js";
 import { isTruthyEnvValue } from "../infra/env.js";
@@ -97,7 +97,7 @@ export async function runCliAgent(params: {
   trigger?: string;
   sessionFile: string;
   workspaceDir: string;
-  config?: OpenClawConfig;
+  config?: EasyConfig;
   prompt: string;
   provider: string;
   model?: string;
@@ -632,7 +632,7 @@ export async function runClaudeCliAgent(params: {
   trigger?: string;
   sessionFile: string;
   workspaceDir: string;
-  config?: OpenClawConfig;
+  config?: EasyConfig;
   prompt: string;
   provider?: string;
   model?: string;

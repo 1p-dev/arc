@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import type { AgentMessage, AgentTool } from "@earendil-works/pi-agent-core";
 import type { TSchema } from "@earendil-works/pi-ai";
 import type { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import { registerUnhandledRejectionHandler } from "../../infra/unhandled-rejections.js";
 import { inheritPluginToolMeta } from "../../plugins/tool-provenance.js";
 import { stripMessageDisplayMetadata } from "../../sessions/message-display.js";
@@ -571,7 +571,7 @@ export async function sanitizeSessionHistory(params: {
   modelInitiatedBy?: "agent";
   /** Session-level ThinkLevel this run executes with (user vocabulary, e.g. "adaptive"). */
   thinkingLevel?: string;
-  config?: OpenClawConfig;
+  config?: EasyConfig;
   sessionManager: SessionManager;
   sessionId: string;
   policy?: TranscriptPolicy;

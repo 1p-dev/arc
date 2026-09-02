@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import OpenAI from "openai";
 import { describe, expect, it } from "vitest";
-import type { OpenClawConfig } from "../../src/config/config.js";
+import type { EasyConfig } from "../../src/config/config.js";
 import { loadConfig } from "../../src/config/config.js";
 import { encodePngRgba, fillPixel } from "../../src/media/png-encode.js";
 import type { ResolvedTtsConfig } from "../../src/tts/tts.js";
@@ -127,7 +127,7 @@ function createReferencePng(): Buffer {
   return encodePngRgba(buf, width, height);
 }
 
-function createLiveConfig(): OpenClawConfig {
+function createLiveConfig(): EasyConfig {
   const cfg = loadConfig();
   return {
     ...cfg,
@@ -142,7 +142,7 @@ function createLiveConfig(): OpenClawConfig {
         },
       },
     },
-  } as OpenClawConfig;
+  } as EasyConfig;
 }
 
 function createLiveTtsConfig(): ResolvedTtsConfig {

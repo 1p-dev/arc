@@ -16,9 +16,9 @@ import { AUTOMATIC_VAULT_BOOT_MIGRATION_ID } from "../../vault/migration/ids.js"
 // would put `secrets/apply.ts` and the bundled extensions into the import graph
 // of every seam that reaches this tool. See vault/migration/registry.ts.
 import {
-  importOpenClawConfigMigration,
+  importEasyConfigMigration,
   importProviderEnvironmentMigration,
-  scanOpenClawConfigMigration,
+  scanEasyConfigMigration,
   scanProviderEnvironmentMigration,
 } from "../../vault/migration/registry.js";
 import { VaultReferenceCheckError, type VaultItemReference } from "../../vault/references.js";
@@ -253,7 +253,7 @@ export function createOcVaultManageTool(
             config: context.config as any,
           });
           const userPrompt = await scanLegacyUserPromptCredentials();
-          const openClawConfig = await scanOpenClawConfigMigration({
+          const easyConfig = await scanEasyConfigMigration({
             service,
             context: authorization,
             config: context.config as any,
@@ -265,7 +265,7 @@ export function createOcVaultManageTool(
               installation,
               automatic: { coreComplete, userPromptComplete },
               providerEnvironment,
-              openClawConfig,
+              easyConfig,
               userPrompt,
             },
           });
@@ -288,7 +288,7 @@ export function createOcVaultManageTool(
             service,
             context: authorization,
           });
-          const openClawConfig = await importOpenClawConfigMigration({
+          const easyConfig = await importEasyConfigMigration({
             service,
             context: authorization,
             config: context.config as any,
@@ -296,7 +296,7 @@ export function createOcVaultManageTool(
           });
           return jsonResult({
             ok: true,
-            migration: { providerEnvironment, openClawConfig, userPrompt },
+            migration: { providerEnvironment, easyConfig, userPrompt },
           });
         }
 

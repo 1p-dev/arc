@@ -1,7 +1,7 @@
 export { definePluginEntry } from "easy/plugin-sdk/plugin-entry";
 export type {
-  OpenClawPluginApi,
-  OpenClawPluginCommandDefinition,
+  EasyPluginApi,
+  EasyPluginCommandDefinition,
   PluginCommandContext,
-  OpenClawPluginService,
+  EasyPluginService,
 } from "easy/plugin-sdk/plugin-entry";

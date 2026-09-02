@@ -16,7 +16,7 @@
 // EASY_PUBLIC_URL and on hooks being enabled; fails closed otherwise.
 
 import { resolveDefaultAgentId } from "../agents/agent-scope.js";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { resolveDeliveryTarget } from "../cron/isolated-agent/delivery-target.js";
 import {
   createEndpoint,
@@ -53,7 +53,7 @@ export type WebhookCreateResult =
   | { ok: false; error: string; reason: string };
 
 export type WebhookCreateDeps = {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   /** The creating agent (delivery resolution + provenance). Defaults to the gateway default agent. */
   agentId?: string;
   now?: number;

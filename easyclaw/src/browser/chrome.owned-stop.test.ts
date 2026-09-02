@@ -27,7 +27,7 @@ vi.mock("./chrome.process-singleton.js", async (importOriginal) => {
 
 let closeOwnedChromeByCdp: typeof import("./chrome.js").closeOwnedChromeByCdp;
 let isOwnedChromeByCdp: typeof import("./chrome.js").isOwnedChromeByCdp;
-let stopOpenClawChrome: typeof import("./chrome.js").stopOpenClawChrome;
+let stopEasyChrome: typeof import("./chrome.js").stopEasyChrome;
 
 async function withOwnedChromeCdpServer(params: {
   browserPid?: number;
@@ -113,7 +113,7 @@ async function withOwnedChromeCdpServer(params: {
 }
 
 beforeEach(async () => {
-  ({ closeOwnedChromeByCdp, isOwnedChromeByCdp, stopOpenClawChrome } = await import("./chrome.js"));
+  ({ closeOwnedChromeByCdp, isOwnedChromeByCdp, stopEasyChrome } = await import("./chrome.js"));
   processMocks.ownerPid = 42;
   processMocks.alivePids.clear();
   processMocks.alivePids.add(42);
@@ -222,7 +222,7 @@ describe("owned Chromium recovery", () => {
             } as unknown as RunningChrome["proc"],
           };
 
-          await stopOpenClawChrome(running, 500);
+          await stopEasyChrome(running, 500);
         },
       });
 

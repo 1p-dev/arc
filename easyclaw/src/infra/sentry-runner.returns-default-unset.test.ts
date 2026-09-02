@@ -6,7 +6,7 @@ import { parseTelegramTarget } from "../../extensions/telegram/src/targets.js";
 import { whatsappOutbound } from "../../test/channel-outbounds.js";
 import * as replyModule from "../auto-reply/reply.js";
 import { SENTRY_PROMPT } from "../auto-reply/sentry.js";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import {
   resolveAgentIdFromSessionKey,
   resolveAgentMainSessionKey,
@@ -180,11 +180,11 @@ describe("resolveSentryIntervalMs", () => {
 describe("resolveSentryPrompt", () => {
   it("uses default or trimmed override prompts", () => {
     const cases = [
-      { cfg: {} as OpenClawConfig, expected: SENTRY_PROMPT },
+      { cfg: {} as EasyConfig, expected: SENTRY_PROMPT },
       {
         cfg: {
           agents: { defaults: { sentry: { prompt: "  ping  " } } },
-        } as OpenClawConfig,
+        } as EasyConfig,
         expected: "ping",
       },
     ] as const;
@@ -196,7 +196,7 @@ describe("resolveSentryPrompt", () => {
 
 describe("isSentryEnabledForAgent", () => {
   it("enables only explicit sentry agents when configured", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       agents: {
         defaults: { sentry: { every: "30m" } },
         list: [{ id: "main" }, { id: "ops", sentry: { every: "1h" } }],
@@ -207,7 +207,7 @@ describe("isSentryEnabledForAgent", () => {
   });
 
   it("falls back to default agent when no explicit sentry entries", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       agents: {
         defaults: { sentry: { every: "30m" } },
         list: [{ id: "main" }, { id: "ops" }],
@@ -227,7 +227,7 @@ describe("resolveSentryDeliveryTarget", () => {
   it("resolves target variants across route and allowlist rules", () => {
     const cases: Array<{
       name: string;
-      cfg: OpenClawConfig;
+      cfg: EasyConfig;
       entry: typeof baseEntry & {
         lastChannel?: "whatsapp" | "telegram" | "webchat";
         lastTo?: string;
@@ -372,7 +372,7 @@ describe("resolveSentryDeliveryTarget", () => {
       { to: "-100111", expectedTo: "-100111", expectedThreadId: undefined },
     ] as const;
     for (const testCase of cases) {
-      const cfg: OpenClawConfig = {
+      const cfg: EasyConfig = {
         agents: {
           defaults: {
             sentry: { target: "telegram", to: testCase.to },
@@ -411,7 +411,7 @@ describe("resolveSentryDeliveryTarget", () => {
     ] as const;
 
     for (const testCase of cases) {
-      const cfg: OpenClawConfig = {
+      const cfg: EasyConfig = {
         agents: {
           defaults: {
             sentry: { target: "telegram", to: "-100123", accountId: testCase.accountId },
@@ -424,7 +424,7 @@ describe("resolveSentryDeliveryTarget", () => {
   });
 
   it("prefers per-agent sentry overrides when provided", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       agents: { defaults: { sentry: { target: "telegram", to: "-100123" } } },
     };
     const sentry = { target: "whatsapp", to: "120363401234567890@g.us" } as const;
@@ -446,7 +446,7 @@ describe("resolveSentryDeliveryTarget", () => {
 
 describe("resolveSentrySenderContext", () => {
   it("prefers delivery accountId for allowFrom resolution", () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       channels: {
         telegram: {
           allowFrom: ["111"],
@@ -494,7 +494,7 @@ describe("runSentryOnce", () => {
   });
 
   it("skips when agent sentry is not enabled", async () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       agents: {
         defaults: { sentry: { every: "30m" } },
         list: [{ id: "main" }, { id: "ops", sentry: { every: "1h" } }],
@@ -509,7 +509,7 @@ describe("runSentryOnce", () => {
   });
 
   it("skips outside active hours", async () => {
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       agents: {
         defaults: {
           userTimezone: "UTC",
@@ -537,7 +537,7 @@ describe("runSentryOnce", () => {
     const storePath = path.join(tmpDir, "sessions.json");
     const replySpy = vi.spyOn(replyModule, "getReplyFromConfig");
     try {
-      const cfg: OpenClawConfig = {
+      const cfg: EasyConfig = {
         agents: {
           defaults: {
             workspace: tmpDir,
@@ -596,7 +596,7 @@ describe("runSentryOnce", () => {
     const storePath = path.join(tmpDir, "sessions.json");
     const replySpy = vi.spyOn(replyModule, "getReplyFromConfig");
     try {
-      const cfg: OpenClawConfig = {
+      const cfg: EasyConfig = {
         agents: {
           defaults: {
             sentry: { every: "30m", prompt: "Default prompt" },
@@ -674,7 +674,7 @@ describe("runSentryOnce", () => {
     const replySpy = vi.spyOn(replyModule, "getReplyFromConfig");
     const agentId = "ops";
     try {
-      const cfg: OpenClawConfig = {
+      const cfg: EasyConfig = {
         agents: {
           defaults: {
             sentry: { every: "30m", prompt: "Default prompt" },
@@ -762,7 +762,7 @@ describe("runSentryOnce", () => {
         peerKind: "group" | "direct";
         peerId: string;
         message: string;
-        applyOverride: (params: { cfg: OpenClawConfig; sessionKey: string }) => void;
+        applyOverride: (params: { cfg: EasyConfig; sessionKey: string }) => void;
         runOptions: (params: { sessionKey: string }) => { sessionKey?: string };
       }>([
         {
@@ -771,7 +771,7 @@ describe("runSentryOnce", () => {
           peerKind: "group" as const,
           peerId: "120363401234567890@g.us",
           message: "Group alert",
-          applyOverride: ({ cfg, sessionKey }: { cfg: OpenClawConfig; sessionKey: string }) => {
+          applyOverride: ({ cfg, sessionKey }: { cfg: EasyConfig; sessionKey: string }) => {
             if (cfg.agents?.defaults?.sentry) {
               cfg.agents.defaults.sentry.session = sessionKey;
             }
@@ -794,7 +794,7 @@ describe("runSentryOnce", () => {
       for (const testCase of cases) {
         const tmpDir = await createCaseDir(testCase.caseDir);
         const storePath = path.join(tmpDir, "sessions.json");
-        const cfg: OpenClawConfig = {
+        const cfg: EasyConfig = {
           agents: {
             defaults: {
               workspace: tmpDir,
@@ -881,7 +881,7 @@ describe("runSentryOnce", () => {
     const storePath = path.join(tmpDir, "sessions.json");
     const replySpy = vi.spyOn(replyModule, "getReplyFromConfig");
     try {
-      const cfg: OpenClawConfig = {
+      const cfg: EasyConfig = {
         agents: {
           defaults: {
             workspace: tmpDir,
@@ -955,7 +955,7 @@ describe("runSentryOnce", () => {
       for (const testCase of cases) {
         const tmpDir = await createCaseDir(testCase.caseDir);
         const storePath = path.join(tmpDir, "sessions.json");
-        const cfg: OpenClawConfig = {
+        const cfg: EasyConfig = {
           agents: {
             defaults: {
               workspace: tmpDir,
@@ -1021,7 +1021,7 @@ describe("runSentryOnce", () => {
     const storeTemplate = path.join(tmpDir, "agents", "{agentId}", "sessions.json");
     const replySpy = vi.spyOn(replyModule, "getReplyFromConfig");
     try {
-      const cfg: OpenClawConfig = {
+      const cfg: EasyConfig = {
         agents: {
           defaults: { workspace: tmpDir, sentry: { every: "5m", target: "whatsapp" } },
           list: [{ id: "work", default: true }],
@@ -1107,7 +1107,7 @@ describe("runSentryOnce", () => {
       await fs.mkdir(path.join(workspaceDir, "SENTRY.md"), { recursive: true });
     }
 
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       agents: {
         defaults: {
           workspace: workspaceDir,
@@ -1282,7 +1282,7 @@ describe("runSentryOnce", () => {
   it("uses an internal-only cron prompt when sentry delivery target is none", async () => {
     const tmpDir = await createCaseDir("hb-cron-target-none");
     const storePath = path.join(tmpDir, "sessions.json");
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       agents: {
         defaults: {
           workspace: tmpDir,
@@ -1343,7 +1343,7 @@ describe("runSentryOnce", () => {
   it("isolates trusted owner cron content from ordinary queued notices", async () => {
     const tmpDir = await createCaseDir("hb-cron-owner-mixed-queue");
     const storePath = path.join(tmpDir, "sessions.json");
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       agents: {
         defaults: {
           workspace: tmpDir,
@@ -1398,7 +1398,7 @@ describe("runSentryOnce", () => {
   it("uses an internal-only exec prompt when sentry delivery target is none", async () => {
     const tmpDir = await createCaseDir("hb-exec-target-none");
     const storePath = path.join(tmpDir, "sessions.json");
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       agents: {
         defaults: {
           workspace: tmpDir,

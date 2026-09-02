@@ -1,6 +1,6 @@
 import type { Model } from "@earendil-works/pi-ai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 
 const createAnthropicVertexStreamFnForModel = vi.hoisted(() => vi.fn());
 const ensureCustomApiRegistered = vi.hoisted(() => vi.fn());
@@ -43,7 +43,7 @@ describe("prepareModelForSimpleCompletion", () => {
       maxTokens: 4096,
       headers: {},
     };
-    const cfg: OpenClawConfig = {
+    const cfg: EasyConfig = {
       models: {
         providers: {
           ollama: {

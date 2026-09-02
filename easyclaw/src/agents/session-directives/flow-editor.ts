@@ -46,9 +46,9 @@ export function getFlowEditorState(sessionKey: string): FlowEditorSessionState |
 
 export function buildFlowEditorDirective(sessionKey: string): string {
   const state = flowEditorSessions.get(sessionKey);
-  const openclawHome = resolveEasyConfigHome();
-  const flowRouterSkillPath = nodePath.join(openclawHome, "skills", "flow-router", "SKILL.md");
-  const flowdownSkillPath = nodePath.join(openclawHome, "skills", "flowdown", "SKILL.md");
+  const easyHome = resolveEasyConfigHome();
+  const flowRouterSkillPath = nodePath.join(easyHome, "skills", "flow-router", "SKILL.md");
+  const flowdownSkillPath = nodePath.join(easyHome, "skills", "flowdown", "SKILL.md");
 
   const lines = [
     "## Flow editor session",

@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { serializePayload, type MessagePayloadObject, type RequestClient } from "@buape/carbon";
 import { ChannelType, Routes } from "discord-api-types/v10";
-import { loadConfig, type OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import { loadConfig, type EasyConfig } from "easy/plugin-sdk/config-runtime";
 import { resolveMarkdownTableMode } from "easy/plugin-sdk/config-runtime";
 import { recordChannelActivity } from "easy/plugin-sdk/infra-runtime";
 import type { RetryConfig } from "easy/plugin-sdk/infra-runtime";
@@ -44,7 +44,7 @@ import {
 } from "./voice-message.js";
 
 type DiscordSendOpts = {
-  cfg?: OpenClawConfig;
+  cfg?: EasyConfig;
   token?: string;
   accountId?: string;
   mediaUrl?: string;
@@ -320,7 +320,7 @@ export async function sendMessageDiscord(
 }
 
 type DiscordWebhookSendOpts = {
-  cfg?: OpenClawConfig;
+  cfg?: EasyConfig;
   webhookId: string;
   webhookToken: string;
   accountId?: string;
@@ -475,7 +475,7 @@ export async function sendPollDiscord(
 }
 
 type VoiceMessageOpts = {
-  cfg?: OpenClawConfig;
+  cfg?: EasyConfig;
   token?: string;
   accountId?: string;
   verbose?: boolean;

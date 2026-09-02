@@ -1,7 +1,7 @@
 import { isRecord } from "../utils.js";
-import type { OpenClawConfig } from "./types.js";
+import type { EasyConfig } from "./types.js";
 import { validateConfigObjectWithPlugins } from "./validation.js";
-import { OpenClawSchema } from "./zod-schema.js";
+import { EasySchema } from "./zod-schema.js";
 
 /**
  * Boot-only config sanitizer.
@@ -27,7 +27,7 @@ const MAX_DROPPED_PATHS = 100;
 
 export type BootConfigSanitizeResult = {
   /** Config that now passes validation, with model/agent/session defaults applied. */
-  config: OpenClawConfig;
+  config: EasyConfig;
   /** Dot-paths that were removed to reach a valid config, for logging. */
   droppedPaths: string[];
 };
@@ -182,7 +182,7 @@ export function sanitizeConfigForBoot(resolvedRaw: unknown): BootConfigSanitizeR
   };
 
   for (let iteration = 0; iteration < MAX_SANITIZE_ITERATIONS; iteration += 1) {
-    const parsed = OpenClawSchema.safeParse(current);
+    const parsed = EasySchema.safeParse(current);
     if (!parsed.success) {
       const issue = parsed.error.issues[0];
       if (!issue) {

@@ -39,7 +39,7 @@ import { resolveEasyAgentDir, resolveEasyAgentsDir } from "../canon/paths.js";
 // Type-only import: erased at compile time, so it cannot reintroduce the
 // runtime cycle that agent-files' invalidation call would otherwise create.
 import type { AgentEntry } from "../config/agent-files.js";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { normalizeAgentId } from "../routing/session-key.js";
 import { isRegisteredAgentId, listAgentEntries, listAgentIds } from "./agent-scope.js";
 import { isActiveSandboxMode } from "./sandbox/sandboxed-agents.js";
@@ -304,7 +304,7 @@ export function briefFromProfile(profile: AgentProfileRecord | null, maxChars = 
 /** Resolve the registration entry backing an id, matching listAgentIds'
  *  first-wins rule. Returns a minimal entry for the platform's bootstrap
  *  `main`, which listAgentIds admits with no array row behind it. */
-function entryForRegisteredId(cfg: OpenClawConfig, agentId: string): AgentEntry {
+function entryForRegisteredId(cfg: EasyConfig, agentId: string): AgentEntry {
   for (const entry of listAgentEntries(cfg)) {
     if (entry?.id && normalizeAgentId(entry.id) === agentId) return entry;
   }
@@ -321,7 +321,7 @@ const RESERVED_AGENT_ROLES: Record<string, string> = {
 };
 
 function buildRecord(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   agentId: string,
   env: NodeJS.ProcessEnv,
 ): AgentRegistryRecord {
@@ -356,7 +356,7 @@ function buildRecord(
  * listAgentIds so callers keep configuration order.
  */
 export function loadAgentRegistry(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   opts: { env?: NodeJS.ProcessEnv } = {},
 ): Map<string, AgentRegistryRecord> {
   const env = opts.env ?? process.env;
@@ -372,7 +372,7 @@ export function loadAgentRegistry(
  *  null for an unregistered id, so profile metadata can never admit an
  *  agent. */
 export function getAgentRegistryRecord(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   agentId: string,
   opts: { env?: NodeJS.ProcessEnv } = {},
 ): AgentRegistryRecord | null {

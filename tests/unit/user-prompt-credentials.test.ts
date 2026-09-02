@@ -28,21 +28,22 @@ const PLACEHOLDER = "not-a-real-secret-0000";
 
 let home: string;
 let previousEasyHome: string | undefined;
-let previousOpenclawHome: string | undefined;
 
 beforeEach(async () => {
+  // The env flip (1.2) collapsed this suite's two env names (the canonical
+  // spelling it deleted and the legacy spelling it pointed at the tmpdir)
+  // onto EASY_HOME, leaving a set-then-DELETE: every case then resolved the
+  // REAL home and leaked state across cases (6 red on 5667c29ac). Post-flip
+  // intent is one canonical saver and the tmpdir set; a whole-tree census of
+  // the set-then-delete / duplicate-saver pattern found only this instance.
   previousEasyHome = process.env.EASY_HOME;
-  previousOpenclawHome = process.env.EASY_HOME;
   home = await mkdtemp(path.join(os.tmpdir(), "easy-user-prompt-credentials-"));
   process.env.EASY_HOME = home;
-  delete process.env.EASY_HOME;
 });
 
 afterEach(async () => {
   if (previousEasyHome === undefined) delete process.env.EASY_HOME;
   else process.env.EASY_HOME = previousEasyHome;
-  if (previousOpenclawHome === undefined) delete process.env.EASY_HOME;
-  else process.env.EASY_HOME = previousOpenclawHome;
   await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 10 });
 });
 

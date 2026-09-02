@@ -228,7 +228,7 @@ const McpConfigSchema = z
   .strict()
   .optional();
 
-export const OpenClawSchema = z
+export const EasySchema = z
   .object({
     $schema: z.string().optional(),
     meta: z

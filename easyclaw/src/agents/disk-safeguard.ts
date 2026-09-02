@@ -1,4 +1,4 @@
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import type { DiskSafeguardStatus } from "../infra/resource-disk.js";
 import { getDiskSafeguardStatus, isDiskSafeguardActive } from "../infra/resource-monitor.js";
 import { isCronSessionKey, isSubagentSessionKey } from "../sessions/session-key-utils.js";
@@ -68,7 +68,7 @@ export function clearDiskSafeguardAffectedEpisode(episodeId: string): void {
  * advisory. The configured default agent stays available for recovery.
  */
 export function checkDiskSafeguardAdmission(params: {
-  config?: OpenClawConfig;
+  config?: EasyConfig;
   sessionKey?: string;
   agentId?: string;
   /** Explicit background producer, even when it runs as the default agent. */

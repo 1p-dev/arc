@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import { applyMergePatch } from "../../config/merge-patch.js";
 import type { CliBackendConfig } from "../../config/types.js";
 import { createManagedTempDir } from "../../infra/managed-temp.js";
@@ -71,7 +71,7 @@ export async function prepareCliBundleMcpConfig(params: {
   backendId: string;
   backend: CliBackendConfig;
   workspaceDir: string;
-  config?: OpenClawConfig;
+  config?: EasyConfig;
   warn?: (message: string) => void;
 }): Promise<PreparedCliBundleMcpConfig> {
   if (params.backendId !== "claude-cli") {

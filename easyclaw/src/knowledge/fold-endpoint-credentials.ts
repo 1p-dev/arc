@@ -53,7 +53,7 @@ type MigrationState = {
 /**
  * The narrow view this module needs of a config snapshot.
  *
- * It stays structural rather than binding `OpenClawConfig` because `fold` is
+ * It stays structural rather than binding `EasyConfig` because `fold` is
  * not a declared key on that type: this module reads and unsets `fold.token`,
  * which the config layer carries as free-form structure. Reading it as a record
  * is what the plugin copy did too; only the two casts below are new, and they

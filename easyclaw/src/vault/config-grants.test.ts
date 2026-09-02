@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { collectConfigVaultGrantTargets, reconcileConfigVaultGrants } from "./config-grants.js";
 
 const vaultRef = (id: string) => ({ source: "vault", provider: "easy", id });
-const asConfig = (value: unknown): OpenClawConfig => value as OpenClawConfig;
+const asConfig = (value: unknown): EasyConfig => value as EasyConfig;
 const context = {
   principalType: "operator",
   principalId: "test",

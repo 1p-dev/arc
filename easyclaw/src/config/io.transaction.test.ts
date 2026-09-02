@@ -33,7 +33,7 @@ import {
   writeConfigFile,
 } from "./io.js";
 import type { ReadConfigFileSnapshotForWriteResult } from "./io.js";
-import type { OpenClawConfig } from "./types.js";
+import type { EasyConfig } from "./types.js";
 import { validateConfigObjectWithPlugins } from "./validation.js";
 import { withConfigWriteLease } from "./write-transaction.js";
 
@@ -224,7 +224,7 @@ function expectEventsInOrder(events: readonly string[], expected: readonly strin
   }
 }
 
-function withGatewayPort(config: OpenClawConfig, port: number): OpenClawConfig {
+function withGatewayPort(config: EasyConfig, port: number): EasyConfig {
   return {
     ...config,
     gateway: {
@@ -234,8 +234,8 @@ function withGatewayPort(config: OpenClawConfig, port: number): OpenClawConfig {
   };
 }
 
-async function readPersistedConfig(configPath: string): Promise<OpenClawConfig> {
-  return JSON.parse(await fs.readFile(configPath, "utf-8")) as OpenClawConfig;
+async function readPersistedConfig(configPath: string): Promise<EasyConfig> {
+  return JSON.parse(await fs.readFile(configPath, "utf-8")) as EasyConfig;
 }
 
 async function fileIdentity(filePath: string): Promise<{
@@ -522,7 +522,7 @@ function childMessages(child: ReturnType<typeof spawn>): {
   };
 }
 
-function currentCandidate(read: ReadConfigFileSnapshotForWriteResult): OpenClawConfig {
+function currentCandidate(read: ReadConfigFileSnapshotForWriteResult): EasyConfig {
   return withGatewayPort(structuredClone(read.snapshot.config), 18790);
 }
 
@@ -564,7 +564,7 @@ describe("config transaction revision identity", () => {
         lastTouchedAt: "2026-08-19T00:00:00.000Z",
       },
       logging: { level: "info" },
-    } satisfies OpenClawConfig;
+    } satisfies EasyConfig;
     await withFixture({ initialRaw: jsonRaw(initial) }, async ({ io }) => {
       const untracked = withGatewayPort(structuredClone(initial), 18790);
 
@@ -576,7 +576,7 @@ describe("config transaction revision identity", () => {
     const initialRaw = jsonRaw({ logging: { level: "info" } });
     await withFixture({ initialRaw }, async ({ configPath, io }) => {
       const trustedSnapshot = await io.readConfigFileSnapshot();
-      const unrelatedNakedCandidate: OpenClawConfig = {
+      const unrelatedNakedCandidate: EasyConfig = {
         gateway: { port: 18790 },
       };
 
@@ -597,7 +597,7 @@ describe("config transaction revision identity", () => {
       meta: { lastTouchedVersion: "", lastTouchedAt: "" },
     },
   ])("does not infer write authority from $name public revision metadata", async ({ meta }) => {
-    const initial: OpenClawConfig = meta ? { meta } : {};
+    const initial: EasyConfig = meta ? { meta } : {};
     await withFixture({ initialRaw: jsonRaw(initial) }, async ({ io }) => {
       await expectConfigConflict(io.writeConfigFile(withGatewayPort(initial, 18790)));
     });
@@ -697,13 +697,13 @@ describe("config transaction revision identity", () => {
 
   const transformations: Array<{
     name: string;
-    transform: (config: OpenClawConfig) => OpenClawConfig;
+    transform: (config: EasyConfig) => EasyConfig;
   }> = [
     { name: "top-level spread", transform: (config) => ({ ...config }) },
     { name: "structured clone", transform: (config) => structuredClone(config) },
     {
       name: "JSON round trip",
-      transform: (config) => JSON.parse(JSON.stringify(config)) as OpenClawConfig,
+      transform: (config) => JSON.parse(JSON.stringify(config)) as EasyConfig,
     },
     {
       name: "Zod validation normalization",
@@ -1845,7 +1845,7 @@ describe("config transaction source graph", () => {
       const fileOnlyAgent = await writeAgentFile(root, "file-only", "File Only");
       const fileOnlyIdentity = await fileIdentity(fileOnlyAgent.path);
       const read = await io.readConfigFileSnapshotForWrite();
-      const rootOnlyCandidate = structuredClone(read.snapshot.parsed) as OpenClawConfig;
+      const rootOnlyCandidate = structuredClone(read.snapshot.parsed) as EasyConfig;
       rootOnlyCandidate.logging = { level: "debug" };
 
       await io.writeConfigFile(rootOnlyCandidate, read.writeOptions);
@@ -1887,8 +1887,8 @@ describe("config transaction side-effect boundary", () => {
       const read = await io.readConfigFileSnapshotForWrite();
       expect(read.snapshot.valid).toBe(false);
       expect(read.snapshot.raw).toBe(invalidRaw);
-      const invalidCandidate: OpenClawConfig = {
-        bindings: "not-an-array" as unknown as OpenClawConfig["bindings"],
+      const invalidCandidate: EasyConfig = {
+        bindings: "not-an-array" as unknown as EasyConfig["bindings"],
       };
 
       await expect(io.writeConfigFile(invalidCandidate, read.writeOptions)).rejects.toThrow(
@@ -2233,7 +2233,7 @@ describe("config transaction side-effect boundary", () => {
         const read = await readConfigFileSnapshotForWrite();
         const runtimeConfig = loadConfig();
         setRuntimeConfigSnapshot(runtimeConfig, structuredClone(read.snapshot.config));
-        const unrelatedNakedCandidate: OpenClawConfig = {
+        const unrelatedNakedCandidate: EasyConfig = {
           logging: { level: "debug" },
         };
         const refresh = vi.fn(async () => true);
@@ -2260,9 +2260,9 @@ describe("config transaction side-effect boundary", () => {
           throw new Error("helper agent missing from fixture");
         }
         helper.name = "Bravo";
-        const invalidCandidate: OpenClawConfig = {
+        const invalidCandidate: EasyConfig = {
           ...candidate,
-          bindings: "not-an-array" as unknown as OpenClawConfig["bindings"],
+          bindings: "not-an-array" as unknown as EasyConfig["bindings"],
         };
         const refresh = vi.fn(async () => true);
         setRuntimeConfigSnapshotRefreshHandler({ refresh });
@@ -2617,7 +2617,7 @@ describe("config transaction side-effect boundary", () => {
         candidate.logging = { level: "debug" };
         const options = read.writeOptions;
         const refresh = vi
-          .fn<(params: { sourceConfig: OpenClawConfig }) => Promise<boolean>>()
+          .fn<(params: { sourceConfig: EasyConfig }) => Promise<boolean>>()
           .mockRejectedValueOnce(new Error("refresh fixture failure"))
           .mockResolvedValueOnce(true);
         setRuntimeConfigSnapshotRefreshHandler({ refresh });
@@ -2697,7 +2697,7 @@ describe("config transaction side-effect boundary", () => {
         }
         helper.name = "Bravo";
         const refresh = vi
-          .fn<(params: { sourceConfig: OpenClawConfig }) => Promise<boolean>>()
+          .fn<(params: { sourceConfig: EasyConfig }) => Promise<boolean>>()
           .mockRejectedValueOnce(new Error("refresh fixture failure"))
           .mockResolvedValueOnce(true);
         setRuntimeConfigSnapshotRefreshHandler({ refresh });

@@ -1,6 +1,6 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ModelRegistry } from "@earendil-works/pi-coding-agent/core/model-registry";
-import { resolveOpenClawAgentDir } from "../../agents/agent-paths.js";
+import { resolveEasyCodingAgentDir } from "../../agents/agent-paths.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles.js";
 import { listProfilesForProvider } from "../../agents/auth-profiles.js";
 import {
@@ -10,7 +10,7 @@ import {
 } from "../../agents/model-auth.js";
 import { shouldSuppressBuiltInModel } from "../../agents/model-suppression.js";
 import { discoverAuthStorage, discoverModels } from "../../agents/pi-model-discovery.js";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import {
   formatErrorWithStack,
   MODEL_AVAILABILITY_UNAVAILABLE_CODE,
@@ -21,7 +21,7 @@ import { isLocalBaseUrl, modelKey } from "./shared.js";
 
 const hasAuthForProvider = (
   provider: string,
-  cfg?: OpenClawConfig,
+  cfg?: EasyConfig,
   authStore?: AuthProfileStore,
 ) => {
   if (!cfg || !authStore) {
@@ -80,7 +80,7 @@ function validateAvailableModels(availableModels: unknown): Model<Api>[] {
   return availableModels as Model<Api>[];
 }
 
-function loadAvailableModels(registry: ModelRegistry, cfg?: OpenClawConfig): Model<Api>[] {
+function loadAvailableModels(registry: ModelRegistry, cfg?: EasyConfig): Model<Api>[] {
   let availableModels: unknown;
   try {
     availableModels = registry.getAvailable();
@@ -102,10 +102,10 @@ function loadAvailableModels(registry: ModelRegistry, cfg?: OpenClawConfig): Mod
 }
 
 export async function loadModelRegistry(
-  cfg: OpenClawConfig,
-  _opts?: { sourceConfig?: OpenClawConfig },
+  cfg: EasyConfig,
+  _opts?: { sourceConfig?: EasyConfig },
 ) {
-  const agentDir = resolveOpenClawAgentDir();
+  const agentDir = resolveEasyCodingAgentDir();
   const authStorage = discoverAuthStorage(agentDir);
   const registry = await discoverModels(authStorage, agentDir);
   const models = registry
@@ -141,7 +141,7 @@ export function toModelRow(params: {
   tags: string[];
   aliases?: string[];
   availableKeys?: Set<string>;
-  cfg?: OpenClawConfig;
+  cfg?: EasyConfig;
   authStore?: AuthProfileStore;
   allowProviderAvailabilityFallback?: boolean;
 }): ModelRow {

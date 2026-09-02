@@ -159,12 +159,12 @@ export function centraliseAuth(options = {}) {
   }
 
   // Link ~/.openclaw/agents/*/auth-profiles.json and ~/.openclaw/agents/*/agent/auth-profiles.json
-  const openclawAgentsDir = path.join(home, ".openclaw/agents");
+  const easyAgentsDir = path.join(home, ".openclaw/agents");
   try {
-    if (fs.existsSync(openclawAgentsDir)) {
-      for (const entry of fs.readdirSync(openclawAgentsDir, { withFileTypes: true })) {
+    if (fs.existsSync(easyAgentsDir)) {
+      for (const entry of fs.readdirSync(easyAgentsDir, { withFileTypes: true })) {
         if (!entry.isDirectory()) continue;
-        const agentPath = path.join(openclawAgentsDir, entry.name);
+        const agentPath = path.join(easyAgentsDir, entry.name);
 
         // Top-level auth-profiles.json
         targets.add(path.join(agentPath, "auth-profiles.json"));

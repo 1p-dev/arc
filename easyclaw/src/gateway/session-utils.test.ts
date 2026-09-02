@@ -12,7 +12,7 @@ import {
   seedRoutingDefaultChain,
 } from "../agents/test-helpers/model-fallback-config-fixture.js";
 import { clearConfigCache, writeConfigFile } from "../config/config.js";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { saveSessionStore, type SessionEntry } from "../config/sessions.js";
 import { setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
 import { withStateDirEnv } from "../test-helpers/state-dir-env.js";
@@ -46,19 +46,19 @@ function createSymlinkOrSkip(targetPath: string, linkPath: string): boolean {
   }
 }
 
-function createSingleAgentAvatarConfig(workspace: string): OpenClawConfig {
+function createSingleAgentAvatarConfig(workspace: string): EasyConfig {
   return {
     session: { mainKey: "main" },
     agents: {
       list: [{ id: "main", default: true, workspace, identity: { avatar: "avatar-link.png" } }],
     },
-  } as OpenClawConfig;
+  } as EasyConfig;
 }
 
 function createModelDefaultsConfig(params: {
   primary: string;
   models?: Record<string, Record<string, never>>;
-}): OpenClawConfig {
+}): EasyConfig {
   return {
     agents: {
       defaults: {
@@ -66,12 +66,12 @@ function createModelDefaultsConfig(params: {
         models: params.models,
       },
     },
-  } as OpenClawConfig;
+  } as EasyConfig;
 }
 
 function createLegacyRuntimeListConfig(
   models?: Record<string, Record<string, never>>,
-): OpenClawConfig {
+): EasyConfig {
   return createModelDefaultsConfig({
     primary: "google-gemini-cli/gemini-3-pro-preview",
     ...(models ? { models } : {}),
@@ -310,7 +310,7 @@ describe("gateway session utils", () => {
       const cfg = {
         session: { mainKey: "main" },
         agents: { list: [{ id: "main", default: true }] },
-      } as OpenClawConfig;
+      } as EasyConfig;
 
       const { agents } = listAgentsForGateway(cfg);
       expect(agents.map((agent) => agent.id)).toEqual(["main"]);
@@ -321,7 +321,7 @@ describe("gateway session utils", () => {
     await withStateDirEnv("openclaw-agent-list-authority-", async ({ stateDir }) => {
       fs.mkdirSync(path.join(stateDir, "agents", "ghost"), { recursive: true });
 
-      const { agents } = listAgentsForGateway({} as OpenClawConfig);
+      const { agents } = listAgentsForGateway({} as EasyConfig);
 
       expect(agents.map((agent) => agent.id)).toEqual(["main"]);
     });
@@ -455,7 +455,7 @@ describe("resolveSessionThinkingState", () => {
         },
       },
     },
-  } as OpenClawConfig;
+  } as EasyConfig;
 
   test("resolves the selected model's configured effort when no session override exists", () => {
     expect(
@@ -491,7 +491,7 @@ describe("resolveSessionThinkingState", () => {
 
 describe("resolveSessionModelIdentityRef", () => {
   const resolveLegacyIdentityRef = (
-    cfg: OpenClawConfig,
+    cfg: EasyConfig,
     modelProvider: string | undefined = undefined,
   ) =>
     resolveSessionModelIdentityRef(cfg, {
@@ -674,7 +674,7 @@ describe("listSessionsFromStore search", () => {
   const baseCfg = {
     session: { mainKey: "main" },
     agents: { list: [{ id: "main", default: true }] },
-  } as OpenClawConfig;
+  } as EasyConfig;
 
   const makeStore = (): Record<string, SessionEntry> => ({
     "agent:main:work-project": {
@@ -855,7 +855,7 @@ describe("listSessionsFromStore search", () => {
           },
         },
       },
-    } as unknown as OpenClawConfig;
+    } as unknown as EasyConfig;
     const result = listSessionsFromStore({
       cfg,
       storePath: "/tmp/sessions.json",
@@ -944,7 +944,7 @@ describe("listSessionsFromStore search", () => {
           },
         },
       },
-    } as unknown as OpenClawConfig;
+    } as unknown as EasyConfig;
     const result = listSessionsFromStore({
       cfg,
       storePath: "/tmp/sessions.json",
@@ -1032,7 +1032,7 @@ describe("listSessionsFromStore search", () => {
           },
         },
       },
-    } as unknown as OpenClawConfig;
+    } as unknown as EasyConfig;
     fs.writeFileSync(
       path.join(tmpDir, "sess-main.jsonl"),
       [
@@ -1098,7 +1098,7 @@ describe("listSessionsFromStore search", () => {
           },
         },
       },
-    } as unknown as OpenClawConfig;
+    } as unknown as EasyConfig;
     fs.writeFileSync(
       path.join(tmpDir, "sess-child.jsonl"),
       [
@@ -1176,7 +1176,7 @@ describe("listSessionsFromStore subagent metadata", () => {
   const cfg = {
     session: { mainKey: "main" },
     agents: { list: [{ id: "main", default: true }] },
-  } as OpenClawConfig;
+  } as EasyConfig;
 
   test("includes subagent status timing and direct child session keys", () => {
     const now = Date.now();
@@ -1598,7 +1598,7 @@ describe("loadCombinedSessionStoreForGateway includes disk-only agents (#32804)"
         agents: {
           list: [{ id: "main", default: true }],
         },
-      } as OpenClawConfig;
+      } as EasyConfig;
 
       const { store } = loadCombinedSessionStoreForGateway(cfg);
       expect(store["agent:main:main"]).toBeDefined();

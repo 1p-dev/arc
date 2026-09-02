@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import {
   checkGovernor,
   getGovernorPosture,
@@ -42,8 +42,8 @@ function snapshot(state: PressureState, overrides?: Partial<ResourceSnapshot>): 
   };
 }
 
-function cfg(governor?: { enabled?: boolean; mode?: "dark" | "enforce" }): OpenClawConfig {
-  return { resources: { governor } } as unknown as OpenClawConfig;
+function cfg(governor?: { enabled?: boolean; mode?: "dark" | "enforce" }): EasyConfig {
+  return { resources: { governor } } as unknown as EasyConfig;
 }
 
 let governor: ResourceGovernor | null = null;

@@ -26,7 +26,7 @@ vi.mock("node:fs", async (importOriginal) => {
 
 import fs from "node:fs";
 import { migrateAgentsListToFiles } from "./agent-files-migrate.js";
-import type { OpenClawConfig } from "./types.js";
+import type { EasyConfig } from "./types.js";
 
 let root: string | undefined;
 
@@ -52,7 +52,7 @@ describe("agent-files boot migration concurrency", () => {
         ],
       },
       logging: { level: "info" },
-    } satisfies OpenClawConfig;
+    } satisfies EasyConfig;
     fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, "utf8");
     const winner = {
       ...config,

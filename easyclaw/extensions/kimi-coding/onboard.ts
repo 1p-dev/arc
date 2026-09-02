@@ -1,6 +1,6 @@
 import {
   createDefaultModelPresetAppliers,
-  type OpenClawConfig,
+  type EasyConfig,
 } from "easy/plugin-sdk/provider-onboard";
 import {
   buildKimiCodingProvider,
@@ -18,7 +18,7 @@ function resolveKimiCodingDefaultModel() {
 
 const kimiCodingPresetAppliers = createDefaultModelPresetAppliers({
   primaryModelRef: KIMI_MODEL_REF,
-  resolveParams: (_cfg: OpenClawConfig) => {
+  resolveParams: (_cfg: EasyConfig) => {
     const defaultModel = resolveKimiCodingDefaultModel();
     if (!defaultModel) {
       return null;
@@ -34,10 +34,10 @@ const kimiCodingPresetAppliers = createDefaultModelPresetAppliers({
   },
 });
 
-export function applyKimiCodeProviderConfig(cfg: OpenClawConfig): OpenClawConfig {
+export function applyKimiCodeProviderConfig(cfg: EasyConfig): EasyConfig {
   return kimiCodingPresetAppliers.applyProviderConfig(cfg);
 }
 
-export function applyKimiCodeConfig(cfg: OpenClawConfig): OpenClawConfig {
+export function applyKimiCodeConfig(cfg: EasyConfig): EasyConfig {
   return kimiCodingPresetAppliers.applyConfig(cfg);
 }

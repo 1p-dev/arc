@@ -1,12 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { discoverOpenClawPlugins, type PluginCandidate } from "./discovery.js";
+import { discoverEasyPlugins, type PluginCandidate } from "./discovery.js";
 import {
   clearPluginManifestRegistryCache,
   loadPluginManifestRegistry,
 } from "./manifest-registry.js";
-import type { OpenClawPackageManifest } from "./manifest.js";
+import type { EasyPackageManifest } from "./manifest.js";
 import { cleanupTrackedTempDirs, makeTrackedTempDir } from "./test-helpers/fs-fixtures.js";
 
 const tempDirs: string[] = [];
@@ -38,7 +38,7 @@ function createPluginCandidate(params: {
   origin: "bundled" | "global" | "workspace" | "config";
   format?: "openclaw" | "bundle";
   bundleFormat?: "codex" | "claude" | "cursor";
-  packageManifest?: OpenClawPackageManifest;
+  packageManifest?: EasyPackageManifest;
   packageDir?: string;
 }): PluginCandidate {
   return {
@@ -767,12 +767,12 @@ describe("clearPluginManifestRegistryCache", () => {
       OPENCLAW_PLUGIN_DISCOVERY_CACHE_MS: "60000",
     };
 
-    const first = discoverOpenClawPlugins({ env });
+    const first = discoverEasyPlugins({ env });
     expect(first.candidates.some((candidate) => candidate.idHint === "cached")).toBe(true);
 
     fs.rmSync(pluginPath, { force: true });
     // Still cached: the long TTL alone must not surface the removal.
-    const second = discoverOpenClawPlugins({ env });
+    const second = discoverEasyPlugins({ env });
     expect(second.candidates.some((candidate) => candidate.idHint === "cached")).toBe(true);
 
     // The install/uninstall flows call ONLY this clear; with the long
@@ -780,7 +780,7 @@ describe("clearPluginManifestRegistryCache", () => {
     // stale candidates for up to the TTL.
     clearPluginManifestRegistryCache();
 
-    const third = discoverOpenClawPlugins({ env });
+    const third = discoverEasyPlugins({ env });
     expect(third.candidates.some((candidate) => candidate.idHint === "cached")).toBe(false);
   });
 });

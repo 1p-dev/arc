@@ -1,6 +1,6 @@
 import type { Model } from "@earendil-works/pi-ai";
 import { afterEach, describe, expect, it } from "vitest";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import { captureEnv } from "../../test-utils/env.js";
 import { runExtraParamsCase } from "./extra-params.test-support.js";
 
@@ -12,13 +12,13 @@ const TEST_CFG = {
       },
     },
   },
-} satisfies OpenClawConfig;
+} satisfies EasyConfig;
 
 function applyAndCapture(params: {
   provider: string;
   modelId: string;
   callerHeaders?: Record<string, string>;
-  cfg?: OpenClawConfig;
+  cfg?: EasyConfig;
 }) {
   return runExtraParamsCase({
     applyModelId: params.modelId,
@@ -35,7 +35,7 @@ function applyAndCapture(params: {
 }
 
 function applyAndCaptureReasoning(params: {
-  cfg?: OpenClawConfig;
+  cfg?: EasyConfig;
   modelId: string;
   initialPayload?: Record<string, unknown>;
   thinkingLevel?: "minimal" | "low" | "medium" | "high";

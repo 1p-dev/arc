@@ -5,7 +5,7 @@ import {
   BUNDLED_PLUGIN_METADATA,
   type GeneratedBundledPluginMetadata,
 } from "./bundled-plugin-metadata.js";
-import { clearPluginDiscoveryCache, discoverOpenClawPlugins } from "./discovery.js";
+import { clearPluginDiscoveryCache, discoverEasyPlugins } from "./discovery.js";
 import {
   cleanupTrackedTempDirs,
   makeTrackedTempDir,
@@ -47,9 +47,9 @@ function buildDiscoveryEnv(stateDir: string): NodeJS.ProcessEnv {
 
 async function discoverWithStateDir(
   stateDir: string,
-  params: Parameters<typeof discoverOpenClawPlugins>[0],
+  params: Parameters<typeof discoverEasyPlugins>[0],
 ) {
-  return discoverOpenClawPlugins({ ...params, env: buildDiscoveryEnv(stateDir) });
+  return discoverEasyPlugins({ ...params, env: buildDiscoveryEnv(stateDir) });
 }
 
 function writePluginPackageManifest(params: {
@@ -78,7 +78,7 @@ afterEach(() => {
   cleanupTrackedTempDirs(tempDirs);
 });
 
-describe("discoverOpenClawPlugins", () => {
+describe("discoverEasyPlugins", () => {
   it("discovers global and workspace extensions", async () => {
     const stateDir = makeTempDir();
     const workspaceDir = path.join(stateDir, "workspace");
@@ -106,7 +106,7 @@ describe("discoverOpenClawPlugins", () => {
     mkdirSafe(workspaceExt);
     fs.writeFileSync(path.join(workspaceExt, "tilde-workspace.ts"), "export default {}", "utf-8");
 
-    const result = discoverOpenClawPlugins({
+    const result = discoverEasyPlugins({
       workspaceDir: "~/workspace",
       env: {
         ...buildDiscoveryEnv(stateDir),
@@ -535,7 +535,7 @@ describe("discoverOpenClawPlugins", () => {
       fs.writeFileSync(path.join(packDir, "index.ts"), "export default function () {}", "utf-8");
       fs.chmodSync(packDir, 0o777);
 
-      const result = discoverOpenClawPlugins({
+      const result = discoverEasyPlugins({
         env: {
           ...process.env,
           EASY_STATE_DIR: stateDir,
@@ -582,7 +582,7 @@ describe("discoverOpenClawPlugins", () => {
     const pluginPath = path.join(globalExt, "cached.ts");
     fs.writeFileSync(pluginPath, "export default function () {}", "utf-8");
 
-    const first = discoverOpenClawPlugins({
+    const first = discoverEasyPlugins({
       env: {
         ...buildDiscoveryEnv(stateDir),
         OPENCLAW_PLUGIN_DISCOVERY_CACHE_MS: "5000",
@@ -592,7 +592,7 @@ describe("discoverOpenClawPlugins", () => {
 
     fs.rmSync(pluginPath, { force: true });
 
-    const second = discoverOpenClawPlugins({
+    const second = discoverEasyPlugins({
       env: {
         ...buildDiscoveryEnv(stateDir),
         OPENCLAW_PLUGIN_DISCOVERY_CACHE_MS: "5000",
@@ -602,7 +602,7 @@ describe("discoverOpenClawPlugins", () => {
 
     clearPluginDiscoveryCache();
 
-    const third = discoverOpenClawPlugins({
+    const third = discoverEasyPlugins({
       env: {
         ...buildDiscoveryEnv(stateDir),
         OPENCLAW_PLUGIN_DISCOVERY_CACHE_MS: "5000",
@@ -625,8 +625,8 @@ describe("discoverOpenClawPlugins", () => {
       ...buildDiscoveryEnv(stateDir),
       OPENCLAW_PLUGIN_DISCOVERY_CACHE_MS: "5000",
     };
-    const first = discoverOpenClawPlugins({ workspaceDir: workspaceA, env });
-    const second = discoverOpenClawPlugins({ workspaceDir: workspaceB, env });
+    const first = discoverEasyPlugins({ workspaceDir: workspaceA, env });
+    const second = discoverEasyPlugins({ workspaceDir: workspaceB, env });
 
     // Neither workspace has .openclaw/extensions, so the discovery result is
     // workspace-independent: both calls must resolve to the SAME cache entry
@@ -658,8 +658,8 @@ describe("discoverOpenClawPlugins", () => {
       ...buildDiscoveryEnv(stateDir),
       OPENCLAW_PLUGIN_DISCOVERY_CACHE_MS: "5000",
     };
-    const plain = discoverOpenClawPlugins({ workspaceDir: plainWorkspace, env });
-    const withPlugins = discoverOpenClawPlugins({ workspaceDir: pluginWorkspace, env });
+    const plain = discoverEasyPlugins({ workspaceDir: plainWorkspace, env });
+    const withPlugins = discoverEasyPlugins({ workspaceDir: pluginWorkspace, env });
 
     expect(withPlugins).not.toBe(plain);
     expect(plain.candidates.some((candidate) => candidate.idHint === "gamma")).toBe(false);
@@ -678,13 +678,13 @@ describe("discoverOpenClawPlugins", () => {
     fs.writeFileSync(path.join(globalExtA, "alpha.ts"), "export default function () {}", "utf-8");
     fs.writeFileSync(path.join(globalExtB, "beta.ts"), "export default function () {}", "utf-8");
 
-    const first = discoverOpenClawPlugins({
+    const first = discoverEasyPlugins({
       env: {
         ...buildDiscoveryEnv(stateDirA),
         OPENCLAW_PLUGIN_DISCOVERY_CACHE_MS: "5000",
       },
     });
-    const second = discoverOpenClawPlugins({
+    const second = discoverEasyPlugins({
       env: {
         ...buildDiscoveryEnv(stateDirB),
         OPENCLAW_PLUGIN_DISCOVERY_CACHE_MS: "5000",
@@ -708,7 +708,7 @@ describe("discoverOpenClawPlugins", () => {
     fs.writeFileSync(pluginA, "export default {}", "utf-8");
     fs.writeFileSync(pluginB, "export default {}", "utf-8");
 
-    const first = discoverOpenClawPlugins({
+    const first = discoverEasyPlugins({
       extraPaths: ["~/plugins/demo.ts"],
       env: {
         ...buildDiscoveryEnv(stateDir),
@@ -716,7 +716,7 @@ describe("discoverOpenClawPlugins", () => {
         OPENCLAW_PLUGIN_DISCOVERY_CACHE_MS: "5000",
       },
     });
-    const second = discoverOpenClawPlugins({
+    const second = discoverEasyPlugins({
       extraPaths: ["~/plugins/demo.ts"],
       env: {
         ...buildDiscoveryEnv(stateDir),
@@ -744,11 +744,11 @@ describe("discoverOpenClawPlugins", () => {
       OPENCLAW_PLUGIN_DISCOVERY_CACHE_MS: "5000",
     };
 
-    const first = discoverOpenClawPlugins({
+    const first = discoverEasyPlugins({
       extraPaths: [pluginA, pluginB],
       env,
     });
-    const second = discoverOpenClawPlugins({
+    const second = discoverEasyPlugins({
       extraPaths: [pluginB, pluginA],
       env,
     });
@@ -777,7 +777,7 @@ describe("bundled plugin root completeness diagnostics", () => {
   }
 
   function discoverWithBundledRoot(bundledRoot: string, stateDir: string) {
-    return discoverOpenClawPlugins({
+    return discoverEasyPlugins({
       cache: false,
       env: {
         EASY_STATE_DIR: stateDir,

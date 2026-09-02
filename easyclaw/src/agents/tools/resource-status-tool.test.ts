@@ -231,7 +231,7 @@ describe("resource status browser ownership", () => {
     const managedRoot = path.join(CONFIG_DIR, "browser");
     const liveDir = path.join(managedRoot, "client-one", "user-data");
     const orphanDir = path.join(managedRoot, "orphaned", "user-data");
-    const openclawDir = path.join(managedRoot, "openclaw", "user-data");
+    const easyDir = path.join(managedRoot, "openclaw", "user-data");
     const unconfiguredDir = path.join(managedRoot, "unconfigured", "user-data");
     const externalDir = path.resolve(CONFIG_DIR, "..", "external-browser", "user-data");
     resourceStatusTesting.setBrowserDepsForTest({
@@ -293,7 +293,7 @@ describe("resource status browser ownership", () => {
       readBrowserProcessTable: (() => [
         { pid: 102, cmdline: ["chromium", `--user-data-dir=${liveDir}`] },
         { pid: 103, cmdline: ["chromium", `--user-data-dir=${orphanDir}`] },
-        { pid: 104, cmdline: ["chromium", `--user-data-dir=${openclawDir}`] },
+        { pid: 104, cmdline: ["chromium", `--user-data-dir=${easyDir}`] },
         { pid: 105, cmdline: ["chromium", `--user-data-dir=${externalDir}`] },
         { pid: 106, cmdline: ["chromium", `--user-data-dir=${unconfiguredDir}`] },
         { pid: 108, cmdline: ["node", "helper.js", `--user-data-dir=${orphanDir}`] },

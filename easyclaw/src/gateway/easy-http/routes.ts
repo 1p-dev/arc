@@ -212,11 +212,11 @@ export function createAgentAvatarHttpHandler(deps: {
       // Use the gateway's explicit config override or captured stateDir first.
       // Retain the historical HOME copy as a read-only fallback so a failed
       // one-time reconciliation cannot make existing avatars disappear.
-      const openclawHome = getConfigHome();
+      const easyHome = getConfigHome();
       const configCandidates = [
         process.env.EASY_CONFIG_PATH?.trim() || nodePath.join(deps.stateDir, "openclaw.json"),
       ];
-      const homeConfig = nodePath.join(openclawHome, "openclaw.json");
+      const homeConfig = nodePath.join(easyHome, "openclaw.json");
       if (homeConfig !== configCandidates[0]) configCandidates.push(homeConfig);
       let avatarFilename = "avatar.webp";
       let workspaceDir: string | undefined;

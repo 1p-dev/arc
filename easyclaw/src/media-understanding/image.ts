@@ -6,7 +6,7 @@ import {
   resolveApiKeyForProvider,
 } from "../agents/model-auth.js";
 import { normalizeModelRef } from "../agents/model-selection.js";
-import { ensureOpenClawModelsJson } from "../agents/models-config.js";
+import { ensureEasyModelsJson } from "../agents/models-config.js";
 import { complete } from "../agents/pi-api-registry.js";
 import { coerceImageAssistantText } from "../agents/tools/image-tool.helpers.js";
 import type {
@@ -44,7 +44,7 @@ async function resolveImageRuntime(params: {
   profile?: string;
   preferredProfile?: string;
 }): Promise<{ apiKey: string; model: Model<Api> }> {
-  await ensureOpenClawModelsJson(params.cfg, params.agentDir);
+  await ensureEasyModelsJson(params.cfg, params.agentDir);
   const { discoverAuthStorage, discoverModels } = await loadPiModelDiscoveryRuntime();
   const authStorage = discoverAuthStorage(params.agentDir);
   const modelRegistry = await discoverModels(authStorage, params.agentDir);

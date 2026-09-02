@@ -21,7 +21,7 @@ const hookMocks = vi.hoisted(() => ({
 
 let cfg: Record<string, unknown> = {};
 const requiredArgsToolCalls: Array<Record<string, unknown>> = [];
-let lastCreateOpenClawToolsContext: Record<string, unknown> | undefined;
+let lastCreateEasyToolsContext: Record<string, unknown> | undefined;
 
 // Perf: keep this suite pure unit. Mock heavyweight config/session modules.
 vi.mock("../config/config.js", async (importOriginal) => ({
@@ -105,8 +105,8 @@ vi.mock("../agents/openclaw-tools.js", async (importOriginal) => {
       execute: async () => ({
         ok: true,
         route: {
-          agentTo: lastCreateOpenClawToolsContext?.agentTo,
-          agentThreadId: lastCreateOpenClawToolsContext?.agentThreadId,
+          agentTo: lastCreateEasyToolsContext?.agentTo,
+          agentThreadId: lastCreateEasyToolsContext?.agentThreadId,
         },
       }),
     },
@@ -193,8 +193,8 @@ vi.mock("../agents/openclaw-tools.js", async (importOriginal) => {
 
   return {
     ...actual,
-    createOpenClawTools: (ctx: Record<string, unknown>) => {
-      lastCreateOpenClawToolsContext = ctx;
+    createEasyTools: (ctx: Record<string, unknown>) => {
+      lastCreateEasyToolsContext = ctx;
       return tools;
     },
   };
@@ -263,7 +263,7 @@ beforeEach(() => {
   delete process.env.OPENCLAW_GATEWAY_PASSWORD;
   pluginHttpHandlers = [];
   cfg = {};
-  lastCreateOpenClawToolsContext = undefined;
+  lastCreateEasyToolsContext = undefined;
   hookMocks.resolveToolLoopDetectionConfig.mockClear();
   hookMocks.resolveToolLoopDetectionConfig.mockImplementation(() => ({ warnAt: 3 }));
   hookMocks.runBeforeToolCallHook.mockClear();
@@ -411,7 +411,7 @@ describe("POST /tools/invoke", () => {
     const body = await res.json();
     expect(body.ok).toBe(true);
     expect(body).toHaveProperty("result");
-    expect(lastCreateOpenClawToolsContext?.allowMediaInvokeCommands).toBe(true);
+    expect(lastCreateEasyToolsContext?.allowMediaInvokeCommands).toBe(true);
     expect(hookMocks.runBeforeToolCallHook).toHaveBeenCalledWith(
       expect.objectContaining({
         toolName: "agents_list",
@@ -507,7 +507,7 @@ describe("POST /tools/invoke", () => {
     const res = await invokeAgentsListAuthed({ sessionKey: "main" });
 
     expect(res.status).toBe(200);
-    expect(lastCreateOpenClawToolsContext?.allowGatewaySubagentBinding).toBe(true);
+    expect(lastCreateEasyToolsContext?.allowGatewaySubagentBinding).toBe(true);
   });
 
   it("rejects caller-supplied Engram session keys before constructing tools", async () => {
@@ -532,7 +532,7 @@ describe("POST /tools/invoke", () => {
         type: "reserved_agent_boundary",
       },
     });
-    expect(lastCreateOpenClawToolsContext).toBeUndefined();
+    expect(lastCreateEasyToolsContext).toBeUndefined();
   });
 
   it("blocks tool execution when before_tool_call rejects the invoke", async () => {

@@ -5,7 +5,7 @@ import path from "node:path";
  * Reap Chromium left behind by the `chrome-devtools-mcp` path.
  *
  * `reapUntrackedBrowserProfiles` already does this for the `openclaw` driver,
- * but it delegates to `stopUntrackedOpenClawChrome`, which returns immediately
+ * but it delegates to `stopUntrackedEasyChrome`, which returns immediately
  * unless `profile.driver === "openclaw"`. Chrome-MCP profiles are exactly the
  * ones with `driver === "existing-session"`, so that reaper has never touched
  * them: their Chromium is never cleaned up, at boot or otherwise (#273, #335).

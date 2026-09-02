@@ -56,7 +56,7 @@ vi.mock("../agents/openclaw-tools.js", async (importOriginal) => {
   ];
   return {
     ...actual,
-    createOpenClawTools: () => tools,
+    createEasyTools: () => tools,
   };
 });
 

@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as nodePath from "node:path";
 import chokidar, { type FSWatcher as ChokidarWatcher } from "chokidar";
-import type { OpenClawPluginApi } from "../plugins/types.js";
+import type { EasyPluginApi } from "../plugins/types.js";
 import { initializeDomainEventBus, registerDomainEventSink } from "../infra/domain-events/bus.js";
 import { startWorkspaceWatcher, type WorkspaceWatcherStats } from "./workspace-watcher.js";
 import { createSearchIndexerSink } from "../search/search-indexer.js";
@@ -72,7 +72,7 @@ export function resetPluginEventsForTests(): void {
   state.agentConfigWatcher = null;
 }
 
-export function initializePluginEvents(api: Pick<OpenClawPluginApi, "logger">): void {
+export function initializePluginEvents(api: Pick<EasyPluginApi, "logger">): void {
   if (state.initialized) return;
   state.initialized = true;
 
@@ -139,7 +139,7 @@ function resolveSkillRoots(): string[] {
   return [...roots].filter((root) => fs.existsSync(root));
 }
 
-function startSkillWatchers(logger?: OpenClawPluginApi["logger"]): void {
+function startSkillWatchers(logger?: EasyPluginApi["logger"]): void {
   const roots = resolveSkillRoots();
   for (const root of roots) {
     try {
@@ -180,7 +180,7 @@ function startSkillWatchers(logger?: OpenClawPluginApi["logger"]): void {
 
 const AGENT_CONFIG_DEBOUNCE_MS = 10_000;
 
-function startAgentConfigWatcher(logger?: OpenClawPluginApi["logger"]): void {
+function startAgentConfigWatcher(logger?: EasyPluginApi["logger"]): void {
   const configPath = resolveEasyConfigPath();
   if (!fs.existsSync(configPath)) return;
 

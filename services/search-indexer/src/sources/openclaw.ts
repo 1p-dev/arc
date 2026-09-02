@@ -4,34 +4,34 @@ import path from "node:path";
 import type { SearchDocument } from "../types.js";
 import { parseFrontmatter } from "../frontmatter.js";
 import {
-  loadOpenClawConfig,
+  loadEasyConfig,
   resolveAgentIds,
   resolveAgentWorkspaceDir,
-  type OpenClawConfigLite,
+  type EasyConfigLite,
 } from "../openclaw-config.js";
 
 /** Re-read agent documents only. */
-export function readOpenClawAgentDocuments(params: {
+export function readEasyAgentDocuments(params: {
   configPath: string;
   stateDir: string;
 }): SearchDocument[] {
-  const config = loadOpenClawConfig(params.configPath);
+  const config = loadEasyConfig(params.configPath);
   const configUpdatedAt = safeFileMtimeIso(params.configPath);
   return readAgentDocuments({ config, stateDir: params.stateDir, configUpdatedAt });
 }
 
 /** Re-read skill documents only. */
-export function readOpenClawSkillDocuments(params: {
+export function readEasySkillDocuments(params: {
   configPath: string;
   stateDir: string;
   homeDir?: string;
 }): SearchDocument[] {
-  const config = loadOpenClawConfig(params.configPath);
+  const config = loadEasyConfig(params.configPath);
   return readSkillDocuments({ config, stateDir: params.stateDir, homeDir: params.homeDir });
 }
 
 function readAgentDocuments(params: {
-  config: OpenClawConfigLite;
+  config: EasyConfigLite;
   stateDir: string;
   configUpdatedAt?: string;
 }): SearchDocument[] {
@@ -67,7 +67,7 @@ function readAgentDocuments(params: {
 }
 
 function readSkillDocuments(params: {
-  config: OpenClawConfigLite;
+  config: EasyConfigLite;
   stateDir: string;
   homeDir?: string;
 }): SearchDocument[] {
@@ -120,7 +120,7 @@ function readSkillDocuments(params: {
 }
 
 function resolveSkillRoots(params: {
-  config: OpenClawConfigLite;
+  config: EasyConfigLite;
   stateDir: string;
   homeDir?: string;
 }): string[] {

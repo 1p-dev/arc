@@ -5,7 +5,7 @@ import {
   resolveAgentWorkspaceDir,
   resolveDefaultAgentId,
 } from "../agents/agent-scope.js";
-import { createOpenClawTools } from "../agents/openclaw-tools.js";
+import { createEasyTools } from "../agents/openclaw-tools.js";
 import { runBeforeToolCallHook } from "../agents/pi-tools.before-tool-call.js";
 import { resolveToolLoopDetectionConfig } from "../agents/pi-tools.js";
 import {
@@ -416,7 +416,7 @@ export async function handleToolsInvokeHttpRequest(
 
   // Build tool list (core + plugin tools). Bind the CALLING agent's workspace:
   // resolveEffectiveToolPolicy already resolved `agentId` from sessionKey, but
-  // without an explicit workspaceDir createOpenClawTools falls through to
+  // without an explicit workspaceDir createEasyTools falls through to
   // resolveWorkspaceRoot(undefined) === process.cwd() (the gateway's cwd), so
   // every workspace-scoped tool (save_memory agent-scope, workspace-local
   // skill/notes resolution, workspace_write_file, ...) would operate on the
@@ -434,7 +434,7 @@ export async function handleToolsInvokeHttpRequest(
   // false "no provider has a key" result) on this HTTP path.
   const agentDir = resolveAgentDir(cfg, agentId ?? resolveDefaultAgentId(cfg));
 
-  const allTools = createOpenClawTools({
+  const allTools = createEasyTools({
     workspaceDir,
     agentDir,
     agentSessionKey: sessionKey,

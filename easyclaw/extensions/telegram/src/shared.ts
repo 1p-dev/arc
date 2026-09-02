@@ -12,7 +12,7 @@ import {
   normalizeAccountId,
   TelegramConfigSchema,
   type ChannelPlugin,
-  type OpenClawConfig,
+  type EasyConfig,
 } from "../runtime-api.js";
 import { inspectTelegramAccount } from "./account-inspect.js";
 import {
@@ -36,7 +36,7 @@ export function isResolvedTelegramAccountConfigured(account: ResolvedTelegramAcc
 }
 
 export function findTelegramTokenOwnerAccountId(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   accountId: string;
 }): string | null {
   const normalizedAccountId = normalizeAccountId(params.accountId);

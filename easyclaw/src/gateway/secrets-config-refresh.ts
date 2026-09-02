@@ -1,4 +1,4 @@
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import type { SecretsRuntimeConfigRefreshHandler } from "../secrets/runtime.js";
 import type { GatewayConfigReloader } from "./config-reload.js";
 
@@ -13,8 +13,8 @@ type ApplyChannelSourceConfig = GatewayConfigReloader["applyChannelSourceConfig"
  * channel delta before later writes can overtake it.
  */
 export function createGatewaySecretsConfigRefreshCoordinator(params: {
-  activateSourceConfig: (sourceConfig: OpenClawConfig) => Promise<void>;
-  getActiveSourceConfig: () => OpenClawConfig | undefined;
+  activateSourceConfig: (sourceConfig: EasyConfig) => Promise<void>;
+  getActiveSourceConfig: () => EasyConfig | undefined;
 }) {
   let applyChannelSourceConfig: ApplyChannelSourceConfig | undefined;
   let earlyRefreshTail: Promise<void> = Promise.resolve();
@@ -59,7 +59,7 @@ export function createGatewaySecretsConfigRefreshCoordinator(params: {
 
   const attachChannelReloader = async (attachParams: {
     applyChannelSourceConfig: ApplyChannelSourceConfig;
-    channelStartupSourceConfig: OpenClawConfig;
+    channelStartupSourceConfig: EasyConfig;
   }): Promise<void> => {
     applyChannelSourceConfig = attachParams.applyChannelSourceConfig;
     const ready = (async () => {

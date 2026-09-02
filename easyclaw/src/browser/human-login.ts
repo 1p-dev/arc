@@ -16,9 +16,9 @@ import { resolveBrowserExecutableForPlatform } from "./chrome.executables.js";
 import {
   getChromeWebSocketUrl,
   isChromeReachable,
-  launchOpenClawChrome,
-  resolveOpenClawUserDataDir,
-  stopOpenClawChrome,
+  launchEasyChrome,
+  resolveEasyUserDataDir,
+  stopEasyChrome,
 } from "./chrome.js";
 import { purgeStaleChromiumProcessSingleton } from "./chrome.process-singleton.js";
 import { browserNavigate } from "./client-actions-core.js";
@@ -1410,18 +1410,18 @@ async function startLocalBrowserLoginBackend(params: {
   profile: ResolvedBrowserProfile;
   startUrl?: string;
 }): Promise<BrowserLoginBackend> {
-  const userDataDir = resolveOpenClawUserDataDir(params.profile.name, params.profile.userDataDir);
+  const userDataDir = resolveEasyUserDataDir(params.profile.name, params.profile.userDataDir);
   const downloads = createVisualBrowserDownloadDirectory(userDataDir);
   prepareVisualBrowserDownloadPreferences(userDataDir, downloads.hostPath);
   const tigerVnc = await startTigerVnc();
-  let chrome: Awaited<ReturnType<typeof launchOpenClawChrome>> | null = null;
+  let chrome: Awaited<ReturnType<typeof launchEasyChrome>> | null = null;
   let openbox: ChildProcess | null = null;
   let websockify: ChildProcess | null = null;
   try {
     openbox = spawnService(process.env.EASY_OPENBOX_PATH?.trim() || "openbox", ["--sm-disable"], {
       env: { DISPLAY: tigerVnc.display },
     });
-    chrome = await launchOpenClawChrome(
+    chrome = await launchEasyChrome(
       {
         ...params.resolved,
         headless: false,
@@ -1469,7 +1469,7 @@ async function startLocalBrowserLoginBackend(params: {
       },
       stop: async () => {
         stopChild(websockify);
-        if (chrome) await stopOpenClawChrome(chrome);
+        if (chrome) await stopEasyChrome(chrome);
         stopChild(openbox);
         stopChild(tigerVnc.child);
         RESERVED_DISPLAY_NUMBERS.delete(tigerVnc.displayNumber);
@@ -1478,7 +1478,7 @@ async function startLocalBrowserLoginBackend(params: {
     };
   } catch (error) {
     stopChild(websockify);
-    if (chrome) await stopOpenClawChrome(chrome).catch(() => stopChild(chrome?.proc));
+    if (chrome) await stopEasyChrome(chrome).catch(() => stopChild(chrome?.proc));
     stopChild(openbox);
     stopChild(tigerVnc.child);
     RESERVED_DISPLAY_NUMBERS.delete(tigerVnc.displayNumber);
@@ -1726,7 +1726,7 @@ async function startDockerBrowserLoginBackend(params: {
   image: string;
 }): Promise<BrowserLoginBackend> {
   const docker = process.env.EASY_BROWSER_LOGIN_DOCKER_PATH?.trim() || "docker";
-  const userDataDir = resolveOpenClawUserDataDir(params.profile.name, params.profile.userDataDir);
+  const userDataDir = resolveEasyUserDataDir(params.profile.name, params.profile.userDataDir);
   fs.mkdirSync(userDataDir, { recursive: true });
   const downloadDirectoryName = randomBytes(8).toString("hex");
   const downloadDir = path.join(userDataDir, BROWSER_DOWNLOADS_DIRECTORY, downloadDirectoryName);

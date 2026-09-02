@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { createEmptyPluginRegistry } from "../plugins/registry.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
 import {
@@ -42,7 +42,7 @@ describe("media-understanding runtime helpers", () => {
           },
         },
       },
-    } as OpenClawConfig;
+    } as EasyConfig;
 
     const result = await describeImageFile({
       filePath: imagePath,
@@ -82,7 +82,7 @@ describe("media-understanding runtime helpers", () => {
             },
           },
         },
-      } as OpenClawConfig,
+      } as EasyConfig,
       agentDir: "/tmp/agent",
     });
 
@@ -124,7 +124,7 @@ describe("media-understanding runtime helpers", () => {
           },
         },
       },
-    } as unknown as OpenClawConfig;
+    } as unknown as EasyConfig;
 
     const result = await transcribeAudioFileWithProvider({
       filePath: audioPath,
@@ -169,7 +169,7 @@ describe("media-understanding runtime helpers", () => {
           },
         },
       },
-    } as unknown as OpenClawConfig;
+    } as unknown as EasyConfig;
 
     await expect(
       transcribeAudioFileWithProvider({

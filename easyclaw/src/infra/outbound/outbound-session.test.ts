@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { setDefaultChannelPluginRegistryForTests } from "../../commands/channel-test-helpers.js";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import { getSessionEntry, resolveStorePath, saveSessionStore } from "../../config/sessions.js";
 import { resolveAgentRoute } from "../../routing/resolve-route.js";
 import { buildAgentPeerSessionKey } from "../../routing/session-key.js";
@@ -24,10 +24,10 @@ describe("resolveOutboundSessionRoute", () => {
     setDefaultChannelPluginRegistryForTests();
   });
 
-  const baseConfig = {} as OpenClawConfig;
+  const baseConfig = {} as EasyConfig;
 
   it("resolves provider-specific session routes", async () => {
-    const perChannelPeerCfg = { session: { dmScope: "per-channel-peer" } } as OpenClawConfig;
+    const perChannelPeerCfg = { session: { dmScope: "per-channel-peer" } } as EasyConfig;
     const identityLinksCfg = {
       session: {
         dmScope: "per-peer",
@@ -35,7 +35,7 @@ describe("resolveOutboundSessionRoute", () => {
           alice: ["discord:123"],
         },
       },
-    } as OpenClawConfig;
+    } as EasyConfig;
     const slackMpimCfg = {
       channels: {
         slack: {
@@ -44,10 +44,10 @@ describe("resolveOutboundSessionRoute", () => {
           },
         },
       },
-    } as OpenClawConfig;
+    } as EasyConfig;
     const cases: Array<{
       name: string;
-      cfg: OpenClawConfig;
+      cfg: EasyConfig;
       channel: string;
       target: string;
       replyToId?: string;
@@ -177,7 +177,7 @@ describe("resolveOutboundSessionRoute", () => {
               destination: { channel: "telegram", to: "555000123" },
             },
           ],
-        } as OpenClawConfig,
+        } as EasyConfig,
         channel: "telegram",
         target: "555000123",
         expected: {
@@ -352,7 +352,7 @@ describe("resolveOutboundSessionRoute", () => {
 
   it("uses resolved Discord user targets to route bare numeric ids as DMs", async () => {
     const route = await resolveOutboundSessionRoute({
-      cfg: { session: { dmScope: "per-channel-peer" } } as OpenClawConfig,
+      cfg: { session: { dmScope: "per-channel-peer" } } as EasyConfig,
       channel: "discord",
       agentId: "main",
       target: "123",
@@ -374,7 +374,7 @@ describe("resolveOutboundSessionRoute", () => {
   it("uses resolved Mattermost user targets to route bare ids as DMs", async () => {
     const userId = "dthcxgoxhifn3pwh65cut3ud3w";
     const route = await resolveOutboundSessionRoute({
-      cfg: { session: { dmScope: "per-channel-peer" } } as OpenClawConfig,
+      cfg: { session: { dmScope: "per-channel-peer" } } as EasyConfig,
       channel: "mattermost",
       agentId: "main",
       target: userId,
@@ -394,8 +394,8 @@ describe("resolveOutboundSessionRoute", () => {
   });
 
   it.each([
-    ["unset dmScope", {} as OpenClawConfig],
-    ["explicit main dmScope", { session: { dmScope: "main" } } as OpenClawConfig],
+    ["unset dmScope", {} as EasyConfig],
+    ["explicit main dmScope", { session: { dmScope: "main" } } as EasyConfig],
   ])(
     "aligns account-scoped proactive DMs with canonical inbound routing (%s)",
     async (_name, cfg) => {
@@ -449,7 +449,7 @@ describe("resolveOutboundSessionRoute", () => {
       "sessions",
       "sessions.json",
     );
-    const cfg = { session: { store } } as OpenClawConfig;
+    const cfg = { session: { store } } as EasyConfig;
     const storePath = resolveStorePath(cfg.session?.store, { agentId: "main" });
     await saveSessionStore(storePath, {
       [sessionKey]: {
@@ -482,7 +482,7 @@ describe("resolveOutboundSessionRoute", () => {
   it("rejects bare numeric Discord targets when the caller has no kind hint", async () => {
     await expect(
       resolveOutboundSessionRoute({
-        cfg: { session: { dmScope: "per-channel-peer" } } as OpenClawConfig,
+        cfg: { session: { dmScope: "per-channel-peer" } } as EasyConfig,
         channel: "discord",
         agentId: "main",
         target: "123",

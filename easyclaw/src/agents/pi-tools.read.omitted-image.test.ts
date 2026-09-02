@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import "./test-helpers/fast-coding-tools.js";
-import { createOpenClawCodingTools } from "./pi-tools.js";
+import { createEasyCodingTools } from "./pi-tools.js";
 
 /**
  * pi reports every inline-image failure as a RESIZE failure, because decode and
@@ -27,7 +27,7 @@ async function readImage(buffer: Buffer, name: string) {
   try {
     const file = path.join(dir, name);
     await fs.writeFile(file, buffer);
-    const readTool = createOpenClawCodingTools().find((tool) => tool.name === "read");
+    const readTool = createEasyCodingTools().find((tool) => tool.name === "read");
     expect(readTool).toBeDefined();
     const result = await readTool?.execute("call-1", { path: file });
     return (result?.content ?? [])

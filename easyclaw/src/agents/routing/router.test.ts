@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { curatedModelsForRole } from "../../catalog/curated-models.js";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import { ModelRoutingSchema } from "../../config/zod-schema.model-routing.js";
 import { resolveSubagentSpawnModelSelection } from "../model-selection.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
@@ -489,7 +489,7 @@ describe("routing store", () => {
           openai: { models: [{ id: "gpt-5.5" }, { id: "gpt-5.4" }] },
         },
       },
-    } as unknown as OpenClawConfig;
+    } as unknown as EasyConfig;
 
     writeRoutingTable({ providerOrder: ["openai", "anthropic"] });
     const route = resolveRoute({ cfg, context: {} });
@@ -518,7 +518,7 @@ describe("routing store", () => {
           openai: { models: [{ id: "gpt-5.5" }] },
         },
       },
-    } as unknown as OpenClawConfig;
+    } as unknown as EasyConfig;
     writeRoutingTable({ providerOrder: ["anthropic", "openai"] });
     setModelIgnored("anthropic/claude-opus-4-8", true);
 
@@ -542,7 +542,7 @@ describe("routing store", () => {
           },
         },
       },
-    } as unknown as OpenClawConfig;
+    } as unknown as EasyConfig;
 
     writeRoutingTable({ providerOrder: ["anthropic"] });
     const route = resolveRoute({ cfg, context: {} });
@@ -572,7 +572,7 @@ describe("routing store", () => {
           },
         },
       },
-    } as unknown as OpenClawConfig;
+    } as unknown as EasyConfig;
 
     writeRoutingTable({ providerOrder: ["xai", "anthropic"] });
     const route = resolveRoute({ cfg, context: {} });
@@ -592,7 +592,7 @@ describe("routing store", () => {
           },
         },
       },
-    } as unknown as OpenClawConfig;
+    } as unknown as EasyConfig;
     writeRoutingTable({ providerOrder: ["cloud-ollama"] });
     const route = resolveRoute({ cfg, context: {} });
     expect(`${route.primary.provider}/${route.primary.model}`).toBe("cloud-ollama/glm-5.1");
@@ -606,7 +606,7 @@ describe("routing store", () => {
           anthropic: { models: [{ id: "claude-opus-4-8" }] },
         },
       },
-    } as unknown as OpenClawConfig;
+    } as unknown as EasyConfig;
     connectProvider("openai");
     // Anthropic has a keyless catalogue-injection row but no connection.
     // OpenAI's connection lives only in providers.db after the config scrub.
@@ -665,7 +665,7 @@ describe("routing store", () => {
           "openai-codex:operator": { provider: "openai-codex", mode: "oauth" },
         },
       },
-    } as OpenClawConfig;
+    } as EasyConfig;
     _routerInternals.primedCatalogForTests = {
       known: new Set(["anthropic/claude-opus-4-8", "openai-codex/gpt-5.6-luna"]),
       capabilities: new Map(),
@@ -849,7 +849,7 @@ describe("routing store", () => {
     connectProvider("anthropic");
     const cfg = {
       models: { providers: { anthropic: { models: [{ id: "claude-sonnet-4-6" }] } } },
-    } as unknown as OpenClawConfig;
+    } as unknown as EasyConfig;
     writeRoutingTable({ default: { models: [GPT, HAIKU] } });
     flagModelUnavailable({ modelKey: GPT, reason: "model_not_found", catalogSignature: "" });
     flagModelUnavailable({ modelKey: HAIKU, reason: "model_not_found", catalogSignature: "" });
@@ -976,7 +976,7 @@ describe("quarantine last-resort demotion", () => {
     connectProvider("anthropic");
     const cfg = {
       models: { providers: { anthropic: { models: [{ id: "claude-sonnet-4-6" }] } } },
-    } as unknown as OpenClawConfig;
+    } as unknown as EasyConfig;
     writeRoutingTable({ default: { models: [SONNET, GPT] } });
     flagModelUnavailable({ modelKey: GPT, reason: "model_not_found", catalogSignature: "" });
 
@@ -998,7 +998,7 @@ describe("quarantine last-resort demotion", () => {
     connectProvider("anthropic");
     const cfg = {
       models: { providers: { anthropic: { models: [{ id: "claude-sonnet-4-6" }] } } },
-    } as unknown as OpenClawConfig;
+    } as unknown as EasyConfig;
     writeRoutingTable({ default: { models: [SONNET, HAIKU] } });
     flagModelUnavailable({ modelKey: HAIKU, reason: "model_not_found", catalogSignature: "" });
 
@@ -1016,7 +1016,7 @@ describe("quarantine last-resort demotion", () => {
     connectProvider("anthropic");
     const cfg = {
       models: { providers: { anthropic: { models: [{ id: "claude-sonnet-4-6" }] } } },
-    } as unknown as OpenClawConfig;
+    } as unknown as EasyConfig;
     writeRoutingTable({ default: { models: [SONNET, HAIKU, GPT] } });
     flagModelUnavailable({ modelKey: HAIKU, reason: "model_not_found", catalogSignature: "" });
     flagModelUnavailable({ modelKey: GPT, reason: "model_not_found", catalogSignature: "" });
@@ -1237,13 +1237,13 @@ describe("legacy migration", () => {
         { id: "fallback-only", model: { fallbacks: [HAIKU] } },
       ],
     },
-  } as unknown as OpenClawConfig;
+  } as unknown as EasyConfig;
 
   it("detects an explicit empty per-agent fallback override on its own", () => {
     expect(
       hasLegacyModelConfig({
         agents: { list: [{ id: "strict", model: { fallbacks: [] } }] },
-      } as unknown as OpenClawConfig),
+      } as unknown as EasyConfig),
     ).toBe(true);
   });
 
@@ -1306,7 +1306,7 @@ describe("legacy migration", () => {
           { id: "fallback-only", model: { fallbacks: [SONNET] } },
         ],
       },
-    } as unknown as OpenClawConfig;
+    } as unknown as EasyConfig;
 
     freshStore();
     expect(migrateLegacyRoutingIntoStore(fallbackOnlyCfg)).toBe(true);
@@ -1340,7 +1340,7 @@ describe("legacy migration", () => {
     const emptyFallbackCfg = {
       ...fallbackOnlyCfg,
       agents: { defaults: { model: { fallbacks: [] } } },
-    } as unknown as OpenClawConfig;
+    } as unknown as EasyConfig;
     expect(migrateLegacyRoutingIntoStore(emptyFallbackCfg)).toBe(true);
     const strictDefault = resolveRoute({ cfg: emptyFallbackCfg, context: {} });
     expect(`${strictDefault.primary.provider}/${strictDefault.primary.model}`).toBe(CODEX_GPT);
@@ -1369,7 +1369,7 @@ describe("legacy migration", () => {
   });
 
   it("builds a table only from what the legacy config carries", () => {
-    const table = buildMigratedRoutingTable({} as OpenClawConfig);
+    const table = buildMigratedRoutingTable({} as EasyConfig);
     expect(table.default).toBeUndefined();
     expect(table.rules).toBeUndefined();
     expect(table.migratedFrom).toBe("agents.defaults.model");
@@ -1623,7 +1623,7 @@ describe("coding/research capability scope (built-in fallback)", () => {
     // So is a configured subagents.model.
     expect(
       resolveSubagentSpawnModelSelection({
-        cfg: { agents: { defaults: { subagents: { model: SONNET } } } } as OpenClawConfig,
+        cfg: { agents: { defaults: { subagents: { model: SONNET } } } } as EasyConfig,
         agentId: "main",
       }),
     ).toBe(SONNET);
@@ -1661,7 +1661,7 @@ describe("connected-provider filter on resolved chains (#345)", () => {
     const connectedId = codingProviders[1];
     const cfg = {
       auth: { profiles: { [`${connectedId}:default`]: { provider: connectedId } } },
-    } as unknown as OpenClawConfig;
+    } as unknown as EasyConfig;
 
     const route = resolveRoute({ cfg, context: { scope: "coding" } });
     expect(route.source).toBe("capability");
@@ -1706,7 +1706,7 @@ describe("connected-provider filter on resolved chains (#345)", () => {
     connectProvider("anthropic");
     const cfg = {
       models: { providers: { anthropic: { models: [{ id: "claude-sonnet-4-6" }] } } },
-    } as unknown as OpenClawConfig;
+    } as unknown as EasyConfig;
     writeRoutingTable({
       rules: [{ id: "r1", when: [{ provider: "agent", value: "linus" }], use: { models: [GPT] } }],
     });
@@ -1762,7 +1762,7 @@ describe("connected-provider filter on resolved chains (#345)", () => {
     // front of real credentials in the first place.
     const cfg = {
       models: { providers: { anthropic: { models: [{ id: "claude-sonnet-4-6" }] } } },
-    } as unknown as OpenClawConfig;
+    } as unknown as EasyConfig;
     writeRoutingTable({
       rules: [
         {
@@ -1787,7 +1787,7 @@ describe("connected-provider filter on resolved chains (#345)", () => {
       models: {
         providers: { anthropic: { apiKey: "sk-test", models: [{ id: "claude-sonnet-4-6" }] } },
       },
-    } as unknown as OpenClawConfig;
+    } as unknown as EasyConfig;
     writeRoutingTable({
       rules: [
         {
@@ -1842,7 +1842,7 @@ describe("connected-provider filter on resolved chains (#345)", () => {
     // question about routing config. Narrowing it to connected providers was
     // part of the package the operator rejected on 2026-07-22: resolution
     // filters, the picker annotation does not.
-    expect(collectRoutedModelKeys({} as OpenClawConfig).has(GPT)).toBe(true);
+    expect(collectRoutedModelKeys({} as EasyConfig).has(GPT)).toBe(true);
   });
 
   it("an explicit session pin is NOT filtered -- it fails loudly instead", () => {
@@ -1877,7 +1877,7 @@ describe("connected-provider filter on resolved chains (#345)", () => {
     connectProvider("anthropic");
     const cfg = {
       models: { providers: { anthropic: { models: [{ id: "claude-sonnet-4-6" }] } } },
-    } as unknown as OpenClawConfig;
+    } as unknown as EasyConfig;
     // Both configured entries name providers with no credentials, so the
     // default tier collapses entirely; the connection-aware implicit default
     // below it must answer, and the collapse must stay visible.

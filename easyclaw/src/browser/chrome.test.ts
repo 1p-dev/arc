@@ -7,22 +7,22 @@ import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocketServer } from "ws";
 import {
-  decorateOpenClawProfile,
+  decorateEasyProfile,
   ensureProfileCleanExit,
   findChromeExecutableMac,
   findChromeExecutableWindows,
   isChromeCdpReady,
   isChromeReachable,
   resolveBrowserExecutableForPlatform,
-  stopOpenClawChrome,
-  stopUntrackedOpenClawChrome,
+  stopEasyChrome,
+  stopUntrackedEasyChrome,
 } from "./chrome.js";
 import {
-  DEFAULT_OPENCLAW_BROWSER_COLOR,
-  DEFAULT_OPENCLAW_BROWSER_PROFILE_NAME,
+  DEFAULT_EASY_BROWSER_COLOR,
+  DEFAULT_EASY_BROWSER_PROFILE_NAME,
 } from "./constants.js";
 
-type StopChromeTarget = Parameters<typeof stopOpenClawChrome>[0];
+type StopChromeTarget = Parameters<typeof stopEasyChrome>[0];
 
 async function readJson(filePath: string): Promise<Record<string, unknown>> {
   const raw = await fsp.readFile(filePath, "utf-8");
@@ -87,7 +87,7 @@ async function stopChromeWithProc(
   timeoutMs: number,
   pid = -1,
 ) {
-  await stopOpenClawChrome(
+  await stopEasyChrome(
     {
       pid,
       proc,
@@ -137,14 +137,14 @@ describe("browser chrome profile decoration", () => {
 
   it("writes expected name + signed ARGB seed to Chrome prefs", async () => {
     const userDataDir = await createUserDataDir();
-    decorateOpenClawProfile(userDataDir, { color: DEFAULT_OPENCLAW_BROWSER_COLOR });
+    decorateEasyProfile(userDataDir, { color: DEFAULT_EASY_BROWSER_COLOR });
 
     const expectedSignedArgb = ((0xff << 24) | 0xff4500) >> 0;
 
     const def = await readDefaultProfileFromLocalState(userDataDir);
 
-    expect(def.name).toBe(DEFAULT_OPENCLAW_BROWSER_PROFILE_NAME);
-    expect(def.shortcut_name).toBe(DEFAULT_OPENCLAW_BROWSER_PROFILE_NAME);
+    expect(def.name).toBe(DEFAULT_EASY_BROWSER_PROFILE_NAME);
+    expect(def.shortcut_name).toBe(DEFAULT_EASY_BROWSER_PROFILE_NAME);
     expect(def.profile_color_seed).toBe(expectedSignedArgb);
     expect(def.profile_highlight_color).toBe(expectedSignedArgb);
     expect(def.default_avatar_fill_color).toBe(expectedSignedArgb);
@@ -168,10 +168,10 @@ describe("browser chrome profile decoration", () => {
 
   it("best-effort writes name when color is invalid", async () => {
     const userDataDir = await createUserDataDir();
-    decorateOpenClawProfile(userDataDir, { color: "lobster-orange" });
+    decorateEasyProfile(userDataDir, { color: "lobster-orange" });
     const def = await readDefaultProfileFromLocalState(userDataDir);
 
-    expect(def.name).toBe(DEFAULT_OPENCLAW_BROWSER_PROFILE_NAME);
+    expect(def.name).toBe(DEFAULT_EASY_BROWSER_PROFILE_NAME);
     expect(def.profile_color_seed).toBeUndefined();
   });
 
@@ -185,7 +185,7 @@ describe("browser chrome profile decoration", () => {
       "utf-8",
     );
 
-    decorateOpenClawProfile(userDataDir, { color: DEFAULT_OPENCLAW_BROWSER_COLOR });
+    decorateEasyProfile(userDataDir, { color: DEFAULT_EASY_BROWSER_COLOR });
 
     const localState = await readJson(path.join(userDataDir, "Local State"));
     expect(typeof localState.profile).toBe("object");
@@ -204,12 +204,12 @@ describe("browser chrome profile decoration", () => {
 
   it("is idempotent when rerun on an existing profile", async () => {
     const userDataDir = await createUserDataDir();
-    decorateOpenClawProfile(userDataDir, { color: DEFAULT_OPENCLAW_BROWSER_COLOR });
-    decorateOpenClawProfile(userDataDir, { color: DEFAULT_OPENCLAW_BROWSER_COLOR });
+    decorateEasyProfile(userDataDir, { color: DEFAULT_EASY_BROWSER_COLOR });
+    decorateEasyProfile(userDataDir, { color: DEFAULT_EASY_BROWSER_COLOR });
 
     const prefs = await readJson(path.join(userDataDir, "Default", "Preferences"));
     const profile = prefs.profile as Record<string, unknown>;
-    expect(profile.name).toBe(DEFAULT_OPENCLAW_BROWSER_PROFILE_NAME);
+    expect(profile.name).toBe(DEFAULT_EASY_BROWSER_PROFILE_NAME);
   });
 });
 
@@ -394,13 +394,13 @@ describe("browser chrome helpers", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it("stopOpenClawChrome no-ops when process has already exited", async () => {
+  it("stopEasyChrome no-ops when process has already exited", async () => {
     const proc = makeChromeTestProc({ killed: true, exitCode: 0 });
     await stopChromeWithProc(proc, 10);
     expect(proc.kill).not.toHaveBeenCalled();
   });
 
-  it("stopOpenClawChrome reaps the isolated process group after its root already exited", async () => {
+  it("stopEasyChrome reaps the isolated process group after its root already exited", async () => {
     const platformDescriptor = Object.getOwnPropertyDescriptor(process, "platform");
     Object.defineProperty(process, "platform", { value: "linux" });
     try {
@@ -440,7 +440,7 @@ describe("browser chrome helpers", () => {
     }
   });
 
-  it("stopOpenClawChrome sends SIGTERM and returns once CDP is down", async () => {
+  it("stopEasyChrome sends SIGTERM and returns once CDP is down", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("down")));
     const proc = makeChromeTestProc();
     proc.kill.mockImplementation(() => {
@@ -453,7 +453,7 @@ describe("browser chrome helpers", () => {
     expect(proc.kill).toHaveBeenCalledTimes(1);
   });
 
-  it("stopOpenClawChrome escalates to SIGKILL when CDP stays reachable", async () => {
+  it("stopEasyChrome escalates to SIGKILL when CDP stays reachable", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue({
@@ -474,7 +474,7 @@ describe("browser chrome helpers", () => {
   });
 
   it.runIf(process.platform !== "win32")(
-    "stopOpenClawChrome waits for the isolated process group after the root exits",
+    "stopEasyChrome waits for the isolated process group after the root exits",
     async () => {
       const pid = 42_424;
       const proc = makeChromeTestProc();
@@ -522,16 +522,16 @@ describe("browser chrome helpers", () => {
     } as const;
 
     await expect(
-      stopUntrackedOpenClawChrome(resolved, { ...baseProfile, attachOnly: true } as never),
+      stopUntrackedEasyChrome(resolved, { ...baseProfile, attachOnly: true } as never),
     ).resolves.toBe(false);
     await expect(
-      stopUntrackedOpenClawChrome(resolved, {
+      stopUntrackedEasyChrome(resolved, {
         ...baseProfile,
         driver: "existing-session",
       } as never),
     ).resolves.toBe(false);
     await expect(
-      stopUntrackedOpenClawChrome(resolved, {
+      stopUntrackedEasyChrome(resolved, {
         ...baseProfile,
         cdpIsLoopback: false,
         cdpUrl: "https://browser.example.test",

@@ -1,5 +1,5 @@
 import path from "node:path";
-import type { OpenClawPluginConfigSchema } from "easy/plugin-sdk/core";
+import type { EasyPluginConfigSchema } from "easy/plugin-sdk/core";
 
 export type OpenShellPluginConfig = {
   mode?: string;
@@ -90,7 +90,7 @@ function normalizeRemotePath(value: string | undefined, fallback: string): strin
   return normalized;
 }
 
-export function createOpenShellPluginConfigSchema(): OpenClawPluginConfigSchema {
+export function createOpenShellPluginConfigSchema(): EasyPluginConfigSchema {
   const safeParse = (value: unknown): ParseSuccess | ParseFailure => {
     if (value === undefined) {
       return { success: true, data: undefined };

@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { loadSessionStore } from "../config/sessions.js";
 import { resolveChannelAllowFromPath } from "../pairing/pairing-store.js";
 import { createTrackedTempDirs } from "../test-utils/tracked-temp-dirs.js";
@@ -10,7 +10,7 @@ import { detectLegacyStateMigrations, runLegacyStateMigrations } from "./state-m
 const tempDirs = createTrackedTempDirs();
 const createTempDir = () => tempDirs.make("openclaw-state-migrations-test-");
 
-function createConfig(): OpenClawConfig {
+function createConfig(): EasyConfig {
   return {
     agents: {
       list: [{ id: "worker-1", default: true }],
@@ -26,7 +26,7 @@ function createConfig(): OpenClawConfig {
         },
       },
     },
-  } as OpenClawConfig;
+  } as EasyConfig;
 }
 
 function createEnv(stateDir: string): NodeJS.ProcessEnv {

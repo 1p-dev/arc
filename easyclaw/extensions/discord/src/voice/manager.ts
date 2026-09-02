@@ -8,7 +8,7 @@ import type { VoicePlugin } from "@buape/carbon/voice";
 import { resolveAgentDir } from "easy/plugin-sdk/agent-runtime";
 import { agentCommandFromIngress } from "easy/plugin-sdk/agent-runtime";
 import { resolveTtsConfig, type ResolvedTtsConfig } from "easy/plugin-sdk/agent-runtime";
-import type { OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
 import { isDangerousNameMatchingEnabled } from "easy/plugin-sdk/config-runtime";
 import type { DiscordAccountConfig, TtsConfig } from "easy/plugin-sdk/config-runtime";
 import { createManagedTempDir, formatErrorMessage } from "easy/plugin-sdk/infra-runtime";
@@ -97,8 +97,8 @@ function mergeTtsConfig(base: TtsConfig, override?: TtsConfig): TtsConfig {
   };
 }
 
-function resolveVoiceTtsConfig(params: { cfg: OpenClawConfig; override?: TtsConfig }): {
-  cfg: OpenClawConfig;
+function resolveVoiceTtsConfig(params: { cfg: EasyConfig; override?: TtsConfig }): {
+  cfg: EasyConfig;
   resolved: ResolvedTtsConfig;
 } {
   if (!params.override) {
@@ -216,7 +216,7 @@ function scheduleTempCleanup(tempDir: string, delayMs: number = 30 * 60 * 1000):
 }
 
 async function transcribeAudio(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   agentId: string;
   filePath: string;
 }): Promise<string | undefined> {
@@ -248,7 +248,7 @@ export class DiscordVoiceManager {
   constructor(
     private params: {
       client: Client;
-      cfg: OpenClawConfig;
+      cfg: EasyConfig;
       discordConfig: DiscordAccountConfig;
       accountId: string;
       runtime: RuntimeEnv;

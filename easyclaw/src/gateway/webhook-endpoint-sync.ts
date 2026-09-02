@@ -10,7 +10,7 @@
 // best-effort: a failure here must never affect config apply or request handling
 // (section 10, gap 5: never block the reload; never mass-revoke on a parse miss).
 
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import {
   deriveEndpointId,
   listActiveEndpointsBySource,
@@ -29,7 +29,7 @@ const log = getChildLogger({ module: "webhook-sync" });
  * are switched off rather than revoked: a disable toggle must not destroy operator
  * config, but it must also stop the rows reporting themselves as live.
  */
-export function reconcileWebhookEndpointsFromConfig(cfg: OpenClawConfig): void {
+export function reconcileWebhookEndpointsFromConfig(cfg: EasyConfig): void {
   if (cfg.hooks?.enabled !== true) {
     // Hooks off: the gateway serves none of these, so keep the rows (a toggle must
     // not mass-revoke operator config) but switch them off, because a row left

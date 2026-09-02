@@ -1,5 +1,5 @@
 import * as nodePath from "path";
-import type { OpenClawPluginApi } from "../plugins/types.js";
+import type { EasyPluginApi } from "../plugins/types.js";
 
 import {
   type CapturedLlmInput,
@@ -53,7 +53,7 @@ const FILE_WRITE_TOOLS = new Set(["write", "edit"]);
  * own closure; that's fine since the cache holds derived data that's
  * cheap to re-fetch every 30s.
  */
-export function installLlmCaptureHooks(api: OpenClawPluginApi): void {
+export function installLlmCaptureHooks(api: EasyPluginApi): void {
   const llmInputCache = getLlmInputCache();
 
   // Workspace lookup cache for the `after_tool_call` hook so we don't

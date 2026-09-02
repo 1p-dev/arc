@@ -8,7 +8,7 @@ import { withEnv } from "../test-utils/env.js";
 import { clearPluginCommands, getPluginCommandSpecs } from "./command-registry-state.js";
 import { getGlobalHookRunner, resetGlobalHookRunner } from "./hook-runner-global.js";
 import { createHookRunner } from "./hooks.js";
-import { __testing, clearPluginLoaderCache, loadOpenClawPlugins } from "./loader.js";
+import { __testing, clearPluginLoaderCache, loadEasyPlugins } from "./loader.js";
 import { createEmptyPluginRegistry } from "./registry.js";
 import {
   getActivePluginRegistry,
@@ -17,7 +17,7 @@ import {
 } from "./runtime.js";
 
 type TempPlugin = { dir: string; file: string; id: string };
-type PluginLoadConfig = NonNullable<Parameters<typeof loadOpenClawPlugins>[0]>["config"];
+type PluginLoadConfig = NonNullable<Parameters<typeof loadEasyPlugins>[0]>["config"];
 
 function chmodSafeDir(dir: string) {
   if (process.platform === "win32") {
@@ -106,7 +106,7 @@ function loadBundledMemoryPluginRegistry(options?: {
 }) {
   if (!options && cachedBundledMemoryDir) {
     process.env.EASY_BUNDLED_PLUGINS_DIR = cachedBundledMemoryDir;
-    return loadOpenClawPlugins({
+    return loadEasyPlugins({
       cache: false,
       workspaceDir: cachedBundledMemoryDir,
       config: {
@@ -156,7 +156,7 @@ function loadBundledMemoryPluginRegistry(options?: {
   }
   process.env.EASY_BUNDLED_PLUGINS_DIR = bundledDir;
 
-  return loadOpenClawPlugins({
+  return loadEasyPlugins({
     cache: false,
     workspaceDir: bundledDir,
     config: {
@@ -182,7 +182,7 @@ function setupBundledTelegramPlugin() {
   process.env.EASY_BUNDLED_PLUGINS_DIR = cachedBundledTelegramDir;
 }
 
-function expectTelegramLoaded(registry: ReturnType<typeof loadOpenClawPlugins>) {
+function expectTelegramLoaded(registry: ReturnType<typeof loadEasyPlugins>) {
   const telegram = registry.plugins.find((entry) => entry.id === "telegram");
   expect(telegram?.status).toBe("loaded");
   expect(registry.channels.some((entry) => entry.plugin.id === "telegram")).toBe(true);
@@ -196,10 +196,10 @@ function loadRegistryFromSinglePlugin(params: {
   plugin: TempPlugin;
   pluginConfig?: Record<string, unknown>;
   includeWorkspaceDir?: boolean;
-  options?: Omit<Parameters<typeof loadOpenClawPlugins>[0], "cache" | "workspaceDir" | "config">;
+  options?: Omit<Parameters<typeof loadEasyPlugins>[0], "cache" | "workspaceDir" | "config">;
 }) {
   const pluginConfig = params.pluginConfig ?? {};
-  return loadOpenClawPlugins({
+  return loadEasyPlugins({
     cache: false,
     ...(params.includeWorkspaceDir === false ? {} : { workspaceDir: params.plugin.dir }),
     ...params.options,
@@ -214,9 +214,9 @@ function loadRegistryFromSinglePlugin(params: {
 
 function loadRegistryFromAllowedPlugins(
   plugins: TempPlugin[],
-  options?: Omit<Parameters<typeof loadOpenClawPlugins>[0], "cache" | "config">,
+  options?: Omit<Parameters<typeof loadEasyPlugins>[0], "cache" | "config">,
 ) {
-  return loadOpenClawPlugins({
+  return loadEasyPlugins({
     cache: false,
     ...options,
     config: {
@@ -278,7 +278,7 @@ function loadBundleFixture(params: {
   const bundleRoot = path.join(workspaceDir, ".openclaw", "extensions", params.pluginId);
   params.build(bundleRoot);
   return withEnv({ EASY_STATE_DIR: stateDir, ...params.env }, () =>
-    loadOpenClawPlugins({
+    loadEasyPlugins({
       workspaceDir,
       onlyPluginIds: params.onlyPluginIds ?? [params.pluginId],
       config: {
@@ -296,7 +296,7 @@ function loadBundleFixture(params: {
 }
 
 function expectNoUnwiredBundleDiagnostic(
-  registry: ReturnType<typeof loadOpenClawPlugins>,
+  registry: ReturnType<typeof loadEasyPlugins>,
   pluginId: string,
 ) {
   expect(
@@ -309,7 +309,7 @@ function expectNoUnwiredBundleDiagnostic(
 }
 
 function resolveLoadedPluginSource(
-  registry: ReturnType<typeof loadOpenClawPlugins>,
+  registry: ReturnType<typeof loadEasyPlugins>,
   pluginId: string,
 ) {
   return fs.realpathSync(registry.plugins.find((entry) => entry.id === pluginId)?.source ?? "");
@@ -317,8 +317,8 @@ function resolveLoadedPluginSource(
 
 function expectCachePartitionByPluginSource(params: {
   pluginId: string;
-  loadFirst: () => ReturnType<typeof loadOpenClawPlugins>;
-  loadSecond: () => ReturnType<typeof loadOpenClawPlugins>;
+  loadFirst: () => ReturnType<typeof loadEasyPlugins>;
+  loadSecond: () => ReturnType<typeof loadEasyPlugins>;
   expectedFirstSource: string;
   expectedSecondSource: string;
 }) {
@@ -335,8 +335,8 @@ function expectCachePartitionByPluginSource(params: {
 }
 
 function expectCacheMissThenHit(params: {
-  loadFirst: () => ReturnType<typeof loadOpenClawPlugins>;
-  loadVariant: () => ReturnType<typeof loadOpenClawPlugins>;
+  loadFirst: () => ReturnType<typeof loadEasyPlugins>;
+  loadVariant: () => ReturnType<typeof loadEasyPlugins>;
 }) {
   const first = params.loadFirst();
   const second = params.loadVariant();
@@ -456,10 +456,10 @@ module.exports = {
 
 function createEnvResolvedPluginFixture(pluginId: string) {
   useNoBundledPlugins();
-  const openclawHome = makeTempDir();
+  const easyHome = makeTempDir();
   const ignoredHome = makeTempDir();
   const stateDir = makeTempDir();
-  const pluginDir = path.join(openclawHome, "plugins", pluginId);
+  const pluginDir = path.join(easyHome, "plugins", pluginId);
   mkdirSafe(pluginDir);
   const plugin = writePlugin({
     id: pluginId,
@@ -469,7 +469,7 @@ function createEnvResolvedPluginFixture(pluginId: string) {
   });
   const env = {
     ...process.env,
-    EASY_HOME: openclawHome,
+    EASY_HOME: easyHome,
     HOME: ignoredHome,
     EASY_STATE_DIR: stateDir,
     EASY_BUNDLED_PLUGINS_DIR: "/nonexistent/bundled/plugins",
@@ -503,7 +503,7 @@ function expectEscapingEntryRejected(params: {
     throw err;
   }
 
-  const registry = loadOpenClawPlugins({
+  const registry = loadEasyPlugins({
     cache: false,
     config: {
       plugins: {
@@ -552,7 +552,7 @@ describe("bundle plugins", () => {
     );
 
     const registry = withEnv({ EASY_STATE_DIR: stateDir }, () =>
-      loadOpenClawPlugins({
+      loadEasyPlugins({
         workspaceDir,
         onlyPluginIds: ["sample-bundle"],
         config: {
@@ -708,7 +708,7 @@ afterAll(() => {
   }
 });
 
-describe("loadOpenClawPlugins", () => {
+describe("loadEasyPlugins", () => {
   it("disables bundled plugins by default", () => {
     const bundledDir = makeTempDir();
     writePlugin({
@@ -719,7 +719,7 @@ describe("loadOpenClawPlugins", () => {
     });
     process.env.EASY_BUNDLED_PLUGINS_DIR = bundledDir;
 
-    const registry = loadOpenClawPlugins({
+    const registry = loadEasyPlugins({
       cache: false,
       config: {
         plugins: {
@@ -745,7 +745,7 @@ describe("loadOpenClawPlugins", () => {
             },
           },
         } satisfies PluginLoadConfig,
-        assert: (registry: ReturnType<typeof loadOpenClawPlugins>) => {
+        assert: (registry: ReturnType<typeof loadEasyPlugins>) => {
           expectTelegramLoaded(registry);
         },
       },
@@ -761,7 +761,7 @@ describe("loadOpenClawPlugins", () => {
             enabled: true,
           },
         } satisfies PluginLoadConfig,
-        assert: (registry: ReturnType<typeof loadOpenClawPlugins>) => {
+        assert: (registry: ReturnType<typeof loadEasyPlugins>) => {
           expectTelegramLoaded(registry);
         },
       },
@@ -779,7 +779,7 @@ describe("loadOpenClawPlugins", () => {
             },
           },
         } satisfies PluginLoadConfig,
-        assert: (registry: ReturnType<typeof loadOpenClawPlugins>) => {
+        assert: (registry: ReturnType<typeof loadEasyPlugins>) => {
           const telegram = registry.plugins.find((entry) => entry.id === "telegram");
           expect(telegram?.status).toBe("disabled");
           expect(telegram?.error).toBe("disabled in config");
@@ -788,7 +788,7 @@ describe("loadOpenClawPlugins", () => {
     ] as const;
 
     for (const testCase of cases) {
-      const registry = loadOpenClawPlugins({
+      const registry = loadEasyPlugins({
         cache: false,
         workspaceDir: cachedBundledTelegramDir,
         config: testCase.config,
@@ -831,7 +831,7 @@ describe("loadOpenClawPlugins", () => {
 };`,
           });
 
-          const registry = loadOpenClawPlugins({
+          const registry = loadEasyPlugins({
             cache: false,
             workspaceDir: plugin.dir,
             config: {
@@ -864,7 +864,7 @@ describe("loadOpenClawPlugins", () => {
 module.exports = { id: "skipped-scoped-only", register() { throw new Error("skipped plugin should not load"); } };`,
           });
 
-          const registry = loadOpenClawPlugins({
+          const registry = loadEasyPlugins({
             cache: false,
             config: {
               plugins: {
@@ -902,12 +902,12 @@ module.exports = { id: "skipped-scoped-only", register() { throw new Error("skip
             },
           };
 
-          const full = loadOpenClawPlugins(options);
-          const scoped = loadOpenClawPlugins({
+          const full = loadEasyPlugins(options);
+          const scoped = loadEasyPlugins({
             ...options,
             onlyPluginIds: ["allowed-cache-scope"],
           });
-          const scopedAgain = loadOpenClawPlugins({
+          const scopedAgain = loadEasyPlugins({
             ...options,
             onlyPluginIds: ["allowed-cache-scope"],
           });
@@ -934,7 +934,7 @@ module.exports = { id: "skipped-scoped-only", register() { throw new Error("skip
           setActivePluginRegistry(previousRegistry, "existing-registry");
           resetGlobalHookRunner();
 
-          const scoped = loadOpenClawPlugins({
+          const scoped = loadEasyPlugins({
             cache: false,
             activate: false,
             workspaceDir: plugin.dir,
@@ -979,7 +979,7 @@ module.exports = { id: "skipped-scoped-only", register() { throw new Error("skip
     });
     clearPluginCommands();
 
-    const scoped = loadOpenClawPlugins({
+    const scoped = loadEasyPlugins({
       cache: false,
       activate: false,
       workspaceDir: plugin.dir,
@@ -996,7 +996,7 @@ module.exports = { id: "skipped-scoped-only", register() { throw new Error("skip
     expect(scoped.commands.map((entry) => entry.command.name)).toEqual(["pair"]);
     expect(getPluginCommandSpecs("telegram")).toEqual([]);
 
-    const active = loadOpenClawPlugins({
+    const active = loadEasyPlugins({
       cache: false,
       workspaceDir: plugin.dir,
       config: {
@@ -1035,7 +1035,7 @@ module.exports = { id: "skipped-scoped-only", register() { throw new Error("skip
       };`,
     });
 
-    const scoped = loadOpenClawPlugins({
+    const scoped = loadEasyPlugins({
       cache: false,
       activate: false,
       workspaceDir: plugin.dir,
@@ -1070,7 +1070,7 @@ module.exports = { id: "skipped-scoped-only", register() { throw new Error("skip
       };`,
     });
 
-    const registry = loadOpenClawPlugins({
+    const registry = loadEasyPlugins({
       cache: false,
       workspaceDir: plugin.dir,
       config: {
@@ -1088,10 +1088,10 @@ module.exports = { id: "skipped-scoped-only", register() { throw new Error("skip
   });
 
   it("throws when activate:false is used without cache:false", () => {
-    expect(() => loadOpenClawPlugins({ activate: false })).toThrow(
+    expect(() => loadEasyPlugins({ activate: false })).toThrow(
       "activate:false requires cache:false",
     );
-    expect(() => loadOpenClawPlugins({ activate: false, cache: true })).toThrow(
+    expect(() => loadEasyPlugins({ activate: false, cache: true })).toThrow(
       "activate:false requires cache:false",
     );
   });
@@ -1135,15 +1135,15 @@ module.exports = {
     const countRegisters = () =>
       fs.existsSync(counterFile) ? fs.readFileSync(counterFile, "utf-8").length : 0;
 
-    const first = loadOpenClawPlugins(snapshotOptions);
-    const second = loadOpenClawPlugins(snapshotOptions);
+    const first = loadEasyPlugins(snapshotOptions);
+    const second = loadEasyPlugins(snapshotOptions);
     // Cache hit: same registry instance, register() ran exactly once.
     expect(second).toBe(first);
     expect(countRegisters()).toBe(1);
 
     // Invalidation re-runs register() on the next load.
     clearPluginLoaderCache();
-    const third = loadOpenClawPlugins(snapshotOptions);
+    const third = loadEasyPlugins(snapshotOptions);
     expect(third).not.toBe(first);
     expect(countRegisters()).toBe(2);
   });
@@ -1169,8 +1169,8 @@ module.exports = {
       onlyPluginIds: ["uncached-snapshot-provider"],
     };
 
-    const first = loadOpenClawPlugins(options);
-    const second = loadOpenClawPlugins(options);
+    const first = loadEasyPlugins(options);
+    const second = loadEasyPlugins(options);
     // No snapshot opt-in: each non-activating load rebuilds a fresh registry.
     expect(second).not.toBe(first);
   });
@@ -1193,13 +1193,13 @@ module.exports = {
       },
     };
 
-    const first = loadOpenClawPlugins(options);
+    const first = loadEasyPlugins(options);
     expect(getGlobalHookRunner()).not.toBeNull();
 
     resetGlobalHookRunner();
     expect(getGlobalHookRunner()).toBeNull();
 
-    const second = loadOpenClawPlugins(options);
+    const second = loadEasyPlugins(options);
     expect(second).toBe(first);
     expect(getGlobalHookRunner()).not.toBeNull();
 
@@ -1241,7 +1241,7 @@ module.exports = {
           expectedFirstSource: pluginA.file,
           expectedSecondSource: pluginB.file,
           loadFirst: () =>
-            loadOpenClawPlugins({
+            loadEasyPlugins({
               ...options,
               env: {
                 ...process.env,
@@ -1249,7 +1249,7 @@ module.exports = {
               },
             }),
           loadSecond: () =>
-            loadOpenClawPlugins({
+            loadEasyPlugins({
               ...options,
               env: {
                 ...process.env,
@@ -1298,7 +1298,7 @@ module.exports = {
           expectedFirstSource: pluginA.file,
           expectedSecondSource: pluginB.file,
           loadFirst: () =>
-            loadOpenClawPlugins({
+            loadEasyPlugins({
               ...options,
               env: {
                 ...process.env,
@@ -1309,7 +1309,7 @@ module.exports = {
               },
             }),
           loadSecond: () =>
-            loadOpenClawPlugins({
+            loadEasyPlugins({
               ...options,
               env: {
                 ...process.env,
@@ -1338,10 +1338,10 @@ module.exports = {
       name: "does not reuse cached registries when env-resolved install paths change",
       setup: () => {
         useNoBundledPlugins();
-        const openclawHome = makeTempDir();
+        const easyHome = makeTempDir();
         const ignoredHome = makeTempDir();
         const stateDir = makeTempDir();
-        const pluginDir = path.join(openclawHome, "plugins", "tracked-install-cache");
+        const pluginDir = path.join(easyHome, "plugins", "tracked-install-cache");
         mkdirSafe(pluginDir);
         const plugin = writePlugin({
           id: "tracked-install-cache",
@@ -1369,18 +1369,18 @@ module.exports = {
         const secondHome = makeTempDir();
         return {
           loadFirst: () =>
-            loadOpenClawPlugins({
+            loadEasyPlugins({
               ...options,
               env: {
                 ...process.env,
-                EASY_HOME: openclawHome,
+                EASY_HOME: easyHome,
                 HOME: ignoredHome,
                 EASY_STATE_DIR: stateDir,
                 EASY_BUNDLED_PLUGINS_DIR: "/nonexistent/bundled/plugins",
               },
             }),
           loadVariant: () =>
-            loadOpenClawPlugins({
+            loadEasyPlugins({
               ...options,
               env: {
                 ...process.env,
@@ -1421,8 +1421,8 @@ module.exports = {
       },
     };
 
-    const first = loadOpenClawPlugins(options);
-    const bindable = loadOpenClawPlugins({
+    const first = loadEasyPlugins(options);
+    const bindable = loadEasyPlugins({
       ...options,
       runtimeOptions: {
         allowGatewaySubagentBinding: true,
@@ -1447,7 +1447,7 @@ module.exports = {
     );
 
     const loadWithStateDir = (stateDir: string) =>
-      loadOpenClawPlugins({
+      loadEasyPlugins({
         env: {
           ...process.env,
           EASY_STATE_DIR: stateDir,
@@ -1491,7 +1491,7 @@ module.exports = {
       body: `module.exports = { id: "tilde-bundled", register() {} };`,
     });
 
-    const registry = loadOpenClawPlugins({
+    const registry = loadEasyPlugins({
       env: {
         ...process.env,
         HOME: homeDir,
@@ -1515,21 +1515,21 @@ module.exports = {
 
   it("prefers EASY_HOME over HOME for env-expanded load paths", () => {
     const ignoredHome = makeTempDir();
-    const openclawHome = makeTempDir();
+    const easyHome = makeTempDir();
     const stateDir = makeTempDir();
     const bundledDir = makeTempDir();
     const plugin = writePlugin({
       id: "openclaw-home-demo",
-      dir: path.join(openclawHome, "plugins", "openclaw-home-demo"),
+      dir: path.join(easyHome, "plugins", "openclaw-home-demo"),
       filename: "index.cjs",
       body: `module.exports = { id: "openclaw-home-demo", register() {} };`,
     });
 
-    const registry = loadOpenClawPlugins({
+    const registry = loadEasyPlugins({
       env: {
         ...process.env,
         HOME: ignoredHome,
-        EASY_HOME: openclawHome,
+        EASY_HOME: easyHome,
         EASY_STATE_DIR: stateDir,
         EASY_BUNDLED_PLUGINS_DIR: bundledDir,
       },
@@ -1628,7 +1628,7 @@ module.exports = {
     });
 
     expect(() =>
-      loadOpenClawPlugins({
+      loadEasyPlugins({
         cache: false,
         throwOnLoadError: true,
         config: {
@@ -1705,7 +1705,7 @@ module.exports = {
     }
   });
 } };`,
-        assert: (registry: ReturnType<typeof loadOpenClawPlugins>) => {
+        assert: (registry: ReturnType<typeof loadEasyPlugins>) => {
           const channel = registry.channels.find((entry) => entry.plugin.id === "demo");
           expect(channel).toBeDefined();
         },
@@ -1751,7 +1751,7 @@ module.exports = {
     }
   });
 } };`,
-        assert: (registry: ReturnType<typeof loadOpenClawPlugins>) => {
+        assert: (registry: ReturnType<typeof loadEasyPlugins>) => {
           expect(registry.channels.filter((entry) => entry.plugin.id === "demo")).toHaveLength(1);
           expect(
             registry.diagnostics.some(
@@ -1769,7 +1769,7 @@ module.exports = {
         body: `module.exports = { id: "context-engine-core-collision", register(api) {
   api.registerContextEngine("legacy", () => ({}));
 } };`,
-        assert: (registry: ReturnType<typeof loadOpenClawPlugins>) => {
+        assert: (registry: ReturnType<typeof loadEasyPlugins>) => {
           expect(
             registry.diagnostics.some(
               (diag) =>
@@ -1786,7 +1786,7 @@ module.exports = {
         body: `module.exports = { id: "cli-missing-metadata", register(api) {
   api.registerCli(() => {});
 } };`,
-        assert: (registry: ReturnType<typeof loadOpenClawPlugins>) => {
+        assert: (registry: ReturnType<typeof loadEasyPlugins>) => {
           expect(registry.cliRegistrars).toHaveLength(0);
           expect(
             registry.diagnostics.some(
@@ -1877,7 +1877,7 @@ module.exports = {
         buildBody: (ownerId: string) => `module.exports = { id: "${ownerId}", register(api) {
   api.registerHook("gateway:startup", () => {}, { name: "shared-hook" });
 } };`,
-        selectCount: (registry: ReturnType<typeof loadOpenClawPlugins>) =>
+        selectCount: (registry: ReturnType<typeof loadEasyPlugins>) =>
           registry.hooks.filter((entry) => entry.entry.hook.name === "shared-hook").length,
         duplicateMessage: "hook already registered: shared-hook (hook-owner-a)",
       },
@@ -1888,7 +1888,7 @@ module.exports = {
         buildBody: (ownerId: string) => `module.exports = { id: "${ownerId}", register(api) {
   api.registerService({ id: "shared-service", start() {} });
 } };`,
-        selectCount: (registry: ReturnType<typeof loadOpenClawPlugins>) =>
+        selectCount: (registry: ReturnType<typeof loadEasyPlugins>) =>
           registry.services.filter((entry) => entry.service.id === "shared-service").length,
         duplicateMessage: "service already registered: shared-service (service-owner-a)",
       },
@@ -1910,10 +1910,10 @@ module.exports = {
         buildBody: (ownerId: string) => `module.exports = { id: "${ownerId}", register(api) {
   api.registerCli(() => {}, { commands: ["shared-cli"] });
 } };`,
-        selectCount: (registry: ReturnType<typeof loadOpenClawPlugins>) =>
+        selectCount: (registry: ReturnType<typeof loadEasyPlugins>) =>
           registry.cliRegistrars.length,
         duplicateMessage: "cli command already registered: shared-cli (cli-owner-a)",
-        assertPrimaryOwner: (registry: ReturnType<typeof loadOpenClawPlugins>) => {
+        assertPrimaryOwner: (registry: ReturnType<typeof loadEasyPlugins>) => {
           expect(registry.cliRegistrars[0]?.pluginId).toBe("cli-owner-a");
         },
       },
@@ -2022,7 +2022,7 @@ module.exports = {
 } };`,
           }),
         ],
-        assert: (registry: ReturnType<typeof loadOpenClawPlugins>) => {
+        assert: (registry: ReturnType<typeof loadEasyPlugins>) => {
           expect(
             registry.httpRoutes.find((entry) => entry.pluginId === "http-route-missing-auth"),
           ).toBeUndefined();
@@ -2045,7 +2045,7 @@ module.exports = {
 } };`,
           }),
         ],
-        assert: (registry: ReturnType<typeof loadOpenClawPlugins>) => {
+        assert: (registry: ReturnType<typeof loadEasyPlugins>) => {
           const routes = registry.httpRoutes.filter(
             (entry) => entry.pluginId === "http-route-replace-self",
           );
@@ -2072,7 +2072,7 @@ module.exports = {
 } };`,
           }),
         ],
-        assert: (registry: ReturnType<typeof loadOpenClawPlugins>) => {
+        assert: (registry: ReturnType<typeof loadEasyPlugins>) => {
           const route = registry.httpRoutes.find((entry) => entry.path === "/demo");
           expect(route?.pluginId).toBe("http-route-owner-a");
           expect(
@@ -2094,7 +2094,7 @@ module.exports = {
 } };`,
           }),
         ],
-        assert: (registry: ReturnType<typeof loadOpenClawPlugins>) => {
+        assert: (registry: ReturnType<typeof loadEasyPlugins>) => {
           const routes = registry.httpRoutes.filter(
             (entry) => entry.pluginId === "http-route-overlap",
           );
@@ -2119,7 +2119,7 @@ module.exports = {
 } };`,
           }),
         ],
-        assert: (registry: ReturnType<typeof loadOpenClawPlugins>) => {
+        assert: (registry: ReturnType<typeof loadEasyPlugins>) => {
           const routes = registry.httpRoutes.filter(
             (entry) => entry.pluginId === "http-route-overlap-same-auth",
           );
@@ -2151,7 +2151,7 @@ module.exports = {
       body: `module.exports = { id: "config-disable", register() {} };`,
     });
 
-    const registry = loadOpenClawPlugins({
+    const registry = loadEasyPlugins({
       cache: false,
       config: {
         plugins: {
@@ -2221,7 +2221,7 @@ module.exports = {
       },
     };
 
-    const registry = loadOpenClawPlugins({
+    const registry = loadEasyPlugins({
       cache: false,
       config,
     });
@@ -2230,7 +2230,7 @@ module.exports = {
     expect(registry.channelSetups).toHaveLength(0);
     expect(registry.plugins.find((entry) => entry.id === "lazy-channel")?.status).toBe("disabled");
 
-    const setupRegistry = loadOpenClawPlugins({
+    const setupRegistry = loadEasyPlugins({
       cache: false,
       config,
       includeSetupOnlyChannelPlugins: true,
@@ -2256,7 +2256,7 @@ module.exports = {
         configured: false,
       },
       load: ({ pluginDir }: { pluginDir: string }) =>
-        loadOpenClawPlugins({
+        loadEasyPlugins({
           cache: false,
           config: {
             plugins: {
@@ -2284,7 +2284,7 @@ module.exports = {
         configured: false,
       },
       load: ({ pluginDir }: { pluginDir: string }) =>
-        loadOpenClawPlugins({
+        loadEasyPlugins({
           cache: false,
           config: {
             plugins: {
@@ -2309,7 +2309,7 @@ module.exports = {
         startupDeferConfiguredChannelFullLoadUntilAfterListen: true,
       },
       load: ({ pluginDir }: { pluginDir: string }) =>
-        loadOpenClawPlugins({
+        loadEasyPlugins({
           cache: false,
           preferSetupRuntimeForChannelPlugins: true,
           config: {
@@ -2340,7 +2340,7 @@ module.exports = {
         configured: true,
       },
       load: ({ pluginDir }: { pluginDir: string }) =>
-        loadOpenClawPlugins({
+        loadEasyPlugins({
           cache: false,
           preferSetupRuntimeForChannelPlugins: true,
           config: {
@@ -2501,7 +2501,7 @@ module.exports = {
             body: `module.exports = { id: "memory-b", kind: "memory", register() {} };`,
           });
 
-          return loadOpenClawPlugins({
+          return loadEasyPlugins({
             cache: false,
             config: {
               plugins: {
@@ -2511,7 +2511,7 @@ module.exports = {
             },
           });
         },
-        assert: (registry: ReturnType<typeof loadOpenClawPlugins>) => {
+        assert: (registry: ReturnType<typeof loadEasyPlugins>) => {
           const a = registry.plugins.find((entry) => entry.id === "memory-a");
           const b = registry.plugins.find((entry) => entry.id === "memory-b");
           expect(b?.status).toBe("loaded");
@@ -2566,7 +2566,7 @@ module.exports = {
           );
           process.env.EASY_BUNDLED_PLUGINS_DIR = bundledDir;
 
-          return loadOpenClawPlugins({
+          return loadEasyPlugins({
             cache: false,
             config: {
               plugins: {
@@ -2580,7 +2580,7 @@ module.exports = {
             },
           });
         },
-        assert: (registry: ReturnType<typeof loadOpenClawPlugins>) => {
+        assert: (registry: ReturnType<typeof loadEasyPlugins>) => {
           const a = registry.plugins.find((entry) => entry.id === "memory-a");
           const b = registry.plugins.find((entry) => entry.id === "memory-b");
           expect(a?.status).toBe("disabled");
@@ -2597,7 +2597,7 @@ module.exports = {
             body: `module.exports = { id: "memory-off", kind: "memory", register() {} };`,
           });
 
-          return loadOpenClawPlugins({
+          return loadEasyPlugins({
             cache: false,
             config: {
               plugins: {
@@ -2607,7 +2607,7 @@ module.exports = {
             },
           });
         },
-        assert: (registry: ReturnType<typeof loadOpenClawPlugins>) => {
+        assert: (registry: ReturnType<typeof loadEasyPlugins>) => {
           const entry = registry.plugins.find((item) => item.id === "memory-off");
           expect(entry?.status).toBe("disabled");
         },
@@ -2641,7 +2641,7 @@ module.exports = {
             body: `module.exports = { id: "shadow", register() {} };`,
           });
 
-          return loadOpenClawPlugins({
+          return loadEasyPlugins({
             cache: false,
             config: {
               plugins: {
@@ -2681,7 +2681,7 @@ module.exports = {
               filename: "index.cjs",
             });
 
-            return loadOpenClawPlugins({
+            return loadEasyPlugins({
               cache: false,
               config: {
                 plugins: {
@@ -2723,7 +2723,7 @@ module.exports = {
               filename: "index.cjs",
             });
 
-            return loadOpenClawPlugins({
+            return loadEasyPlugins({
               cache: false,
               config: {
                 plugins: {
@@ -2796,7 +2796,7 @@ module.exports = {
       };
 
       for (let index = 0; index < scenario.loads; index += 1) {
-        loadOpenClawPlugins(options);
+        loadEasyPlugins(options);
       }
 
       const openAllowWarnings = warnings.filter((msg) => msg.includes("plugins.allow is empty"));
@@ -2830,7 +2830,7 @@ module.exports = {
             filename: "index.cjs",
           });
 
-          return loadOpenClawPlugins({
+          return loadEasyPlugins({
             cache: false,
             workspaceDir,
             config: {
@@ -2840,7 +2840,7 @@ module.exports = {
             },
           });
         },
-        assert: (registry: ReturnType<typeof loadOpenClawPlugins>) => {
+        assert: (registry: ReturnType<typeof loadEasyPlugins>) => {
           const workspacePlugin = registry.plugins.find((entry) => entry.id === "workspace-helper");
           expect(workspacePlugin?.origin).toBe("workspace");
           expect(workspacePlugin?.status).toBe("disabled");
@@ -2866,7 +2866,7 @@ module.exports = {
             filename: "index.cjs",
           });
 
-          return loadOpenClawPlugins({
+          return loadEasyPlugins({
             cache: false,
             workspaceDir,
             config: {
@@ -2877,7 +2877,7 @@ module.exports = {
             },
           });
         },
-        assert: (registry: ReturnType<typeof loadOpenClawPlugins>) => {
+        assert: (registry: ReturnType<typeof loadEasyPlugins>) => {
           const workspacePlugin = registry.plugins.find((entry) => entry.id === "workspace-helper");
           expect(workspacePlugin?.origin).toBe("workspace");
           expect(workspacePlugin?.status).toBe("loaded");
@@ -2906,7 +2906,7 @@ module.exports = {
             filename: "index.cjs",
           });
 
-          return loadOpenClawPlugins({
+          return loadEasyPlugins({
             cache: false,
             workspaceDir,
             config: {
@@ -2920,7 +2920,7 @@ module.exports = {
             },
           });
         },
-        assert: (registry: ReturnType<typeof loadOpenClawPlugins>) => {
+        assert: (registry: ReturnType<typeof loadEasyPlugins>) => {
           const entries = registry.plugins.filter((entry) => entry.id === "shadowed");
           const loaded = entries.find((entry) => entry.status === "loaded");
           const overridden = entries.find((entry) => entry.status === "disabled");
@@ -2960,7 +2960,7 @@ module.exports = {
     );
     process.env.EASY_BUNDLED_PLUGINS_DIR = bundledDir;
 
-    const registry = loadOpenClawPlugins({
+    const registry = loadEasyPlugins({
       cache: false,
       workspaceDir: bundledDir,
       config: {
@@ -2988,7 +2988,7 @@ module.exports = {
       filename: "unscoped.cjs",
     });
 
-    const registry = loadOpenClawPlugins({
+    const registry = loadEasyPlugins({
       cache: false,
       config: {
         plugins: {
@@ -3023,7 +3023,7 @@ module.exports = {
             });
 
             const warnings: string[] = [];
-            const registry = loadOpenClawPlugins({
+            const registry = loadEasyPlugins({
               cache: false,
               logger: createWarningLogger(warnings),
               config: {
@@ -3042,7 +3042,7 @@ module.exports = {
         loadRegistry: () => {
           const { plugin, env } = createEnvResolvedPluginFixture("tracked-load-path");
           const warnings: string[] = [];
-          const registry = loadOpenClawPlugins({
+          const registry = loadEasyPlugins({
             cache: false,
             logger: createWarningLogger(warnings),
             env,
@@ -3068,7 +3068,7 @@ module.exports = {
         loadRegistry: () => {
           const { plugin, env } = createEnvResolvedPluginFixture("tracked-install-path");
           const warnings: string[] = [];
-          const registry = loadOpenClawPlugins({
+          const registry = loadEasyPlugins({
             cache: false,
             logger: createWarningLogger(warnings),
             env,
@@ -3173,7 +3173,7 @@ module.exports = {
     }
 
     process.env.EASY_BUNDLED_PLUGINS_DIR = bundledDir;
-    const registry = loadOpenClawPlugins({
+    const registry = loadEasyPlugins({
       cache: false,
       workspaceDir: bundledDir,
       config: {
@@ -3243,7 +3243,7 @@ module.exports = {
     });
 
     const registry = withEnv({ EASY_BUNDLED_PLUGINS_DIR: "/nonexistent/bundled/plugins" }, () =>
-      loadOpenClawPlugins({
+      loadEasyPlugins({
         cache: false,
         workspaceDir: plugin.dir,
         config: {
@@ -3260,7 +3260,7 @@ module.exports = {
 
   it("supports legacy plugins subscribing to diagnostic events from the root sdk", async () => {
     useNoBundledPlugins();
-    const seenKey = "__openclawLegacyRootDiagnosticSeen";
+    const seenKey = "__easyLegacyRootDiagnosticSeen";
     delete (globalThis as Record<string, unknown>)[seenKey];
 
     const plugin = writePlugin({
@@ -3289,7 +3289,7 @@ module.exports = {
       const registry = withEnv(
         { EASY_BUNDLED_PLUGINS_DIR: "/nonexistent/bundled/plugins" },
         () =>
-          loadOpenClawPlugins({
+          loadEasyPlugins({
             cache: false,
             workspaceDir: plugin.dir,
             config: {
@@ -3346,7 +3346,7 @@ export const runtimeValue = helperValue;`,
       "utf-8",
     );
 
-    const registry = loadOpenClawPlugins({
+    const registry = loadEasyPlugins({
       cache: false,
       workspaceDir: plugin.dir,
       config: {

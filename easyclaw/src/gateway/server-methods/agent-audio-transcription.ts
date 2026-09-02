@@ -18,7 +18,7 @@
 
 import fs from "node:fs/promises";
 import { resolveAgentDir } from "../../agents/agent-scope.js";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import { resolveWorkspaceAttachmentReference } from "../../media-understanding/workspace-attachment-preprocessor.js";
 import { transcribeAudioFileWithProvider } from "../../media-understanding/runtime.js";
 import { withTempDownloadPath } from "../../plugin-sdk/temp-path.js";
@@ -116,7 +116,7 @@ function asNormalized(att: ChatAttachmentLike): NormalizedAttachment | null {
 export async function transcribeAudioAttachments(params: {
   message: string;
   attachments: ChatAttachmentLike[];
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   agentId?: string;
   agentDir?: string;
   /** Root for resolving workspace-reference audio. Without it, references are

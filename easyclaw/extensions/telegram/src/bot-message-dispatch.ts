@@ -14,7 +14,7 @@ import { createChannelReplyPipeline } from "easy/plugin-sdk/channel-reply-pipeli
 import { resolveMarkdownTableMode } from "easy/plugin-sdk/config-runtime";
 import { getSessionEntry, resolveStorePath } from "easy/plugin-sdk/config-runtime";
 import type {
-  OpenClawConfig,
+  EasyConfig,
   ReplyToMode,
   TelegramAccountConfig,
   TelegramDirectConfig,
@@ -59,7 +59,7 @@ const EMPTY_RESPONSE_FALLBACK = "No response generated. Please try again.";
 /** Minimum chars before sending first streaming message (improves push notification UX) */
 const DRAFT_MIN_INITIAL_CHARS = 30;
 
-async function resolveStickerVisionSupport(cfg: OpenClawConfig, agentId: string) {
+async function resolveStickerVisionSupport(cfg: EasyConfig, agentId: string) {
   try {
     const catalog = await loadModelCatalog({ config: cfg });
     const defaultModel = resolveDefaultModelForAgent({ cfg, agentId });
@@ -107,7 +107,7 @@ export function pruneStickerMediaFromContext(
 type DispatchTelegramMessageParams = {
   context: TelegramMessageContext;
   bot: Bot;
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   runtime: RuntimeEnv;
   replyToMode: ReplyToMode;
   streamMode: TelegramStreamMode;
@@ -120,7 +120,7 @@ type DispatchTelegramMessageParams = {
 type TelegramReasoningLevel = "off" | "on" | "stream";
 
 function resolveTelegramReasoningLevel(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   sessionKey?: string;
   agentId: string;
   telegramDeps: TelegramBotDeps;

@@ -56,8 +56,8 @@ describe("the migration entry-point registry across plugin loader module graphs"
     registerVaultMigrationEntryPoints({
       scanProviderEnvironment,
       importProviderEnvironment: vi.fn() as never,
-      scanOpenClawConfig: vi.fn() as never,
-      importOpenClawConfig: vi.fn() as never,
+      scanEasyConfig: vi.fn() as never,
+      importEasyConfig: vi.fn() as never,
     });
 
     expect(pluginGraph.vaultMigrationEntryPointsRegistered()).toBe(true);
@@ -70,8 +70,8 @@ describe("the migration entry-point registry across plugin loader module graphs"
     pluginGraph.registerVaultMigrationEntryPoints({
       scanProviderEnvironment,
       importProviderEnvironment: vi.fn() as never,
-      scanOpenClawConfig: vi.fn() as never,
-      importOpenClawConfig: vi.fn() as never,
+      scanEasyConfig: vi.fn() as never,
+      importEasyConfig: vi.fn() as never,
     });
 
     expect(vaultMigrationEntryPointsRegistered()).toBe(true);
@@ -83,8 +83,8 @@ describe("the migration entry-point registry across plugin loader module graphs"
     registerVaultMigrationEntryPoints({
       scanProviderEnvironment: vi.fn() as never,
       importProviderEnvironment: vi.fn() as never,
-      scanOpenClawConfig: vi.fn() as never,
-      importOpenClawConfig: vi.fn() as never,
+      scanEasyConfig: vi.fn() as never,
+      importEasyConfig: vi.fn() as never,
     });
     pluginGraph.clearVaultMigrationEntryPointsForTests();
     expect(vaultMigrationEntryPointsRegistered()).toBe(false);

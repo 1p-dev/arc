@@ -5,7 +5,7 @@
 // the disk safeguard is read through jobs/orchestrator/disk-safeguard.ts (chunk 19's module).
 // Its bytes are pinned per section in tests/unit/prompt-builder-bytes.test.ts.
 import * as nodePath from "path";
-import type { OpenClawPluginApi } from "../../plugins/types.js";
+import type { EasyPluginApi } from "../../plugins/types.js";
 import { easyConfigHomePath, resolveEasyConfigPath, resolveEasyStateDir } from "../../canon/paths.js";
 import { resolveAgentWorkspaceDirSync, resolveDefaultAgentId } from "../registry/agent-workspace.js";
 
@@ -97,7 +97,7 @@ function shippedUpdatesDirOnce(): string {
  * No shared closure state with the rest of the plugin — every dependency
  * is a module import.
  */
-export function installPromptBuilderHook(api: OpenClawPluginApi): void {
+export function installPromptBuilderHook(api: EasyPluginApi): void {
   // Per-turn timing (EASY_TURN_TIMING=1): time each hook phase so the
   // "delay before the response starts" can be attributed. The wrapper is a
   // pass-through when the flag is off. See ../turn-timing.ts.

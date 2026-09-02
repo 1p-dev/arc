@@ -1,4 +1,4 @@
-import type { OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
 import { resolveStorePath, updateSessionStore } from "easy/plugin-sdk/config-runtime";
 
 /**
@@ -11,7 +11,7 @@ import { resolveStorePath, updateSessionStore } from "easy/plugin-sdk/config-run
  * any on-disk transcript history.
  */
 export async function closeDiscordThreadSessions(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   accountId: string;
   threadId: string;
 }): Promise<number> {

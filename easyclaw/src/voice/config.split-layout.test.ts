@@ -28,7 +28,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resolveAgentWorkspaceDir } from "../agents/agent-scope.js";
 import { resolveEasyWorkspacesDir } from "../canon/paths.js";
-import type { OpenClawConfig } from "../config/types.openclaw.js";
+import type { EasyConfig } from "../config/types.openclaw.js";
 import { getAgentVoiceConfig, setAgentVoiceConfig } from "./config.js";
 
 let stateDir: string;
@@ -114,7 +114,7 @@ describe("the config file is the canon's, not <stateDir>/openclaw.json", () => {
 
 describe("the workspace is the authority's, never workspaces/<agentId>", () => {
   it("uses resolveAgentWorkspaceDir when the agent has no configured workspace", () => {
-    const config = { agents: { list: [{ id: AGENT }] } } as OpenClawConfig;
+    const config = { agents: { list: [{ id: AGENT }] } } as EasyConfig;
     writeConfigAt(path.join(configHome, "openclaw.json"), config);
 
     const authority = resolveAgentWorkspaceDir(config, AGENT);
@@ -134,7 +134,7 @@ describe("the workspace is the authority's, never workspaces/<agentId>", () => {
   it("falls back to the authority's answer even when no config can be read", () => {
     // No config file anywhere: the old code fell through to
     // `workspaces/<agentId>`; the authority's default decides now.
-    const authority = resolveAgentWorkspaceDir({} as OpenClawConfig, AGENT);
+    const authority = resolveAgentWorkspaceDir({} as EasyConfig, AGENT);
     expect(authority).not.toBe(path.join(resolveEasyWorkspacesDir(), AGENT));
 
     setAgentVoiceConfig(AGENT, { sttLanguage: "en" });

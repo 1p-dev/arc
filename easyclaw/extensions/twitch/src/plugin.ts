@@ -19,7 +19,7 @@ import {
   createComputedAccountStatusAdapter,
   createDefaultChannelRuntimeState,
 } from "easy/plugin-sdk/status-helpers";
-import type { OpenClawConfig } from "../api.js";
+import type { EasyConfig } from "../api.js";
 import { buildChannelConfigSchema } from "../api.js";
 import { twitchMessageActions } from "./actions.js";
 import { removeClientManager } from "./client-manager-registry.js";
@@ -48,7 +48,7 @@ type ResolvedTwitchAccount = TwitchAccountConfig & { accountId?: string | null }
 
 function isResolvedTwitchAccountConfigured(
   account: ResolvedTwitchAccount,
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
 ): boolean {
   const accountId = account.accountId ?? resolveTwitchSnapshotAccountId(cfg, account);
   return resolveTwitchAccountContext(cfg, accountId).configured;
@@ -89,8 +89,8 @@ export const twitchPlugin: ChannelPlugin<ResolvedTwitchAccount> =
       },
       configSchema: buildChannelConfigSchema(TwitchConfigSchema),
       config: {
-        listAccountIds: (cfg: OpenClawConfig): string[] => listAccountIds(cfg),
-        resolveAccount: (cfg: OpenClawConfig, accountId?: string | null): ResolvedTwitchAccount => {
+        listAccountIds: (cfg: EasyConfig): string[] => listAccountIds(cfg),
+        resolveAccount: (cfg: EasyConfig, accountId?: string | null): ResolvedTwitchAccount => {
           const resolvedAccountId = accountId ?? DEFAULT_ACCOUNT_ID;
           const account = getAccountConfig(cfg, resolvedAccountId);
           if (!account) {
@@ -109,11 +109,11 @@ export const twitchPlugin: ChannelPlugin<ResolvedTwitchAccount> =
           };
         },
         defaultAccountId: (): string => DEFAULT_ACCOUNT_ID,
-        isConfigured: (account: ResolvedTwitchAccount, cfg: OpenClawConfig): boolean =>
+        isConfigured: (account: ResolvedTwitchAccount, cfg: EasyConfig): boolean =>
           isResolvedTwitchAccountConfigured(account, cfg),
         isEnabled: (account: ResolvedTwitchAccount | undefined): boolean =>
           account?.enabled !== false,
-        describeAccount: (account: ResolvedTwitchAccount | undefined, cfg: OpenClawConfig) =>
+        describeAccount: (account: ResolvedTwitchAccount | undefined, cfg: EasyConfig) =>
           account
             ? describeAccountSnapshot({
                 account,
@@ -134,7 +134,7 @@ export const twitchPlugin: ChannelPlugin<ResolvedTwitchAccount> =
           kind,
           runtime,
         }: {
-          cfg: OpenClawConfig;
+          cfg: EasyConfig;
           accountId?: string | null;
           inputs: string[];
           kind: ChannelResolveKind;

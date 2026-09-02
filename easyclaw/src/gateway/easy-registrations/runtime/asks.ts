@@ -14,7 +14,7 @@
 //
 // rt.asks.list is also here as it's the read-side for the same table.
 
-import type { OpenClawPluginApi } from "../../../plugins/types.js";
+import type { EasyPluginApi } from "../../../plugins/types.js";
 import type { FlowShape } from "../../../flowdown/lib/types.js";
 import { randomUUID } from "node:crypto";
 import { createAsk, listAsks as listPendingAsks, markTimedOut, markCompleted, markFailed } from "../../../flowdown/runtime/pending-asks.js";
@@ -50,7 +50,7 @@ const DEFAULT_FLOW_HARD_MS = 24 * 3600_000;
 const ACCEPTANCE_FIXTURE_DELIVERY_TIMEOUT_MS = 5_000;
 const ASK_LISTING_LIMIT = 100;
 
-export function registerAskVerbs(api: OpenClawPluginApi): void {
+export function registerAskVerbs(api: EasyPluginApi): void {
   registerRuntimeMethod(api, "flow.runtime.askAgent", async (params) => {
     return askAgent(api, params);
   });
@@ -73,7 +73,7 @@ export function registerAskVerbs(api: OpenClawPluginApi): void {
 // ---------------------------------------------------------------------------
 
 async function askAgent(
-  api: OpenClawPluginApi,
+  api: EasyPluginApi,
   params: Record<string, unknown>,
 ): Promise<{ correlationId: string }> {
   const ownerRunId = requiredString(params.runId, "runId");
@@ -134,7 +134,7 @@ async function askAgent(
 }
 
 async function runAgentCall(
-  api: OpenClawPluginApi,
+  api: EasyPluginApi,
   correlationId: string,
   call: {
     ownerRunId: string;
@@ -215,7 +215,7 @@ async function runAgentCall(
  * validation + retry semantics; no gateway round-trip.
  */
 async function invokeCallAgent(
-  api: OpenClawPluginApi,
+  api: EasyPluginApi,
   args: Record<string, unknown>,
 ): Promise<{
   status: string;
@@ -242,7 +242,7 @@ async function invokeCallAgent(
 // ---------------------------------------------------------------------------
 
 export async function askFlow(
-  api: OpenClawPluginApi,
+  api: EasyPluginApi,
   params: Record<string, unknown>,
 ): Promise<{ correlationId: string }> {
   const parentRunId = requiredString(params.runId, "runId");
@@ -494,7 +494,7 @@ interface RunBrief {
   artifactSnapshot?: unknown;
 }
 
-async function getRunBrief(_api: OpenClawPluginApi, runId: string): Promise<RunBrief | null> {
+async function getRunBrief(_api: EasyPluginApi, runId: string): Promise<RunBrief | null> {
   const { getRun } = await import("../../../flowdown/store/runs.js");
   const run = getRun(runId);
   if (!run) return null;

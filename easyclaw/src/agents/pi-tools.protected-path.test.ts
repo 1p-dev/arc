@@ -22,7 +22,7 @@ vi.mock("@earendil-works/pi-ai/oauth", async () => {
   };
 });
 
-const { createOpenClawCodingTools } = await import("./pi-tools.js");
+const { createEasyCodingTools } = await import("./pi-tools.js");
 
 afterAll(() => {
   if (previousAuthSingleStore === undefined) {
@@ -64,7 +64,7 @@ describe("core file tools protected paths", () => {
   });
 
   function tools() {
-    return createOpenClawCodingTools({
+    return createEasyCodingTools({
       workspaceDir,
       agentDir,
       config: { tools: { fs: { workspaceOnly: false } } },

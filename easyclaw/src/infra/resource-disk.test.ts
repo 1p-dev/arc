@@ -371,7 +371,7 @@ describe("measureDiskAttribution", () => {
     await fs.mkdir(path.join(home, "workspaces", "main"), { recursive: true });
     await fs.writeFile(path.join(home, "workspaces", "main", "repo.bin"), Buffer.alloc(7_000));
 
-    const entries = await measureDiskAttribution({ stateDir, openclawHome: home });
+    const entries = await measureDiskAttribution({ stateDir, easyHome: home });
     // ~/.openclaw/jobs was invisible before: only <stateDir>/jobs was watched.
     expect(entries.find((entry) => entry.label === "jobs")?.bytes).toBe(3_000);
     expect(entries.find((entry) => entry.label === "workspace")?.bytes).toBe(7_000);
@@ -474,7 +474,7 @@ describe("measureDiskAttribution", () => {
       await fs.writeFile(path.join(home, "workspaces", name, "f.bin"), Buffer.alloc(size));
     }
 
-    const entries = await measureDiskAttribution({ stateDir, openclawHome: home });
+    const entries = await measureDiskAttribution({ stateDir, easyHome: home });
     const workspace = entries.find((entry) => entry.label === "workspace");
     expect(workspace?.bytes).toBe(10_000);
     expect(workspace?.children?.map((child) => [child.name, child.bytes])).toEqual([

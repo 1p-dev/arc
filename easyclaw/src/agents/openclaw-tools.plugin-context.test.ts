@@ -12,19 +12,19 @@ vi.mock("../plugins/tools.js", () => ({
   getPluginToolMeta: vi.fn(() => undefined),
 }));
 
-let createOpenClawTools: typeof import("./openclaw-tools.js").createOpenClawTools;
-let createOpenClawCodingTools: typeof import("./pi-tools.js").createOpenClawCodingTools;
+let createEasyTools: typeof import("./openclaw-tools.js").createEasyTools;
+let createEasyCodingTools: typeof import("./pi-tools.js").createEasyCodingTools;
 
-describe("createOpenClawTools plugin context", () => {
+describe("createEasyTools plugin context", () => {
   beforeEach(async () => {
     vi.resetModules();
     resolvePluginToolsMock.mockClear();
-    ({ createOpenClawTools } = await import("./openclaw-tools.js"));
-    ({ createOpenClawCodingTools } = await import("./pi-tools.js"));
+    ({ createEasyTools } = await import("./openclaw-tools.js"));
+    ({ createEasyCodingTools } = await import("./pi-tools.js"));
   });
 
   it("forwards trusted requester sender identity to plugin tool context", () => {
-    createOpenClawTools({
+    createEasyTools({
       config: {} as never,
       requesterSenderId: "trusted-sender",
       senderIsOwner: true,
@@ -41,7 +41,7 @@ describe("createOpenClawTools plugin context", () => {
   });
 
   it("forwards ephemeral sessionId to plugin tool context", () => {
-    createOpenClawTools({
+    createEasyTools({
       config: {} as never,
       agentSessionKey: "agent:main:telegram:direct:12345",
       sessionId: "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
@@ -58,7 +58,7 @@ describe("createOpenClawTools plugin context", () => {
   });
 
   it("forwards gateway subagent binding for plugin tools", () => {
-    createOpenClawTools({
+    createEasyTools({
       config: {} as never,
       allowGatewaySubagentBinding: true,
     });
@@ -71,7 +71,7 @@ describe("createOpenClawTools plugin context", () => {
   });
 
   it("forwards gateway subagent binding through coding tools", () => {
-    createOpenClawCodingTools({
+    createEasyCodingTools({
       config: {} as never,
       allowGatewaySubagentBinding: true,
     });
@@ -84,7 +84,7 @@ describe("createOpenClawTools plugin context", () => {
   });
 
   it("constructs required runtime tools for an ordinary minimal agent in an a2a session", () => {
-    createOpenClawCodingTools({
+    createEasyCodingTools({
       config: {
         agents: {
           list: [
@@ -109,7 +109,7 @@ describe("createOpenClawTools plugin context", () => {
   });
 
   it("keeps operator_notify reachable under an exclusive allow that omits it", () => {
-    createOpenClawCodingTools({
+    createEasyCodingTools({
       config: {
         agents: {
           list: [
@@ -135,7 +135,7 @@ describe("createOpenClawTools plugin context", () => {
   });
 
   it("forwards the current model attempt through coding tools", () => {
-    createOpenClawCodingTools({
+    createEasyCodingTools({
       config: {} as never,
       modelProvider: "openai-codex",
       modelId: "gpt-5.6-terra",

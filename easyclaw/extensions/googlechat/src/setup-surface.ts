@@ -10,7 +10,7 @@ import {
   splitSetupEntries,
   type ChannelSetupDmPolicy,
   type ChannelSetupWizard,
-  type OpenClawConfig,
+  type EasyConfig,
 } from "easy/plugin-sdk/setup";
 import {
   listGoogleChatAccountIds,

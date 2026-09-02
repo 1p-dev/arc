@@ -11,7 +11,7 @@ import type { ModelProviderConfig } from "../config/types.models.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { captureEnv } from "../test-utils/env.js";
 import { resolveImplicitProvidersForTest } from "./models-config.e2e-harness.js";
 import { mergeProviders } from "./models-config.merge.js";
@@ -180,7 +180,7 @@ describe("anthropic-vertex implicit provider", () => {
         agentDir,
         config: {
           models: { providers: explicitProviders },
-        } as unknown as OpenClawConfig,
+        } as unknown as EasyConfig,
         explicitProviders,
       });
       const providers = mergeProviders({ implicit, explicit: explicitProviders });

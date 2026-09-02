@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import { clearAgentAvatarImageCacheForTests } from "../../agents/avatar-http-image.js";
 import { resolveAvatarPoolDir } from "../../canon/avatar-assets.js";
 import { listAgentsForGateway } from "../session-utils.js";
@@ -89,7 +89,7 @@ function advertisedAvatarUrl(): string {
         { id: "main", default: true, workspace: workspaceDir, identity: { avatar: "avatar.webp" } },
       ],
     },
-  } as OpenClawConfig;
+  } as EasyConfig;
   const url = listAgentsForGateway(cfg).agents[0]?.identity?.avatarUrl;
   if (typeof url !== "string") throw new Error("no avatarUrl advertised for the fixture agent");
   return url;

@@ -42,7 +42,7 @@
           }
         },
         {
-          "declaration": "export function emptyPluginConfigSchema(): OpenClawPluginConfigSchema;",
+          "declaration": "export function emptyPluginConfigSchema(): EasyPluginConfigSchema;",
           "exportName": "emptyPluginConfigSchema",
           "kind": "function",
           "source": {
@@ -249,7 +249,7 @@
           }
         },
         {
-          "declaration": "export type OpenClawConfig = OpenClawConfig;",
+          "declaration": "export type EasyConfig = EasyConfig;",
           "exportName": "ClawdbotConfig",
           "kind": "type",
           "source": {
@@ -330,6 +330,33 @@
           }
         },
         {
+          "declaration": "export type EasyConfig = EasyConfig;",
+          "exportName": "EasyConfig",
+          "kind": "type",
+          "source": {
+            "line": 32,
+            "path": "src/config/types.openclaw.ts"
+          }
+        },
+        {
+          "declaration": "export type EasyPluginApi = EasyPluginApi;",
+          "exportName": "EasyPluginApi",
+          "kind": "type",
+          "source": {
+            "line": 1343,
+            "path": "src/plugins/types.ts"
+          }
+        },
+        {
+          "declaration": "export type EasyPluginConfigSchema = EasyPluginConfigSchema;",
+          "exportName": "EasyPluginConfigSchema",
+          "kind": "type",
+          "source": {
+            "line": 91,
+            "path": "src/plugins/types.ts"
+          }
+        },
+        {
           "declaration": "export type GeneratedImageAsset = GeneratedImageAsset;",
           "exportName": "GeneratedImageAsset",
           "kind": "type",
@@ -402,7 +429,7 @@
           }
         },
         {
-          "declaration": "export type OpenClawConfig = OpenClawConfig;",
+          "declaration": "export type EasyConfig = EasyConfig;",
           "exportName": "OpenClawConfig",
           "kind": "type",
           "source": {
@@ -411,7 +438,7 @@
           }
         },
         {
-          "declaration": "export type OpenClawPluginApi = OpenClawPluginApi;",
+          "declaration": "export type EasyPluginApi = EasyPluginApi;",
           "exportName": "OpenClawPluginApi",
           "kind": "type",
           "source": {
@@ -420,7 +447,7 @@
           }
         },
         {
-          "declaration": "export type OpenClawPluginConfigSchema = OpenClawPluginConfigSchema;",
+          "declaration": "export type EasyPluginConfigSchema = EasyPluginConfigSchema;",
           "exportName": "OpenClawPluginConfigSchema",
           "kind": "type",
           "source": {
@@ -1195,7 +1222,7 @@
           }
         },
         {
-          "declaration": "export function createLoggedPairingApprovalNotifier(format: string | ((params: { cfg: OpenClawConfig; id: string; accountId?: string | undefined; runtime?: RuntimeEnv | undefined; }) => string), log?: (message: string) => void): (params: { ...; }) => Promise<...>;",
+          "declaration": "export function createLoggedPairingApprovalNotifier(format: string | ((params: { cfg: EasyConfig; id: string; accountId?: string | undefined; runtime?: RuntimeEnv | undefined; }) => string), log?: (message: string) => void): (params: { ...; }) => Promise<...>;",
           "exportName": "createLoggedPairingApprovalNotifier",
           "kind": "function",
           "source": {
@@ -1213,7 +1240,7 @@
           }
         },
         {
-          "declaration": "export function createTextPairingAdapter(params: { idLabel: string; message: string; normalizeAllowEntry?: ((entry: string) => string) | undefined; notify: (params: { cfg: OpenClawConfig; id: string; accountId?: string | undefined; runtime?: RuntimeEnv | undefined; } & { ...; }) => void | Promise<...>; }): ChannelPairingAdapter;",
+          "declaration": "export function createTextPairingAdapter(params: { idLabel: string; message: string; normalizeAllowEntry?: ((entry: string) => string) | undefined; notify: (params: { cfg: EasyConfig; id: string; accountId?: string | undefined; runtime?: RuntimeEnv | undefined; } & { ...; }) => void | Promise<...>; }): ChannelPairingAdapter;",
           "exportName": "createTextPairingAdapter",
           "kind": "function",
           "source": {
@@ -1242,7 +1269,7 @@
       "entrypoint": "channel-reply-pipeline",
       "exports": [
         {
-          "declaration": "export function createChannelReplyPipeline(params: { cfg: OpenClawConfig; agentId: string; channel?: string | undefined; accountId?: string | undefined; typing?: CreateTypingCallbacksParams | undefined; typingCallbacks?: TypingCallbacks | undefined; }): ChannelReplyPipeline;",
+          "declaration": "export function createChannelReplyPipeline(params: { cfg: EasyConfig; agentId: string; channel?: string | undefined; accountId?: string | undefined; typing?: CreateTypingCallbacksParams | undefined; typingCallbacks?: TypingCallbacks | undefined; }): ChannelReplyPipeline;",
           "exportName": "createChannelReplyPipeline",
           "kind": "function",
           "source": {
@@ -1325,7 +1352,7 @@
           }
         },
         {
-          "declaration": "export function createReplyPrefixContext(params: { cfg: OpenClawConfig; agentId: string; channel?: string | undefined; accountId?: string | undefined; }): ReplyPrefixContextBundle;",
+          "declaration": "export function createReplyPrefixContext(params: { cfg: EasyConfig; agentId: string; channel?: string | undefined; accountId?: string | undefined; }): ReplyPrefixContextBundle;",
           "exportName": "createReplyPrefixContext",
           "kind": "function",
           "source": {
@@ -1334,7 +1361,7 @@
           }
         },
         {
-          "declaration": "export function createReplyPrefixOptions(params: { cfg: OpenClawConfig; agentId: string; channel?: string | undefined; accountId?: string | undefined; }): ReplyPrefixOptions;",
+          "declaration": "export function createReplyPrefixOptions(params: { cfg: EasyConfig; agentId: string; channel?: string | undefined; accountId?: string | undefined; }): ReplyPrefixOptions;",
           "exportName": "createReplyPrefixOptions",
           "kind": "function",
           "source": {
@@ -1478,7 +1505,7 @@
           }
         },
         {
-          "declaration": "export function resolveWhatsAppSentryRecipients(cfg: OpenClawConfig, opts?: SentryRecipientsOpts): SentryRecipientsResult;",
+          "declaration": "export function resolveWhatsAppSentryRecipients(cfg: EasyConfig, opts?: SentryRecipientsOpts): SentryRecipientsResult;",
           "exportName": "resolveWhatsAppSentryRecipients",
           "kind": "function",
           "source": {
@@ -2281,7 +2308,7 @@
           }
         },
         {
-          "declaration": "export function createTopLevelChannelDmPolicy(params: { label: string; channel: string; policyKey: string; allowFromKey: string; getCurrent: (cfg: OpenClawConfig) => DmPolicy; promptAllowFrom?: ((params: { cfg: OpenClawConfig; prompter: WizardPrompter; accountId?: string | undefined; }) => Promise<...>) | undefined; getAllowFrom?: ((cfg: OpenClawConfig) => (string | number)[] | undefined) | undefined; }): ChannelSetupDmPolicy;",
+          "declaration": "export function createTopLevelChannelDmPolicy(params: { label: string; channel: string; policyKey: string; allowFromKey: string; getCurrent: (cfg: EasyConfig) => DmPolicy; promptAllowFrom?: ((params: { cfg: EasyConfig; prompter: WizardPrompter; accountId?: string | undefined; }) => Promise<...>) | undefined; getAllowFrom?: ((cfg: EasyConfig) => (string | number)[] | undefined) | undefined; }): ChannelSetupDmPolicy;",
           "exportName": "createTopLevelChannelDmPolicy",
           "kind": "function",
           "source": {
@@ -2299,7 +2326,7 @@
           }
         },
         {
-          "declaration": "export function setSetupChannelEnabled(cfg: OpenClawConfig, channel: string, enabled: boolean): OpenClawConfig;",
+          "declaration": "export function setSetupChannelEnabled(cfg: EasyConfig, channel: string, enabled: boolean): EasyConfig;",
           "exportName": "setSetupChannelEnabled",
           "kind": "function",
           "source": {
@@ -2382,7 +2409,7 @@
       "entrypoint": "command-auth",
       "exports": [
         {
-          "declaration": "export function buildCommandsMessage(cfg?: OpenClawConfig | undefined, skillCommands?: SkillCommandSpec[] | undefined, options?: CommandsMessageOptions | undefined): string;",
+          "declaration": "export function buildCommandsMessage(cfg?: EasyConfig | undefined, skillCommands?: SkillCommandSpec[] | undefined, options?: CommandsMessageOptions | undefined): string;",
           "exportName": "buildCommandsMessage",
           "kind": "function",
           "source": {
@@ -2391,7 +2418,7 @@
           }
         },
         {
-          "declaration": "export function buildCommandsMessagePaginated(cfg?: OpenClawConfig | undefined, skillCommands?: SkillCommandSpec[] | undefined, options?: CommandsMessageOptions | undefined): CommandsMessageResult;",
+          "declaration": "export function buildCommandsMessagePaginated(cfg?: EasyConfig | undefined, skillCommands?: SkillCommandSpec[] | undefined, options?: CommandsMessageOptions | undefined): CommandsMessageResult;",
           "exportName": "buildCommandsMessagePaginated",
           "kind": "function",
           "source": {
@@ -2427,7 +2454,7 @@
           }
         },
         {
-          "declaration": "export function buildHelpMessage(cfg?: OpenClawConfig | undefined): string;",
+          "declaration": "export function buildHelpMessage(cfg?: EasyConfig | undefined): string;",
           "exportName": "buildHelpMessage",
           "kind": "function",
           "source": {
@@ -2436,7 +2463,7 @@
           }
         },
         {
-          "declaration": "export function buildModelsProviderData(cfg: OpenClawConfig, agentId?: string | undefined): Promise<ModelsProviderData>;",
+          "declaration": "export function buildModelsProviderData(cfg: EasyConfig, agentId?: string | undefined): Promise<ModelsProviderData>;",
           "exportName": "buildModelsProviderData",
           "kind": "function",
           "source": {
@@ -2463,7 +2490,7 @@
           }
         },
         {
-          "declaration": "export function formatModelsAvailableHeader(params: { provider: string; total: number; cfg: OpenClawConfig; agentDir?: string | undefined; sessionEntry?: SessionEntry | undefined; }): string;",
+          "declaration": "export function formatModelsAvailableHeader(params: { provider: string; total: number; cfg: EasyConfig; agentDir?: string | undefined; sessionEntry?: SessionEntry | undefined; }): string;",
           "exportName": "formatModelsAvailableHeader",
           "kind": "function",
           "source": {
@@ -2472,7 +2499,7 @@
           }
         },
         {
-          "declaration": "export function getCommandDetection(_cfg?: OpenClawConfig | undefined): CommandDetection;",
+          "declaration": "export function getCommandDetection(_cfg?: EasyConfig | undefined): CommandDetection;",
           "exportName": "getCommandDetection",
           "kind": "function",
           "source": {
@@ -2481,7 +2508,7 @@
           }
         },
         {
-          "declaration": "export function hasControlCommand(text?: string | undefined, cfg?: OpenClawConfig | undefined, options?: CommandNormalizeOptions | undefined): boolean;",
+          "declaration": "export function hasControlCommand(text?: string | undefined, cfg?: EasyConfig | undefined, options?: CommandNormalizeOptions | undefined): boolean;",
           "exportName": "hasControlCommand",
           "kind": "function",
           "source": {
@@ -2499,7 +2526,7 @@
           }
         },
         {
-          "declaration": "export function isCommandEnabled(cfg: OpenClawConfig, commandKey: string): boolean;",
+          "declaration": "export function isCommandEnabled(cfg: EasyConfig, commandKey: string): boolean;",
           "exportName": "isCommandEnabled",
           "kind": "function",
           "source": {
@@ -2517,7 +2544,7 @@
           }
         },
         {
-          "declaration": "export function isControlCommandMessage(text?: string | undefined, cfg?: OpenClawConfig | undefined, options?: CommandNormalizeOptions | undefined): boolean;",
+          "declaration": "export function isControlCommandMessage(text?: string | undefined, cfg?: EasyConfig | undefined, options?: CommandNormalizeOptions | undefined): boolean;",
           "exportName": "isControlCommandMessage",
           "kind": "function",
           "source": {
@@ -2544,7 +2571,7 @@
           }
         },
         {
-          "declaration": "export function listChatCommandsForConfig(cfg: OpenClawConfig, params?: { skillCommands?: SkillCommandSpec[] | undefined; } | undefined): ChatCommandDefinition[];",
+          "declaration": "export function listChatCommandsForConfig(cfg: EasyConfig, params?: { skillCommands?: SkillCommandSpec[] | undefined; } | undefined): ChatCommandDefinition[];",
           "exportName": "listChatCommandsForConfig",
           "kind": "function",
           "source": {
@@ -2562,7 +2589,7 @@
           }
         },
         {
-          "declaration": "export function listNativeCommandSpecsForConfig(cfg: OpenClawConfig, params?: { skillCommands?: SkillCommandSpec[] | undefined; provider?: string | undefined; } | undefined): NativeCommandSpec[];",
+          "declaration": "export function listNativeCommandSpecsForConfig(cfg: EasyConfig, params?: { skillCommands?: SkillCommandSpec[] | undefined; provider?: string | undefined; } | undefined): NativeCommandSpec[];",
           "exportName": "listNativeCommandSpecsForConfig",
           "kind": "function",
           "source": {
@@ -2580,7 +2607,7 @@
           }
         },
         {
-          "declaration": "export function listSkillCommandsForAgents(params: { cfg: OpenClawConfig; agentIds?: string[] | undefined; }): SkillCommandSpec[];",
+          "declaration": "export function listSkillCommandsForAgents(params: { cfg: EasyConfig; agentIds?: string[] | undefined; }): SkillCommandSpec[];",
           "exportName": "listSkillCommandsForAgents",
           "kind": "function",
           "source": {
@@ -2589,7 +2616,7 @@
           }
         },
         {
-          "declaration": "export function listSkillCommandsForWorkspace(params: { workspaceDir: string; cfg: OpenClawConfig; skillFilter?: string[] | undefined; sessionKey?: string | undefined; agentId?: string | undefined; }): SkillCommandSpec[];",
+          "declaration": "export function listSkillCommandsForWorkspace(params: { workspaceDir: string; cfg: EasyConfig; skillFilter?: string[] | undefined; sessionKey?: string | undefined; agentId?: string | undefined; }): SkillCommandSpec[];",
           "exportName": "listSkillCommandsForWorkspace",
           "kind": "function",
           "source": {
@@ -2598,7 +2625,7 @@
           }
         },
         {
-          "declaration": "export function maybeResolveTextAlias(raw: string, cfg?: OpenClawConfig | undefined): string | null;",
+          "declaration": "export function maybeResolveTextAlias(raw: string, cfg?: EasyConfig | undefined): string | null;",
           "exportName": "maybeResolveTextAlias",
           "kind": "function",
           "source": {
@@ -2625,7 +2652,7 @@
           }
         },
         {
-          "declaration": "export function resolveCommandArgChoices(params: { command: ChatCommandDefinition; arg: CommandArgDefinition; cfg?: OpenClawConfig | undefined; provider?: string | undefined; model?: string | undefined; }): ResolvedCommandArgChoice[];",
+          "declaration": "export function resolveCommandArgChoices(params: { command: ChatCommandDefinition; arg: CommandArgDefinition; cfg?: EasyConfig | undefined; provider?: string | undefined; model?: string | undefined; }): ResolvedCommandArgChoice[];",
           "exportName": "resolveCommandArgChoices",
           "kind": "function",
           "source": {
@@ -2634,7 +2661,7 @@
           }
         },
         {
-          "declaration": "export function resolveCommandArgMenu(params: { command: ChatCommandDefinition; args?: CommandArgs | undefined; cfg?: OpenClawConfig | undefined; }): { arg: CommandArgDefinition; choices: ResolvedCommandArgChoice[]; title?: string | undefined; } | null;",
+          "declaration": "export function resolveCommandArgMenu(params: { command: ChatCommandDefinition; args?: CommandArgs | undefined; cfg?: EasyConfig | undefined; }): { arg: CommandArgDefinition; choices: ResolvedCommandArgChoice[]; title?: string | undefined; } | null;",
           "exportName": "resolveCommandArgMenu",
           "kind": "function",
           "source": {
@@ -2643,7 +2670,7 @@
           }
         },
         {
-          "declaration": "export function resolveCommandAuthorization(params: { ctx: MsgContext; cfg: OpenClawConfig; commandAuthorized: boolean; }): CommandAuthorization;",
+          "declaration": "export function resolveCommandAuthorization(params: { ctx: MsgContext; cfg: EasyConfig; commandAuthorized: boolean; }): CommandAuthorization;",
           "exportName": "resolveCommandAuthorization",
           "kind": "function",
           "source": {
@@ -2688,7 +2715,7 @@
           }
         },
         {
-          "declaration": "export function resolveInboundDirectDmAccessWithRuntime(params: { cfg: OpenClawConfig; channel: ChannelId; accountId: string; dmPolicy?: string | null | undefined; allowFrom?: (string | number)[] | null | undefined; senderId: string; ... 4 more ...; readStoreAllowFrom?: ((provider: ChannelId, accountId: string) => Promise<...>) | undefined; }): Promise<...>;",
+          "declaration": "export function resolveInboundDirectDmAccessWithRuntime(params: { cfg: EasyConfig; channel: ChannelId; accountId: string; dmPolicy?: string | null | undefined; allowFrom?: (string | number)[] | null | undefined; senderId: string; ... 4 more ...; readStoreAllowFrom?: ((provider: ChannelId, accountId: string) => Promise<...>) | undefined; }): Promise<...>;",
           "exportName": "resolveInboundDirectDmAccessWithRuntime",
           "kind": "function",
           "source": {
@@ -2697,7 +2724,7 @@
           }
         },
         {
-          "declaration": "export function resolveModelsCommandReply(params: { cfg: OpenClawConfig; commandBodyNormalized: string; surface?: string | undefined; currentModel?: string | undefined; agentId?: string | undefined; agentDir?: string | undefined; sessionEntry?: SessionEntry | undefined; }): Promise<...>;",
+          "declaration": "export function resolveModelsCommandReply(params: { cfg: EasyConfig; commandBodyNormalized: string; surface?: string | undefined; currentModel?: string | undefined; agentId?: string | undefined; agentDir?: string | undefined; sessionEntry?: SessionEntry | undefined; }): Promise<...>;",
           "exportName": "resolveModelsCommandReply",
           "kind": "function",
           "source": {
@@ -2751,7 +2778,7 @@
           }
         },
         {
-          "declaration": "export function resolveTextCommand(raw: string, cfg?: OpenClawConfig | undefined): { command: ChatCommandDefinition; args?: string | undefined; } | null;",
+          "declaration": "export function resolveTextCommand(raw: string, cfg?: EasyConfig | undefined): { command: ChatCommandDefinition; args?: string | undefined; } | null;",
           "exportName": "resolveTextCommand",
           "kind": "function",
           "source": {
@@ -2769,7 +2796,7 @@
           }
         },
         {
-          "declaration": "export function shouldComputeCommandAuthorized(text?: string | undefined, cfg?: OpenClawConfig | undefined, options?: CommandNormalizeOptions | undefined): boolean;",
+          "declaration": "export function shouldComputeCommandAuthorized(text?: string | undefined, cfg?: EasyConfig | undefined, options?: CommandNormalizeOptions | undefined): boolean;",
           "exportName": "shouldComputeCommandAuthorized",
           "kind": "function",
           "source": {
@@ -3005,7 +3032,7 @@
       "entrypoint": "core",
       "exports": [
         {
-          "declaration": "export function applyAccountNameToChannelSection(params: { cfg: OpenClawConfig; channelKey: string; accountId: string; name?: string | undefined; alwaysUseAccounts?: boolean | undefined; }): OpenClawConfig;",
+          "declaration": "export function applyAccountNameToChannelSection(params: { cfg: EasyConfig; channelKey: string; accountId: string; name?: string | undefined; alwaysUseAccounts?: boolean | undefined; }): EasyConfig;",
           "exportName": "applyAccountNameToChannelSection",
           "kind": "function",
           "source": {
@@ -3032,7 +3059,7 @@
           }
         },
         {
-          "declaration": "export function buildChannelOutboundSessionRoute(params: { cfg: OpenClawConfig; agentId: string; channel: string; accountId?: string | null | undefined; peer: { kind: \"direct\" | \"group\" | \"channel\"; id: string; }; chatType: \"direct\" | \"group\" | \"channel\"; from: string; to: string; threadId?: string | ... 1 more ... | undefined; }): ChannelOutboundSessionRoute;",
+          "declaration": "export function buildChannelOutboundSessionRoute(params: { cfg: EasyConfig; agentId: string; channel: string; accountId?: string | null | undefined; peer: { kind: \"direct\" | \"group\" | \"channel\"; id: string; }; chatType: \"direct\" | \"group\" | \"channel\"; from: string; to: string; threadId?: string | ... 1 more ... | undefined; }): ChannelOutboundSessionRoute;",
           "exportName": "buildChannelOutboundSessionRoute",
           "kind": "function",
           "source": {
@@ -3122,7 +3149,7 @@
           }
         },
         {
-          "declaration": "export function deleteAccountFromConfigSection(params: { cfg: OpenClawConfig; sectionKey: string; accountId: string; clearBaseFields?: string[] | undefined; }): OpenClawConfig;",
+          "declaration": "export function deleteAccountFromConfigSection(params: { cfg: EasyConfig; sectionKey: string; accountId: string; clearBaseFields?: string[] | undefined; }): EasyConfig;",
           "exportName": "deleteAccountFromConfigSection",
           "kind": "function",
           "source": {
@@ -3131,7 +3158,7 @@
           }
         },
         {
-          "declaration": "export function emptyPluginConfigSchema(): OpenClawPluginConfigSchema;",
+          "declaration": "export function emptyPluginConfigSchema(): EasyPluginConfigSchema;",
           "exportName": "emptyPluginConfigSchema",
           "kind": "function",
           "source": {
@@ -3185,7 +3212,7 @@
           }
         },
         {
-          "declaration": "export function migrateBaseNameToDefaultAccount(params: { cfg: OpenClawConfig; channelKey: string; alwaysUseAccounts?: boolean | undefined; }): OpenClawConfig;",
+          "declaration": "export function migrateBaseNameToDefaultAccount(params: { cfg: EasyConfig; channelKey: string; alwaysUseAccounts?: boolean | undefined; }): EasyConfig;",
           "exportName": "migrateBaseNameToDefaultAccount",
           "kind": "function",
           "source": {
@@ -3275,7 +3302,7 @@
           }
         },
         {
-          "declaration": "export function setAccountEnabledInConfigSection(params: { cfg: OpenClawConfig; sectionKey: string; accountId: string; enabled: boolean; allowTopLevel?: boolean | undefined; }): OpenClawConfig;",
+          "declaration": "export function setAccountEnabledInConfigSection(params: { cfg: EasyConfig; sectionKey: string; accountId: string; enabled: boolean; allowTopLevel?: boolean | undefined; }): EasyConfig;",
           "exportName": "setAccountEnabledInConfigSection",
           "kind": "function",
           "source": {
@@ -3374,7 +3401,7 @@
           }
         },
         {
-          "declaration": "export type ChannelOutboundSessionRouteParams = {    cfg: OpenClawConfig;    agentId: string;    accountId?: string | null;    target: string;    resolvedTarget?: {        to: string;        kind: import(\"src/channels/plugins/types.core\").ChannelDirectoryEntryKind | \"channel\";        display?: string;        source: \"normalized\" | \"directory\";    };    replyToId?: string | null;    threadId?: string | number | null;};",
+          "declaration": "export type ChannelOutboundSessionRouteParams = {    cfg: EasyConfig;    agentId: string;    accountId?: string | null;    target: string;    resolvedTarget?: {        to: string;        kind: import(\"src/channels/plugins/types.core\").ChannelDirectoryEntryKind | \"channel\";        display?: string;        source: \"normalized\" | \"directory\";    };    replyToId?: string | null;    threadId?: string | number | null;};",
           "exportName": "ChannelOutboundSessionRouteParams",
           "kind": "type",
           "source": {
@@ -3389,6 +3416,87 @@
           "source": {
             "line": 55,
             "path": "src/channels/plugins/types.plugin.ts"
+          }
+        },
+        {
+          "declaration": "export type EasyConfig = EasyConfig;",
+          "exportName": "EasyConfig",
+          "kind": "type",
+          "source": {
+            "line": 32,
+            "path": "src/config/types.openclaw.ts"
+          }
+        },
+        {
+          "declaration": "export type EasyPluginApi = EasyPluginApi;",
+          "exportName": "EasyPluginApi",
+          "kind": "type",
+          "source": {
+            "line": 1343,
+            "path": "src/plugins/types.ts"
+          }
+        },
+        {
+          "declaration": "export type EasyPluginCommandDefinition = EasyPluginCommandDefinition;",
+          "exportName": "EasyPluginCommandDefinition",
+          "kind": "type",
+          "source": {
+            "line": 1097,
+            "path": "src/plugins/types.ts"
+          }
+        },
+        {
+          "declaration": "export type EasyPluginConfigSchema = EasyPluginConfigSchema;",
+          "exportName": "EasyPluginConfigSchema",
+          "kind": "type",
+          "source": {
+            "line": 91,
+            "path": "src/plugins/types.ts"
+          }
+        },
+        {
+          "declaration": "export type EasyPluginDefinition = EasyPluginDefinition;",
+          "exportName": "EasyPluginDefinition",
+          "kind": "type",
+          "source": {
+            "line": 1325,
+            "path": "src/plugins/types.ts"
+          }
+        },
+        {
+          "declaration": "export type EasyPluginService = EasyPluginService;",
+          "exportName": "EasyPluginService",
+          "kind": "type",
+          "source": {
+            "line": 1314,
+            "path": "src/plugins/types.ts"
+          }
+        },
+        {
+          "declaration": "export type EasyPluginServiceContext = EasyPluginServiceContext;",
+          "exportName": "EasyPluginServiceContext",
+          "kind": "type",
+          "source": {
+            "line": 1306,
+            "path": "src/plugins/types.ts"
+          }
+        },
+        {
+          "declaration": "export type EasyPluginToolContext = EasyPluginToolContext;",
+          "exportName": "EasyPluginToolContext",
+          "kind": "type",
+          "source": {
+            "line": 106,
+            "path": "src/plugins/types.ts"
+          }
+        },
+        {
+          "declaration": "export type EasyPluginToolFactory = EasyPluginToolFactory;",
+          "exportName": "EasyPluginToolFactory",
+          "kind": "type",
+          "source": {
+            "line": 136,
+            "path": "src/plugins/types.ts"
           }
         },
         {
@@ -3419,7 +3527,7 @@
           }
         },
         {
-          "declaration": "export type OpenClawConfig = OpenClawConfig;",
+          "declaration": "export type EasyConfig = EasyConfig;",
           "exportName": "OpenClawConfig",
           "kind": "type",
           "source": {
@@ -3428,7 +3536,7 @@
           }
         },
         {
-          "declaration": "export type OpenClawPluginApi = OpenClawPluginApi;",
+          "declaration": "export type EasyPluginApi = EasyPluginApi;",
           "exportName": "OpenClawPluginApi",
           "kind": "type",
           "source": {
@@ -3437,7 +3545,7 @@
           }
         },
         {
-          "declaration": "export type OpenClawPluginCommandDefinition = OpenClawPluginCommandDefinition;",
+          "declaration": "export type EasyPluginCommandDefinition = EasyPluginCommandDefinition;",
           "exportName": "OpenClawPluginCommandDefinition",
           "kind": "type",
           "source": {
@@ -3446,7 +3554,7 @@
           }
         },
         {
-          "declaration": "export type OpenClawPluginConfigSchema = OpenClawPluginConfigSchema;",
+          "declaration": "export type EasyPluginConfigSchema = EasyPluginConfigSchema;",
           "exportName": "OpenClawPluginConfigSchema",
           "kind": "type",
           "source": {
@@ -3455,7 +3563,7 @@
           }
         },
         {
-          "declaration": "export type OpenClawPluginDefinition = OpenClawPluginDefinition;",
+          "declaration": "export type EasyPluginDefinition = EasyPluginDefinition;",
           "exportName": "OpenClawPluginDefinition",
           "kind": "type",
           "source": {
@@ -3464,7 +3572,7 @@
           }
         },
         {
-          "declaration": "export type OpenClawPluginService = OpenClawPluginService;",
+          "declaration": "export type EasyPluginService = EasyPluginService;",
           "exportName": "OpenClawPluginService",
           "kind": "type",
           "source": {
@@ -3473,7 +3581,7 @@
           }
         },
         {
-          "declaration": "export type OpenClawPluginServiceContext = OpenClawPluginServiceContext;",
+          "declaration": "export type EasyPluginServiceContext = EasyPluginServiceContext;",
           "exportName": "OpenClawPluginServiceContext",
           "kind": "type",
           "source": {
@@ -3482,7 +3590,7 @@
           }
         },
         {
-          "declaration": "export type OpenClawPluginToolContext = OpenClawPluginToolContext;",
+          "declaration": "export type EasyPluginToolContext = EasyPluginToolContext;",
           "exportName": "OpenClawPluginToolContext",
           "kind": "type",
           "source": {
@@ -3491,7 +3599,7 @@
           }
         },
         {
-          "declaration": "export type OpenClawPluginToolFactory = OpenClawPluginToolFactory;",
+          "declaration": "export type EasyPluginToolFactory = EasyPluginToolFactory;",
           "exportName": "OpenClawPluginToolFactory",
           "kind": "type",
           "source": {
@@ -4370,7 +4478,7 @@
           }
         },
         {
-          "declaration": "export function emptyPluginConfigSchema(): OpenClawPluginConfigSchema;",
+          "declaration": "export function emptyPluginConfigSchema(): EasyPluginConfigSchema;",
           "exportName": "emptyPluginConfigSchema",
           "kind": "function",
           "source": {
@@ -4388,6 +4496,69 @@
           }
         },
         {
+          "declaration": "export type EasyConfig = EasyConfig;",
+          "exportName": "EasyConfig",
+          "kind": "type",
+          "source": {
+            "line": 32,
+            "path": "src/config/types.openclaw.ts"
+          }
+        },
+        {
+          "declaration": "export type EasyPluginApi = EasyPluginApi;",
+          "exportName": "EasyPluginApi",
+          "kind": "type",
+          "source": {
+            "line": 1343,
+            "path": "src/plugins/types.ts"
+          }
+        },
+        {
+          "declaration": "export type EasyPluginCommandDefinition = EasyPluginCommandDefinition;",
+          "exportName": "EasyPluginCommandDefinition",
+          "kind": "type",
+          "source": {
+            "line": 1097,
+            "path": "src/plugins/types.ts"
+          }
+        },
+        {
+          "declaration": "export type EasyPluginConfigSchema = EasyPluginConfigSchema;",
+          "exportName": "EasyPluginConfigSchema",
+          "kind": "type",
+          "source": {
+            "line": 91,
+            "path": "src/plugins/types.ts"
+          }
+        },
+        {
+          "declaration": "export type EasyPluginDefinition = EasyPluginDefinition;",
+          "exportName": "EasyPluginDefinition",
+          "kind": "type",
+          "source": {
+            "line": 1325,
+            "path": "src/plugins/types.ts"
+          }
+        },
+        {
+          "declaration": "export type EasyPluginService = EasyPluginService;",
+          "exportName": "EasyPluginService",
+          "kind": "type",
+          "source": {
+            "line": 1314,
+            "path": "src/plugins/types.ts"
+          }
+        },
+        {
+          "declaration": "export type EasyPluginServiceContext = EasyPluginServiceContext;",
+          "exportName": "EasyPluginServiceContext",
+          "kind": "type",
+          "source": {
+            "line": 1306,
+            "path": "src/plugins/types.ts"
+          }
+        },
+        {
           "declaration": "export type MediaUnderstandingProviderPlugin = MediaUnderstandingProvider;",
           "exportName": "MediaUnderstandingProviderPlugin",
           "kind": "type",
@@ -4397,7 +4568,7 @@
           }
         },
         {
-          "declaration": "export type OpenClawConfig = OpenClawConfig;",
+          "declaration": "export type EasyConfig = EasyConfig;",
           "exportName": "OpenClawConfig",
           "kind": "type",
           "source": {
@@ -4406,7 +4577,7 @@
           }
         },
         {
-          "declaration": "export type OpenClawPluginApi = OpenClawPluginApi;",
+          "declaration": "export type EasyPluginApi = EasyPluginApi;",
           "exportName": "OpenClawPluginApi",
           "kind": "type",
           "source": {
@@ -4415,7 +4586,7 @@
           }
         },
         {
-          "declaration": "export type OpenClawPluginCommandDefinition = OpenClawPluginCommandDefinition;",
+          "declaration": "export type EasyPluginCommandDefinition = EasyPluginCommandDefinition;",
           "exportName": "OpenClawPluginCommandDefinition",
           "kind": "type",
           "source": {
@@ -4424,7 +4595,7 @@
           }
         },
         {
-          "declaration": "export type OpenClawPluginConfigSchema = OpenClawPluginConfigSchema;",
+          "declaration": "export type EasyPluginConfigSchema = EasyPluginConfigSchema;",
           "exportName": "OpenClawPluginConfigSchema",
           "kind": "type",
           "source": {
@@ -4433,7 +4604,7 @@
           }
         },
         {
-          "declaration": "export type OpenClawPluginDefinition = OpenClawPluginDefinition;",
+          "declaration": "export type EasyPluginDefinition = EasyPluginDefinition;",
           "exportName": "OpenClawPluginDefinition",
           "kind": "type",
           "source": {
@@ -4442,7 +4613,7 @@
           }
         },
         {
-          "declaration": "export type OpenClawPluginService = OpenClawPluginService;",
+          "declaration": "export type EasyPluginService = EasyPluginService;",
           "exportName": "OpenClawPluginService",
           "kind": "type",
           "source": {
@@ -4451,7 +4622,7 @@
           }
         },
         {
-          "declaration": "export type OpenClawPluginServiceContext = OpenClawPluginServiceContext;",
+          "declaration": "export type EasyPluginServiceContext = EasyPluginServiceContext;",
           "exportName": "OpenClawPluginServiceContext",
           "kind": "type",
           "source": {
@@ -4750,7 +4921,7 @@
       "entrypoint": "provider-onboard",
       "exports": [
         {
-          "declaration": "export function applyAgentDefaultModelPrimary(cfg: OpenClawConfig, primary: string): OpenClawConfig;",
+          "declaration": "export function applyAgentDefaultModelPrimary(cfg: EasyConfig, primary: string): EasyConfig;",
           "exportName": "applyAgentDefaultModelPrimary",
           "kind": "function",
           "source": {
@@ -4759,7 +4930,7 @@
           }
         },
         {
-          "declaration": "export function applyCloudflareAiGatewayConfig(cfg: OpenClawConfig, params?: { accountId?: string | undefined; gatewayId?: string | undefined; } | undefined): OpenClawConfig;",
+          "declaration": "export function applyCloudflareAiGatewayConfig(cfg: EasyConfig, params?: { accountId?: string | undefined; gatewayId?: string | undefined; } | undefined): EasyConfig;",
           "exportName": "applyCloudflareAiGatewayConfig",
           "kind": "function",
           "source": {
@@ -4768,7 +4939,7 @@
           }
         },
         {
-          "declaration": "export function applyCloudflareAiGatewayProviderConfig(cfg: OpenClawConfig, params?: { accountId?: string | undefined; gatewayId?: string | undefined; } | undefined): OpenClawConfig;",
+          "declaration": "export function applyCloudflareAiGatewayProviderConfig(cfg: EasyConfig, params?: { accountId?: string | undefined; gatewayId?: string | undefined; } | undefined): EasyConfig;",
           "exportName": "applyCloudflareAiGatewayProviderConfig",
           "kind": "function",
           "source": {
@@ -4777,7 +4948,7 @@
           }
         },
         {
-          "declaration": "export function applyOnboardAuthAgentModelsAndProviders(cfg: OpenClawConfig, params: { agentModels: Record<string, AgentModelEntryConfig>; providers: Record<string, ModelProviderConfig>; }): OpenClawConfig;",
+          "declaration": "export function applyOnboardAuthAgentModelsAndProviders(cfg: EasyConfig, params: { agentModels: Record<string, AgentModelEntryConfig>; providers: Record<string, ModelProviderConfig>; }): EasyConfig;",
           "exportName": "applyOnboardAuthAgentModelsAndProviders",
           "kind": "function",
           "source": {
@@ -4786,7 +4957,7 @@
           }
         },
         {
-          "declaration": "export function applyProviderConfigWithDefaultModel(cfg: OpenClawConfig, params: { agentModels: Record<string, AgentModelEntryConfig>; providerId: string; api: \"github-copilot\" | \"openai-completions\" | ... 5 more ... | \"ollama\"; baseUrl: string; defaultModel: ModelDefinitionConfig; defaultModelId?: string | undefined; }): OpenClawConfig;",
+          "declaration": "export function applyProviderConfigWithDefaultModel(cfg: EasyConfig, params: { agentModels: Record<string, AgentModelEntryConfig>; providerId: string; api: \"github-copilot\" | \"openai-completions\" | ... 5 more ... | \"ollama\"; baseUrl: string; defaultModel: ModelDefinitionConfig; defaultModelId?: string | undefined; }): EasyConfig;",
           "exportName": "applyProviderConfigWithDefaultModel",
           "kind": "function",
           "source": {
@@ -4795,7 +4966,7 @@
           }
         },
         {
-          "declaration": "export function applyProviderConfigWithDefaultModelPreset(cfg: OpenClawConfig, params: { providerId: string; api: \"github-copilot\" | \"openai-completions\" | \"openai-responses\" | \"openai-codex-responses\" | \"anthropic-messages\" | \"google-generative-ai\" | \"bedrock-converse-stream\" | \"ollama\"; ... 4 more ...; primaryModelRef?: string | undefined; }): OpenClawConfig;",
+          "declaration": "export function applyProviderConfigWithDefaultModelPreset(cfg: EasyConfig, params: { providerId: string; api: \"github-copilot\" | \"openai-completions\" | \"openai-responses\" | \"openai-codex-responses\" | \"anthropic-messages\" | \"google-generative-ai\" | \"bedrock-converse-stream\" | \"ollama\"; ... 4 more ...; primaryModelRef?: string | undefined; }): EasyConfig;",
           "exportName": "applyProviderConfigWithDefaultModelPreset",
           "kind": "function",
           "source": {
@@ -4804,7 +4975,7 @@
           }
         },
         {
-          "declaration": "export function applyProviderConfigWithDefaultModels(cfg: OpenClawConfig, params: { agentModels: Record<string, AgentModelEntryConfig>; providerId: string; api: \"github-copilot\" | \"openai-completions\" | ... 5 more ... | \"ollama\"; baseUrl: string; defaultModels: ModelDefinitionConfig[]; defaultModelId?: string | undefined; }): OpenClawConfig;",
+          "declaration": "export function applyProviderConfigWithDefaultModels(cfg: EasyConfig, params: { agentModels: Record<string, AgentModelEntryConfig>; providerId: string; api: \"github-copilot\" | \"openai-completions\" | ... 5 more ... | \"ollama\"; baseUrl: string; defaultModels: ModelDefinitionConfig[]; defaultModelId?: string | undefined; }): EasyConfig;",
           "exportName": "applyProviderConfigWithDefaultModels",
           "kind": "function",
           "source": {
@@ -4813,7 +4984,7 @@
           }
         },
         {
-          "declaration": "export function applyProviderConfigWithDefaultModelsPreset(cfg: OpenClawConfig, params: { providerId: string; api: \"github-copilot\" | \"openai-completions\" | \"openai-responses\" | \"openai-codex-responses\" | \"anthropic-messages\" | \"google-generative-ai\" | \"bedrock-converse-stream\" | \"ollama\"; ... 4 more ...; primaryModelRef?: string | undefined; }): OpenClawConfig;",
+          "declaration": "export function applyProviderConfigWithDefaultModelsPreset(cfg: EasyConfig, params: { providerId: string; api: \"github-copilot\" | \"openai-completions\" | \"openai-responses\" | \"openai-codex-responses\" | \"anthropic-messages\" | \"google-generative-ai\" | \"bedrock-converse-stream\" | \"ollama\"; ... 4 more ...; primaryModelRef?: string | undefined; }): EasyConfig;",
           "exportName": "applyProviderConfigWithDefaultModelsPreset",
           "kind": "function",
           "source": {
@@ -4822,7 +4993,7 @@
           }
         },
         {
-          "declaration": "export function applyProviderConfigWithModelCatalog(cfg: OpenClawConfig, params: { agentModels: Record<string, AgentModelEntryConfig>; providerId: string; api: \"github-copilot\" | \"openai-completions\" | ... 5 more ... | \"ollama\"; baseUrl: string; catalogModels: ModelDefinitionConfig[]; }): OpenClawConfig;",
+          "declaration": "export function applyProviderConfigWithModelCatalog(cfg: EasyConfig, params: { agentModels: Record<string, AgentModelEntryConfig>; providerId: string; api: \"github-copilot\" | \"openai-completions\" | ... 5 more ... | \"ollama\"; baseUrl: string; catalogModels: ModelDefinitionConfig[]; }): EasyConfig;",
           "exportName": "applyProviderConfigWithModelCatalog",
           "kind": "function",
           "source": {
@@ -4831,7 +5002,7 @@
           }
         },
         {
-          "declaration": "export function applyProviderConfigWithModelCatalogPreset(cfg: OpenClawConfig, params: { providerId: string; api: \"github-copilot\" | \"openai-completions\" | \"openai-responses\" | \"openai-codex-responses\" | \"anthropic-messages\" | \"google-generative-ai\" | \"bedrock-converse-stream\" | \"ollama\"; baseUrl: string; catalogModels: ModelDefinitionConfig[]; aliases?: readonly AgentModelAliasEntry[] | undefined; primaryModelRef?: string | undefined; }): OpenClawConfig;",
+          "declaration": "export function applyProviderConfigWithModelCatalogPreset(cfg: EasyConfig, params: { providerId: string; api: \"github-copilot\" | \"openai-completions\" | \"openai-responses\" | \"openai-codex-responses\" | \"anthropic-messages\" | \"google-generative-ai\" | \"bedrock-converse-stream\" | \"ollama\"; baseUrl: string; catalogModels: ModelDefinitionConfig[]; aliases?: readonly AgentModelAliasEntry[] | undefined; primaryModelRef?: string | undefined; }): EasyConfig;",
           "exportName": "applyProviderConfigWithModelCatalogPreset",
           "kind": "function",
           "source": {
@@ -4840,7 +5011,7 @@
           }
         },
         {
-          "declaration": "export function applyVercelAiGatewayConfig(cfg: OpenClawConfig): OpenClawConfig;",
+          "declaration": "export function applyVercelAiGatewayConfig(cfg: EasyConfig): EasyConfig;",
           "exportName": "applyVercelAiGatewayConfig",
           "kind": "function",
           "source": {
@@ -4849,7 +5020,7 @@
           }
         },
         {
-          "declaration": "export function applyVercelAiGatewayProviderConfig(cfg: OpenClawConfig): OpenClawConfig;",
+          "declaration": "export function applyVercelAiGatewayProviderConfig(cfg: EasyConfig): EasyConfig;",
           "exportName": "applyVercelAiGatewayProviderConfig",
           "kind": "function",
           "source": {
@@ -4858,7 +5029,7 @@
           }
         },
         {
-          "declaration": "export function createDefaultModelPresetAppliers<TArgs extends unknown[]>(params: { resolveParams: (cfg: OpenClawConfig, ...args: TArgs) => Omit<{ providerId: string; api: \"github-copilot\" | \"openai-completions\" | \"openai-responses\" | ... 4 more ... | \"ollama\"; ... 4 more ...; primaryModelRef?: string | undefined; }, \"primaryModelRef\"> | null | undefined; primaryModelRef: string; }): ProviderOnboardPresetAppliers<...>;",
+          "declaration": "export function createDefaultModelPresetAppliers<TArgs extends unknown[]>(params: { resolveParams: (cfg: EasyConfig, ...args: TArgs) => Omit<{ providerId: string; api: \"github-copilot\" | \"openai-completions\" | \"openai-responses\" | ... 4 more ... | \"ollama\"; ... 4 more ...; primaryModelRef?: string | undefined; }, \"primaryModelRef\"> | null | undefined; primaryModelRef: string; }): ProviderOnboardPresetAppliers<...>;",
           "exportName": "createDefaultModelPresetAppliers",
           "kind": "function",
           "source": {
@@ -4867,7 +5038,7 @@
           }
         },
         {
-          "declaration": "export function createDefaultModelsPresetAppliers<TArgs extends unknown[]>(params: { resolveParams: (cfg: OpenClawConfig, ...args: TArgs) => Omit<{ providerId: string; api: \"github-copilot\" | \"openai-completions\" | \"openai-responses\" | ... 4 more ... | \"ollama\"; ... 4 more ...; primaryModelRef?: string | undefined; }, \"primaryModelRef\"> | null | undefined; primaryModelRef: string; }): ProviderOnboardPresetAppliers<...>;",
+          "declaration": "export function createDefaultModelsPresetAppliers<TArgs extends unknown[]>(params: { resolveParams: (cfg: EasyConfig, ...args: TArgs) => Omit<{ providerId: string; api: \"github-copilot\" | \"openai-completions\" | \"openai-responses\" | ... 4 more ... | \"ollama\"; ... 4 more ...; primaryModelRef?: string | undefined; }, \"primaryModelRef\"> | null | undefined; primaryModelRef: string; }): ProviderOnboardPresetAppliers<...>;",
           "exportName": "createDefaultModelsPresetAppliers",
           "kind": "function",
           "source": {
@@ -4876,7 +5047,7 @@
           }
         },
         {
-          "declaration": "export function createModelCatalogPresetAppliers<TArgs extends unknown[]>(params: { resolveParams: (cfg: OpenClawConfig, ...args: TArgs) => Omit<{ providerId: string; api: \"github-copilot\" | \"openai-completions\" | \"openai-responses\" | ... 4 more ... | \"ollama\"; baseUrl: string; catalogModels: ModelDefinitionConfig[]; aliases?: readonly AgentModelAliasEntry[] | undefined; primaryModelRef?: string | undefined; }, \"primaryModelRef\"> | null | undefined; primaryModelRef: string; }): ProviderOnboardPresetAppliers<...>;",
+          "declaration": "export function createModelCatalogPresetAppliers<TArgs extends unknown[]>(params: { resolveParams: (cfg: EasyConfig, ...args: TArgs) => Omit<{ providerId: string; api: \"github-copilot\" | \"openai-completions\" | \"openai-responses\" | ... 4 more ... | \"ollama\"; baseUrl: string; catalogModels: ModelDefinitionConfig[]; aliases?: readonly AgentModelAliasEntry[] | undefined; primaryModelRef?: string | undefined; }, \"primaryModelRef\"> | null | undefined; primaryModelRef: string; }): ProviderOnboardPresetAppliers<...>;",
           "exportName": "createModelCatalogPresetAppliers",
           "kind": "function",
           "source": {
@@ -4885,7 +5056,7 @@
           }
         },
         {
-          "declaration": "export function ensureModelAllowlistEntry(params: { cfg: OpenClawConfig; modelRef: string; defaultProvider?: string | undefined; }): OpenClawConfig;",
+          "declaration": "export function ensureModelAllowlistEntry(params: { cfg: EasyConfig; modelRef: string; defaultProvider?: string | undefined; }): EasyConfig;",
           "exportName": "ensureModelAllowlistEntry",
           "kind": "function",
           "source": {
@@ -4930,6 +5101,15 @@
           }
         },
         {
+          "declaration": "export type EasyConfig = EasyConfig;",
+          "exportName": "EasyConfig",
+          "kind": "type",
+          "source": {
+            "line": 32,
+            "path": "src/config/types.openclaw.ts"
+          }
+        },
+        {
           "declaration": "export type ModelApi = \"github-copilot\" | \"openai-completions\" | \"openai-responses\" | \"openai-codex-responses\" | \"anthropic-messages\" | \"google-generative-ai\" | \"bedrock-converse-stream\" | \"ollama\";",
           "exportName": "ModelApi",
           "kind": "type",
@@ -4954,15 +5134,6 @@
           "source": {
             "line": 83,
             "path": "src/config/types.models.ts"
-          }
-        },
-        {
-          "declaration": "export type OpenClawConfig = OpenClawConfig;",
-          "exportName": "OpenClawConfig",
-          "kind": "type",
-          "source": {
-            "line": 32,
-            "path": "src/config/types.openclaw.ts"
           }
         },
         {
@@ -5379,21 +5550,21 @@
           }
         },
         {
+          "declaration": "export type EasyConfig = EasyConfig;",
+          "exportName": "EasyConfig",
+          "kind": "type",
+          "source": {
+            "line": 32,
+            "path": "src/config/types.openclaw.ts"
+          }
+        },
+        {
           "declaration": "export type MockFn = MockFn<T>;",
           "exportName": "MockFn",
           "kind": "type",
           "source": {
             "line": 5,
             "path": "src/test-utils/vitest-mock-fn.ts"
-          }
-        },
-        {
-          "declaration": "export type OpenClawConfig = OpenClawConfig;",
-          "exportName": "OpenClawConfig",
-          "kind": "type",
-          "source": {
-            "line": 32,
-            "path": "src/config/types.openclaw.ts"
           }
         },
         {
@@ -5543,7 +5714,7 @@
           }
         },
         {
-          "declaration": "export function registerPluginHttpRoute(params: { path?: string | null | undefined; fallbackPath?: string | null | undefined; handler: PluginHttpRouteHandler; auth: OpenClawPluginHttpRouteAuth; ... 6 more ...; registry?: PluginRegistry | undefined; }): () => void;",
+          "declaration": "export function registerPluginHttpRoute(params: { path?: string | null | undefined; fallbackPath?: string | null | undefined; handler: PluginHttpRouteHandler; auth: EasyPluginHttpRouteAuth; ... 6 more ...; registry?: PluginRegistry | undefined; }): () => void;",
           "exportName": "registerPluginHttpRoute",
           "kind": "function",
           "source": {

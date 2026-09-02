@@ -3,9 +3,9 @@ import {
   resetModelFallbackFixture,
   seedRoutingDefaultChain,
 } from "../agents/test-helpers/model-fallback-config-fixture.js";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 
-const ensureOpenClawModelsJsonMock = vi.fn<
+const ensureEasyModelsJsonMock = vi.fn<
   (config: unknown, agentDir: unknown) => Promise<{ agentDir: string; wrote: boolean }>
 >(async () => ({ agentDir: "/tmp/agent", wrote: false }));
 const resolveModelAsyncMock = vi.fn<
@@ -26,13 +26,13 @@ const resolveModelAsyncMock = vi.fn<
 
 vi.mock("../agents/agent-paths.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../agents/agent-paths.js")>()),
-  resolveOpenClawAgentDir: () => "/tmp/agent",
+  resolveEasyCodingAgentDir: () => "/tmp/agent",
 }));
 
 vi.mock("../agents/models-config.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../agents/models-config.js")>()),
-  ensureOpenClawModelsJson: (config: unknown, agentDir: unknown) =>
-    ensureOpenClawModelsJsonMock(config, agentDir),
+  ensureEasyModelsJson: (config: unknown, agentDir: unknown) =>
+    ensureEasyModelsJsonMock(config, agentDir),
 }));
 
 vi.mock("../agents/pi-embedded-runner/model.js", async (importOriginal) => ({
@@ -48,7 +48,7 @@ vi.mock("../agents/pi-embedded-runner/model.js", async (importOriginal) => ({
 
 describe("gateway startup primary model warmup", () => {
   beforeEach(() => {
-    ensureOpenClawModelsJsonMock.mockClear();
+    ensureEasyModelsJsonMock.mockClear();
     resolveModelAsyncMock.mockClear();
   });
 
@@ -66,7 +66,7 @@ describe("gateway startup primary model warmup", () => {
           },
         },
       },
-    } as OpenClawConfig;
+    } as EasyConfig;
     // Warmup keys off the router, not agents.defaults.model: without an
     // explicitly configured chain in the routing store the route reads as
     // "platform" and warmup is skipped by design.
@@ -77,7 +77,7 @@ describe("gateway startup primary model warmup", () => {
       log: { warn: vi.fn() },
     });
 
-    expect(ensureOpenClawModelsJsonMock).toHaveBeenCalledWith(cfg, "/tmp/agent");
+    expect(ensureEasyModelsJsonMock).toHaveBeenCalledWith(cfg, "/tmp/agent");
     expect(resolveModelAsyncMock).toHaveBeenCalledWith(
       "openai-codex",
       "gpt-5.4",
@@ -93,11 +93,11 @@ describe("gateway startup primary model warmup", () => {
     const { __testing } = await import("./server-startup.js");
 
     await __testing.prewarmConfiguredPrimaryModel({
-      cfg: {} as OpenClawConfig,
+      cfg: {} as EasyConfig,
       log: { warn: vi.fn() },
     });
 
-    expect(ensureOpenClawModelsJsonMock).not.toHaveBeenCalled();
+    expect(ensureEasyModelsJsonMock).not.toHaveBeenCalled();
     expect(resolveModelAsyncMock).not.toHaveBeenCalled();
   });
 });

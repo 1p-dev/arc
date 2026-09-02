@@ -22,7 +22,7 @@
 
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
-import type { OpenClawPluginApi } from "../../plugins/types.js";
+import type { EasyPluginApi } from "../../plugins/types.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import type { FlowEvent } from "./types.js";
 
@@ -44,7 +44,7 @@ import type { FlowEvent } from "./types.js";
  * carries the bound api with the emitter instead of leaving it at module scope
  * where the two graphs would each keep their own.
  */
-type InternalBusState = { bus: EventEmitter; api: OpenClawPluginApi | null };
+type InternalBusState = { bus: EventEmitter; api: EasyPluginApi | null };
 
 const INTERNAL_BUS_KEY = Symbol.for("easy.flowdown.runtime.internal-bus");
 
@@ -60,7 +60,7 @@ export function getInternalBus(): EventEmitter {
   return busState().bus;
 }
 
-export function bindEventBus(api: OpenClawPluginApi): void {
+export function bindEventBus(api: EasyPluginApi): void {
   busState().api = api;
 }
 

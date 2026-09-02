@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import type {
   ExecSecretProviderConfig,
   FileSecretProviderConfig,
@@ -47,7 +47,7 @@ export type SecretRefResolveCache = {
 export type VaultSecretRefResolver = (ref: SecretRef) => Promise<unknown>;
 
 type ResolveSecretRefOptions = {
-  config: OpenClawConfig;
+  config: EasyConfig;
   env?: NodeJS.ProcessEnv;
   cache?: SecretRefResolveCache;
   vaultResolver?: VaultSecretRefResolver;
@@ -181,7 +181,7 @@ function isAbsolutePathname(value: string): boolean {
   );
 }
 
-function resolveResolutionLimits(config: OpenClawConfig): ResolutionLimits {
+function resolveResolutionLimits(config: EasyConfig): ResolutionLimits {
   const resolution = config.secrets?.resolution;
   return {
     maxProviderConcurrency: normalizePositiveInt(
@@ -202,7 +202,7 @@ function toProviderKey(source: SecretRefSource, provider: string): string {
 
 function resolveConfiguredProvider(
   ref: SecretRef,
-  config: OpenClawConfig,
+  config: EasyConfig,
 ): SecretProviderConfig | undefined {
   if (ref.source === "vault") {
     if (ref.provider !== "easy") {

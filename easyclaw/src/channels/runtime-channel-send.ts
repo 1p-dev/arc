@@ -12,7 +12,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { resolveEasyConfigPath } from "../canon/paths.js";
-import type { OpenClawPluginApi } from "../plugins/types.js";
+import type { EasyPluginApi } from "../plugins/types.js";
 
 // `getConfigPath` is the name the `easy-paths` seam gave the canon resolver;
 // it is `() => resolveEasyConfigPath()`, so the alias keeps the body unchanged.
@@ -118,7 +118,7 @@ export function deriveEmailSubject(body: string): string {
     : cleaned;
 }
 
-function getGatewayOutboundSender(api: OpenClawPluginApi): GatewayOutboundSender | null {
+function getGatewayOutboundSender(api: EasyPluginApi): GatewayOutboundSender | null {
   const runtime = (api as unknown as {
     runtime?: { channel?: { outbound?: { sendMessage?: unknown } } };
   }).runtime;
@@ -129,7 +129,7 @@ function getGatewayOutboundSender(api: OpenClawPluginApi): GatewayOutboundSender
 function getEmailChannelRuntimeFromGlobal(): {
   send: (accountId: string, msg: EmailSendInput) => Promise<unknown>;
 } | null {
-  const globalKey = "__openclawEmailChannelGlobals__";
+  const globalKey = "__easyEmailChannelGlobals__";
   const globalRecord = globalThis as unknown as Record<
     string,
     { runtimeSingleton?: unknown } | undefined
@@ -206,7 +206,7 @@ async function sendViaLegacyEmailRuntime(params: {
  * registered as ordinary chat-channel transports.
  */
 export async function sendRuntimeChannelMessage(
-  api: OpenClawPluginApi,
+  api: EasyPluginApi,
   params: RuntimeChannelSendParams,
 ): Promise<RuntimeChannelSendResult> {
   const channel = params.channel.trim().toLowerCase();

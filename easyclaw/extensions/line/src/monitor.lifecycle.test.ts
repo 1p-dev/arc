@@ -1,4 +1,4 @@
-import type { OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
 import type { RuntimeEnv } from "easy/plugin-sdk/runtime-env";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -95,7 +95,7 @@ describe("monitorLineProvider lifecycle", () => {
     const task = monitorLineProvider({
       channelAccessToken: "token",
       channelSecret: "secret", // pragma: allowlist secret
-      config: {} as OpenClawConfig,
+      config: {} as EasyConfig,
       runtime: {} as RuntimeEnv,
       abortSignal: abort.signal,
     }).then((monitor) => {
@@ -121,7 +121,7 @@ describe("monitorLineProvider lifecycle", () => {
     await monitorLineProvider({
       channelAccessToken: "token",
       channelSecret: "secret", // pragma: allowlist secret
-      config: {} as OpenClawConfig,
+      config: {} as EasyConfig,
       runtime: {} as RuntimeEnv,
       abortSignal: abort.signal,
     });
@@ -133,7 +133,7 @@ describe("monitorLineProvider lifecycle", () => {
     const monitor = await monitorLineProvider({
       channelAccessToken: "token",
       channelSecret: "secret", // pragma: allowlist secret
-      config: {} as OpenClawConfig,
+      config: {} as EasyConfig,
       runtime: {} as RuntimeEnv,
     });
 
@@ -148,14 +148,14 @@ describe("monitorLineProvider lifecycle", () => {
       channelAccessToken: "token-default",
       channelSecret: "secret-default", // pragma: allowlist secret
       accountId: "default",
-      config: {} as OpenClawConfig,
+      config: {} as EasyConfig,
       runtime: {} as RuntimeEnv,
     });
     const workMonitor = await monitorLineProvider({
       channelAccessToken: "token-work",
       channelSecret: "secret-work", // pragma: allowlist secret
       accountId: "work",
-      config: {} as OpenClawConfig,
+      config: {} as EasyConfig,
       runtime: {} as RuntimeEnv,
     });
 

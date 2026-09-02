@@ -1,4 +1,4 @@
-import type { OpenClawPluginApi } from "easy/plugin-sdk/core";
+import type { EasyPluginApi } from "easy/plugin-sdk/core";
 import { registerSandboxBackend } from "easy/plugin-sdk/sandbox";
 import {
   createOpenShellSandboxBackendFactory,
@@ -11,7 +11,7 @@ const plugin = {
   name: "OpenShell Sandbox",
   description: "OpenShell-backed sandbox runtime for agent exec and file tools.",
   configSchema: createOpenShellPluginConfigSchema(),
-  register(api: OpenClawPluginApi) {
+  register(api: EasyPluginApi) {
     if (api.registrationMode !== "full") {
       return;
     }

@@ -419,7 +419,7 @@ describe("gateway hot reload", () => {
             missing: {
               type: "api_key",
               provider: "openai",
-              keyRef: { source: "env", provider: "default", id: "MISSING_OPENCLAW_AUTH_REF" },
+              keyRef: { source: "env", provider: "default", id: "MISSING_EASY_AUTH_REF" },
             },
           },
           selectedProfileId: "missing",
@@ -795,7 +795,7 @@ describe("gateway hot reload", () => {
 
   it("boots degraded when auth-profile credential refs are unresolved", async () => {
     await writeAuthProfileEnvRefStore();
-    delete process.env.MISSING_OPENCLAW_AUTH_REF;
+    delete process.env.MISSING_EASY_AUTH_REF;
     try {
       await withGatewayServer(async () => {
         expect(getStartupDegradedState()).toEqual(
@@ -804,7 +804,7 @@ describe("gateway hot reload", () => {
             entries: expect.arrayContaining([
               expect.objectContaining({
                 code: "CREDENTIAL_UNRESOLVED",
-                message: expect.stringContaining("MISSING_OPENCLAW_AUTH_REF"),
+                message: expect.stringContaining("MISSING_EASY_AUTH_REF"),
               }),
             ]),
           }),

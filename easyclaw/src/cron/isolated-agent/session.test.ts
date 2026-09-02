@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 
 vi.mock("../../config/sessions.js", () => ({
   CURRENT_EASY_SESSION_VERSION: 1,
@@ -61,7 +61,7 @@ function resolveWithStoredEntry(params?: {
   vi.mocked(evaluateSessionFreshness).mockReturnValue({ fresh: params?.fresh ?? true });
 
   return resolveCronSession({
-    cfg: {} as OpenClawConfig,
+    cfg: {} as EasyConfig,
     sessionKey,
     agentId: "main",
     nowMs: NOW_MS,

@@ -1,5 +1,5 @@
 import path from "node:path";
-import type { BrowserConfig, BrowserProfileConfig, OpenClawConfig } from "../config/config.js";
+import type { BrowserConfig, BrowserProfileConfig, EasyConfig } from "../config/config.js";
 import { resolveGatewayPort } from "../config/paths.js";
 import {
   deriveDefaultBrowserCdpPortRange,
@@ -10,11 +10,11 @@ import { isLoopbackHost } from "../gateway/net.js";
 import type { SsrFPolicy } from "../infra/net/ssrf.js";
 import { CONFIG_DIR, resolveUserPath } from "../utils.js";
 import {
-  DEFAULT_OPENCLAW_BROWSER_COLOR,
-  DEFAULT_OPENCLAW_BROWSER_ENABLED,
+  DEFAULT_EASY_BROWSER_COLOR,
+  DEFAULT_EASY_BROWSER_ENABLED,
   DEFAULT_BROWSER_EVALUATE_ENABLED,
   DEFAULT_BROWSER_DEFAULT_PROFILE_NAME,
-  DEFAULT_OPENCLAW_BROWSER_PROFILE_NAME,
+  DEFAULT_EASY_BROWSER_PROFILE_NAME,
   LEGACY_OPENCLAW_BROWSER_PROFILE_NAME,
 } from "./constants.js";
 import { CDP_PORT_RANGE_START } from "./profiles.js";
@@ -62,11 +62,11 @@ export type ResolvedBrowserProfile = {
 function normalizeHexColor(raw: string | undefined) {
   const value = (raw ?? "").trim();
   if (!value) {
-    return DEFAULT_OPENCLAW_BROWSER_COLOR;
+    return DEFAULT_EASY_BROWSER_COLOR;
   }
   const normalized = value.startsWith("#") ? value : `#${value}`;
   if (!/^#[0-9a-fA-F]{6}$/.test(normalized)) {
-    return DEFAULT_OPENCLAW_BROWSER_COLOR;
+    return DEFAULT_EASY_BROWSER_COLOR;
   }
   return normalized.toUpperCase();
 }
@@ -193,8 +193,8 @@ function ensureDefaultProfile(
 ): Record<string, BrowserProfileConfig> {
   const result = { ...profiles };
   const legacyProfile = result[LEGACY_OPENCLAW_BROWSER_PROFILE_NAME];
-  if (!result[DEFAULT_OPENCLAW_BROWSER_PROFILE_NAME]) {
-    result[DEFAULT_OPENCLAW_BROWSER_PROFILE_NAME] = {
+  if (!result[DEFAULT_EASY_BROWSER_PROFILE_NAME]) {
+    result[DEFAULT_EASY_BROWSER_PROFILE_NAME] = {
       ...(legacyProfile ?? {
         cdpPort: legacyCdpPort ?? derivedDefaultCdpPort ?? CDP_PORT_RANGE_START,
         color: defaultColor,
@@ -232,9 +232,9 @@ function ensureDefaultUserBrowserProfile(
 
 export function resolveBrowserConfig(
   cfg: BrowserConfig | undefined,
-  rootConfig?: OpenClawConfig,
+  rootConfig?: EasyConfig,
 ): ResolvedBrowserConfig {
-  const enabled = cfg?.enabled ?? DEFAULT_OPENCLAW_BROWSER_ENABLED;
+  const enabled = cfg?.enabled ?? DEFAULT_EASY_BROWSER_ENABLED;
   const evaluateEnabled = cfg?.evaluateEnabled ?? DEFAULT_BROWSER_EVALUATE_ENABLED;
   const gatewayPort = resolveGatewayPort(rootConfig);
   const controlPort = deriveDefaultBrowserControlPort(gatewayPort ?? DEFAULT_BROWSER_CONTROL_PORT);
@@ -287,7 +287,7 @@ export function resolveBrowserConfig(
   const configuredDefaultProfile = cfg?.defaultProfile?.trim() || undefined;
   const defaultProfileFromConfig =
     configuredDefaultProfile === LEGACY_OPENCLAW_BROWSER_PROFILE_NAME
-      ? DEFAULT_OPENCLAW_BROWSER_PROFILE_NAME
+      ? DEFAULT_EASY_BROWSER_PROFILE_NAME
       : configuredDefaultProfile;
   // Use legacy cdpUrl port for backward compatibility when no profiles configured
   const legacyCdpPort = rawCdpUrl ? cdpInfo.port : undefined;
@@ -308,8 +308,8 @@ export function resolveBrowserConfig(
     defaultProfileFromConfig ??
     (profiles[DEFAULT_BROWSER_DEFAULT_PROFILE_NAME]
       ? DEFAULT_BROWSER_DEFAULT_PROFILE_NAME
-      : profiles[DEFAULT_OPENCLAW_BROWSER_PROFILE_NAME]
-        ? DEFAULT_OPENCLAW_BROWSER_PROFILE_NAME
+      : profiles[DEFAULT_EASY_BROWSER_PROFILE_NAME]
+        ? DEFAULT_EASY_BROWSER_PROFILE_NAME
         : "user");
 
   const extraArgs = Array.isArray(cfg?.extraArgs)
@@ -351,7 +351,7 @@ export function resolveProfile(
 ): ResolvedBrowserProfile | null {
   const resolvedProfileName =
     !resolved.profiles[profileName] && profileName === LEGACY_OPENCLAW_BROWSER_PROFILE_NAME
-      ? DEFAULT_OPENCLAW_BROWSER_PROFILE_NAME
+      ? DEFAULT_EASY_BROWSER_PROFILE_NAME
       : profileName;
   const profile = resolved.profiles[resolvedProfileName];
   if (!profile) {

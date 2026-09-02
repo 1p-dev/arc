@@ -1,5 +1,5 @@
 import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "easy/plugin-sdk/account-id";
-import type { OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
 import type {
   ChannelSetupDmPolicy,
   ChannelSetupWizard,
@@ -56,10 +56,10 @@ function mergeAllowFromEntries(
 }
 
 function patchDiscordChannelConfigForAccount(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   accountId: string;
   patch: Record<string, unknown>;
-}): OpenClawConfig {
+}): EasyConfig {
   const accountId = normalizeAccountId(params.accountId);
   const channelConfig = (params.cfg.channels?.discord as Record<string, unknown> | undefined) ?? {};
   if (accountId === DEFAULT_ACCOUNT_ID) {
@@ -99,10 +99,10 @@ function patchDiscordChannelConfigForAccount(params: {
 }
 
 export function setSetupChannelEnabled(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   channel: string,
   enabled: boolean,
-): OpenClawConfig {
+): EasyConfig {
   const channelConfig = (cfg.channels?.[channel] as Record<string, unknown> | undefined) ?? {};
   return {
     ...cfg,
@@ -117,11 +117,11 @@ export function setSetupChannelEnabled(
 }
 
 export function patchChannelConfigForAccount(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   channel: "discord";
   accountId: string;
   patch: Record<string, unknown>;
-}): OpenClawConfig {
+}): EasyConfig {
   return patchDiscordChannelConfigForAccount({
     cfg: params.cfg,
     accountId: params.accountId,
@@ -238,10 +238,10 @@ export function createAccountScopedGroupAccessSection<TResolved>(params: {
   >;
   fallbackResolved: (entries: string[]) => TResolved;
   applyAllowlist: (params: {
-    cfg: OpenClawConfig;
+    cfg: EasyConfig;
     accountId: string;
     resolved: TResolved;
-  }) => OpenClawConfig;
+  }) => EasyConfig;
 }): NonNullable<ChannelSetupWizard["groupAccess"]> {
   return {
     label: params.label,
@@ -361,7 +361,7 @@ export async function resolveEntriesWithOptionalToken<TResult>(params: {
 }
 
 export async function promptLegacyChannelAllowFromForAccount(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   prompter: WizardPrompter;
   accountId?: string;
   noteTitle: string;
@@ -375,8 +375,8 @@ export async function promptLegacyChannelAllowFromForAccount(params: {
     entries: string[];
   }) => Promise<Array<{ input: string; resolved: boolean; id?: string | null }>>;
   resolveToken: (accountId: string) => string | null | undefined;
-  resolveExisting: (accountId: string, cfg: OpenClawConfig) => Array<string | number>;
-}): Promise<OpenClawConfig> {
+  resolveExisting: (accountId: string, cfg: EasyConfig) => Array<string | number>;
+}): Promise<EasyConfig> {
   const accountId = normalizeAccountId(
     params.accountId ?? resolveDefaultDiscordSetupAccountId(params.cfg),
   );

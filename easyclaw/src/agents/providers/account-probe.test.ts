@@ -5,7 +5,7 @@ import { FailoverError } from "../failover-error.js";
 import { accountProbeDeps, probeProviderAccount } from "./account-probe.js";
 
 vi.mock("../agent-paths.js", () => ({
-  resolveOpenClawAgentDir: () => path.join("/tmp", "probe-test-agent"),
+  resolveEasyCodingAgentDir: () => path.join("/tmp", "probe-test-agent"),
 }));
 
 const originalDeps = { ...accountProbeDeps };

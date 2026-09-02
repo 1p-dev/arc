@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import {
   clearSessionStoreCacheForTest,
   CURRENT_EASY_SESSION_VERSION,
@@ -24,10 +24,10 @@ describe("resolveSession Easy metadata", () => {
     fs.rmSync(tempDir, { recursive: true, force: true });
   });
 
-  function config(): OpenClawConfig {
+  function config(): EasyConfig {
     return {
       session: { store: storePath, reset: { mode: "idle", idleMinutes: 1 } },
-    } as OpenClawConfig;
+    } as EasyConfig;
   }
 
   it("versions a new conversation identity created from a stale legacy row", () => {

@@ -1,7 +1,7 @@
 /**
  * The one capability completing a human ask needs from the plugin: turning a
  * prose reply into the ask's structured schema, which is an LLM hop and so
- * reaches `OpenClawPluginApi`.
+ * reaches `EasyPluginApi`.
  *
  * Held on a process-wide slot for the reason the healing host is: threading the
  * api meant `completeAskWithReply` took it, so the acceptance smoke path took

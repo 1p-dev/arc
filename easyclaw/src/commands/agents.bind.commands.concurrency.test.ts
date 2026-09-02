@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { withEnvAsync } from "../test-utils/env.js";
 import { createTestRuntime } from "./test-runtime-config-helpers.js";
 
@@ -128,7 +128,7 @@ function createRuntimeThatThrowsOnExit() {
 }
 
 async function withTempConfig(
-  initialConfig: OpenClawConfig,
+  initialConfig: EasyConfig,
   run: (configPath: string) => Promise<void>,
 ): Promise<void> {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-bind-concurrency-"));
@@ -162,7 +162,7 @@ async function withTempConfig(
 }
 
 async function readBindingChannels(configPath: string): Promise<string[]> {
-  const config = JSON.parse(await fs.readFile(configPath, "utf-8")) as OpenClawConfig;
+  const config = JSON.parse(await fs.readFile(configPath, "utf-8")) as EasyConfig;
   return (config.bindings ?? [])
     .map((binding) => ("match" in binding ? binding.match.channel : undefined))
     .filter((channel): channel is string => typeof channel === "string")

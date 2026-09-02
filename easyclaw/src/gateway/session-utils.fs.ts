@@ -87,7 +87,7 @@ function setCachedSessionTitleFields(cacheKey: string, stat: fs.Stats, value: Se
   }
 }
 
-export function attachOpenClawTranscriptMeta(
+export function attachEasyTranscriptMeta(
   message: unknown,
   meta: Record<string, unknown>,
 ): unknown {
@@ -248,7 +248,7 @@ function processTranscriptLine(line: string, st: TranscriptParseState): void {
       (parsed.message as Record<string, unknown>).openclawSystem,
     );
     st.messages.push(
-      attachOpenClawTranscriptMeta(parsed.message, {
+      attachEasyTranscriptMeta(parsed.message, {
         ...(typeof parsed.id === "string" ? { id: parsed.id } : {}),
         seq: st.messageSeq,
         ...(systemMeta ? { kind: "system", system: systemMeta } : {}),

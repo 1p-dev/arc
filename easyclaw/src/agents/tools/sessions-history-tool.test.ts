@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import { createSessionsHistoryTool } from "./sessions-history-tool.js";
 
 function parseResult(result: { content: Array<{ type: string; text?: string }> }) {
@@ -13,7 +13,7 @@ function parseResult(result: { content: Array<{ type: string; text?: string }> }
 function historyTool(params: { found: boolean; messages?: unknown[] }) {
   return createSessionsHistoryTool({
     agentSessionKey: "agent:ops:subagent:abc",
-    config: {} as OpenClawConfig,
+    config: {} as EasyConfig,
     callGateway: (async () => ({
       messages: params.messages ?? [],
       found: params.found,
@@ -69,7 +69,7 @@ describe("sessions_history found flag", () => {
   it("keeps legacy behavior when the gateway does not report found", async () => {
     const tool = createSessionsHistoryTool({
       agentSessionKey: "agent:ops:subagent:abc",
-      config: {} as OpenClawConfig,
+      config: {} as EasyConfig,
       callGateway: (async () => ({ messages: [] })) as never,
     });
     const result = await tool.execute("call-4", { sessionKey: "agent:ops:subagent:gone" });
@@ -178,7 +178,7 @@ describe("sessions_history locator modes", () => {
       gatewayCall,
       tool: createSessionsHistoryTool({
         agentSessionKey: "agent:ops:subagent:abc",
-        config: {} as OpenClawConfig,
+        config: {} as EasyConfig,
         callGateway: gatewayCall as never,
       }),
     };
@@ -918,7 +918,7 @@ describe("sessions_history on ACP coding-harness child sessions", () => {
         // A DIFFERENT agent to the one that owns the child session, which is
         // how the issue was reported ("from a separate agent or worker").
         agentSessionKey: "agent:ops:subagent:abc",
-        config: {} as OpenClawConfig,
+        config: {} as EasyConfig,
         callGateway: gatewayCall as never,
       }),
     };

@@ -22,7 +22,7 @@ import {
   listAgentEntryFiles,
 } from "./agent-files.js";
 import { writeRawConfigStructuralTransaction } from "./io.js";
-import type { OpenClawConfig, ConfigFileSnapshot } from "./types.js";
+import type { EasyConfig, ConfigFileSnapshot } from "./types.js";
 import { hashConfigSourceRaw, type ConfigSourceIdentity } from "./write-transaction.js";
 
 export { AGENTS_BACKUP_BASENAME, AGENTS_BACKUP_PENDING_BASENAME };
@@ -44,7 +44,7 @@ type MigrationPlanState = {
   rematerialized: number;
 };
 
-function configuredEntries(config: OpenClawConfig): AgentEntry[] {
+function configuredEntries(config: EasyConfig): AgentEntry[] {
   return Array.isArray(config.agents?.list)
     ? config.agents.list.filter((entry): entry is AgentEntry => Boolean(entry?.id))
     : [];
@@ -68,7 +68,7 @@ function rawAgentsRecord(rawRoot: Record<string, unknown>): Record<string, unkno
     : null;
 }
 
-function configWithAgentList(config: OpenClawConfig, entries: AgentEntry[]): OpenClawConfig {
+function configWithAgentList(config: EasyConfig, entries: AgentEntry[]): EasyConfig {
   return {
     ...config,
     agents: {
@@ -314,7 +314,7 @@ function recoverPendingAgentsBackup(params: {
 
 export async function migrateAgentsListToFiles(params: {
   /** Retained for source compatibility; the transaction always rereads under its lease. */
-  config: OpenClawConfig;
+  config: EasyConfig;
   configPath: string;
   env?: NodeJS.ProcessEnv;
   logger?: MigrationLogger;

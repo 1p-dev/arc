@@ -6,7 +6,7 @@ import { applyWizardMetadata } from "../commands/onboard-helpers.js";
 import { enableInternalHookEntries } from "../cli/plugins-command-helpers.js";
 import { enablePluginInConfig } from "../plugins/enable.js";
 import { setPluginEnabledInConfig } from "../plugins/toggle-config.js";
-import type { OpenClawConfig } from "./types.js";
+import type { EasyConfig } from "./types.js";
 import {
   canonicalizeConfigPathSync,
   registerConfigSourceLineage,
@@ -49,12 +49,12 @@ import {
 
 const CONFIG_PATH = "/tmp/openclaw-provenance-probe/openclaw.json";
 
-function trackedConfig(): OpenClawConfig {
+function trackedConfig(): EasyConfig {
   const cfg = {
     agents: { list: [{ id: "main" }] },
     channels: { telegram: { accounts: { main: { enabled: true } } } },
     plugins: { entries: { brave: { enabled: true } } },
-  } as unknown as OpenClawConfig;
+  } as unknown as EasyConfig;
   const identity: ConfigSourceIdentity = {
     canonicalPath: canonicalizeConfigPathSync(CONFIG_PATH),
     exists: true,
@@ -78,7 +78,7 @@ function keepsProvenance(next: unknown): boolean {
 }
 
 /** Each entry maps a helper to a call that exercises its normal path. */
-const HELPERS: Array<{ name: string; apply: (cfg: OpenClawConfig) => unknown }> = [
+const HELPERS: Array<{ name: string; apply: (cfg: EasyConfig) => unknown }> = [
   {
     name: "applyAgentBindings",
     apply: (cfg) =>

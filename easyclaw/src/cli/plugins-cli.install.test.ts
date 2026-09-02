@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import {
   applyExclusiveSlotSelection,
   buildPluginStatusReport,
@@ -53,7 +53,7 @@ describe("plugins cli install", () => {
       plugins: {
         entries: {},
       },
-    } as OpenClawConfig;
+    } as EasyConfig;
     const enabledCfg = {
       plugins: {
         entries: {
@@ -62,7 +62,7 @@ describe("plugins cli install", () => {
           },
         },
       },
-    } as OpenClawConfig;
+    } as EasyConfig;
     const installedCfg = {
       ...enabledCfg,
       plugins: {
@@ -74,7 +74,7 @@ describe("plugins cli install", () => {
           },
         },
       },
-    } as OpenClawConfig;
+    } as EasyConfig;
 
     loadConfig.mockReturnValue(cfg);
     installPluginFromMarketplace.mockResolvedValue({
@@ -110,7 +110,7 @@ describe("plugins cli install", () => {
       plugins: {
         entries: {},
       },
-    } as OpenClawConfig;
+    } as EasyConfig;
     const enabledCfg = {
       plugins: {
         entries: {
@@ -119,7 +119,7 @@ describe("plugins cli install", () => {
           },
         },
       },
-    } as OpenClawConfig;
+    } as EasyConfig;
     const installedCfg = {
       ...enabledCfg,
       plugins: {
@@ -135,7 +135,7 @@ describe("plugins cli install", () => {
           },
         },
       },
-    } as OpenClawConfig;
+    } as EasyConfig;
 
     loadConfig.mockReturnValue(cfg);
     parseClawHubPluginSpec.mockReturnValue({ name: "demo" });
@@ -191,7 +191,7 @@ describe("plugins cli install", () => {
       plugins: {
         entries: {},
       },
-    } as OpenClawConfig;
+    } as EasyConfig;
     const enabledCfg = {
       plugins: {
         entries: {
@@ -200,7 +200,7 @@ describe("plugins cli install", () => {
           },
         },
       },
-    } as OpenClawConfig;
+    } as EasyConfig;
     const installedCfg = {
       ...enabledCfg,
       plugins: {
@@ -214,7 +214,7 @@ describe("plugins cli install", () => {
           },
         },
       },
-    } as OpenClawConfig;
+    } as EasyConfig;
 
     loadConfig.mockReturnValue(cfg);
     installPluginFromClawHub.mockResolvedValue({
@@ -257,7 +257,7 @@ describe("plugins cli install", () => {
       plugins: {
         entries: {},
       },
-    } as OpenClawConfig;
+    } as EasyConfig;
     const enabledCfg = {
       plugins: {
         entries: {
@@ -266,7 +266,7 @@ describe("plugins cli install", () => {
           },
         },
       },
-    } as OpenClawConfig;
+    } as EasyConfig;
 
     loadConfig.mockReturnValue(cfg);
     installPluginFromClawHub.mockResolvedValue({
@@ -320,7 +320,7 @@ describe("plugins cli install", () => {
   });
 
   it("falls back to installing hook packs from npm specs", async () => {
-    const cfg = {} as OpenClawConfig;
+    const cfg = {} as EasyConfig;
     const installedCfg = {
       hooks: {
         internal: {
@@ -332,7 +332,7 @@ describe("plugins cli install", () => {
           },
         },
       },
-    } as OpenClawConfig;
+    } as EasyConfig;
 
     loadConfig.mockReturnValue(cfg);
     installPluginFromClawHub.mockResolvedValue({

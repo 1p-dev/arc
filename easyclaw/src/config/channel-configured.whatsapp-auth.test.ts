@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { isChannelConfigured } from "./channel-configured.js";
-import type { OpenClawConfig } from "./config.js";
+import type { EasyConfig } from "./config.js";
 
 /**
  * WhatsApp is "configured" when a linked device left creds on disk, even with nothing in
@@ -17,7 +17,7 @@ describe("isChannelConfigured(whatsapp) credential presence", () => {
   let oauthDir: string;
   let previousOAuthDir: string | undefined;
 
-  const emptyConfig = {} as OpenClawConfig;
+  const emptyConfig = {} as EasyConfig;
 
   function writeCreds(dir: string, contents = '{"me":{"id":"1"}}'): void {
     mkdirSync(dir, { recursive: true });
@@ -63,7 +63,7 @@ describe("isChannelConfigured(whatsapp) credential presence", () => {
     writeCreds(custom);
     const cfg = {
       channels: { whatsapp: { accounts: { work: { authDir: custom } } } },
-    } as unknown as OpenClawConfig;
+    } as unknown as EasyConfig;
     expect(isChannelConfigured(cfg, "whatsapp")).toBe(true);
   });
 
@@ -76,7 +76,7 @@ describe("isChannelConfigured(whatsapp) credential presence", () => {
   it("still falls back to meaningful config when no credentials exist", () => {
     const cfg = {
       channels: { whatsapp: { enabled: true, defaultTo: "1234" } },
-    } as unknown as OpenClawConfig;
+    } as unknown as EasyConfig;
     expect(isChannelConfigured(cfg, "whatsapp")).toBe(true);
   });
 });

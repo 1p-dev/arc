@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { modelKey } from "./model-key.js";
 
 /**
@@ -32,7 +32,7 @@ vi.mock("./model-selection.js", async (importOriginal) => {
 
 const { listServableModels } = await import("./servable-models.js");
 
-const cfg = {} as OpenClawConfig;
+const cfg = {} as EasyConfig;
 
 function catalogue(entries: Array<{ provider: string; id: string }>) {
   loadModelCatalog.mockResolvedValue(entries.map((e) => ({ ...e, name: e.id })));

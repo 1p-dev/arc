@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { withTempHome as withTempHomeBase } from "../../test/helpers/temp-home.js";
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { type SessionEntry, SessionStore } from "../config/sessions.js";
 import type { CronJob } from "./types.js";
 
@@ -43,9 +43,9 @@ export async function writeSessionStoreEntries(
 export function makeCfg(
   home: string,
   storePath: string,
-  overrides: Partial<OpenClawConfig> = {},
-): OpenClawConfig {
-  const base: OpenClawConfig = {
+  overrides: Partial<EasyConfig> = {},
+): EasyConfig {
+  const base: EasyConfig = {
     agents: {
       defaults: {
         model: `${DEFAULT_PROVIDER}/${DEFAULT_MODEL}`,
@@ -53,7 +53,7 @@ export function makeCfg(
       },
     },
     session: { store: storePath, mainKey: "main" },
-  } as OpenClawConfig;
+  } as EasyConfig;
   return { ...base, ...overrides };
 }
 

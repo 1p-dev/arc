@@ -13,7 +13,7 @@
 // stop paths are wired in below and the result is read, so the log now says
 // what actually happened rather than how many rows changed.
 
-import type { OpenClawPluginApi } from "../../plugins/types.js";
+import type { EasyPluginApi } from "../../plugins/types.js";
 import { type DiskSafeguardStatus } from "../../infra/resource-disk.js";
 import { getDiskSafeguardStatus, onDiskSafeguardChange, type DiskSafeguardChangeEvent } from "../../infra/resource-monitor.js";
 import { listJobs } from "../store/jobs.js";
@@ -68,7 +68,7 @@ function parseToolResult(result: unknown): Record<string, unknown> | null {
  * passes (`register-agent-tools.ts`), taken from the plugin runtime this
  * handler already holds.
  */
-export function createStopDependencies(api: OpenClawPluginApi): StopDependencies {
+export function createStopDependencies(api: EasyPluginApi): StopDependencies {
   return {
     listJobs,
     cancelJob: async (jobId, reason) => {
@@ -165,7 +165,7 @@ function currentEpisode(status: DiskSafeguardStatus): string | null {
  * state after subscribing so a start mid-episode still stops the persisted
  * orchestration jobs.
  */
-export function startDiskSafeguardOrchestrationHandler(api: OpenClawPluginApi): void {
+export function startDiskSafeguardOrchestrationHandler(api: EasyPluginApi): void {
   const globals = globalThis as HandlerGlobals;
   if (globals.__g1_diskSafeguardOrchestrationStarted) {
     return;

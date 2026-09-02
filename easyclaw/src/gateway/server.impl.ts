@@ -19,7 +19,7 @@ import { migrateAgentsListToFiles } from "../config/agent-files-migrate.js";
 import { isRestartEnabled } from "../config/commands.js";
 import {
   type ConfigFileSnapshot,
-  type OpenClawConfig,
+  type EasyConfig,
   applyConfigOverrides,
   isNixMode,
   loadConfig,
@@ -62,7 +62,7 @@ import { logAcceptedEnvOption } from "../infra/env.js";
 import { createExecApprovalForwarder } from "../infra/exec-approval-forwarder.js";
 import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
 import { getMachineDisplayName } from "../infra/machine-name.js";
-import { ensureOpenClawCliOnPath } from "../infra/path-env.js";
+import { ensureEasyCliOnPath } from "../infra/path-env.js";
 import {
   detectPluginInstallPathIssue,
   formatPluginInstallPathIssue,
@@ -248,7 +248,7 @@ import {
   stopSessionLocatorRuntime,
 } from "./session-locator-runtime.js";
 import { resolveSessionKeyForTranscriptFile } from "./session-transcript-key.js";
-import { attachOpenClawTranscriptMeta, loadGatewaySessionRow } from "./session-utils.js";
+import { attachEasyTranscriptMeta, loadGatewaySessionRow } from "./session-utils.js";
 import {
   ensureGatewayStartupAuth,
   mergeGatewayAuthConfig,
@@ -262,7 +262,7 @@ import { reportWatchdogRestart } from "./watchdog-restart-notices.js";
 
 export { __resetModelCatalogCacheForTest } from "./server-model-catalog.js";
 
-ensureOpenClawCliOnPath();
+ensureEasyCliOnPath();
 
 const MAX_MEDIA_TTL_HOURS = 24 * 7;
 
@@ -316,7 +316,7 @@ function createGatewayAuthRateLimiters(rateLimitConfig: AuthRateLimitConfig | un
 }
 
 function logGatewayAuthSurfaceDiagnostics(prepared: {
-  sourceConfig: OpenClawConfig;
+  sourceConfig: EasyConfig;
   warnings: Array<{ code: string; path: string; message: string }>;
 }): void {
   const states = evaluateGatewayAuthSurfaceStates({
@@ -345,9 +345,9 @@ function logGatewayAuthSurfaceDiagnostics(prepared: {
 }
 
 function applyGatewayAuthOverridesForStartupPreflight(
-  config: OpenClawConfig,
+  config: EasyConfig,
   overrides: Pick<GatewayServerOptions, "auth" | "tailscale">,
-): OpenClawConfig {
+): EasyConfig {
   if (!overrides.auth && !overrides.tailscale) {
     return config;
   }
@@ -383,13 +383,13 @@ async function prepareGatewayStartupConfig(params: {
   configWriteOptions?: ConfigWriteOptions;
   // Keep startup auth/runtime behavior aligned with loadConfig(), which applies
   // runtime overrides beyond the raw on-disk snapshot.
-  runtimeConfig: OpenClawConfig;
+  runtimeConfig: EasyConfig;
   authOverride?: GatewayServerOptions["auth"];
   tailscaleOverride?: GatewayServerOptions["tailscale"];
   activateRuntimeSecrets: (
-    config: OpenClawConfig,
+    config: EasyConfig,
     options: { reason: "startup"; activate: boolean },
-  ) => Promise<{ config: OpenClawConfig }>;
+  ) => Promise<{ config: EasyConfig }>;
 }): Promise<Awaited<ReturnType<typeof ensureGatewayStartupAuth>>> {
   assertValidGatewayStartupConfigSnapshot(params.configSnapshot);
 
@@ -692,7 +692,7 @@ async function startOwnedGatewayServer(
   const emitSecretsStateEvent = (
     code: "SECRETS_RELOADER_DEGRADED" | "SECRETS_RELOADER_RECOVERED",
     message: string,
-    cfg: OpenClawConfig,
+    cfg: EasyConfig,
   ) => {
     enqueueSystemEvent(`[${code}] ${message}`, {
       sessionKey: resolveMainSessionKey(cfg),
@@ -709,7 +709,7 @@ async function startOwnedGatewayServer(
     return await run;
   };
   const activateRuntimeSecrets = async (
-    config: OpenClawConfig,
+    config: EasyConfig,
     params: { reason: "startup" | "reload" | "restart-check"; activate: boolean },
   ) =>
     await runWithSecretsActivationLock(async () => {
@@ -852,7 +852,7 @@ async function startOwnedGatewayServer(
   });
   setSecretsRuntimeConfigRefreshHandler(configRefreshCoordinator.handleConfigRefresh);
 
-  let cfgAtStart: OpenClawConfig;
+  let cfgAtStart: EasyConfig;
   const startupRuntimeConfig = applyConfigOverrides(configSnapshot.config);
   // A writer derives its CAS baseline from a read taken AFTER the last writer
   // before it, never carried across one (#664). The initial for-write read
@@ -1676,7 +1676,7 @@ async function startOwnedGatewayServer(
         // its untrusted-metadata block into the chat bubble live, until a reload
         // re-fetches the stripped chat.history. See #128.
         if (messageConnIds.size > 0) {
-          const message = attachOpenClawTranscriptMeta(stripEnvelopeFromMessage(update.message), {
+          const message = attachEasyTranscriptMeta(stripEnvelopeFromMessage(update.message), {
             ...(typeof update.messageId === "string" ? { id: update.messageId } : {}),
             ...(typeof messageSeq === "number" ? { seq: messageSeq } : {}),
           });

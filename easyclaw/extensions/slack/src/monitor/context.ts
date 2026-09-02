@@ -1,6 +1,6 @@
 import type { App } from "@slack/bolt";
 import { formatAllowlistMatchMeta } from "easy/plugin-sdk/allow-from";
-import type { OpenClawConfig, SlackReactionNotificationMode } from "easy/plugin-sdk/config-runtime";
+import type { EasyConfig, SlackReactionNotificationMode } from "easy/plugin-sdk/config-runtime";
 import { resolveSessionKey, type SessionScope } from "easy/plugin-sdk/config-runtime";
 import type { DmPolicy, GroupPolicy } from "easy/plugin-sdk/config-runtime";
 import { createDedupeCache } from "easy/plugin-sdk/infra-runtime";
@@ -19,7 +19,7 @@ import { isSlackChannelAllowedByPolicy } from "./policy.js";
 export { inferSlackChannelType, normalizeSlackChannelType } from "./channel-type.js";
 
 export type SlackMonitorContext = {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   accountId: string;
   botToken: string;
   app: App;
@@ -85,7 +85,7 @@ export type SlackMonitorContext = {
 };
 
 export function createSlackMonitorContext(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   accountId: string;
   botToken: string;
   app: App;

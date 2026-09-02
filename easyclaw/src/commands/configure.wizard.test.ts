@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 
 const mocks = vi.hoisted(() => ({
   clackIntro: vi.fn(),
@@ -55,7 +55,7 @@ vi.mock("../terminal/note.js", () => ({
 
 vi.mock("./onboard-helpers.js", () => ({
   DEFAULT_WORKSPACE: "~/.openclaw/workspace",
-  applyWizardMetadata: (cfg: OpenClawConfig) => cfg,
+  applyWizardMetadata: (cfg: EasyConfig) => cfg,
   ensureWorkspaceAndSessions: vi.fn(),
   guardCancel: <T>(value: T) => value,
   printWizardHeader: mocks.printWizardHeader,
@@ -146,7 +146,7 @@ describe("runConfigureWizard", () => {
     ]);
     mocks.applySearchKey.mockReset();
     mocks.applySearchProviderSelection.mockReset();
-    mocks.applySearchProviderSelection.mockImplementation((cfg: OpenClawConfig) => cfg);
+    mocks.applySearchProviderSelection.mockImplementation((cfg: EasyConfig) => cfg);
   });
 
   it("persists gateway.mode=local when only the run mode is selected", async () => {
@@ -229,7 +229,7 @@ describe("runConfigureWizard", () => {
     mocks.hasExistingKey.mockReturnValue(false);
     mocks.hasKeyInEnv.mockReturnValue(false);
     mocks.applySearchKey.mockImplementation(
-      (cfg: OpenClawConfig, provider: string, key: string) => ({
+      (cfg: EasyConfig, provider: string, key: string) => ({
         ...cfg,
         tools: {
           ...cfg.tools,
@@ -319,7 +319,7 @@ describe("runConfigureWizard", () => {
     mocks.hasExistingKey.mockReturnValue(true);
     mocks.hasKeyInEnv.mockReturnValue(false);
     mocks.applySearchProviderSelection.mockImplementation(
-      (cfg: OpenClawConfig, provider: string) => ({
+      (cfg: EasyConfig, provider: string) => ({
         ...cfg,
         tools: {
           ...cfg.tools,
@@ -525,7 +525,7 @@ describe("runConfigureWizard", () => {
       },
     ]);
     mocks.applySearchProviderSelection.mockImplementation(
-      (cfg: OpenClawConfig, provider: string) => ({
+      (cfg: EasyConfig, provider: string) => ({
         ...cfg,
         tools: {
           ...cfg.tools,

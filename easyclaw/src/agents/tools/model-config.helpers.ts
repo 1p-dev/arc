@@ -1,4 +1,4 @@
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import {
   resolveAgentModelFallbackValues,
   resolveAgentModelPrimaryValue,
@@ -16,7 +16,7 @@ export function hasToolModelConfig(model: ToolModelConfig | undefined): boolean 
   );
 }
 
-export function resolveDefaultModelRef(cfg?: OpenClawConfig): { provider: string; model: string } {
+export function resolveDefaultModelRef(cfg?: EasyConfig): { provider: string; model: string } {
   if (cfg) {
     const resolved = resolveConfiguredModelRef({
       cfg,
@@ -31,7 +31,7 @@ export function resolveDefaultModelRef(cfg?: OpenClawConfig): { provider: string
 export function hasAuthForProvider(params: {
   provider: string;
   agentDir?: string;
-  cfg?: OpenClawConfig;
+  cfg?: EasyConfig;
 }): boolean {
   return hasStaticProviderAuth(params);
 }
@@ -48,7 +48,7 @@ export function coerceToolModelConfig(model?: AgentModelConfig): ToolModelConfig
 export function buildToolModelConfigFromCandidates(params: {
   explicit: ToolModelConfig;
   agentDir?: string;
-  cfg?: OpenClawConfig;
+  cfg?: EasyConfig;
   candidates: Array<string | null | undefined>;
 }): ToolModelConfig | null {
   if (hasToolModelConfig(params.explicit)) {

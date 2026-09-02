@@ -16,7 +16,7 @@
 // and the next walk's decision is the production path.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import type { AuthProfileStore } from "./auth-profiles.js";
 
 // The "disk", reachable from the hoisted mock factory below.
@@ -119,7 +119,7 @@ function makeDisk(reason: string) {
   return { disk };
 }
 
-function cfg(): OpenClawConfig {
+function cfg(): EasyConfig {
   return makeCfg({
     agents: {
       defaults: {
@@ -132,7 +132,7 @@ function cfg(): OpenClawConfig {
         },
       },
     },
-  } as unknown as Partial<OpenClawConfig>);
+  } as unknown as Partial<EasyConfig>);
 }
 
 /**

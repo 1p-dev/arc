@@ -1,6 +1,6 @@
 import type { RuntimeEnv } from "easy/plugin-sdk/runtime-env";
 import { vi } from "vitest";
-import type { OpenClawConfig, TelegramAccountConfig } from "../runtime-api.js";
+import type { EasyConfig, TelegramAccountConfig } from "../runtime-api.js";
 import type { RegisterTelegramNativeCommandsParams } from "./bot-native-commands.js";
 
 export type NativeCommandTestParams = RegisterTelegramNativeCommandsParams;
@@ -27,7 +27,7 @@ export function createNativeCommandTestParams(
         },
         command: vi.fn(),
       } as unknown as NativeCommandTestParams["bot"]),
-    cfg: params.cfg ?? ({} as OpenClawConfig),
+    cfg: params.cfg ?? ({} as EasyConfig),
     runtime:
       params.runtime ??
       ({

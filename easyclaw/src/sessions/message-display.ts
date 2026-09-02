@@ -2,18 +2,18 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 
 export const INTERNAL_SYSTEM_TURN_DISPLAY_REASON = "internal-system-entry-turn";
 
-export type OpenClawDisplayMetadata = {
+export type EasyDisplayMetadata = {
   hidden?: boolean;
   reason?: string;
 };
 
-function readDisplayMetadata(message: unknown): OpenClawDisplayMetadata | undefined {
+function readDisplayMetadata(message: unknown): EasyDisplayMetadata | undefined {
   if (!message || typeof message !== "object" || Array.isArray(message)) {
     return undefined;
   }
   const value = (message as Record<string, unknown>).openclawDisplay;
   return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as OpenClawDisplayMetadata)
+    ? (value as EasyDisplayMetadata)
     : undefined;
 }
 

@@ -1,4 +1,4 @@
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import type { AuthProfileConfig } from "../../config/types.js";
 import { findNormalizedProviderKey, normalizeProviderId } from "../model-selection.js";
 import { provenDifferentAccount, storedAccountIdentityForProfile } from "./accounts.js";
@@ -22,7 +22,7 @@ function isEmailLike(value: string): boolean {
 }
 
 export function suggestOAuthProfileIdForLegacyDefault(params: {
-  cfg?: OpenClawConfig;
+  cfg?: EasyConfig;
   store: AuthProfileStore;
   provider: string;
   legacyProfileId: string;
@@ -100,7 +100,7 @@ export function suggestOAuthProfileIdForLegacyDefault(params: {
 }
 
 export function repairOAuthProfileIdMismatch(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   store: AuthProfileStore;
   provider: string;
   legacyProfileId?: string;
@@ -161,7 +161,7 @@ export function repairOAuthProfileIdMismatch(params: {
     return { ...order, [resolvedKey]: deduped };
   })();
 
-  const nextCfg: OpenClawConfig = {
+  const nextCfg: EasyConfig = {
     ...params.cfg,
     auth: {
       ...params.cfg.auth,

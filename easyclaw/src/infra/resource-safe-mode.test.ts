@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import {
   checkGovernor,
   getGovernorPosture,
@@ -65,8 +65,8 @@ function writeSentinel(atMs: number): void {
   fs.writeFileSync(file, JSON.stringify({ v: 1, atMs, reason: "test" }));
 }
 
-function cfg(safeMode?: Record<string, unknown>): OpenClawConfig {
-  return { resources: { safeMode } } as unknown as OpenClawConfig;
+function cfg(safeMode?: Record<string, unknown>): EasyConfig {
+  return { resources: { safeMode } } as unknown as EasyConfig;
 }
 
 beforeEach(() => {

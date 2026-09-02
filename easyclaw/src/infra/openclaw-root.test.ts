@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 type FakeFsEntry = { kind: "file"; content: string } | { kind: "dir" };
 
-const VITEST_FS_BASE = path.join(path.parse(process.cwd()).root, "__openclaw_vitest__");
+const VITEST_FS_BASE = path.join(path.parse(process.cwd()).root, "__easy_vitest__");
 const FIXTURE_BASE = path.join(VITEST_FS_BASE, "openclaw-root");
 
 const state = vi.hoisted(() => ({
@@ -89,13 +89,13 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   return { ...wrapped, default: wrapped };
 });
 
-describe("resolveOpenClawPackageRoot", () => {
-  let resolveOpenClawPackageRoot: typeof import("./openclaw-root.js").resolveOpenClawPackageRoot;
-  let resolveOpenClawPackageRootSync: typeof import("./openclaw-root.js").resolveOpenClawPackageRootSync;
+describe("resolveEasyPackageRoot", () => {
+  let resolveEasyPackageRoot: typeof import("./openclaw-root.js").resolveEasyPackageRoot;
+  let resolveEasyPackageRootSync: typeof import("./openclaw-root.js").resolveEasyPackageRootSync;
 
   beforeEach(async () => {
     vi.resetModules();
-    ({ resolveOpenClawPackageRoot, resolveOpenClawPackageRootSync } =
+    ({ resolveEasyPackageRoot, resolveEasyPackageRootSync } =
       await import("./openclaw-root.js"));
     state.entries.clear();
     state.realpaths.clear();
@@ -108,7 +108,7 @@ describe("resolveOpenClawPackageRoot", () => {
     const pkgRoot = path.join(project, "node_modules", "openclaw");
     setFile(path.join(pkgRoot, "package.json"), JSON.stringify({ name: "openclaw" }));
 
-    expect(resolveOpenClawPackageRootSync({ argv1 })).toBe(pkgRoot);
+    expect(resolveEasyPackageRootSync({ argv1 })).toBe(pkgRoot);
   });
 
   it("resolves a package root named easy, the package's own name (R1 step 4)", async () => {
@@ -117,8 +117,8 @@ describe("resolveOpenClawPackageRoot", () => {
     const pkgRoot = path.join(project, "node_modules", "easy");
     setFile(path.join(pkgRoot, "package.json"), JSON.stringify({ name: "easy" }));
 
-    expect(resolveOpenClawPackageRootSync({ argv1 })).toBe(pkgRoot);
-    await expect(resolveOpenClawPackageRoot({ argv1 })).resolves.toBe(pkgRoot);
+    expect(resolveEasyPackageRootSync({ argv1 })).toBe(pkgRoot);
+    await expect(resolveEasyPackageRoot({ argv1 })).resolves.toBe(pkgRoot);
   });
 
   it("resolves package root via symlinked argv1", async () => {
@@ -128,7 +128,7 @@ describe("resolveOpenClawPackageRoot", () => {
     state.realpaths.set(abs(bin), abs(path.join(realPkg, "openclaw.mjs")));
     setFile(path.join(realPkg, "package.json"), JSON.stringify({ name: "openclaw" }));
 
-    expect(resolveOpenClawPackageRootSync({ argv1: bin })).toBe(realPkg);
+    expect(resolveEasyPackageRootSync({ argv1: bin })).toBe(realPkg);
   });
 
   it("falls back when argv1 realpath throws", async () => {
@@ -138,7 +138,7 @@ describe("resolveOpenClawPackageRoot", () => {
     state.realpathErrors.add(abs(argv1));
     setFile(path.join(pkgRoot, "package.json"), JSON.stringify({ name: "openclaw" }));
 
-    expect(resolveOpenClawPackageRootSync({ argv1 })).toBe(pkgRoot);
+    expect(resolveEasyPackageRootSync({ argv1 })).toBe(pkgRoot);
   });
 
   it("prefers moduleUrl candidates", async () => {
@@ -146,7 +146,7 @@ describe("resolveOpenClawPackageRoot", () => {
     setFile(path.join(pkgRoot, "package.json"), JSON.stringify({ name: "openclaw" }));
     const moduleUrl = pathToFileURL(path.join(pkgRoot, "dist", "index.js")).toString();
 
-    expect(resolveOpenClawPackageRootSync({ moduleUrl })).toBe(pkgRoot);
+    expect(resolveEasyPackageRootSync({ moduleUrl })).toBe(pkgRoot);
   });
 
   it("falls through from a non-openclaw moduleUrl candidate to cwd", async () => {
@@ -156,8 +156,8 @@ describe("resolveOpenClawPackageRoot", () => {
     setFile(path.join(cwdPkgRoot, "package.json"), JSON.stringify({ name: "openclaw" }));
     const moduleUrl = pathToFileURL(path.join(wrongPkgRoot, "dist", "index.js")).toString();
 
-    expect(resolveOpenClawPackageRootSync({ moduleUrl, cwd: cwdPkgRoot })).toBe(cwdPkgRoot);
-    await expect(resolveOpenClawPackageRoot({ moduleUrl, cwd: cwdPkgRoot })).resolves.toBe(
+    expect(resolveEasyPackageRootSync({ moduleUrl, cwd: cwdPkgRoot })).toBe(cwdPkgRoot);
+    await expect(resolveEasyPackageRoot({ moduleUrl, cwd: cwdPkgRoot })).resolves.toBe(
       cwdPkgRoot,
     );
   });
@@ -166,11 +166,11 @@ describe("resolveOpenClawPackageRoot", () => {
     const pkgRoot = fx("invalid-moduleurl");
     setFile(path.join(pkgRoot, "package.json"), JSON.stringify({ name: "openclaw" }));
 
-    expect(resolveOpenClawPackageRootSync({ moduleUrl: "not-a-file-url", cwd: pkgRoot })).toBe(
+    expect(resolveEasyPackageRootSync({ moduleUrl: "not-a-file-url", cwd: pkgRoot })).toBe(
       pkgRoot,
     );
     await expect(
-      resolveOpenClawPackageRoot({ moduleUrl: "not-a-file-url", cwd: pkgRoot }),
+      resolveEasyPackageRoot({ moduleUrl: "not-a-file-url", cwd: pkgRoot }),
     ).resolves.toBe(pkgRoot);
   });
 
@@ -178,7 +178,7 @@ describe("resolveOpenClawPackageRoot", () => {
     const pkgRoot = fx("not-openclaw");
     setFile(path.join(pkgRoot, "package.json"), JSON.stringify({ name: "not-openclaw" }));
 
-    expect(resolveOpenClawPackageRootSync({ cwd: pkgRoot })).toBeNull();
+    expect(resolveEasyPackageRootSync({ cwd: pkgRoot })).toBeNull();
   });
 
   it("falls back from a symlinked argv1 to the node_modules package root", () => {
@@ -188,17 +188,17 @@ describe("resolveOpenClawPackageRoot", () => {
     const pkgRoot = path.join(project, "node_modules", "openclaw");
     setFile(path.join(pkgRoot, "package.json"), JSON.stringify({ name: "openclaw" }));
 
-    expect(resolveOpenClawPackageRootSync({ argv1 })).toBe(pkgRoot);
+    expect(resolveEasyPackageRootSync({ argv1 })).toBe(pkgRoot);
   });
 
   it("async resolver matches sync behavior", async () => {
     const pkgRoot = fx("async");
     setFile(path.join(pkgRoot, "package.json"), JSON.stringify({ name: "openclaw" }));
 
-    await expect(resolveOpenClawPackageRoot({ cwd: pkgRoot })).resolves.toBe(pkgRoot);
+    await expect(resolveEasyPackageRoot({ cwd: pkgRoot })).resolves.toBe(pkgRoot);
   });
 
   it("async resolver returns null when no package roots exist", async () => {
-    await expect(resolveOpenClawPackageRoot({ cwd: fx("missing") })).resolves.toBeNull();
+    await expect(resolveEasyPackageRoot({ cwd: fx("missing") })).resolves.toBeNull();
   });
 });

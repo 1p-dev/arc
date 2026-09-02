@@ -5,10 +5,10 @@ import {
   TURN_BUDGET_STATIC_SUM,
   resolveMaxConcurrentTurns,
 } from "./agent-limits.js";
-import type { OpenClawConfig } from "./types.js";
+import type { EasyConfig } from "./types.js";
 
-function cfgWith(maxConcurrentTurns?: number): OpenClawConfig {
-  return { agents: { defaults: { maxConcurrentTurns } } } as OpenClawConfig;
+function cfgWith(maxConcurrentTurns?: number): EasyConfig {
+  return { agents: { defaults: { maxConcurrentTurns } } } as EasyConfig;
 }
 
 describe("resolveMaxConcurrentTurns", () => {

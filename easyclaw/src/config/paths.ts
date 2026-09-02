@@ -2,7 +2,7 @@ import os from "node:os";
 import path from "node:path";
 import { resolveConfigPathCandidate, resolveStateDir } from "../canon/config-path.js";
 import { resolveHomeRelativePath, resolveRequiredHomeDir } from "../infra/home-dir.js";
-import type { OpenClawConfig } from "./types.js";
+import type { EasyConfig } from "./types.js";
 
 /**
  * The config-location fact (state dirnames, config filenames, resolution
@@ -85,7 +85,7 @@ export function resolveOAuthPath(
 }
 
 export function resolveGatewayPort(
-  cfg?: OpenClawConfig,
+  cfg?: EasyConfig,
   env: NodeJS.ProcessEnv = process.env,
 ): number {
   const envRaw = env.OPENCLAW_GATEWAY_PORT?.trim();

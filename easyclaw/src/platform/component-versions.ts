@@ -51,7 +51,7 @@
 import * as fs from "fs";
 import { createRequire } from "node:module";
 import * as nodePath from "path";
-import type { OpenClawPluginApi } from "../plugins/types.js";
+import type { EasyPluginApi } from "../plugins/types.js";
 
 import { foldHealth, foldStatus } from "../knowledge/fold-manager.js";
 import { getSearchIndexerStatus } from "../search/search-indexer.js";
@@ -116,7 +116,7 @@ function devDateFromStamp(v: string): string | undefined {
 }
 
 /** Read the running gateway's `easy/package.json` `.version`. */
-function readOpenclawPackageVersion(): string | undefined {
+function readEasyPackageVersion(): string | undefined {
   try {
     // Prefer the direct require.resolve, but the gateway does not list
     // `./package.json` in its exports map, so we have to fall back to
@@ -178,7 +178,7 @@ function resolvePlatformVersion(): string {
 }
 
 function computePlatformVersion(): string {
-  const candidates = [readOpenclawPackageVersion(), getBuildInfo().version];
+  const candidates = [readEasyPackageVersion(), getBuildInfo().version];
   for (const v of candidates) {
     if (isReleaseTag(v)) return v;
   }
@@ -280,7 +280,7 @@ export function getComponentVersions(): ComponentVersions {
  * Sync sources (Gateway / Voice) are already in-process and read on each
  * call regardless.
  */
-export function registerComponentVersionsRpc(api: OpenClawPluginApi): void {
+export function registerComponentVersionsRpc(api: EasyPluginApi): void {
   api.registerGatewayMethod("platform.versions", async ({ respond }: any) => {
     await refreshAllAsync();
     respond(true, getComponentVersions());

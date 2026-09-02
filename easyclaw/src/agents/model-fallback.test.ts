@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { onAgentEvent, resetAgentEventsForTest } from "../infra/agent-events.js";
 import type { AgentEventPayload } from "../infra/agent-events.js";
 import { resetLogger, setLoggerOverride } from "../logging/logger.js";
@@ -316,12 +316,12 @@ describe("run-level fallback failure event", () => {
  * "fallbacks without a primary" shape -- the first chain entry IS the
  * primary, and runs on another model fall back into the chain.
  */
-function makeFallbacksOnlyCfg(): OpenClawConfig {
+function makeFallbacksOnlyCfg(): EasyConfig {
   seedRoutingDefaultChain(["openai/gpt-5.2"]);
-  return {} as OpenClawConfig;
+  return {} as EasyConfig;
 }
 
-function makeProviderFallbackCfg(provider: string): OpenClawConfig {
+function makeProviderFallbackCfg(provider: string): EasyConfig {
   return makeCfg({
     agents: {
       defaults: {
@@ -348,7 +348,7 @@ async function withTempAuthStore<T>(
 }
 
 async function runWithStoredAuth(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   store: AuthProfileStore;
   provider: string;
   run: (provider: string, model: string) => Promise<string>;

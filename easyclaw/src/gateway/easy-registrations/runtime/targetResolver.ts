@@ -23,7 +23,7 @@
 //
 // SURFACE.md § 7 + CONTACTS.md § 3.
 
-import type { OpenClawPluginApi } from "../../../plugins/types.js";
+import type { EasyPluginApi } from "../../../plugins/types.js";
 import type { ConversationRef, SessionBindingRecord } from "../../../infra/outbound/session-binding-service.js";
 import { resolveConversationBindingRecord } from "../../../bindings/records.js";
 import type { AskHumanTarget, Contact, ContactChannel, ResolvedTarget } from "../../../flowdown/runtime/types.js";
@@ -80,7 +80,7 @@ export interface ResolveAskTargetOptions {
 }
 
 export async function resolveAskTarget(
-  _api: OpenClawPluginApi,
+  _api: EasyPluginApi,
   target: AskHumanTarget,
   options: ResolveAskTargetOptions = {},
 ): Promise<TargetResolutionResult> {

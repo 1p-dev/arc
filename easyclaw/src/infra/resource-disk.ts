@@ -324,7 +324,7 @@ const defaultStatfs: StatfsFn = async (targetPath) => {
  * both can be large, so both are measured. Null when $HOME cannot be resolved
  * at all, which is a fail-open "unknown", never an error.
  */
-function resolveOpenclawHome(
+function resolveEasyHome(
   env: NodeJS.ProcessEnv = process.env,
   homedir: () => string = os.homedir,
 ): string | null {
@@ -347,7 +347,7 @@ function resolveWorkspaceRoots(
   env: NodeJS.ProcessEnv = process.env,
   homedir: () => string = os.homedir,
 ): string[] {
-  const base = resolveOpenclawHome(env, homedir);
+  const base = resolveEasyHome(env, homedir);
   if (base === null) {
     return [];
   }
@@ -621,7 +621,7 @@ function attributionLabelFor(name: string, isDirectory: boolean): string {
  * Same hermeticity contract as the self-help pass below.
  */
 function defaultAttributionHome(): string | null {
-  return process.env.VITEST ? null : resolveOpenclawHome();
+  return process.env.VITEST ? null : resolveEasyHome();
 }
 
 /**
@@ -632,11 +632,11 @@ function defaultAttributionHome(): string | null {
  */
 export async function resolveDefaultAttributionTargets(
   stateDir: string = resolveStateDir(),
-  openclawHome: string | null = defaultAttributionHome(),
+  easyHome: string | null = defaultAttributionHome(),
 ): Promise<DiskAttributionTarget[]> {
   const byLabel = new Map<string, string[]>();
   const seen = new Set<string>();
-  const roots = openclawHome === null ? [stateDir] : [stateDir, openclawHome];
+  const roots = easyHome === null ? [stateDir] : [stateDir, easyHome];
   for (const root of roots) {
     let children: fs.Dirent[];
     try {
@@ -963,7 +963,7 @@ export function applyPrincipalHomesUsage(
 
 export async function measureDiskAttribution(opts?: {
   stateDir?: string;
-  openclawHome?: string | null;
+  easyHome?: string | null;
   targets?: DiskAttributionTarget[];
   entryBudget?: number;
   timeBudgetMs?: number;
@@ -978,7 +978,7 @@ export async function measureDiskAttribution(opts?: {
     opts?.targets ??
     (await resolveDefaultAttributionTargets(
       stateDir,
-      opts?.openclawHome === undefined ? defaultAttributionHome() : opts.openclawHome,
+      opts?.easyHome === undefined ? defaultAttributionHome() : opts.easyHome,
     ));
   const budget: WalkBudget = {
     entries: opts?.entryBudget ?? DEFAULT_ATTRIBUTION_ENTRY_BUDGET,

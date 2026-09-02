@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import type { ModelRoutingConfig } from "../../config/types.model-routing.js";
 import { resetLogger, setLoggerOverride } from "../../logging/logger.js";
 
@@ -49,7 +49,7 @@ const CFG = {
       openai: { apiKey: "sk-test", models: [{ id: "gpt-5.4" }] },
     },
   },
-} as unknown as OpenClawConfig;
+} as unknown as EasyConfig;
 
 /**
  * Two rules matching the SAME context, in order. `predicatesSubsume` proves the

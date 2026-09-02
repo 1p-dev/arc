@@ -18,7 +18,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   easyStatePath: vi.fn(),
-  resolveOpenClawDistDir: vi.fn(),
+  resolveEasyDistDir: vi.fn(),
 }));
 
 // The two resolvers under test, and nothing else: importOriginal keeps the rest
@@ -30,7 +30,7 @@ vi.mock("../../canon/paths.js", async (importOriginal) => ({
 
 vi.mock("../../platform/dist-path.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  resolveOpenClawDistDir: mocks.resolveOpenClawDistDir,
+  resolveEasyDistDir: mocks.resolveEasyDistDir,
 }));
 
 import { whatsappModulePaths } from "./whatsapp-connect.js";
@@ -50,7 +50,7 @@ afterEach(() => {
 
 describe("whatsappModulePaths", () => {
   it("puts the SHIPPED dist first, resolved rather than written down", () => {
-    mocks.resolveOpenClawDistDir.mockReturnValue("/opt/easy/dist");
+    mocks.resolveEasyDistDir.mockReturnValue("/opt/easy/dist");
     stateDirIs("/var/lib/easy/state");
 
     const paths = whatsappModulePaths();
@@ -63,18 +63,18 @@ describe("whatsappModulePaths", () => {
 
     // Control: it DOES appear when that is genuinely where the dist is, so the
     // assertion above measures the resolver and not a filtered-out prefix.
-    mocks.resolveOpenClawDistDir.mockReturnValue("/app/dist");
+    mocks.resolveEasyDistDir.mockReturnValue("/app/dist");
     expect(whatsappModulePaths()[0]).toBe("/app/dist/extensions/whatsapp/login-qr-api.js");
   });
 
   it("asks the module system for the package, the way the boot warm-up does", () => {
-    mocks.resolveOpenClawDistDir.mockReturnValue("/opt/easy/dist");
+    mocks.resolveEasyDistDir.mockReturnValue("/opt/easy/dist");
     stateDirIs("/var/lib/easy/state");
 
     whatsappModulePaths();
 
-    expect(mocks.resolveOpenClawDistDir).toHaveBeenCalledTimes(1);
-    const [resolvePackage, mainFilename] = mocks.resolveOpenClawDistDir.mock.calls[0] as [
+    expect(mocks.resolveEasyDistDir).toHaveBeenCalledTimes(1);
+    const [resolvePackage, mainFilename] = mocks.resolveEasyDistDir.mock.calls[0] as [
       (specifier: string) => string,
       string | undefined,
     ];
@@ -89,7 +89,7 @@ describe("whatsappModulePaths", () => {
   it("resolves the installed copy under the STATE directory on a split layout", () => {
     // Split: the state directory is not under the config home, which is the
     // shape a literal `~/.openclaw/...` or `/data/state/...` gets wrong.
-    mocks.resolveOpenClawDistDir.mockReturnValue("/opt/easy/dist");
+    mocks.resolveEasyDistDir.mockReturnValue("/opt/easy/dist");
     stateDirIs("/mnt/tenant-7/state");
 
     const paths = whatsappModulePaths();
@@ -108,7 +108,7 @@ describe("whatsappModulePaths", () => {
   it("answers exactly what it answered before on the unsplit tenant layout", () => {
     // The k8s shape this tool was written for: state dir IS /data/state. The
     // resolved candidate equals the old literal, and the dedupe leaves one.
-    mocks.resolveOpenClawDistDir.mockReturnValue("/app/dist");
+    mocks.resolveEasyDistDir.mockReturnValue("/app/dist");
     stateDirIs("/data/state");
 
     expect(whatsappModulePaths()).toEqual([
@@ -118,7 +118,7 @@ describe("whatsappModulePaths", () => {
   });
 
   it("keeps the tenant literal as a LAST resort, behind both resolvers", () => {
-    mocks.resolveOpenClawDistDir.mockReturnValue("/opt/easy/dist");
+    mocks.resolveEasyDistDir.mockReturnValue("/opt/easy/dist");
     stateDirIs("/var/lib/easy/state");
 
     const paths = whatsappModulePaths();
@@ -129,7 +129,7 @@ describe("whatsappModulePaths", () => {
   });
 
   it("never repeats a candidate, whichever two resolvers agree", () => {
-    mocks.resolveOpenClawDistDir.mockReturnValue("/data/state");
+    mocks.resolveEasyDistDir.mockReturnValue("/data/state");
     stateDirIs("/data/state");
 
     const paths = whatsappModulePaths();

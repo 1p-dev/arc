@@ -2,12 +2,12 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import { classifyProvider, planProviderSeed, seedProvidersStore } from "./seed.js";
 import { closeProvidersStore, readProviders, setProvidersDbPathForTests } from "./store.js";
 
-const cfgWith = (providers: Record<string, unknown>): OpenClawConfig =>
-  ({ models: { providers } }) as unknown as OpenClawConfig;
+const cfgWith = (providers: Record<string, unknown>): EasyConfig =>
+  ({ models: { providers } }) as unknown as EasyConfig;
 
 describe("classifyProvider", () => {
   it("treats curated/cloud providers as static (never discovers)", () => {
@@ -60,9 +60,9 @@ describe("classifyProvider", () => {
 
 describe("planProviderSeed", () => {
   it("returns [] for an empty / malformed config", () => {
-    expect(planProviderSeed({} as OpenClawConfig)).toEqual([]);
+    expect(planProviderSeed({} as EasyConfig)).toEqual([]);
     expect(planProviderSeed(cfgWith({}))).toEqual([]);
-    expect(planProviderSeed({ models: { providers: null } } as unknown as OpenClawConfig)).toEqual(
+    expect(planProviderSeed({ models: { providers: null } } as unknown as EasyConfig)).toEqual(
       [],
     );
   });

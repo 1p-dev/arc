@@ -1,4 +1,4 @@
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import {
   mutateSessionStoreEntry,
   setSessionRuntimeModel,
@@ -95,7 +95,7 @@ export async function promoteSessionFallbackModel(params: {
 }
 
 export async function updateSessionStoreAfterAgentRun(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   /** `agents.defaults.contextTokens`: an upper bound, never the window (#573). */
   contextTokensCap?: number;
   sessionId: string;

@@ -7,7 +7,7 @@ import {
   type ChannelSetupAdapter,
   type ChannelSetupInput,
   type ChannelSetupWizard,
-  type OpenClawConfig,
+  type EasyConfig,
 } from "easy/plugin-sdk/setup";
 import { buildTlonAccountFields } from "./account-fields.js";
 import { normalizeShip } from "./targets.js";
@@ -34,9 +34,9 @@ function isConfigured(account: TlonResolvedAccount): boolean {
 }
 
 type TlonSetupWizardBaseParams = {
-  resolveConfigured: (params: { cfg: OpenClawConfig }) => boolean | Promise<boolean>;
+  resolveConfigured: (params: { cfg: EasyConfig }) => boolean | Promise<boolean>;
   resolveStatusLines?: (params: {
-    cfg: OpenClawConfig;
+    cfg: EasyConfig;
     configured: boolean;
   }) => string[] | Promise<string[]>;
   finalize: NonNullable<ChannelSetupWizard["finalize"]>;
@@ -121,23 +121,23 @@ export function createTlonSetupWizardBase(params: TlonSetupWizardBaseParams): Ch
   };
 }
 
-export async function resolveTlonSetupConfigured(cfg: OpenClawConfig): Promise<boolean> {
+export async function resolveTlonSetupConfigured(cfg: EasyConfig): Promise<boolean> {
   const accountIds = listTlonAccountIds(cfg);
   return accountIds.length > 0
     ? accountIds.some((accountId) => isConfigured(resolveTlonAccount(cfg, accountId)))
     : isConfigured(resolveTlonAccount(cfg, DEFAULT_ACCOUNT_ID));
 }
 
-export async function resolveTlonSetupStatusLines(cfg: OpenClawConfig): Promise<string[]> {
+export async function resolveTlonSetupStatusLines(cfg: EasyConfig): Promise<string[]> {
   const configured = await resolveTlonSetupConfigured(cfg);
   return [`Tlon: ${configured ? "configured" : "needs setup"}`];
 }
 
 export function applyTlonSetupConfig(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   accountId: string;
   input: TlonSetupInput;
-}): OpenClawConfig {
+}): EasyConfig {
   const { cfg, accountId, input } = params;
   const useDefault = accountId === DEFAULT_ACCOUNT_ID;
   const namedConfig = prepareScopedSetupConfig({

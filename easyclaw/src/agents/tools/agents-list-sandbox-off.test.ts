@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import { clearAgentProfileCache, loadAgentRegistry } from "../agent-registry.js";
 import { createAgentsListTool } from "./agents-list-tool.js";
 
@@ -60,7 +60,7 @@ const cfg = {
       { id: "nonmain", name: "Non-main", sandbox: { mode: "non-main" } },
     ],
   },
-} as unknown as OpenClawConfig;
+} as unknown as EasyConfig;
 
 const AGENT_IDS = [
   "main",
@@ -86,7 +86,7 @@ async function roster(): Promise<Map<string, SandboxVerdict>> {
     {
       loadConfig: () => cfg,
       // The real registry. Only the state dir is redirected.
-      loadAgentRegistry: (config: OpenClawConfig) => loadAgentRegistry(config, { env }),
+      loadAgentRegistry: (config: EasyConfig) => loadAgentRegistry(config, { env }),
       getSessionProjectId: () => "project-a",
       projectMembershipSet: () => new Set<string>(AGENT_IDS),
     },
@@ -165,7 +165,7 @@ describe("agents_list sandbox classification, through the real registry", () => 
       { agentSessionKey: "agent:main:aa:1" },
       {
         loadConfig: () => cfg,
-        loadAgentRegistry: (config: OpenClawConfig) => loadAgentRegistry(config, { env }),
+        loadAgentRegistry: (config: EasyConfig) => loadAgentRegistry(config, { env }),
         getSessionProjectId: () => "project-a",
         projectMembershipSet: () => new Set<string>(AGENT_IDS),
       },

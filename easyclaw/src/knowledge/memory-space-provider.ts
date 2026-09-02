@@ -1,6 +1,6 @@
 import { statSync } from "node:fs";
 import * as path from "node:path";
-import type { OpenClawPluginApi } from "../plugins/types.js";
+import type { EasyPluginApi } from "../plugins/types.js";
 import { MemorySpacePermanentFaultError } from "../memory-spaces/provider.js";
 import type {
   MemorySpaceDescriptor,
@@ -714,7 +714,7 @@ export function createMemorySpaceProvider(): MemorySpaceProvider {
   };
 }
 
-export function createMemorySpaceProviderService(api: OpenClawPluginApi) {
+export function createMemorySpaceProviderService(api: EasyPluginApi) {
   let unregister: (() => void) | undefined;
   return {
     id: "memory-space-provider",

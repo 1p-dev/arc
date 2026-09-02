@@ -1,10 +1,10 @@
 import { createActionGate } from "easy/plugin-sdk/agent-runtime";
 import type { ChannelMessageActionName } from "easy/plugin-sdk/channel-contract";
-import type { OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
 import type { ChannelToolSend } from "easy/plugin-sdk/tool-send";
 import { listEnabledSlackAccounts } from "./accounts.js";
 
-export function listSlackMessageActions(cfg: OpenClawConfig): ChannelMessageActionName[] {
+export function listSlackMessageActions(cfg: EasyConfig): ChannelMessageActionName[] {
   const accounts = listEnabledSlackAccounts(cfg).filter(
     (account) => account.botTokenSource !== "none",
   );

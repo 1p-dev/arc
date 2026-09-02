@@ -25,8 +25,8 @@ const ConfigSchema = z.object({
     .positive()
     .default(DEFAULT_GATEWAY_REQUEST_TIMEOUT_MS),
   sessionPaceMs: z.coerce.number().int().nonnegative().default(DEFAULT_SESSION_PACE_MS),
-  openclawConfigPath: z.string().min(1),
-  openclawStateDir: z.string().min(1),
+  easyConfigPath: z.string().min(1),
+  easyStateDir: z.string().min(1),
   pluginDbPath: z.string().min(1),
   workspaceBasePath: z.string().min(1),
   homeDir: z.string().min(1).optional(),
@@ -49,10 +49,10 @@ const ConfigSchema = z.object({
 export type SearchIndexerConfig = z.infer<typeof ConfigSchema>;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): SearchIndexerConfig {
-  const openclawStateDir = path.resolve(env.SEARCH_INDEXER_OPENCLAW_STATE_DIR ?? "");
+  const easyStateDir = path.resolve(env.SEARCH_INDEXER_OPENCLAW_STATE_DIR ?? "");
   const gatewayApiKeyFile = env.SEARCH_INDEXER_GATEWAY_API_KEY_FILE
     ? path.resolve(env.SEARCH_INDEXER_GATEWAY_API_KEY_FILE)
-    : path.join(openclawStateDir, HISTORY_READ_CREDENTIAL_RELATIVE_PATH);
+    : path.join(easyStateDir, HISTORY_READ_CREDENTIAL_RELATIVE_PATH);
   return ConfigSchema.parse({
     port: env.SEARCH_INDEXER_PORT,
     apiKey: env.SEARCH_INDEXER_API_KEY,
@@ -61,8 +61,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): SearchIndexerC
     gatewayApiKeyFile,
     gatewayRequestTimeoutMs: env.SEARCH_INDEXER_GATEWAY_REQUEST_TIMEOUT_MS,
     sessionPaceMs: env.SEARCH_INDEXER_SESSION_PACE_MS,
-    openclawConfigPath: path.resolve(env.SEARCH_INDEXER_OPENCLAW_CONFIG_PATH ?? ""),
-    openclawStateDir,
+    easyConfigPath: path.resolve(env.SEARCH_INDEXER_OPENCLAW_CONFIG_PATH ?? ""),
+    easyStateDir,
     pluginDbPath: path.resolve(env.SEARCH_INDEXER_PLUGIN_DB_PATH ?? ""),
     workspaceBasePath: path.resolve(env.SEARCH_INDEXER_WORKSPACE_BASE_PATH ?? ""),
     homeDir: env.SEARCH_INDEXER_HOME_DIR ? path.resolve(env.SEARCH_INDEXER_HOME_DIR) : undefined,

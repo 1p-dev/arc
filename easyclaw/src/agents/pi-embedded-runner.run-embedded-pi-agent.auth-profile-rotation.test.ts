@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { redactIdentifier } from "../logging/redact-identifier.js";
 import type { AuthProfileFailureReason } from "./auth-profiles.js";
 import type { EmbeddedRunAttemptResult } from "./pi-embedded-runner/run/types.js";
@@ -64,7 +64,7 @@ afterEach(() => {
 // from cfg, so an unseeded config declares an agent chain nothing can resolve.
 // Without this the agent-scope fallback predicate is false and the run throws a
 // raw Error instead of the FailoverError this test is about (#504).
-const makeAgentOverrideOnlyFallbackConfig = (agentId: string): OpenClawConfig =>
+const makeAgentOverrideOnlyFallbackConfig = (agentId: string): EasyConfig =>
   seedLegacyModelRouting({
     agents: {
       defaults: {
@@ -110,11 +110,11 @@ const makeAgentOverrideOnlyFallbackConfig = (agentId: string): OpenClawConfig =>
         },
       },
     },
-  } satisfies OpenClawConfig);
+  } satisfies EasyConfig);
 
 const copilotModelId = "gpt-4o";
 
-const makeCopilotConfig = (): OpenClawConfig =>
+const makeCopilotConfig = (): EasyConfig =>
   ({
     models: {
       providers: {
@@ -135,7 +135,7 @@ const makeCopilotConfig = (): OpenClawConfig =>
         },
       },
     },
-  }) satisfies OpenClawConfig;
+  }) satisfies EasyConfig;
 
 const writeCopilotAuthStore = async (agentDir: string, token = "gh-token") => {
   const authPath = path.join(agentDir, "auth-profiles.json");

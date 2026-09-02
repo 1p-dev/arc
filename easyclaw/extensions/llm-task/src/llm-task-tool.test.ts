@@ -73,7 +73,7 @@ vi.mock("../api.js", () => ({
     }
     return undefined;
   },
-  resolvePreferredOpenClawTmpDir: () => "/tmp",
+  resolvePreferredEasyTmpDir: () => "/tmp",
   supportsXHighThinking: () => false,
 }));
 

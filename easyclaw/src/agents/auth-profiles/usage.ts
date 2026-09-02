@@ -8,7 +8,7 @@ import {
   resolveUnusableUntil,
 } from "../../canon/availability.js";
 import { formatApproxDuration } from "../../canon/duration.js";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import { normalizeProviderId } from "../model-selection.js";
 import { authProfileDisplayName, readStoredAccounts } from "./accounts.js";
 import { logAuthProfileFailureStateChange } from "./state-observation.js";
@@ -632,7 +632,7 @@ type ResolvedAuthCooldownConfig = {
 };
 
 function resolveAuthCooldownConfig(params: {
-  cfg?: OpenClawConfig;
+  cfg?: EasyConfig;
   providerId: string;
 }): ResolvedAuthCooldownConfig {
   const defaults = {
@@ -826,7 +826,7 @@ export async function markAuthProfileFailure(params: {
   store: AuthProfileStore;
   profileId: string;
   reason: AuthProfileFailureReason;
-  cfg?: OpenClawConfig;
+  cfg?: EasyConfig;
   agentDir?: string;
   runId?: string;
 }): Promise<void> {

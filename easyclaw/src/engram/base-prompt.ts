@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolveOpenClawPackageRootSync } from "../infra/openclaw-root.js";
+import { resolveEasyPackageRootSync } from "../infra/openclaw-root.js";
 
 const ENGRAM_BASE_PROMPT_FILENAME = "base-prompt.md";
 const ENGRAM_CLEANUP_PROMPT_FILENAME = "engram-clean.md";
@@ -47,7 +47,7 @@ function readPromptAssetFromRoot(params: {
 
 export function readEngramBasePrompt(): string {
   if (cachedPrompt !== undefined) return cachedPrompt;
-  const packageRoot = resolveOpenClawPackageRootSync({
+  const packageRoot = resolveEasyPackageRootSync({
     moduleUrl: import.meta.url,
     argv1: process.argv[1],
     cwd: process.cwd(),
@@ -73,7 +73,7 @@ export function readEngramBasePromptFromRoot(
 
 export function readEngramCleanupPrompt(): string {
   if (cachedCleanupPrompt !== undefined) return cachedCleanupPrompt;
-  const packageRoot = resolveOpenClawPackageRootSync({
+  const packageRoot = resolveEasyPackageRootSync({
     moduleUrl: import.meta.url,
     argv1: process.argv[1],
     cwd: process.cwd(),

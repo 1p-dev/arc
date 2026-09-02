@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { OpenClawConfig } from "../../../src/config/config.js";
+import type { EasyConfig } from "../../../src/config/config.js";
 import { withEnv } from "../../../test/helpers/extensions/env.js";
 import { telegramMessageActions, telegramMessageActionRuntime } from "./channel-actions.js";
 
 const envRef = (id: string) => ({ source: "env", provider: "default", id }) as const;
-const asConfig = (value: unknown): OpenClawConfig => value as OpenClawConfig;
+const asConfig = (value: unknown): EasyConfig => value as EasyConfig;
 
-function createDisabledSecretRefConfig(source: "account" | "inherited"): OpenClawConfig {
+function createDisabledSecretRefConfig(source: "account" | "inherited"): EasyConfig {
   return asConfig({
     channels: {
       telegram: {

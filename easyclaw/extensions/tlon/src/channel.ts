@@ -1,7 +1,7 @@
 import { describeAccountSnapshot } from "easy/plugin-sdk/account-helpers";
 import { DEFAULT_ACCOUNT_ID } from "easy/plugin-sdk/account-id";
 import { createHybridChannelConfigAdapter } from "easy/plugin-sdk/channel-config-helpers";
-import type { OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
 import { createChatChannelPlugin, type ChannelPlugin } from "easy/plugin-sdk/core";
 import { createLazyRuntimeModule } from "easy/plugin-sdk/lazy-runtime";
 import { createRuntimeOutboundDelegates } from "easy/plugin-sdk/outbound-runtime";

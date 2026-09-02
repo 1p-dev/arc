@@ -15,7 +15,7 @@ import {
   resolveAuthProfileStoreIdentity,
   withAuthProfileStoreLock,
 } from "../../easyclaw/src/agents/auth-profiles/store.js";
-import type { OpenClawConfig } from "../../easyclaw/src/config/config.js";
+import type { EasyConfig } from "../../easyclaw/src/config/config.js";
 import {
   discoverAuthProfileStorePaths,
   migrateAuthProfilesToSingleStore,
@@ -23,13 +23,13 @@ import {
 
 const previousEnvironment = {
   home: process.env.HOME,
-  openClawHome: process.env.EASY_HOME,
+  easyHome: process.env.EASY_HOME,
   singleStore: process.env.OPENCLAW_AUTH_SINGLE_STORE,
   stateDir: process.env.EASY_STATE_DIR,
 };
 process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
 
-function discover(config: OpenClawConfig = {}): string[] {
+function discover(config: EasyConfig = {}): string[] {
   return discoverAuthProfileStorePaths({
     loadConfig: () => config,
     resolveAgentDir,
@@ -63,7 +63,7 @@ describe("auth profile centralisation locking", () => {
       const envKey =
         key === "home"
           ? "HOME"
-          : key === "openClawHome"
+          : key === "easyHome"
             ? "EASY_HOME"
             : key === "singleStore"
               ? "OPENCLAW_AUTH_SINGLE_STORE"

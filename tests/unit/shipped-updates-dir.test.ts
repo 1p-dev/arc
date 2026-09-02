@@ -12,11 +12,11 @@ import * as path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { easyShippedUpdatesDirCandidates } from "../../easyclaw/src/update-gate/shipped-updates-dir.js";
-import { resolveOpenClawPackageRootSync } from "../../easyclaw/src/infra/openclaw-root.js";
+import { resolveEasyPackageRootSync } from "../../easyclaw/src/infra/openclaw-root.js";
 
 describe("the shipped release-notes directory", () => {
   it("names the repo's committed assets/version-updates in this source checkout", () => {
-    const packageRoot = resolveOpenClawPackageRootSync({ cwd: path.resolve(process.cwd(), "..", "easyclaw") });
+    const packageRoot = resolveEasyPackageRootSync({ cwd: path.resolve(process.cwd(), "..", "easyclaw") });
     expect(packageRoot, "the gateway package root resolves from the checkout").toBeTruthy();
     const [sourceCheckout] = easyShippedUpdatesDirCandidates(packageRoot);
     expect(sourceCheckout).toBe(

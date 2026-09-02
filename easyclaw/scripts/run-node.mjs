@@ -239,7 +239,7 @@ const logRunner = (message, deps) => {
   deps.stderr.write(`[openclaw] ${message}\n`);
 };
 
-const runOpenClaw = async (deps) => {
+const runEasy = async (deps) => {
   const nodeProcess = deps.spawn(deps.execPath, ["openclaw.mjs", ...deps.args], {
     cwd: deps.cwd,
     env: deps.env,
@@ -307,7 +307,7 @@ export async function runNodeMain(params = {}) {
     if (!syncRuntimeArtifacts(deps)) {
       return 1;
     }
-    return await runOpenClaw(deps);
+    return await runEasy(deps);
   }
 
   logRunner("Building TypeScript (dist is stale).", deps);
@@ -332,7 +332,7 @@ export async function runNodeMain(params = {}) {
     return 1;
   }
   writeBuildStamp(deps);
-  return await runOpenClaw(deps);
+  return await runEasy(deps);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {

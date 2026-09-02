@@ -3,7 +3,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { resolveSlackAccount } from "../../extensions/slack/src/accounts.js";
 import type { AuthProfileStore } from "../agents/auth-profiles.js";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 
 // resolveRuntimeWebTools (run inside prepareSecretsRuntimeSnapshot) loads the
 // web-search provider registry; stub it out -- these tests have no web search.
@@ -16,7 +16,7 @@ vi.mock("../plugins/web-search-providers.runtime.js", () => ({
 
 import { clearSecretsRuntimeSnapshot, prepareSecretsRuntimeSnapshot } from "./runtime.js";
 
-const asConfig = (value: unknown): OpenClawConfig => value as OpenClawConfig;
+const asConfig = (value: unknown): EasyConfig => value as EasyConfig;
 const emptyAuthStore = (): AuthProfileStore => ({ version: 1, profiles: {} });
 const envRef = (id: string) => ({ source: "env", provider: "default", id }) as const;
 
@@ -29,7 +29,7 @@ type MatrixChannelShape = {
   accounts?: Record<string, { accessToken?: unknown; password?: unknown }>;
 };
 
-const readMatrixChannel = (config: OpenClawConfig): MatrixChannelShape =>
+const readMatrixChannel = (config: EasyConfig): MatrixChannelShape =>
   ((config.channels ?? {}) as Record<string, unknown>).matrix as MatrixChannelShape;
 
 // The real config from incident 2026-06-20 (tenant-3c4d5e60). It lives in the
@@ -37,7 +37,7 @@ const readMatrixChannel = (config: OpenClawConfig): MatrixChannelShape =>
 // present and skip otherwise. This is the exact config that crash-looped: an
 // enabled Telegram channel whose botToken env ref (TELEGRAM_BOT_TOKEN) was never
 // provisioned in the pod.
-function loadIncidentConfig(): OpenClawConfig | null {
+function loadIncidentConfig(): EasyConfig | null {
   const candidates = [
     path.resolve(process.cwd(), "..", ".local", "openclaw-3c4d5e60-failed-telegram.json"),
     path.resolve(process.cwd(), ".local", "openclaw-3c4d5e60-failed-telegram.json"),
@@ -45,7 +45,7 @@ function loadIncidentConfig(): OpenClawConfig | null {
   for (const candidate of candidates) {
     try {
       if (fs.existsSync(candidate)) {
-        return JSON.parse(fs.readFileSync(candidate, "utf-8")) as OpenClawConfig;
+        return JSON.parse(fs.readFileSync(candidate, "utf-8")) as EasyConfig;
       }
     } catch {
       // fall through to the next candidate / skip
@@ -436,7 +436,7 @@ describe("prepareSecretsRuntimeSnapshot — optional channel secrets", () => {
   it.skipIf(incidentConfig === null)(
     "reproduces incident 3c4d5e60: boots degraded instead of throwing when TELEGRAM_BOT_TOKEN is unset",
     async () => {
-      const config = structuredClone(incidentConfig as OpenClawConfig);
+      const config = structuredClone(incidentConfig as EasyConfig);
       // Resolve the runtime snapshot with the env var ABSENT, exactly as the pod
       // was. Before the fix this threw "Startup failed: required secrets are
       // unavailable" and crash-looped; now it must resolve to a snapshot.
@@ -458,7 +458,7 @@ describe("prepareSecretsRuntimeSnapshot — optional channel secrets", () => {
   it.skipIf(incidentConfig === null)(
     "resolves the incident config's Telegram token when TELEGRAM_BOT_TOKEN is provided",
     async () => {
-      const config = structuredClone(incidentConfig as OpenClawConfig);
+      const config = structuredClone(incidentConfig as EasyConfig);
       const snapshot = await prepareSecretsRuntimeSnapshot({
         config,
         env: { TELEGRAM_BOT_TOKEN: "1234:real-bot-token" }, // secret-scan-ok (test fixture)

@@ -69,7 +69,7 @@ function reconcilerState(): ReconcilerState {
   }));
 }
 
-function readOpenClawConfig(): Record<string, unknown> | null {
+function readEasyConfig(): Record<string, unknown> | null {
   try {
     const raw = fsSync.readFileSync(getConfigPath(), "utf-8");
     if (!raw.trim()) return null;
@@ -331,7 +331,7 @@ export function reconcileChannelProvidersOnce(): void {
   if (state.running) return;
   state.running = true;
   try {
-    const config = readOpenClawConfig();
+    const config = readEasyConfig();
     const adapters = listOperatorChannelAdapters();
     const adapterEnabled = new Map<string, boolean>();
     for (const a of adapters) {

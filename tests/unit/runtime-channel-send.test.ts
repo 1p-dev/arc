@@ -42,7 +42,7 @@ type Api = Parameters<typeof sendRuntimeChannelMessage>[0];
 let tmpDir: string;
 let configPath: string;
 
-const EMAIL_GLOBAL_KEY = "__openclawEmailChannelGlobals__";
+const EMAIL_GLOBAL_KEY = "__easyEmailChannelGlobals__";
 
 function apiWithSender(sendMessage: unknown): Api {
   return { runtime: { channel: { outbound: { sendMessage } } } } as unknown as Api;

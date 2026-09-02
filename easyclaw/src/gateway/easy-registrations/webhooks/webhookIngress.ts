@@ -19,7 +19,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { getAllFlowTriggerSubscriptions } from "../../../flowdown/list.js";
 import { createHmac, timingSafeEqual } from "node:crypto";
-import type { OpenClawPluginApi } from "../../../plugins/types.js";
+import type { EasyPluginApi } from "../../../plugins/types.js";
 import { getVaultService } from "../../../vault/runtime.js";
 import type { VaultRef } from "../../../vault/types.js";
 import { DEFAULT_PROJECT_ID, listProjectsForEntity } from "../../../projects/store.js";
@@ -36,7 +36,7 @@ import type { FlowTriggerSubscription } from "../../../flowdown/store/trigger-re
 const ROUTE_PREFIX = "/webhooks/";
 const MAX_BODY_TIMEOUT_MS = 30_000;
 
-export function registerWebhookIngressRoute(api: OpenClawPluginApi): void {
+export function registerWebhookIngressRoute(api: EasyPluginApi): void {
   // `auth: "plugin"` = gateway lets the request through unauthenticated;
   // we verify ourselves (path-is-secret for one-shot, HMAC for named).
   // `match: "prefix"` = one route handles every name; we slice off the
@@ -73,7 +73,7 @@ export function registerWebhookIngressRoute(api: OpenClawPluginApi): void {
 }
 
 async function handleIngress(
-  api: OpenClawPluginApi,
+  api: EasyPluginApi,
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<boolean> {
@@ -161,7 +161,7 @@ async function handleIngress(
 }
 
 async function deliverFiredEvent(
-  api: OpenClawPluginApi,
+  api: EasyPluginApi,
   row: WebhookRow,
   req: IncomingMessage,
   body: Buffer,
@@ -237,7 +237,7 @@ type FlowTriggerIngressDependencies = {
 };
 
 export async function tryFireTriggerSubscription(
-  api: OpenClawPluginApi,
+  api: EasyPluginApi,
   name: string,
   req: IncomingMessage,
   res: ServerResponse,
@@ -460,7 +460,7 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
 // receive a flow signing credential.
 
 async function tryFireConsumerSubscriptions(
-  api: OpenClawPluginApi,
+  api: EasyPluginApi,
   name: string,
   req: IncomingMessage,
   res: ServerResponse,

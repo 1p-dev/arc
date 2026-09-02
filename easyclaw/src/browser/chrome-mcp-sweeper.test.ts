@@ -208,8 +208,8 @@ describe("Chrome MCP sweep execution", () => {
     });
 
     const browserConfig = resolved({ enabled: false });
-    const configuredOpenClawDir = path.join(MANAGED_ROOT, "openclaw-live", "user-data");
-    browserConfig.profiles.easy!.userDataDir = configuredOpenClawDir;
+    const configuredEasyDir = path.join(MANAGED_ROOT, "openclaw-live", "user-data");
+    browserConfig.profiles.easy!.userDataDir = configuredEasyDir;
 
     const result = await runSweep({
       resolved: browserConfig,
@@ -220,7 +220,7 @@ describe("Chrome MCP sweep execution", () => {
     expect(sweeperMocks.reapOrphans).toHaveBeenCalledWith({
       managedRoot: MANAGED_ROOT,
       excludePids: [40],
-      excludeUserDataDirs: ["managed-live", configuredOpenClawDir],
+      excludeUserDataDirs: ["managed-live", configuredEasyDir],
       onWarn: expect.any(Function),
     });
     expect(result.reapedPids).toEqual([91, 92]);

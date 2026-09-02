@@ -45,10 +45,10 @@ export function turnTimingEnabled(): boolean {
 
 function getMarks(): Map<string, TurnTimingMarks> {
   const g = globalThis as Record<string, unknown>;
-  let m = g.__openclawTurnTiming as Map<string, TurnTimingMarks> | undefined;
+  let m = g.__easyTurnTimingMarks as Map<string, TurnTimingMarks> | undefined;
   if (!m) {
     m = new Map();
-    g.__openclawTurnTiming = m;
+    g.__easyTurnTimingMarks = m;
   }
   return m;
 }

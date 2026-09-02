@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { telegramPlugin } from "../extensions/telegram/src/channel.js";
 import type { ChannelId } from "../src/channels/plugins/types.js";
-import type { OpenClawConfig } from "../src/config/config.js";
+import type { EasyConfig } from "../src/config/config.js";
 import { createChannelManager } from "../src/gateway/server-channels.js";
 import {
   createSubsystemLogger,
@@ -14,7 +14,7 @@ import type { RuntimeEnv } from "../src/runtime.js";
 
 const envRef = (id: string) => ({ source: "env", provider: "default", id }) as const;
 
-function createConfig(source: "account" | "inherited"): OpenClawConfig {
+function createConfig(source: "account" | "inherited"): EasyConfig {
   return {
     channels: {
       telegram: {

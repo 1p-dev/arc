@@ -1,5 +1,5 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import type { AgentCompactionIdentifierPolicy } from "../../config/types.agent-defaults.js";
 import { createSessionManagerRuntimeRegistry } from "./session-manager-runtime-registry.js";
 
@@ -38,7 +38,7 @@ export type CompactionSafeguardRuntimeValue = {
    * absent, the compactor falls back to the single pre-resolved binding, which
    * is what it did before rotation existed.
    */
-  cfg?: OpenClawConfig;
+  cfg?: EasyConfig;
   agentDir?: string;
   workspaceDir?: string;
   /** The active candidate's account. A preference, never a lock. */

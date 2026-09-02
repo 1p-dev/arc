@@ -1,4 +1,4 @@
-import { DEFAULT_ACCOUNT_ID, type OpenClawConfig } from "easy/plugin-sdk/account-resolution";
+import { DEFAULT_ACCOUNT_ID, type EasyConfig } from "easy/plugin-sdk/account-resolution";
 import { waitUntilAbort } from "easy/plugin-sdk/channel-lifecycle";
 import { registerPluginHttpRoute } from "easy/plugin-sdk/webhook-ingress";
 import { listAccountIds, resolveAccount } from "./accounts.js";
@@ -67,7 +67,7 @@ function createUnknownArgsLogAdapter(
 }
 
 export function collectSynologyGatewayStartupIssues(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   account: ResolvedSynologyChatAccount;
   accountId: string;
 }): SynologyGatewayStartupIssue[] {
@@ -133,7 +133,7 @@ export function collectSynologyGatewayStartupIssues(params: {
 }
 
 export function collectSynologyGatewayRoutingWarnings(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   account: ResolvedSynologyChatAccount;
 }): string[] {
   return collectSynologyGatewayStartupIssues({
@@ -149,7 +149,7 @@ export function collectSynologyGatewayRoutingWarnings(params: {
 }
 
 export function validateSynologyGatewayAccountStartup(params: {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   account: ResolvedSynologyChatAccount;
   accountId: string;
   log?: SynologyGatewayLog;

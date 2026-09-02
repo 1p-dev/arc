@@ -21,7 +21,7 @@
 // either fireCompiledTrigger (flow) or fireConsumer (non-flow). Same
 // pattern when channel-message dispatch is extended later.
 
-import type { OpenClawPluginApi } from "../../plugins/types.js";
+import type { EasyPluginApi } from "../../plugins/types.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { publishEvent } from "../runtime/event-bus.js";
 
@@ -91,7 +91,7 @@ export function listRegisteredCallbacks(): string[] {
  * structured result so the ingress can log per-row outcomes.
  */
 export async function fireConsumer(
-  api: OpenClawPluginApi | null,
+  api: EasyPluginApi | null,
   consumer: Consumer,
   args: ConsumerCallbackArgs,
 ): Promise<{ ok: true } | { ok: false; reason: string }> {

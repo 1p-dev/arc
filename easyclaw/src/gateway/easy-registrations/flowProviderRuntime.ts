@@ -1,4 +1,4 @@
-import type { OpenClawPluginApi } from "../../plugins/types.js";
+import type { EasyPluginApi } from "../../plugins/types.js";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import { countFlowProviderEventsSince, deleteFlowProviderStateValue, disableFlowProvider, disableFlowProviders, discoverFlowProviders, getFlowProvider, getFlowProviderRun, getFlowProviderState, listFlowProviderEvents, listFlowProviders, recordFlowProviderEvent, setFlowProviderState, setFlowProviderStateValue, updateFlowProviderEventDispatch } from "../../flowdown/store/provider-registry.js";
@@ -31,7 +31,7 @@ type GatewayHandler = (args: {
 
 
 
-export function registerFlowProviderGateway(api: OpenClawPluginApi): void {
+export function registerFlowProviderGateway(api: EasyPluginApi): void {
   registerFlowRuntimeLocalBridgeHandlers(createFlowProviderBridgeHandlers(api));
   startChannelProviderReconciler();
 
@@ -242,7 +242,7 @@ export function registerFlowProviderGateway(api: OpenClawPluginApi): void {
 
 
 
-function createFlowProviderBridgeHandlers(api: OpenClawPluginApi): Map<string, (params: Record<string, unknown>) => Promise<unknown>> {
+function createFlowProviderBridgeHandlers(api: EasyPluginApi): Map<string, (params: Record<string, unknown>) => Promise<unknown>> {
   const executeCredentialRequest = async (params: Record<string, unknown>) => {
     const providerId = await requireProviderId(params.providerId);
     const runId = requiredString(params.providerRunId, "providerRunId");

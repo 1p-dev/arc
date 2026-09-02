@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { resolveBoundDeliveryDestination } from "./delivery-binding.js";
 import { resolveSessionDeliveryTarget } from "./targets.js";
 
 const SESSION_KEY = "agent:main:main";
 
-function cfgWith(bindings: unknown[]): OpenClawConfig {
-  return { bindings } as unknown as OpenClawConfig;
+function cfgWith(bindings: unknown[]): EasyConfig {
+  return { bindings } as unknown as EasyConfig;
 }
 
 function deliveryBinding(overrides: Record<string, unknown> = {}) {

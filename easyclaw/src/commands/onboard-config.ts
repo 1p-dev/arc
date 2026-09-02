@@ -1,12 +1,12 @@
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import type { ToolProfileId } from "../config/types.tools.js";
 
 export const ONBOARDING_DEFAULT_TOOLS_PROFILE: ToolProfileId = "coding";
 
 export function applyLocalSetupWorkspaceConfig(
-  baseConfig: OpenClawConfig,
+  baseConfig: EasyConfig,
   workspaceDir: string,
-): OpenClawConfig {
+): EasyConfig {
   return {
     ...baseConfig,
     agents: {

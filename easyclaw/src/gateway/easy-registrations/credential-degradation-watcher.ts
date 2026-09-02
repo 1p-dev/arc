@@ -12,7 +12,7 @@
 //
 // Fail-open: the SDK seam is imported dynamically and feature-detected, so a
 // plugin deployed against an older gateway simply logs once and does nothing.
-import type { OpenClawPluginApi } from "../../plugins/types.js";
+import type { EasyPluginApi } from "../../plugins/types.js";
 import type { CredentialDegradationEvent } from "../../secrets/degradation-events.js";
 import { askOperator, cancelOperatorRequest } from "../../channels/operator/registry.js";
 import type { OperatorRequestSource } from "../../channels/operator/registry.js";
@@ -47,7 +47,7 @@ async function notifyOnly(question: string): Promise<void> {
 }
 
 export async function handleCredentialDegradation(
-  api: OpenClawPluginApi,
+  api: EasyPluginApi,
   event: CredentialDegradationEvent,
 ): Promise<void> {
   if (!event || !Array.isArray(event.consumers) || event.consumers.length === 0) {
@@ -60,7 +60,7 @@ export async function handleCredentialDegradation(
   }
 }
 
-export function startCredentialDegradationWatcher(api: OpenClawPluginApi): void {
+export function startCredentialDegradationWatcher(api: EasyPluginApi): void {
   const g = globalThis as Record<string, unknown>;
   if (g.__credentialDegradationWatcherStarted) {
     return;

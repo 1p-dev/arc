@@ -17,7 +17,7 @@ describe("the vault seam's migration route", () => {
     expect(seam.importProviderEnvironmentMigration).toBe(
       registry.importProviderEnvironmentMigration,
     );
-    expect(seam.scanOpenClawConfigMigration).toBe(registry.scanOpenClawConfigMigration);
-    expect(seam.importOpenClawConfigMigration).toBe(registry.importOpenClawConfigMigration);
+    expect(seam.scanEasyConfigMigration).toBe(registry.scanEasyConfigMigration);
+    expect(seam.importEasyConfigMigration).toBe(registry.importEasyConfigMigration);
   });
 });

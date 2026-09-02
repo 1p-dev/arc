@@ -1,7 +1,7 @@
 import { CURATED } from "easy/plugin-sdk/curated-models";
 import {
   applyProviderConfigWithModelCatalogPreset,
-  type OpenClawConfig,
+  type EasyConfig,
 } from "easy/plugin-sdk/provider-onboard";
 import {
   buildZaiModelDefinition,
@@ -13,7 +13,7 @@ export const ZAI_DEFAULT_MODEL_REF = `zai/${ZAI_DEFAULT_MODEL_ID}`;
 
 const ZAI_DEFAULT_MODELS = CURATED.zai.map((model) => buildZaiModelDefinition({ id: model.id }));
 
-function resolveZaiPresetBaseUrl(cfg: OpenClawConfig, endpoint?: string): string {
+function resolveZaiPresetBaseUrl(cfg: EasyConfig, endpoint?: string): string {
   const existingProvider = cfg.models?.providers?.zai;
   const existingBaseUrl =
     typeof existingProvider?.baseUrl === "string" ? existingProvider.baseUrl.trim() : "";
@@ -21,10 +21,10 @@ function resolveZaiPresetBaseUrl(cfg: OpenClawConfig, endpoint?: string): string
 }
 
 function applyZaiPreset(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   params?: { endpoint?: string; modelId?: string },
   primaryModelRef?: string,
-): OpenClawConfig {
+): EasyConfig {
   const modelId = params?.modelId?.trim() || ZAI_DEFAULT_MODEL_ID;
   const modelRef = `zai/${modelId}`;
   return applyProviderConfigWithModelCatalogPreset(cfg, {
@@ -38,16 +38,16 @@ function applyZaiPreset(
 }
 
 export function applyZaiProviderConfig(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   params?: { endpoint?: string; modelId?: string },
-): OpenClawConfig {
+): EasyConfig {
   return applyZaiPreset(cfg, params);
 }
 
 export function applyZaiConfig(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   params?: { endpoint?: string; modelId?: string },
-): OpenClawConfig {
+): EasyConfig {
   const modelId = params?.modelId?.trim() || ZAI_DEFAULT_MODEL_ID;
   const modelRef = modelId === ZAI_DEFAULT_MODEL_ID ? ZAI_DEFAULT_MODEL_REF : `zai/${modelId}`;
   return applyZaiPreset(cfg, params, modelRef);

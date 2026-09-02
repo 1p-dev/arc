@@ -1,5 +1,5 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 const callGatewayMock = vi.fn();
 vi.mock("../../gateway/call.js", () => ({
   callGateway: (opts: unknown) => callGatewayMock(opts),
@@ -37,7 +37,7 @@ describe("resolveMainSessionAlias", () => {
   it("uses normalized main key and global alias for global scope", () => {
     const cfg = {
       session: { mainKey: " Primary ", scope: "global" },
-    } as OpenClawConfig;
+    } as EasyConfig;
 
     expect(resolveMainSessionAlias(cfg)).toEqual({
       mainKey: "primary",
@@ -47,7 +47,7 @@ describe("resolveMainSessionAlias", () => {
   });
 
   it("falls back to per-sender defaults", () => {
-    expect(resolveMainSessionAlias({} as OpenClawConfig)).toEqual({
+    expect(resolveMainSessionAlias({} as EasyConfig)).toEqual({
       mainKey: "main",
       alias: "main",
       scope: "per-sender",
@@ -58,7 +58,7 @@ describe("resolveMainSessionAlias", () => {
     const cfg = {
       session: { mainKey: "  work ", scope: "per-sender" },
       routing: { sessions: { mainKey: "legacy-main" } },
-    } as OpenClawConfig;
+    } as EasyConfig;
 
     expect(resolveMainSessionAlias(cfg)).toEqual({
       mainKey: "work",
@@ -190,7 +190,7 @@ describe("resolved session visibility checks", () => {
 
 describe("resolveMainAliasTargetKey", () => {
   it("resolves requester-relative: the requester agent's own main session", () => {
-    const cfg = {} as OpenClawConfig;
+    const cfg = {} as EasyConfig;
     expect(resolveMainAliasTargetKey({ cfg, requesterInternalKey: "agent:ops:subagent:abc" })).toBe(
       "agent:ops:main",
     );
@@ -200,7 +200,7 @@ describe("resolveMainAliasTargetKey", () => {
   });
 
   it("honors a custom session.mainKey", () => {
-    const cfg = { session: { mainKey: "work" } } as OpenClawConfig;
+    const cfg = { session: { mainKey: "work" } } as EasyConfig;
     expect(resolveMainAliasTargetKey({ cfg, requesterInternalKey: "agent:ops:subagent:abc" })).toBe(
       "agent:ops:work",
     );
@@ -209,7 +209,7 @@ describe("resolveMainAliasTargetKey", () => {
   it("falls back to the configured default agent's main (not the literal id 'main')", () => {
     const cfg = {
       agents: { list: [{ id: "first" }, { id: "primary", default: true }] },
-    } as unknown as OpenClawConfig;
+    } as unknown as EasyConfig;
     expect(resolveMainAliasTargetKey({ cfg })).toBe("agent:primary:main");
     // Bare aliases carry no agent id, so they also use the config default.
     expect(resolveMainAliasTargetKey({ cfg, requesterInternalKey: "main" })).toBe(
@@ -218,7 +218,7 @@ describe("resolveMainAliasTargetKey", () => {
   });
 
   it("returns global under global session scope", () => {
-    const cfg = { session: { scope: "global" } } as OpenClawConfig;
+    const cfg = { session: { scope: "global" } } as EasyConfig;
     expect(resolveMainAliasTargetKey({ cfg, requesterInternalKey: "agent:ops:subagent:abc" })).toBe(
       "global",
     );

@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { easyConfigHomePath as configHomePath, resolveEasyCanonicalAuthDir as getCanonicalAuthDir, resolveEasyConfigHome as getConfigHome, resolveEasyConfigPath as getConfigPath, resolveEasyCustomSkillsDir as getCustomSkillsDir, resolveEasyStateDir as getOpenclawDir, resolveEasyWorkspacesDir as getWorkspacesDir, easyStatePath as statePath, easyWorkspaceDir as workspaceDir } from "../../easyclaw/src/canon/paths.js";
+import { easyConfigHomePath as configHomePath, resolveEasyCanonicalAuthDir as getCanonicalAuthDir, resolveEasyConfigHome as getConfigHome, resolveEasyConfigPath as getConfigPath, resolveEasyCustomSkillsDir as getCustomSkillsDir, resolveEasyStateDir as getEasyDir, resolveEasyWorkspacesDir as getWorkspacesDir, easyStatePath as statePath, easyWorkspaceDir as workspaceDir } from "../../easyclaw/src/canon/paths.js";
 // getStateDir / workspaceStatePath were trimmed from the seam with chunk 23's
 // boot move (their last plugin consumers left); the contract they pinned is
 // the canon's, held to the same cases.
@@ -105,7 +105,7 @@ describe("bare metal: the state dir is the config home", () => {
     expect(configHomePath("skills", "x", "SKILL.md")).toBe(
       path.join(configHome, "skills", "x", "SKILL.md"),
     );
-    expect(getOpenclawDir()).toBe(getStateDir());
+    expect(getEasyDir()).toBe(getStateDir());
   });
 });
 

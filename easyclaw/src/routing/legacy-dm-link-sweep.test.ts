@@ -2,11 +2,11 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 
 type TestWriteOptions = { baseline: string };
 type TestSnapshotRead = {
-  snapshot: { valid: boolean; resolved: OpenClawConfig };
+  snapshot: { valid: boolean; resolved: EasyConfig };
   writeOptions: TestWriteOptions;
 };
 
@@ -15,7 +15,7 @@ const writeConfigFileMock = vi.hoisted(() =>
 );
 const readForWriteMock = vi.hoisted(() =>
   vi.fn<() => Promise<TestSnapshotRead>>(async () => ({
-    snapshot: { valid: true, resolved: {} as OpenClawConfig },
+    snapshot: { valid: true, resolved: {} as EasyConfig },
     writeOptions: { baseline: "test" },
   })),
 );
@@ -33,18 +33,18 @@ const MARKER = { lastChannel: "telegram", lastTo: "telegram:555000123", lastAcco
 
 describe("runLegacyDeliveryLinkSweep", () => {
   let storePath: string;
-  let cfg: OpenClawConfig;
+  let cfg: EasyConfig;
 
   async function writeStore(store: Record<string, unknown>) {
     await fs.writeFile(storePath, JSON.stringify(store), "utf-8");
   }
 
-  function configWith(extra: Partial<OpenClawConfig> = {}): OpenClawConfig {
+  function configWith(extra: Partial<EasyConfig> = {}): EasyConfig {
     return {
       session: { store: storePath },
       agents: { list: [{ id: "main" }] },
       ...extra,
-    } as OpenClawConfig;
+    } as EasyConfig;
   }
 
   beforeEach(async () => {
@@ -54,7 +54,7 @@ describe("runLegacyDeliveryLinkSweep", () => {
     writeConfigFileMock.mockClear();
     readForWriteMock.mockClear();
     readForWriteMock.mockResolvedValue({
-      snapshot: { valid: true, resolved: {} as OpenClawConfig },
+      snapshot: { valid: true, resolved: {} as EasyConfig },
       writeOptions: { baseline: "test" },
     });
   });
@@ -65,7 +65,7 @@ describe("runLegacyDeliveryLinkSweep", () => {
     const summary = await runLegacyDeliveryLinkSweep({ cfg });
 
     expect(summary.written).toBe(1);
-    const written = writeConfigFileMock.mock.calls[0]?.[0] as OpenClawConfig | undefined;
+    const written = writeConfigFileMock.mock.calls[0]?.[0] as EasyConfig | undefined;
     expect(written?.bindings).toEqual([
       expect.objectContaining({
         type: "delivery",
@@ -93,7 +93,7 @@ describe("runLegacyDeliveryLinkSweep", () => {
           destination: { channel: "telegram", accountId: "main", to: "555000123" },
         },
       ],
-    } as Partial<OpenClawConfig>);
+    } as Partial<EasyConfig>);
 
     const summary = await runLegacyDeliveryLinkSweep({ cfg });
 
@@ -142,7 +142,7 @@ describe("runLegacyDeliveryLinkSweep", () => {
   it("refuses to write against an invalid config", async () => {
     await writeStore({ [MAIN_KEY]: MARKER });
     readForWriteMock.mockResolvedValue({
-      snapshot: { valid: false, resolved: {} as OpenClawConfig },
+      snapshot: { valid: false, resolved: {} as EasyConfig },
       writeOptions: { baseline: "test" },
     });
 
@@ -169,7 +169,7 @@ describe("runLegacyDeliveryLinkSweep", () => {
 
   it("never throws when the session store is missing entirely", async () => {
     const summary = await runLegacyDeliveryLinkSweep({
-      cfg: { session: { store: "/nonexistent/sessions.json" } } as OpenClawConfig,
+      cfg: { session: { store: "/nonexistent/sessions.json" } } as EasyConfig,
     });
 
     expect(summary.written).toBe(0);

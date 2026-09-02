@@ -74,7 +74,7 @@ import { normalizeConfigPaths } from "./normalize-paths.js";
 import { resolveConfigPath, resolveDefaultConfigCandidates, resolveStateDir } from "./paths.js";
 import { isBlockedObjectKey } from "./prototype-keys.js";
 import { applyConfigOverrides } from "./runtime-overrides.js";
-import type { OpenClawConfig, ConfigFileSnapshot, LegacyConfigIssue } from "./types.js";
+import type { EasyConfig, ConfigFileSnapshot, LegacyConfigIssue } from "./types.js";
 import {
   RedactedSecretRefWriteError,
   restoreRedactedSecretRefs,
@@ -242,7 +242,7 @@ export type RawConfigStructuralWritePlan<T> = {
   /** Exact next root document. Literal `${VAR}` and `$include` syntax is preserved by the caller. */
   raw: string;
   /** Full agent view to stage while the root document is still unchanged. */
-  agentConfig?: OpenClawConfig;
+  agentConfig?: EasyConfig;
   /** Entries which must exist byte-for-value in the file store before root replacement. */
   requiredAgentFileEntries?: readonly AgentEntry[];
   /** A durable artifact prepared before, and published only after, the root commit. */
@@ -269,11 +269,11 @@ type RawConfigPostCommitArtifact = NonNullable<
 
 type ConfigWriteCommitResult = {
   sourceIdentity: ConfigSourceIdentity;
-  sourceConfig: OpenClawConfig;
+  sourceConfig: EasyConfig;
 };
 
 export type RuntimeConfigSnapshotRefreshParams = {
-  sourceConfig: OpenClawConfig;
+  sourceConfig: EasyConfig;
 };
 
 export type RuntimeConfigSnapshotRefreshHandler = {
@@ -467,9 +467,9 @@ function unsetPathForWriteAt(
 }
 
 function unsetPathForWrite(
-  root: OpenClawConfig,
+  root: EasyConfig,
   pathSegments: string[],
-): { changed: boolean; next: OpenClawConfig } {
+): { changed: boolean; next: EasyConfig } {
   if (pathSegments.length === 0) {
     return { changed: false, next: root };
   }
@@ -502,11 +502,11 @@ export function resolveConfigSnapshotHash(snapshot: {
   return hashConfigRaw(snapshot.raw);
 }
 
-function coerceConfig(value: unknown): OpenClawConfig {
+function coerceConfig(value: unknown): EasyConfig {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return {};
   }
-  return value as OpenClawConfig;
+  return value as EasyConfig;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -1027,7 +1027,7 @@ function warnOnConfigMiskeys(raw: unknown, logger: Pick<typeof console, "warn">)
   }
 }
 
-function stampConfigVersion(cfg: OpenClawConfig, previousRevision?: unknown): OpenClawConfig {
+function stampConfigVersion(cfg: EasyConfig, previousRevision?: unknown): EasyConfig {
   const now = nextConfigRevision(previousRevision);
   return {
     ...cfg,
@@ -1039,7 +1039,7 @@ function stampConfigVersion(cfg: OpenClawConfig, previousRevision?: unknown): Op
   };
 }
 
-function warnIfConfigFromFuture(cfg: OpenClawConfig, logger: Pick<typeof console, "warn">): void {
+function warnIfConfigFromFuture(cfg: EasyConfig, logger: Pick<typeof console, "warn">): void {
   const touched = cfg.meta?.lastTouchedVersion;
   if (!touched) {
     return;
@@ -1166,7 +1166,7 @@ function resolveConfigForRead(
 ): ConfigReadResolution {
   // Apply config.env to process.env BEFORE substitution so ${VAR} can reference config-defined vars.
   if (resolvedIncludes && typeof resolvedIncludes === "object" && "env" in resolvedIncludes) {
-    applyConfigEnvVars(resolvedIncludes as OpenClawConfig, env);
+    applyConfigEnvVars(resolvedIncludes as EasyConfig, env);
   }
 
   // Collect missing env var references as warnings instead of throwing,
@@ -1205,7 +1205,7 @@ function registerSnapshotSourceLineage(
 // Apply the runtime defaults + normalization a valid config snapshot carries.
 // Shared so the boot-sanitize path produces the exact same shape as a normal
 // valid read.
-function finalizeSnapshotConfig(validatedConfig: OpenClawConfig): OpenClawConfig {
+function finalizeSnapshotConfig(validatedConfig: EasyConfig): EasyConfig {
   const snapshotConfig = normalizeConfigPaths(
     applyTalkApiKey(
       applyTalkConfigNormalization(
@@ -1262,7 +1262,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
     }
   }
 
-  function loadConfig(): OpenClawConfig {
+  function loadConfig(): EasyConfig {
     try {
       maybeLoadDotEnvForConfig(deps.env);
       if (!deps.fs.existsSync(configPath)) {
@@ -1275,7 +1275,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
             timeoutMs: resolveShellEnvFallbackTimeoutMs(deps.env),
           });
         }
-        const emptyConfig: OpenClawConfig = {};
+        const emptyConfig: EasyConfig = {};
         registerConfigSourceLineage(
           createConfigSourceIdentity({
             configPath,
@@ -1311,7 +1311,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
       if (typeof resolvedConfig !== "object" || resolvedConfig === null) {
         return {};
       }
-      const preValidationDuplicates = findDuplicateAgentDirs(resolvedConfig as OpenClawConfig, {
+      const preValidationDuplicates = findDuplicateAgentDirs(resolvedConfig as EasyConfig, {
         env: deps.env,
         homedir: deps.homedir,
       });
@@ -2310,7 +2310,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
   }
 
   async function writeConfigFileWithCommit(
-    cfg: OpenClawConfig,
+    cfg: EasyConfig,
     options: ConfigWriteOptions = {},
   ): Promise<ConfigWriteCommitResult> {
     const persistedState: { commit: ConfigWriteCommitResult | null } = { commit: null };
@@ -2426,7 +2426,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
           // read path keeps separate for exactly this reason (#6070). Validation
           // stays where it belongs, gating the write above rather than supplying
           // its content.
-          let cfgToWrite = persistCandidate as OpenClawConfig;
+          let cfgToWrite = persistCandidate as EasyConfig;
           try {
             if (deps.fs.existsSync(configPath)) {
               const currentRaw = await deps.fs.promises.readFile(configPath, "utf-8");
@@ -2440,7 +2440,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
                   cfgToWrite,
                   parsedRes.parsed,
                   envForRestore,
-                ) as OpenClawConfig;
+                ) as EasyConfig;
               }
             }
           } catch {
@@ -2450,7 +2450,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
           const dir = path.dirname(writePath);
           const outputConfigBase =
             envRefMap && changedPaths
-              ? (restoreEnvRefsFromMap(cfgToWrite, "", envRefMap, changedPaths) as OpenClawConfig)
+              ? (restoreEnvRefsFromMap(cfgToWrite, "", envRefMap, changedPaths) as EasyConfig)
               : cfgToWrite;
           let outputConfig = outputConfigBase;
           if (options.unsetPaths?.length) {
@@ -2513,9 +2513,9 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
           // before this it still rotated .bak and stamped a new revision on a
           // file whose content had not moved.
           if (snapshot.exists && typeof snapshot.raw === "string" && json !== snapshot.raw) {
-            const diskMeta = (snapshot.parsed as OpenClawConfig | null)?.meta;
+            const diskMeta = (snapshot.parsed as EasyConfig | null)?.meta;
             if (diskMeta) {
-              const carryingDiskStamp = { ...outputConfig, meta: diskMeta } as OpenClawConfig;
+              const carryingDiskStamp = { ...outputConfig, meta: diskMeta } as EasyConfig;
               const withDiskStamp = stripAgentsListForDisk(carryingDiskStamp, deps.env);
               const withDiskStampJson = JSON.stringify(withDiskStamp, null, 2)
                 .trimEnd()
@@ -2957,7 +2957,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
   }
 
   async function writeConfigFile(
-    cfg: OpenClawConfig,
+    cfg: EasyConfig,
     options: ConfigWriteOptions = {},
   ): Promise<void> {
     await writeConfigFileWithCommit(cfg, options);
@@ -2986,7 +2986,7 @@ const AUTO_OWNER_DISPLAY_SECRET_PERSIST_WARNED = new Set<string>();
 let configCache: {
   configPath: string;
   expiresAt: number;
-  config: OpenClawConfig;
+  config: EasyConfig;
 } | null = null;
 // Stat-validated source-snapshot cache. readConfigFileSnapshot[ForWrite] runs the
 // full read+parse+include+envsub+validate+defaults pipeline on every call, and the
@@ -3021,17 +3021,17 @@ function cloneSnapshotResult(
   }
 }
 
-let runtimeConfigSnapshot: OpenClawConfig | null = null;
-let runtimeConfigSourceSnapshot: OpenClawConfig | null = null;
+let runtimeConfigSnapshot: EasyConfig | null = null;
+let runtimeConfigSourceSnapshot: EasyConfig | null = null;
 let runtimeConfigSnapshotRefreshHandler: RuntimeConfigSnapshotRefreshHandler | null = null;
 type ConfigRefreshRetryReceipt = {
   intentDigest: string;
   committedSource: ConfigSourceIdentity;
-  committedSourceConfig: OpenClawConfig;
+  committedSourceConfig: EasyConfig;
 };
 const configRefreshRetryReceipts = new WeakMap<ConfigWriteOptions, ConfigRefreshRetryReceipt>();
 
-function configWriteIntentDigest(cfg: OpenClawConfig, options: ConfigWriteOptions): string | null {
+function configWriteIntentDigest(cfg: EasyConfig, options: ConfigWriteOptions): string | null {
   try {
     return hashConfigSourceRaw(
       JSON.stringify({
@@ -3084,8 +3084,8 @@ export function clearConfigSnapshotCache(): void {
 
 /** Carry opaque read authority only across an explicit in-process derivation. */
 export function inheritConfigSourceLineage(
-  source: OpenClawConfig,
-  ...targets: OpenClawConfig[]
+  source: EasyConfig,
+  ...targets: EasyConfig[]
 ): ConfigSourceIdentity | null {
   const identity = resolveConfigWriteBaseline({
     canonicalPath: canonicalizeConfigPathSync(resolveConfigPath()),
@@ -3099,8 +3099,8 @@ export function inheritConfigSourceLineage(
 }
 
 export function setRuntimeConfigSnapshot(
-  config: OpenClawConfig,
-  sourceConfig?: OpenClawConfig,
+  config: EasyConfig,
+  sourceConfig?: EasyConfig,
   sourceIdentity?: ConfigSourceIdentity,
 ): void {
   // The secrets-runtime refresh path pins snapshots from the config that was
@@ -3135,17 +3135,17 @@ export function clearRuntimeConfigSnapshot(): void {
   clearConfigCache();
 }
 
-export function getRuntimeConfigSnapshot(): OpenClawConfig | null {
+export function getRuntimeConfigSnapshot(): EasyConfig | null {
   return runtimeConfigSnapshot;
 }
 
-export function getRuntimeConfigSourceSnapshot(): OpenClawConfig | null {
+export function getRuntimeConfigSourceSnapshot(): EasyConfig | null {
   return runtimeConfigSourceSnapshot;
 }
 
 function isCompatibleTopLevelRuntimeProjectionShape(params: {
-  runtimeSnapshot: OpenClawConfig;
-  candidate: OpenClawConfig;
+  runtimeSnapshot: EasyConfig;
+  candidate: EasyConfig;
 }): boolean {
   const runtime = params.runtimeSnapshot as Record<string, unknown>;
   const candidate = params.candidate as Record<string, unknown>;
@@ -3172,7 +3172,7 @@ function isCompatibleTopLevelRuntimeProjectionShape(params: {
   return true;
 }
 
-export function projectConfigOntoRuntimeSourceSnapshot(config: OpenClawConfig): OpenClawConfig {
+export function projectConfigOntoRuntimeSourceSnapshot(config: EasyConfig): EasyConfig {
   if (!runtimeConfigSnapshot || !runtimeConfigSourceSnapshot) {
     return config;
   }
@@ -3209,7 +3209,7 @@ export function setRuntimeConfigSnapshotRefreshHandler(
   runtimeConfigSnapshotRefreshHandler = refreshHandler;
 }
 
-export function loadConfig(): OpenClawConfig {
+export function loadConfig(): EasyConfig {
   // applyProvidersOverlay merges the providers-store connections into
   // models.providers (config wins in transition; memoised by config identity +
   // store revision; fail-open). Applied at every return path -- the raw config
@@ -3241,7 +3241,7 @@ export function loadConfig(): OpenClawConfig {
   return applyProvidersOverlay(config);
 }
 
-export async function readBestEffortConfig(): Promise<OpenClawConfig> {
+export async function readBestEffortConfig(): Promise<EasyConfig> {
   const snapshot = await readConfigFileSnapshot();
   return snapshot.valid ? loadConfig() : snapshot.config;
 }
@@ -3278,7 +3278,7 @@ export async function writeRawConfigStructuralTransaction<T>(params: {
 }
 
 export async function writeConfigFile(
-  cfg: OpenClawConfig,
+  cfg: EasyConfig,
   options: ConfigWriteOptions = {},
 ): Promise<void> {
   const io = createConfigIO();
@@ -3302,7 +3302,7 @@ export async function writeConfigFile(
         const intentDigest = configWriteIntentDigest(cfg, options);
         const retryReceipt = configRefreshRetryReceipts.get(options);
         let committedSource: ConfigSourceIdentity;
-        let committedSourceConfig: OpenClawConfig;
+        let committedSourceConfig: EasyConfig;
         if (retryReceipt && intentDigest === retryReceipt.intentDigest) {
           const current = await io.readConfigFileSnapshotForWrite();
           if (!current.snapshot.valid) {

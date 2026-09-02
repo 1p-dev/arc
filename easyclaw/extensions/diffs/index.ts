@@ -1,5 +1,5 @@
 import path from "node:path";
-import { definePluginEntry, resolveManagedEasyTmpDir, type OpenClawPluginApi } from "./api.js";
+import { definePluginEntry, resolveManagedEasyTmpDir, type EasyPluginApi } from "./api.js";
 import {
   diffsPluginConfigSchema,
   resolveDiffsPluginDefaults,
@@ -15,7 +15,7 @@ export default definePluginEntry({
   name: "Diffs",
   description: "Read-only diff viewer and PNG/PDF renderer for agents.",
   configSchema: diffsPluginConfigSchema,
-  register(api: OpenClawPluginApi) {
+  register(api: EasyPluginApi) {
     const defaults = resolveDiffsPluginDefaults(api.pluginConfig);
     const security = resolveDiffsPluginSecurity(api.pluginConfig);
     const store = new DiffArtifactStore({

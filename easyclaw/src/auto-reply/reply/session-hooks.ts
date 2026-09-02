@@ -1,5 +1,5 @@
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 
 export type SessionHookContext = {
   sessionId: string;
@@ -10,7 +10,7 @@ export type SessionHookContext = {
 function buildSessionHookContext(params: {
   sessionId: string;
   sessionKey: string;
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
 }): SessionHookContext {
   return {
     sessionId: params.sessionId,
@@ -22,7 +22,7 @@ function buildSessionHookContext(params: {
 export function buildSessionStartHookPayload(params: {
   sessionId: string;
   sessionKey: string;
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   resumedFrom?: string;
   easySessionVersion?: number;
 }): {
@@ -52,7 +52,7 @@ export function buildSessionStartHookPayload(params: {
 export function buildSessionEndHookPayload(params: {
   sessionId: string;
   sessionKey: string;
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   messageCount?: number;
 }): {
   event: { sessionId: string; sessionKey: string; messageCount: number };

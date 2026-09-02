@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import type { AuthProfileStore } from "./auth-profiles.js";
 import type { ModelFallbackRunOptions } from "./model-fallback.js";
 
@@ -57,7 +57,7 @@ const CHAIN = {
       model: { primary: "openai/gpt-4.1-mini", fallbacks: ["anthropic/claude-haiku-3-5"] },
     },
   },
-} as Partial<OpenClawConfig>;
+} as Partial<EasyConfig>;
 
 let runWithModelFallback: ModelFallbackModule["runWithModelFallback"];
 let makeCfg: FixtureModule["makeModelFallbackCfg"];

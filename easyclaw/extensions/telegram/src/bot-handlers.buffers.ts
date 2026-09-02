@@ -4,7 +4,7 @@ import {
   resolveInboundDebounceMs,
   shouldDebounceTextInbound,
 } from "easy/plugin-sdk/channel-inbound";
-import type { OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
 import { danger, logVerbose, warn } from "easy/plugin-sdk/runtime-env";
 import {
   hasInboundMedia,
@@ -49,7 +49,7 @@ type TelegramBotApi = {
 export function createTelegramInboundBufferRuntime(params: {
   accountId?: string | null;
   bot: { api: TelegramBotApi };
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   logger: { warn: (...args: unknown[]) => void };
   mediaMaxBytes: number;
   opts: {

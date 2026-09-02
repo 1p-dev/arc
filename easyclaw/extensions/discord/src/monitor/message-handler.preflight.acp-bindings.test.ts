@@ -148,7 +148,7 @@ function createBasePreflightParams(overrides?: Record<string, unknown>) {
       discordConfig: {
         allowBots: true,
       } as NonNullable<
-        import("../../../../src/config/config.js").OpenClawConfig["channels"]
+        import("../../../../src/config/config.js").EasyConfig["channels"]
       >["discord"],
       data: createGuildEvent({
         channelId: CHANNEL_ID,
@@ -162,7 +162,7 @@ function createBasePreflightParams(overrides?: Record<string, unknown>) {
     discordConfig: {
       allowBots: true,
     } as NonNullable<
-      import("../../../../src/config/config.js").OpenClawConfig["channels"]
+      import("../../../../src/config/config.js").EasyConfig["channels"]
     >["discord"],
     ...overrides,
   } satisfies Parameters<typeof preflightDiscordMessage>[0];
@@ -185,7 +185,7 @@ function createDirectPreflightParams(params: { authorId: string; messageId: stri
       allowBots: true,
       dmPolicy: "open",
     } as NonNullable<
-      import("../../../../src/config/config.js").OpenClawConfig["channels"]
+      import("../../../../src/config/config.js").EasyConfig["channels"]
     >["discord"],
     data: {
       channel_id: DM_CHANNEL_ID,

@@ -53,7 +53,7 @@ from pipecat.transports.websocket.fastapi import (
 
 from voice_bot.chat.openclaw import build_llm_service
 from voice_bot.config import AppConfig
-from voice_bot.control.openclaw import OpenClawControlError, end_voice_session, start_voice_session, update_voice_config
+from voice_bot.control.openclaw import EasyControlError, end_voice_session, start_voice_session, update_voice_config
 from voice_bot.failures import (
     VOICE_TERMINAL_CLOSE_CODE,
     VoiceFailure,
@@ -1981,7 +1981,7 @@ async def _run_voice_session_pipeline(
         # so re-asserting on every connect keeps voice mode reliably on.
         try:
             await start_voice_session(session, config)
-        except OpenClawControlError as exc:
+        except EasyControlError as exc:
             logger.warning("voice live-assert failed (non-fatal): %s", exc)
 
     @transport.event_handler("on_client_disconnected")
@@ -2155,7 +2155,7 @@ async def _end_gateway_session_safely(session: SessionDescriptor) -> None:
                 session.agent_id,
                 session.session_key,
             )
-        except OpenClawControlError as exc:
+        except EasyControlError as exc:
             if exc.status_code == 404:
                 logger.debug(
                     "OpenClaw voice session already absent agent=%s session_key=%s",

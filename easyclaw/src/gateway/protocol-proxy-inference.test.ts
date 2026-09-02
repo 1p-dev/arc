@@ -20,7 +20,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("../agents/agent-paths.js", () => ({
-  resolveOpenClawAgentDir: () => "/test/agent",
+  resolveEasyCodingAgentDir: () => "/test/agent",
 }));
 
 vi.mock("../agents/model-auth.js", () => ({

@@ -9,7 +9,7 @@ const DEFAULT_CONCURRENCY = 6;
 const DEFAULT_TIMEOUT_MS = 90_000;
 const DEFAULT_COMBINED_TIMEOUT_MS = 180_000;
 const DEFAULT_TOP = 10;
-const RSS_MARKER = "__OPENCLAW_MAX_RSS_KB__=";
+const RSS_MARKER = "__EASY_MAX_RSS_KB__=";
 
 function printHelp() {
   console.log(`Usage: node scripts/profile-extension-memory.mjs [options]

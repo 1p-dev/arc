@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { resolvePreferredOpenClawTmpDir } from "./tmp-openclaw-dir.js";
+import { resolvePreferredEasyTmpDir } from "./tmp-openclaw-dir.js";
 
 export const MANAGED_EASY_TMP_SUBDIRECTORY = "managed";
 export const MANAGED_EASY_TMP_MAX_AGE_MS = 7 * 24 * 60 * 60_000;
@@ -76,7 +76,7 @@ function sanitizePrefix(prefix: string): string {
 }
 
 export function resolveManagedEasyTmpDir(): string {
-  const preferredRoot = resolvePreferredOpenClawTmpDir();
+  const preferredRoot = resolvePreferredEasyTmpDir();
   const preferredStats = fs.lstatSync(preferredRoot);
   assertPrivateOwnedDirectory(preferredStats, "Easy temp root");
   const canonicalPreferredRoot = fs.realpathSync(preferredRoot);

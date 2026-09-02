@@ -1,4 +1,4 @@
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import { callGateway } from "../../gateway/call.js";
 import { loadSessionEntry } from "../../gateway/session-utils.js";
 import {
@@ -30,7 +30,7 @@ export type AgentChatTarget = {
 };
 
 export type AgentChatToolContext = {
-  cfg: OpenClawConfig;
+  cfg: EasyConfig;
   requesterAgentId: string;
   requesterSessionKey: string;
   a2aPolicy: ReturnType<typeof createAgentToAgentPolicy>;
@@ -47,8 +47,8 @@ type GatewayCaller = typeof callGateway;
 export function resolveAgentChatToolContext(opts?: {
   agentSessionKey?: string;
   sandboxed?: boolean;
-  config?: OpenClawConfig;
-  loadConfig?: () => OpenClawConfig;
+  config?: EasyConfig;
+  loadConfig?: () => EasyConfig;
   loadSessionEntry?: typeof loadSessionEntry;
 }): AgentChatToolContext {
   const sessionContext = resolveSessionToolContext({
@@ -279,8 +279,8 @@ export type AgentChatRuntimeOptions = {
   /** Trusted causal context supplied by the current run, never by tool arguments. */
   teamChatChain?: TeamChatCausalChain;
   sandboxed?: boolean;
-  config?: OpenClawConfig;
-  loadConfig?: () => OpenClawConfig;
+  config?: EasyConfig;
+  loadConfig?: () => EasyConfig;
   loadSessionEntry?: typeof loadSessionEntry;
   callGateway?: GatewayCaller;
 };

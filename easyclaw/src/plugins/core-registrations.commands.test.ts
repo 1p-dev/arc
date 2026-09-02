@@ -19,7 +19,7 @@ import {
   CORE_HOOK_PLUGIN_ID,
   registerCoreCommand,
 } from "./core-registrations.js";
-import { clearPluginLoaderCache, loadOpenClawPlugins } from "./loader.js";
+import { clearPluginLoaderCache, loadEasyPlugins } from "./loader.js";
 import { resetGlobalHookRunner } from "./hook-runner-global.js";
 import { resetPluginRuntimeStateForTest } from "./runtime.js";
 
@@ -90,12 +90,12 @@ describe("core commands across activating builds", () => {
     const { file } = writeCommandPlugin(path.join(root, "plain"), "plain", "unrelated");
     const config = { plugins: { load: { paths: [file] }, allow: ["plain"] } };
     // First activating build clears the table; activation replays the core list.
-    loadOpenClawPlugins({ config });
+    loadEasyPlugins({ config });
     expect(specFor("core-probe")?.pluginId).toBe(CORE_HOOK_PLUGIN_ID);
     expect(specFor("unrelated")?.pluginId).toBe("plain");
 
     // A second generation (the deferred-channel reload's shape) clears again.
-    loadOpenClawPlugins({ config, preferSetupRuntimeForChannelPlugins: true });
+    loadEasyPlugins({ config, preferSetupRuntimeForChannelPlugins: true });
     expect(specFor("core-probe")?.pluginId).toBe(CORE_HOOK_PLUGIN_ID);
   });
 
@@ -111,13 +111,13 @@ describe("core commands across activating builds", () => {
       handler: async () => ({ text: "core" }),
     });
 
-    loadOpenClawPlugins({ config });
+    loadEasyPlugins({ config });
     expect(specFor("shared-name")?.pluginId).toBe("owner");
 
     // The plugin's copy retires (a new generation without that plugin):
     // the replay installs the core copy.
     const without = { plugins: { load: { paths: [] as string[] }, allow: [] as string[] } };
-    loadOpenClawPlugins({ config: without, cache: false });
+    loadEasyPlugins({ config: without, cache: false });
     expect(specFor("shared-name")?.pluginId).toBe(CORE_HOOK_PLUGIN_ID);
   });
 });

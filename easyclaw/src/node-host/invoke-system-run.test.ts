@@ -31,26 +31,26 @@ describe("formatSystemRunAllowlistMissMessage", () => {
 });
 
 describe("handleSystemRunInvoke mac app exec host routing", () => {
-  let testOpenClawHome = "";
-  let previousOpenClawHome: string | undefined;
+  let testEasyHome = "";
+  let previousEasyHome: string | undefined;
 
   beforeEach(() => {
-    previousOpenClawHome = process.env.EASY_HOME;
-    testOpenClawHome = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-node-host-home-"));
-    process.env.EASY_HOME = testOpenClawHome;
+    previousEasyHome = process.env.EASY_HOME;
+    testEasyHome = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-node-host-home-"));
+    process.env.EASY_HOME = testEasyHome;
     clearRuntimeConfigSnapshot();
   });
 
   afterEach(() => {
     clearRuntimeConfigSnapshot();
-    if (previousOpenClawHome === undefined) {
+    if (previousEasyHome === undefined) {
       delete process.env.EASY_HOME;
     } else {
-      process.env.EASY_HOME = previousOpenClawHome;
+      process.env.EASY_HOME = previousEasyHome;
     }
-    if (testOpenClawHome) {
-      fs.rmSync(testOpenClawHome, { recursive: true, force: true });
-      testOpenClawHome = "";
+    if (testEasyHome) {
+      fs.rmSync(testEasyHome, { recursive: true, force: true });
+      testEasyHome = "";
     }
   });
 
@@ -230,16 +230,16 @@ describe("handleSystemRunInvoke mac app exec host routing", () => {
     run: (ctx: { tempHome: string }) => Promise<T>;
   }): Promise<T> {
     const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-exec-approvals-"));
-    const previousOpenClawHome = process.env.EASY_HOME;
+    const previousEasyHome = process.env.EASY_HOME;
     process.env.EASY_HOME = tempHome;
     saveExecApprovals(params.approvals);
     try {
       return await params.run({ tempHome });
     } finally {
-      if (previousOpenClawHome === undefined) {
+      if (previousEasyHome === undefined) {
         delete process.env.EASY_HOME;
       } else {
-        process.env.EASY_HOME = previousOpenClawHome;
+        process.env.EASY_HOME = previousEasyHome;
       }
       fs.rmSync(tempHome, { recursive: true, force: true });
     }

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 
 const loadSessionStoreMock = vi.hoisted(() => vi.fn());
 const readChannelAllowFromStoreSyncMock = vi.hoisted(() => vi.fn<() => string[]>(() => []));
@@ -8,12 +8,12 @@ type WhatsAppSentryModule = typeof import("./whatsapp-sentry.js");
 
 let resolveWhatsAppSentryRecipients: WhatsAppSentryModule["resolveWhatsAppSentryRecipients"];
 
-function makeCfg(overrides?: Partial<OpenClawConfig>): OpenClawConfig {
+function makeCfg(overrides?: Partial<EasyConfig>): EasyConfig {
   return {
     bindings: [],
     channels: {},
     ...overrides,
-  } as OpenClawConfig;
+  } as EasyConfig;
 }
 
 describe("resolveWhatsAppSentryRecipients", () => {
@@ -26,7 +26,7 @@ describe("resolveWhatsAppSentryRecipients", () => {
   }
 
   function resolveWith(
-    cfgOverrides: Partial<OpenClawConfig> = {},
+    cfgOverrides: Partial<EasyConfig> = {},
     opts?: Parameters<typeof resolveWhatsAppSentryRecipients>[1],
   ) {
     return resolveWhatsAppSentryRecipients(makeCfg(cfgOverrides), opts);
@@ -134,7 +134,7 @@ describe("resolveWhatsAppSentryRecipients", () => {
       a: { lastChannel: "whatsapp", lastTo: "+15550000001", updatedAt: 2, sessionId: "a" },
     });
     const result = resolveWith({
-      session: { scope: "global" } as OpenClawConfig["session"],
+      session: { scope: "global" } as EasyConfig["session"],
       channels: { whatsapp: { allowFrom: ["*", "+15550000009"] } as never },
     });
     expect(result).toEqual({ recipients: ["+15550000009"], source: "allowFrom" });

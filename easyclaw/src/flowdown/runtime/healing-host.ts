@@ -3,7 +3,7 @@
  * process-wide slot instead of threaded through every caller.
  *
  * Healing spawns a subagent and can tell the operator a run stopped for good;
- * both are plugin capabilities reached through `OpenClawPluginApi`. Threading
+ * both are plugin capabilities reached through `EasyPluginApi`. Threading
  * that api meant `requestFlowRunHealing` took it, so `fireCompiledTrigger`
  * took it to pass it on, so `emitProviderEvent` took it to pass it on again --
  * three functions api-bound for one dependency none of them used themselves,

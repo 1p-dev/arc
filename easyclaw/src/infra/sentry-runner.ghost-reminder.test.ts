@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as replyModule from "../auto-reply/reply.js";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { runSentryOnce } from "./sentry-runner.js";
 import {
   seedMainSessionStore,
@@ -35,8 +35,8 @@ describe("Ghost reminder bug (issue #13317)", () => {
     tmpDir: string;
     storePath: string;
     target?: "telegram" | "none";
-  }): Promise<{ cfg: OpenClawConfig; sessionKey: string }> => {
-    const cfg: OpenClawConfig = {
+  }): Promise<{ cfg: EasyConfig; sessionKey: string }> => {
+    const cfg: EasyConfig = {
       agents: {
         defaults: {
           workspace: params.tmpDir,

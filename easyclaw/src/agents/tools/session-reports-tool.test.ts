@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { OpenClawConfig } from "../../config/config.js";
+import type { EasyConfig } from "../../config/config.js";
 import { createSessionReportsTool } from "./session-reports-tool.js";
 
 function parseResult(result: { content: Array<{ type: string; text?: string }> }) {
@@ -32,7 +32,7 @@ function reportsTool(reports: unknown[]) {
     gatewayCall,
     tool: createSessionReportsTool({
       agentSessionKey: "agent:ops:subagent:abc",
-      config: {} as OpenClawConfig,
+      config: {} as EasyConfig,
       callGateway: gatewayCall as never,
     }),
   };

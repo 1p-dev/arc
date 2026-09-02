@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { listGatewayAgentsBasic } from "./agent-list.js";
 
 const originalStateDir = process.env.EASY_STATE_DIR;
@@ -21,7 +21,7 @@ describe("listGatewayAgentsBasic", () => {
     process.env.EASY_STATE_DIR = stateDir;
     fs.mkdirSync(path.join(stateDir, "agents", "ghost"), { recursive: true });
 
-    const result = listGatewayAgentsBasic({} as OpenClawConfig);
+    const result = listGatewayAgentsBasic({} as EasyConfig);
 
     expect(result.agents).toEqual([{ id: "main", name: undefined }]);
     fs.rmSync(stateDir, { recursive: true, force: true });

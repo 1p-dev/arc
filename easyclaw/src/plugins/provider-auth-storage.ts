@@ -1,4 +1,4 @@
-import { resolveOpenClawAgentDir } from "../agents/agent-paths.js";
+import { resolveEasyCodingAgentDir } from "../agents/agent-paths.js";
 import { upsertAuthProfileVaultBacked } from "../agents/auth-profiles.js";
 import type { SecretInput } from "../config/types.secrets.js";
 import {
@@ -10,7 +10,7 @@ import {
 import { ZAI_DEFAULT_MODEL_ID } from "./provider-model-definitions.js";
 import { KILOCODE_DEFAULT_MODEL_REF } from "./provider-model-kilocode.js";
 
-const resolveAuthAgentDir = (agentDir?: string) => agentDir ?? resolveOpenClawAgentDir();
+const resolveAuthAgentDir = (agentDir?: string) => agentDir ?? resolveEasyCodingAgentDir();
 
 export { KILOCODE_DEFAULT_MODEL_REF };
 export {

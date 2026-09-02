@@ -26,7 +26,7 @@ import xiaomiPlugin from "../../extensions/xiaomi/index.js";
 import { setDetectZaiEndpointForTesting } from "../../extensions/zai/detect.js";
 import zaiPlugin from "../../extensions/zai/index.js";
 import { resolveAgentDir } from "../agents/agent-scope.js";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { resolveAgentModelPrimaryValue } from "../config/model-input.js";
 import type { SecretRef } from "../config/types.secrets.js";
 import {
@@ -51,7 +51,7 @@ import {
   createExitThrowingRuntime,
   createWizardPrompter,
   readAuthProfilesForAgent,
-  requireOpenClawAgentDir,
+  requireEasyCodingAgentDir,
   setupAuthTestEnv,
 } from "./test-wizard-helpers.js";
 
@@ -132,7 +132,7 @@ async function resolveStoredApiKey(profile: StoredAuthProfile | undefined) {
   }
   const integrationId = `provider:${(profile.provider ?? "").trim().toLowerCase()}`;
   return await resolveSecretRefString(ref as SecretRef, {
-    config: {} as OpenClawConfig,
+    config: {} as EasyConfig,
     env: process.env,
     vaultResolver: createVaultSecretRefResolver({
       principalType: "integration",
@@ -256,7 +256,7 @@ describe("applyAuthChoice", () => {
   async function readAuthProfiles() {
     return await readAuthProfilesForAgent<{
       profiles?: Record<string, StoredAuthProfile>;
-    }>(requireOpenClawAgentDir());
+    }>(requireEasyCodingAgentDir());
   }
   async function readAuthProfile(profileId: string) {
     return (await readAuthProfiles()).profiles?.[profileId];
@@ -1242,7 +1242,7 @@ describe("applyAuthChoice", () => {
     await setupTempState();
     process.env.LITELLM_API_KEY = "sk-litellm-test"; // pragma: allowlist secret
 
-    const authProfilePath = authProfilePathForAgent(requireOpenClawAgentDir());
+    const authProfilePath = authProfilePathForAgent(requireEasyCodingAgentDir());
     await fs.writeFile(
       authProfilePath,
       JSON.stringify(

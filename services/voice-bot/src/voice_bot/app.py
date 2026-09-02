@@ -16,7 +16,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from voice_bot.config import AppConfig, build_config_summary, load_config
 from voice_bot.control.openclaw import (
-    OpenClawControlError,
+    EasyControlError,
     acknowledge_voice_session,
     end_voice_session,
     start_voice_session,
@@ -133,7 +133,7 @@ def _arm_pending_session_expiry(
             ):
                 try:
                     await end_voice_session(session)
-                except OpenClawControlError as exc:
+                except EasyControlError as exc:
                     if exc.status_code != 404:
                         logger.warning(
                             "failed to expire pending gateway voice session status=%s",
@@ -458,7 +458,7 @@ async def start_session(request: Request) -> dict[str, object]:
         try:
             session = await start_voice_session(session, config)
             gateway_session_started = True
-        except OpenClawControlError as exc:
+        except EasyControlError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     # Browser-prepared callers carry credential IDs, never provider keys.
@@ -578,7 +578,7 @@ async def websocket_endpoint(ws: WebSocket, session_id: str):
         if config.chat.target == "openclaw":
             try:
                 await acknowledge_voice_session(session)
-            except OpenClawControlError as exc:
+            except EasyControlError as exc:
                 legacy_unknown_ack = (
                     exc.status_code == 400
                     and "unknown control action: ack" in str(exc).lower()
@@ -704,7 +704,7 @@ async def end_session(request: Request) -> dict[str, object]:
     if config.chat.target == "openclaw" and end_gateway_session:
         try:
             await end_voice_session(session)
-        except OpenClawControlError as exc:
+        except EasyControlError as exc:
             if exc.status_code != 404:
                 raise HTTPException(status_code=502, detail=str(exc)) from exc
         # The control request above has already handled gateway cleanup. Avoid

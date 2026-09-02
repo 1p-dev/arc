@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createConfigIO } from "./io.js";
 import { isConfigWriteConflictError } from "./write-transaction.js";
 import { REDACTED_SENTINEL } from "./redact-snapshot.js";
-import type { OpenClawConfig } from "./types.js";
+import type { EasyConfig } from "./types.js";
 
 describe("config io write", () => {
   let fixtureRoot = "";
@@ -304,14 +304,14 @@ describe("config io write", () => {
         logger: silentLogger,
       });
 
-      const invalidConfig: OpenClawConfig = {
+      const invalidConfig: EasyConfig = {
         channels: {
           telegram: {
             dmPolicy: "open",
             allowFrom: [],
           },
         },
-      } satisfies OpenClawConfig;
+      } satisfies EasyConfig;
 
       await expect(io.writeConfigFile(invalidConfig)).rejects.toThrow(
         "openclaw config set channels.telegram.allowFrom '[\"*\"]'",

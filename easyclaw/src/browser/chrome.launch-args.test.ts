@@ -1,11 +1,11 @@
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { buildOpenClawChromeLaunchArgs } from "./chrome.js";
+import { buildEasyChromeLaunchArgs } from "./chrome.js";
 
 describe("browser chrome launch args", () => {
   it("does not force an about:blank tab at startup", () => {
-    const args = buildOpenClawChromeLaunchArgs({
+    const args = buildEasyChromeLaunchArgs({
       resolved: {
         enabled: true,
         idleFailsafe: { enabled: true, idleMs: 6 * 60 * 60 * 1000 },

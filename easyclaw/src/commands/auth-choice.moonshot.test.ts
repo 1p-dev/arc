@@ -1,5 +1,5 @@
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import { resolveAgentModelPrimaryValue } from "../config/model-input.js";
 import type { SecretRef } from "../config/types.secrets.js";
 import { resolveSecretRefString } from "../secrets/resolve.js";
@@ -11,7 +11,7 @@ import {
   createExitThrowingRuntime,
   createWizardPrompter,
   readAuthProfilesForAgent,
-  requireOpenClawAgentDir,
+  requireEasyCodingAgentDir,
   setupAuthTestEnv,
 } from "./test-wizard-helpers.js";
 
@@ -49,7 +49,7 @@ async function resolveStoredApiKey(profile: StoredProfile | undefined) {
   }
   const integrationId = `provider:${(profile.provider ?? "").trim().toLowerCase()}`;
   return await resolveSecretRefString(ref, {
-    config: {} as OpenClawConfig,
+    config: {} as EasyConfig,
     env: process.env,
     vaultResolver: createVaultSecretRefResolver({
       principalType: "integration",
@@ -81,7 +81,7 @@ describe("applyAuthChoice (moonshot)", () => {
   async function readAuthProfiles() {
     return await readAuthProfilesForAgent<{
       profiles?: Record<string, StoredProfile>;
-    }>(requireOpenClawAgentDir());
+    }>(requireEasyCodingAgentDir());
   }
 
   async function runMoonshotCnFlow(params: {

@@ -1,6 +1,6 @@
 import type { RunOptions } from "@grammyjs/runner";
 import { resolveAgentMaxConcurrent } from "easy/plugin-sdk/config-runtime";
-import type { OpenClawConfig } from "easy/plugin-sdk/config-runtime";
+import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
 import { loadConfig } from "easy/plugin-sdk/config-runtime";
 import { formatErrorMessage } from "easy/plugin-sdk/infra-runtime";
 import { waitForAbortSignal } from "easy/plugin-sdk/runtime-env";
@@ -24,7 +24,7 @@ import { startTelegramWebhook } from "./webhook.js";
 export type MonitorTelegramOpts = {
   token?: string;
   accountId?: string;
-  config?: OpenClawConfig;
+  config?: EasyConfig;
   runtime?: RuntimeEnv;
   abortSignal?: AbortSignal;
   useWebhook?: boolean;
@@ -38,7 +38,7 @@ export type MonitorTelegramOpts = {
   setStatus?: TelegramPollingStatusSink;
 };
 
-export function createTelegramRunnerOptions(cfg: OpenClawConfig): RunOptions<unknown> {
+export function createTelegramRunnerOptions(cfg: EasyConfig): RunOptions<unknown> {
   return {
     sink: {
       concurrency: resolveAgentMaxConcurrent(cfg),

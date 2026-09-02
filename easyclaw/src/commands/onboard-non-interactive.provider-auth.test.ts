@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import type { OpenClawConfig } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
 import type { SecretRef } from "../config/types.secrets.js";
 import {
   MINIMAX_API_BASE_URL,
@@ -240,7 +240,7 @@ async function resolveStoredSecret(params: {
   }
   const integrationId = `provider:${(params.provider ?? "").trim().toLowerCase()}`;
   return await resolveSecretRefString(ref, {
-    config: {} as OpenClawConfig,
+    config: {} as EasyConfig,
     env: process.env,
     vaultResolver: createVaultSecretRefResolver({
       principalType: "integration",

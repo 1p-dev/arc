@@ -17,7 +17,7 @@ import {
 import { isKnownCoreToolId } from "../agents/tool-catalog.js";
 import { buildAgentRuntimeBaseEnv } from "../infra/agent-runtime-env.js";
 import { prepareAgentExecRuntime, type PreparedAgentExecRuntime } from "../infra/exec-runtime.js";
-import { ensureOpenClawCliOnPath } from "../infra/path-env.js";
+import { ensureEasyCliOnPath } from "../infra/path-env.js";
 import {
   issueLocalRuntimeGatewayCapability,
   revokeLocalRuntimeGatewayCapability,
@@ -599,7 +599,7 @@ export async function createAcpClient(opts: AcpClientOptions = {}): Promise<AcpC
   const verbose = Boolean(opts.verbose);
   const log = verbose ? (msg: string) => console.error(`[acp-client] ${msg}`) : () => {};
 
-  ensureOpenClawCliOnPath();
+  ensureEasyCliOnPath();
   const serverArgs = buildServerArgs(opts);
 
   const entryPath = resolveSelfEntryPath();

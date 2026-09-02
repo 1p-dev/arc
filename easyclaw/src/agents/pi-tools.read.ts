@@ -59,7 +59,7 @@ const ADAPTIVE_READ_CONTEXT_SHARE = 0.2;
 const CHARS_PER_TOKEN_ESTIMATE = 4;
 const MAX_ADAPTIVE_READ_PAGES = 8;
 
-type OpenClawReadToolOptions = {
+type EasyReadToolOptions = {
   modelContextWindowTokens?: number;
   imageSanitization?: ImageSanitizationLimits;
 };
@@ -77,7 +77,7 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
-function resolveAdaptiveReadMaxBytes(options?: OpenClawReadToolOptions): number {
+function resolveAdaptiveReadMaxBytes(options?: EasyReadToolOptions): number {
   const contextWindowTokens = options?.modelContextWindowTokens;
   if (
     typeof contextWindowTokens !== "number" ||
@@ -588,7 +588,7 @@ export function createSandboxedReadTool(params: SandboxToolParams) {
   const base = createReadTool(params.root, {
     operations: createSandboxReadOperations({ ...params, protectedPathPolicy }),
   }) as unknown as AnyAgentTool;
-  return createOpenClawReadTool(base, {
+  return createEasyReadTool(base, {
     modelContextWindowTokens: params.modelContextWindowTokens,
     imageSanitization: params.imageSanitization,
   });
@@ -621,7 +621,7 @@ export function createSandboxedEditTool(params: SandboxToolParams) {
 
 export function createHostWorkspaceReadTool(
   root: string,
-  options?: OpenClawReadToolOptions & HostPathPolicyOptions,
+  options?: EasyReadToolOptions & HostPathPolicyOptions,
 ) {
   const protectedPathPolicy = resolveProtectedPathPolicy(root, options?.protectedPathPolicy);
   const base = createReadTool(root, {
@@ -630,7 +630,7 @@ export function createHostWorkspaceReadTool(
       protectedPathPolicy,
     }),
   }) as unknown as AnyAgentTool;
-  return createOpenClawReadTool(base, options);
+  return createEasyReadTool(base, options);
 }
 
 export function createHostWorkspaceWriteTool(root: string, options?: HostPathPolicyOptions) {
@@ -699,9 +699,9 @@ function addWorkspaceIdPathHint<T extends { isError?: boolean; content?: unknown
   return { ...result, content: [...content, { type: "text" as const, text: hint }] };
 }
 
-export function createOpenClawReadTool(
+export function createEasyReadTool(
   base: AnyAgentTool,
-  options?: OpenClawReadToolOptions,
+  options?: EasyReadToolOptions,
 ): AnyAgentTool {
   const patched = patchToolSchemaForClaudeCompatibility(base);
   return {
