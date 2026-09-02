@@ -70,10 +70,50 @@
  * Running after boot means the dispatcher is already live, so a run this
  * process has ALREADY touched must not be classified: the `updatedAt` guard
  * below is what makes that safe.
+ *
+ * ---------------------------------------------------------------------------
+ * Why this cannot become an endless loop (operator question, 2026-09-02)
+ * ---------------------------------------------------------------------------
+ * "Recover on every boot" is one bad row away from "crash-loop on every boot",
+ * so the three properties that make that impossible are stated here rather than
+ * left to be inferred from the control flow:
+ *
+ *   1. ISOLATION. Nothing in this module can reach the gateway. Every run is
+ *      wrapped individually, the whole pass is wrapped again, and the call site
+ *      is a fire-and-forget IIFE with its own catch. A run that throws costs one
+ *      attempt; a pass that throws marks the boot degraded and the gateway
+ *      serves on. There is no path from a poisoned run to a failed boot, which
+ *      is the only way a restart loop could start.
+ *   2. A BOUNDED, PERSISTED COUNTER. Each failed attempt writes a durable
+ *      `rehydration_failed` record on the run itself, so the count survives the
+ *      restart that produced it. At `MAX_REHYDRATION_ATTEMPTS` the run is
+ *      quarantined -- settled terminal, its waits orphaned -- and terminal runs
+ *      are invisible to `getActiveRuns`, so the next boot cannot even see it.
+ *      The loop is not throttled, it is closed.
+ *   3. FIRE-ONCE WAKES. A wait fires once and once only: the sweep selects
+ *      `status = 'open'` and the act of firing marks it `matched` or
+ *      `timed_out`, both terminal, and no sweep reopens either. A deadline that
+ *      expired during a week of downtime therefore fires on the first tick after
+ *      boot and never again -- it does not fire once per missed interval, and it
+ *      does not re-fire on the next boot.
+ *
+ * What is NOT bounded here, and is deliberately out of this module's scope: a
+ * run that resumes, makes no progress, and re-suspends on a fresh wait is a
+ * loop in the DISPATCHER's resume lifecycle, not in boot. It exists today,
+ * independently of restarts, and capping it means counting progress on the
+ * per-wake hot path that every flow run takes -- a different blast radius from
+ * a once-per-boot sweep. Flagged for review rather than bolted on here.
  */
 
-import { getActiveRuns, applyTransition, getChildRunIds, getRun } from "../store/runs.js";
-import { listWaitsForRun, createWait } from "./run-waits.js";
+import {
+  getActiveRuns,
+  applyTransition,
+  getChildRunIds,
+  getRun,
+  listEvents,
+  appendRuntimeEvent,
+} from "../store/runs.js";
+import { listWaitsForRun, createWait, markOrphaned } from "./run-waits.js";
 import { listAsks } from "./pending-asks.js";
 import { waitForBootWindowToClear, type BootWindowWait } from "../../infra/boot-window.js";
 import { markStartupDegraded } from "../../infra/startup-degraded.js";
@@ -120,8 +160,110 @@ export type RehydrationDeps = {
 export type RehydrationResult = {
   rehydrated: string[];
   failed: string[];
+  /** Rehydration threw for these; each got a counted, durable failure record. */
+  failedToRehydrate: string[];
+  /** Gave up on these: too many failed rehydrations. A human decides now. */
+  quarantined: string[];
   rearmedAsks: number;
 };
+
+/**
+ * How many boots may fail to rehydrate one run before it is quarantined.
+ *
+ * Three, and the number is a judgement about what a rehydration failure USUALLY
+ * is: deterministic. A corrupt row, an artifact snapshot that no longer parses,
+ * a constraint the run's own history violates -- none of those get better by
+ * being retried, and retrying them means re-running the same failure on every
+ * boot for ever, which is the endless loop this cap exists to make impossible.
+ * The reason it is not one: a rehydration failure CAN be transient (a database
+ * busy during a rolling restart, a disk blip mid-deploy), and three attempts
+ * span three separate platform restarts -- days of opportunity on a tenant that
+ * restarts on deploys -- which is generous for a transient and still bounded.
+ *
+ * The counter is DERIVED, never carried: it is the number of durable
+ * `rehydration_failed` records in the run's own event log, so it survives a
+ * restart by construction, cannot drift from what actually happened, and needs
+ * no column of its own.
+ */
+export const MAX_REHYDRATION_ATTEMPTS = 3;
+
+/** Boots that have already failed to rehydrate this run. */
+export function priorRehydrationFailures(runId: string): number {
+  try {
+    return listEvents({ runId, kinds: ["run_interrupted"], limit: 200 }).filter(
+      (e) =>
+        (e.payload as { interruption?: unknown } | null)?.interruption === "rehydration_failed",
+    ).length;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Record one failed rehydration attempt, durably and countably. Best-effort by
+ * construction: this is the handler for a run that already threw, so it must
+ * not be able to throw in turn.
+ */
+function recordRehydrationFailure(runId: string, attempt: number, err: unknown): void {
+  try {
+    appendRuntimeEvent(runId, "run_interrupted", {
+      reason: "rehydration_failed",
+      interruption: "rehydration_failed",
+      attempt,
+      remainingAttempts: Math.max(0, MAX_REHYDRATION_ATTEMPTS - attempt),
+      resumable: attempt < MAX_REHYDRATION_ATTEMPTS,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  } catch {
+    /* the record is best-effort; the pass must survive losing it */
+  }
+}
+
+/**
+ * Give up on a run that has failed rehydration too many times.
+ *
+ * Terminal `failed` with its own `terminalReason` rather than a new status:
+ * terminal is what "never auto-retried" MEANS here, because `getActiveRuns`
+ * only returns non-terminal runs, so the next boot cannot pick it up again and
+ * no loop is possible. Its open waits are orphaned first, so the dispatcher
+ * cannot wake it after it goes terminal either -- both doors, not one.
+ */
+async function quarantineRun(runId: string, attempts: number): Promise<void> {
+  try {
+    for (const wait of listWaitsForRun(runId)) {
+      if (wait.status === "open") markOrphaned(wait.waitId);
+    }
+  } catch {
+    /* the transition below is the load-bearing half */
+  }
+  await applyTransition(runId, (current) => {
+    if (TERMINAL_STATUSES.has(current.status)) return { runAfter: current, events: [] };
+    return {
+      runAfter: {
+        ...current,
+        status: "failed",
+        completedAt: new Date().toISOString(),
+        terminalReason: "rehydration_quarantined",
+      },
+      events: [
+        {
+          kind: "run_interrupted",
+          payload: {
+            reason: "rehydration_quarantined",
+            interruption: "quarantined",
+            attempts,
+            resumable: false,
+            // The run is not coming back on its own and should not: say so to
+            // whoever reads the trail, because a quarantine that looks like an
+            // ordinary failure gets triaged as one.
+            needsOperator: true,
+          },
+          triggeredBy: "runtime",
+        },
+      ],
+    };
+  });
+}
 
 /**
  * The instant this OS process began.
@@ -215,7 +357,13 @@ export function classifyRunOnBoot(
 export async function rehydrateFlowRunsOnBoot(
   deps: RehydrationDeps = {},
 ): Promise<RehydrationResult> {
-  const result: RehydrationResult = { rehydrated: [], failed: [], rearmedAsks: 0 };
+  const result: RehydrationResult = {
+    rehydrated: [],
+    failed: [],
+    failedToRehydrate: [],
+    quarantined: [],
+    rearmedAsks: 0,
+  };
   const processStartedAt = deps.processStartedAt ?? processStartIso();
   let runs: FlowRun[];
   try {
@@ -225,17 +373,6 @@ export async function rehydrateFlowRunsOnBoot(
   }
 
   for (const run of runs) {
-    let verdict: RehydrationVerdict;
-    try {
-      verdict = classifyRunOnBoot(run, {
-        hasActiveArtifact: deps.hasActiveArtifact,
-        processStartedAt,
-      });
-    } catch {
-      continue;
-    }
-    if (verdict.action === "skip") continue;
-
     // Compare-and-set on the row we classified. `getActiveRuns` took a snapshot
     // before the loop and the dispatcher is live alongside us, so a run can be
     // matched and flipped back to `running` between the read and the write --
@@ -244,7 +381,27 @@ export async function rehydrateFlowRunsOnBoot(
     // matches means the row moved and this verdict is stale.
     const unchanged = (current: FlowRun) => current.updatedAt === run.updatedAt;
 
+    // ONE try around the whole per-run body, and nothing inside it may escape.
+    // This is the isolation that makes a poisoned run un-loopable: whatever it
+    // does -- a classification that throws, a transition that throws, a row the
+    // store cannot read -- costs one counted attempt and the pass moves on. The
+    // classification used to be caught separately and `continue`d SILENTLY,
+    // which is the same invisible death this module exists to end, one level up.
+    let attempt = 0;
     try {
+      attempt = priorRehydrationFailures(run.id);
+      if (attempt >= MAX_REHYDRATION_ATTEMPTS) {
+        await quarantineRun(run.id, attempt);
+        result.quarantined.push(run.id);
+        continue;
+      }
+
+      const verdict = classifyRunOnBoot(run, {
+        hasActiveArtifact: deps.hasActiveArtifact,
+        processStartedAt,
+      });
+      if (verdict.action === "skip") continue;
+
       if (verdict.action === "rehydrate") {
         // The transition comes FIRST, so a re-arm is never left behind for a
         // run the write then refused: a wait created for a row that had moved
@@ -323,8 +480,13 @@ export async function rehydrateFlowRunsOnBoot(
         };
       });
       if (settled) result.failed.push(run.id);
-    } catch {
-      // best-effort per run
+    } catch (err) {
+      // Counted, durable, and swallowed -- in that order. Swallowing alone is
+      // what let a poisoned run be retried on every boot for ever with nothing
+      // to show for it; the record is what turns the next boot's attempt into
+      // the last one.
+      recordRehydrationFailure(run.id, attempt + 1, err);
+      result.failedToRehydrate.push(run.id);
     }
   }
   return result;
@@ -351,11 +513,34 @@ export async function scheduleFlowRunRehydrationAfterBoot(
   gate.done = true;
   try {
     const result = await rehydrateFlowRunsOnBoot(deps);
-    if (result.rehydrated.length || result.failed.length) {
+    if (
+      result.rehydrated.length ||
+      result.failed.length ||
+      result.failedToRehydrate.length ||
+      result.quarantined.length
+    ) {
       const deferral = waited ? `, deferred ${waited.waitedMs}ms (${waited.reason})` : "";
       logger.info(
         `[flow-rehydrate] rehydrated=${result.rehydrated.length} failed=${result.failed.length} ` +
+          `errored=${result.failedToRehydrate.length} quarantined=${result.quarantined.length} ` +
           `re-armed asks=${result.rearmedAsks}${deferral}`,
+      );
+    }
+    if (result.quarantined.length) {
+      // A quarantined run is not coming back and no retry will change that, so
+      // it is a human's problem now. On the health surface for the same reason
+      // the pass failure is: from outside, a tenant whose campaigns were given
+      // up on looks exactly like a tenant that had none.
+      markStartupDegraded({
+        code: "FLOW_RUN_REHYDRATION_FAILED",
+        message:
+          `${result.quarantined.length} flow run(s) failed rehydration ` +
+          `${MAX_REHYDRATION_ATTEMPTS} times and were quarantined; they will not be retried`,
+        detail: result.quarantined.slice(0, 20),
+      });
+      logger.warn(
+        `[flow-rehydrate] quarantined ${result.quarantined.length} run(s) after ` +
+          `${MAX_REHYDRATION_ATTEMPTS} failed rehydrations: ${result.quarantined.slice(0, 20).join(", ")}`,
       );
     }
   } catch (err) {

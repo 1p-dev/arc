@@ -231,6 +231,32 @@ describe("a flow run suspended on a persisted wait survives a restart", () => {
     expect(getRun(run.id)?.status).toBe("completed");
   });
 
+  it("an expired deadline fires ONCE, not once per missed interval and not again next boot", async () => {
+    // The anti-loop half of "expired during downtime fires immediately". The
+    // wait is a week overdue; a runtime that replayed the missed intervals, or
+    // that re-fired what it had already fired, would wake this run over and
+    // over for ever. Firing marks the row `matched`, which is terminal, and the
+    // sweep only ever selects `open`.
+    const run = newRun("fire-once");
+    createWait({
+      runId: run.id,
+      invocationId: "inv_timer",
+      matcher: { kind: "timer", at: new Date(Date.now() - 7 * 86_400_000).toISOString() },
+    });
+    await suspend(run.id);
+
+    killTheProcess();
+    await bootRuntime();
+    await tickSweep(20); // twenty sweeps, a week of missed hourly intervals
+    expect(spawned.calls).toHaveLength(1);
+
+    // And a second restart does not re-fire it either.
+    killTheProcess();
+    await bootRuntime();
+    await tickSweep(5);
+    expect(spawned.calls).toHaveLength(1);
+  });
+
   it("CONTROL: a deadline still in the future does NOT fire on the same sweep", async () => {
     // Without this the case above passes for a runtime that wakes everything.
     const run = newRun("future-timer");

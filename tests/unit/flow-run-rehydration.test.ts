@@ -36,7 +36,7 @@ import {
 } from "../../easyclaw/src/easy-db/orchestration-store.js";
 import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
 import { createRun, applyTransition, getRun, listEvents } from "../../easyclaw/src/flowdown/store/runs.js";
-import { createWait, markMatched, markTimedOut, listOpenWaits } from "../../easyclaw/src/flowdown/runtime/run-waits.js";
+import { createWait, getWait, markMatched, markTimedOut, listOpenWaits } from "../../easyclaw/src/flowdown/runtime/run-waits.js";
 import { createAsk, markCompleted as markAskCompleted } from "../../easyclaw/src/flowdown/runtime/pending-asks.js";
 import {
   classifyRunOnBoot,
@@ -44,6 +44,8 @@ import {
   scheduleFlowRunRehydrationAfterBoot,
   resetFlowRunRehydrationGateForTests,
   processStartIso,
+  priorRehydrationFailures,
+  MAX_REHYDRATION_ATTEMPTS,
 } from "../../easyclaw/src/flowdown/runtime/run-rehydration.js";
 
 let tmpDb: string;
@@ -397,6 +399,170 @@ describe("scheduleFlowRunRehydrationAfterBoot", () => {
     // CONTROL: the work itself still happened -- degrading is not aborting.
     expect(getRun(run.id)?.status).toBe("suspended");
     clearStartupDegraded();
+  });
+});
+
+describe("a poisoned run cannot loop the platform", () => {
+  // The operator's question was whether restart survival can end in an endless
+  // loop. These are the three properties that make it impossible, driven
+  // adversarially: the handler below always throws, which is the worst a
+  // poisoned run can do to this pass.
+  const alwaysThrows = () => {
+    throw new Error("poisoned row");
+  };
+
+  it("counts each failed rehydration durably and quarantines at the cap", async () => {
+    const poisoned = newRun("poisoned");
+    const healthy = newRun("healthy");
+    createWait({
+      runId: healthy.id,
+      invocationId: "inv",
+      matcher: { kind: "correlation", id: "c" },
+    });
+    const boot = () =>
+      rehydrateFlowRunsOnBoot({
+        processStartedAt: AFTER_EVERYTHING(),
+        hasActiveArtifact: (id) => {
+          if (id === poisoned.id) alwaysThrows();
+          return false;
+        },
+      });
+
+    // Restart 1, 2, 3: counted, still non-terminal, still retried.
+    for (const expected of [1, 2, 3]) {
+      const res = await boot();
+      expect(res.failedToRehydrate).toContain(poisoned.id);
+      expect(res.quarantined).toEqual([]);
+      expect(priorRehydrationFailures(poisoned.id)).toBe(expected);
+      expect(getRun(poisoned.id)?.status).toBe("running");
+      // CONTROL, every time: the healthy run beside it is unaffected. One
+      // poisoned row must not cost the tenant its other campaigns.
+      expect(getRun(healthy.id)?.status).toBe("suspended");
+    }
+
+    // Restart 4: the cap is reached, so it is given up on rather than retried.
+    const res = await boot();
+    expect(res.quarantined).toContain(poisoned.id);
+    expect(res.failedToRehydrate).not.toContain(poisoned.id);
+    const after = getRun(poisoned.id);
+    expect(after?.status).toBe("failed");
+    expect(after?.terminalReason).toBe("rehydration_quarantined");
+    const marker = listEvents({ runId: poisoned.id }).find(
+      (e) => (e.payload as { interruption?: string } | null)?.interruption === "quarantined",
+    );
+    expect(marker?.payload).toMatchObject({
+      interruption: "quarantined",
+      attempts: MAX_REHYDRATION_ATTEMPTS,
+      resumable: false,
+      needsOperator: true,
+    });
+  });
+
+  it("never sees a quarantined run again, so the loop is closed and not merely slowed", async () => {
+    const poisoned = newRun("closed-loop");
+    const boot = () =>
+      rehydrateFlowRunsOnBoot({
+        processStartedAt: AFTER_EVERYTHING(),
+        hasActiveArtifact: (id) => {
+          if (id === poisoned.id) alwaysThrows();
+          return false;
+        },
+      });
+    for (let i = 0; i < MAX_REHYDRATION_ATTEMPTS + 1; i++) await boot();
+    expect(getRun(poisoned.id)?.terminalReason).toBe("rehydration_quarantined");
+
+    // Two more boots: the run is terminal, so `getActiveRuns` cannot return it
+    // and no attempt is even made. The failure count stops moving.
+    const failuresAtQuarantine = priorRehydrationFailures(poisoned.id);
+    for (let i = 0; i < 2; i++) {
+      const res = await boot();
+      expect(res.quarantined).toEqual([]);
+      expect(res.failedToRehydrate).toEqual([]);
+    }
+    expect(priorRehydrationFailures(poisoned.id)).toBe(failuresAtQuarantine);
+  });
+
+  it("orphans a quarantined run's open waits so the dispatcher cannot wake it either", async () => {
+    const poisoned = newRun("quarantine-waits");
+    const wait = createWait({
+      runId: poisoned.id,
+      invocationId: "inv",
+      matcher: { kind: "correlation", id: "cor_q" },
+    });
+    // Three counted failures, then the quarantining boot.
+    for (let i = 0; i < MAX_REHYDRATION_ATTEMPTS; i++) {
+      await rehydrateFlowRunsOnBoot({
+        processStartedAt: AFTER_EVERYTHING(),
+        hasActiveArtifact: (id) => {
+          if (id === poisoned.id) alwaysThrows();
+          return false;
+        },
+      });
+    }
+    expect(listOpenWaits({ runId: poisoned.id })).toHaveLength(1); // still open
+    await rehydrateFlowRunsOnBoot({
+      processStartedAt: AFTER_EVERYTHING(),
+      hasActiveArtifact: () => false,
+    });
+    expect(getRun(poisoned.id)?.terminalReason).toBe("rehydration_quarantined");
+    expect(listOpenWaits({ runId: poisoned.id })).toHaveLength(0);
+    expect(getWait(wait.waitId)?.status).toBe("orphaned");
+  });
+
+  it("the scheduler resolves and marks the boot degraded when it quarantines", async () => {
+    const { getStartupDegradedState, clearStartupDegraded } = await import(
+      "../../easyclaw/src/infra/startup-degraded.js"
+    );
+    clearStartupDegraded();
+    const poisoned = newRun("degrade-quarantine");
+    const throwFor = (id: string) => {
+      if (id === poisoned.id) alwaysThrows();
+      return false;
+    };
+    for (let i = 0; i < MAX_REHYDRATION_ATTEMPTS; i++) {
+      await rehydrateFlowRunsOnBoot({
+        processStartedAt: AFTER_EVERYTHING(),
+        hasActiveArtifact: throwFor,
+      });
+    }
+    const warnings: string[] = [];
+    resetFlowRunRehydrationGateForTests();
+
+    // The gateway is healthy throughout: the scheduler RESOLVES, it does not
+    // reject, however badly the run behaves.
+    await expect(
+      scheduleFlowRunRehydrationAfterBoot(
+        { info: () => {}, warn: (m) => warnings.push(m) },
+        {
+          processStartedAt: AFTER_EVERYTHING(),
+          waitForBootWindow: async () => ({ waitedMs: 0, reason: "test" }),
+        },
+      ),
+    ).resolves.toBeUndefined();
+
+    expect(getStartupDegradedState().entries.map((e) => e.code)).toContain(
+      "FLOW_RUN_REHYDRATION_FAILED",
+    );
+    expect(warnings.join("\n")).toContain("quarantined");
+    expect(getRun(poisoned.id)?.terminalReason).toBe("rehydration_quarantined");
+    clearStartupDegraded();
+  });
+
+  it("CONTROL: a run that rehydrates cleanly accrues no failures and is never quarantined", async () => {
+    // Without this the cap could be reached by counting the wrong thing, and
+    // every healthy campaign would be quarantined on its fourth restart.
+    const healthy = newRun("never-quarantined");
+    createWait({
+      runId: healthy.id,
+      invocationId: "inv",
+      matcher: { kind: "correlation", id: "c" },
+    });
+    for (let i = 0; i < MAX_REHYDRATION_ATTEMPTS + 2; i++) {
+      const res = await rehydrateFlowRunsOnBoot({ processStartedAt: AFTER_EVERYTHING() });
+      expect(res.quarantined).toEqual([]);
+    }
+    expect(priorRehydrationFailures(healthy.id)).toBe(0);
+    expect(getRun(healthy.id)?.status).toBe("suspended");
   });
 });
 
