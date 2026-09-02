@@ -36,13 +36,16 @@ A coding agent working on the Fold codebase itself was asked: "If I need to crea
 
 Without Fold that means reading through several crates, tracing the call paths between them and piecing the picture together by hand: easily thirty minutes of exploration and thousands of tokens spent on file reads. With Fold the agent calls one memory search, gets the indexed architecture back in seconds, and produces a complete checklist with exact file paths and line numbers.
 
-![The question, and the agent searching Fold then reading the five files it named](images/fold-provider-question.png)
 
-![The checklist the agent produced, with file paths and line numbers for each step](images/fold-provider-checklist.png)
+![The first half of the checklist the agent produced: the models enum, the default endpoint and model, the request builder, each with a file path and line range](images/fold-example-checklist-1.png)
+
+![The second half: authentication headers, response parsing, API validation, the test endpoint and the bridge layer](images/fold-example-checklist-2.png)
+
+![The summary table: ten files and what changes in each](images/fold-example-summary.png)
 
 Asked afterwards whether Fold had helped, the agent listed what the search gave it (the purpose, the architecture, the schema, the crate history and the API design, from indexed summaries of the code and its git history) and what it still did itself (directory listings and the deployment notes), and concluded that Fold supplied the understanding while the filesystem supplied the structure.
 
-![The agent's own account of what the Fold search contributed](images/fold-mcp-help.png)
+![The agent's own account of what the Fold search contributed and what it looked up itself](images/fold-example-reflection.png)
 
 ## What it offers
 
@@ -62,6 +65,8 @@ Asked afterwards whether Fold had helped, the agent listed what the search gave 
 | Real-time events | Server-sent events for job progress and system activity |
 
 ## Technology
+
+![The Fold dashboard: system overview, vector points and the job queue](images/fold-ui.png)
 
 Rust throughout, organised as a workspace of focused crates: core services (linking, graph, decay, search), models, providers, embeddings and the HTTP API. Qdrant holds the vectors; SQLite holds projects, memories and links; the HTTP layer is Axum with SSE streaming; tree-sitter does the chunking; background workers run indexing and commit processing.
 
