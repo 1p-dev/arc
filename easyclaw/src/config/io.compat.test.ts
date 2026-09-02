@@ -45,10 +45,13 @@ describe("config io paths", () => {
     });
   });
 
-  it("defaults to ~/.openclaw/openclaw.json when config is missing", async () => {
+  it("defaults to ~/.easy/easy.json when config is missing (fresh install)", async () => {
+    // Fresh installs are born on the Easy names (amended 1.1 ruling,
+    // 03652c89d); the existing-install case above keeps pinning that a real
+    // ~/.openclaw/openclaw.json always wins.
     await withTempHome(async (home) => {
       const io = createIoForHome(home);
-      expect(io.configPath).toBe(path.join(home, ".openclaw", "openclaw.json"));
+      expect(io.configPath).toBe(path.join(home, ".easy", "easy.json"));
     });
   });
 
@@ -58,7 +61,10 @@ describe("config io paths", () => {
         env: { EASY_HOME: path.join(home, "svc-home") } as NodeJS.ProcessEnv,
         homedir: () => path.join(home, "ignored-home"),
       });
-      expect(io.configPath).toBe(path.join(home, "svc-home", ".openclaw", "openclaw.json"));
+      // The barren svc-home resolves the Easy names (fresh-install default,
+      // 03652c89d); the pin's subject is that EASY_HOME steers the location,
+      // not the ignored homedir.
+      expect(io.configPath).toBe(path.join(home, "svc-home", ".easy", "easy.json"));
     });
   });
 

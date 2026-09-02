@@ -43,11 +43,14 @@ describe("state + config path candidates", () => {
       throw new Error("EASY_HOME must be set for this assertion helper");
     }
     const resolvedHome = path.resolve(configuredHome);
-    expect(resolveStateDir(env)).toBe(path.join(resolvedHome, ".openclaw"));
+    // A barren home resolves the Easy state dir: fresh installs are born on
+    // the Easy names (amended 1.1 ruling, 03652c89d). An existing old-named
+    // dir still wins; that case is pinned separately below.
+    expect(resolveStateDir(env)).toBe(path.join(resolvedHome, ".easy"));
 
     // Every candidate hangs off the configured home, the canonical name leads,
-    // and R1 stage 1's Easy names sit at the END: an older name present always
-    // wins, so a stray `~/.easy` cannot displace this install.
+    // and the Easy names sit at the END of the ladder: an older name present
+    // always wins, so a stray `~/.easy` cannot displace an existing install.
     const candidates = resolveDefaultConfigCandidates(env);
     expect(candidates.every((candidate) => candidate.startsWith(resolvedHome))).toBe(true);
     expect(candidates[0]).toBe(path.join(resolvedHome, ".openclaw", "openclaw.json"));
@@ -75,6 +78,18 @@ describe("state + config path candidates", () => {
       HOME: "/home/other",
     } as NodeJS.ProcessEnv;
     expectEasyHomeDefaults(env);
+  });
+
+  it("EASY_HOME with an existing ~/.openclaw keeps resolving the old name", async () => {
+    // The fresh-default flip (03652c89d) moved only the nothing-exists end of
+    // the ladder; an existing old-named install under the configured home is
+    // never displaced.
+    await withTempDir({ prefix: "easy-home-existing-" }, async (root) => {
+      const oldDir = path.join(root, ".openclaw");
+      await fs.mkdir(oldDir, { recursive: true });
+      const env = { EASY_HOME: root } as NodeJS.ProcessEnv;
+      expect(resolveStateDir(env)).toBe(oldDir);
+    });
   });
 
   it("orders default config candidates in a stable order", () => {
@@ -151,7 +166,10 @@ describe("state + config path candidates", () => {
       const overrideDir = path.join(root, "override");
       const env = { EASY_STATE_DIR: overrideDir } as NodeJS.ProcessEnv;
       const resolved = resolveConfigPath(env, overrideDir, () => root);
-      expect(resolved).toBe(path.join(overrideDir, "openclaw.json"));
+      // The override dir wins over the existing default config; with nothing
+      // inside it yet, a first write lands on the Easy filename (fresh-install
+      // default, amended 1.1 ruling, 03652c89d).
+      expect(resolved).toBe(path.join(overrideDir, "easy.json"));
     });
   });
 });

@@ -130,9 +130,13 @@ describe("auth profile centralisation locking", () => {
     });
     await writerEntered;
 
+    // The barren home resolves the Easy config home, so the single-store
+    // canonical lands under ~/.easy (fresh-install default, amended 1.1
+    // ruling, 03652c89d). The seeded-home cases below keep pinning that an
+    // existing ~/.openclaw wins.
     const canonicalPath = path.join(
       homeDir,
-      ".openclaw",
+      ".easy",
       "agents",
       "default",
       "agent",
@@ -184,9 +188,13 @@ describe("auth profile centralisation locking", () => {
     process.env.OPENCLAW_AUTH_SINGLE_STORE = "1";
     const sourceDir = path.join(stateDir, "agents", "main", "agent");
     const sourcePath = path.join(sourceDir, "auth-profiles.json");
+    // Barren home: the canonical resolves under ~/.easy (fresh-install
+    // default, 03652c89d). The competing lock below must contend for THIS
+    // path, or the relock proof degenerates into locking a name nobody
+    // canonicalises to any more.
     const canonicalPath = path.join(
       homeDir,
-      ".openclaw",
+      ".easy",
       "agents",
       "default",
       "agent",
