@@ -16,11 +16,13 @@ import { reconcileContainerConfigBeforePluginDiscovery } from "../config/contain
 import { clearConfigSnapshotCache } from "../config/io.js";
 import { resolveConfigPath } from "../config/paths.js";
 import { applyPluginAutoEnable } from "../config/plugin-auto-enable.js";
+import { applyConfigOverrides } from "../config/runtime-overrides.js";
 import { closeEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
 import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
 import { runEasyMigrations } from "../migrations/index.js";
 import type { EasyMigrationRunSummary } from "../migrations/types.js";
 import { withEnvAsync } from "../test-utils/env.js";
+import { ensureGatewayStartupAuth } from "./startup-auth.js";
 
 /**
  * THE 171 JUMP (operator constraint, 2026-09-01): most of the fleet moves from
@@ -132,6 +134,17 @@ async function bootOnce(): Promise<{
    * before `source` became required -- was exactly that death).
    */
   initialReadSalvageable: boolean | null;
+  /**
+   * The startup-auth persist (server.impl.ts `prepareGatewayStartupConfig` ->
+   * `ensureGatewayStartupAuth`, persist: true): a token-less config generates
+   * a gateway token on its FIRST boot and persists it. The 1.1 matrix's F2
+   * (vr11-c2-boot1 + vr11-c3-boot1, 2026-09-02): the writer's CAS baseline
+   * was captured BEFORE the reconcile wrote to disk, so a token-less config
+   * plus a config-changing reconcile in the same boot died once with
+   * ConfigWriteConflictError -- the #664 read-before-derive class.
+   */
+  authPersistedGeneratedToken: boolean;
+  authGeneratedToken: string | undefined;
 }> {
   clearRuntimeConfigSnapshot();
   clearConfigCache();
@@ -167,6 +180,15 @@ async function bootOnce(): Promise<{
     }
   }
 
+  // The startup-auth persist, as server.impl.ts ships it: the CAS baseline is
+  // the boot read captured ABOVE, before the reconcile and auto-enable wrote.
+  const authBootstrap = await ensureGatewayStartupAuth({
+    cfg: applyConfigOverrides(validated.config),
+    env: process.env,
+    writeOptions: initialRead.writeOptions,
+    persist: true,
+  });
+
   const ownership = claimGatewayProcessOwnership();
   let migrations: EasyMigrationRunSummary;
   try {
@@ -180,6 +202,8 @@ async function bootOnce(): Promise<{
     migrations,
     valid,
     initialReadSalvageable,
+    authPersistedGeneratedToken: authBootstrap.persistedGeneratedToken,
+    authGeneratedToken: authBootstrap.generatedToken,
   };
 }
 
@@ -260,7 +284,15 @@ describe("the 171 jump, tenant-shaped (env-pinned split layout)", () => {
 
         // The accumulated scrubs converged the config in the one boot.
         expect(first.reconcile.changed).toBe(true);
+
+        // F2 (vr11-c2-boot1): this fixture is token-less AND the reconcile
+        // above wrote the scrub, so the startup-auth persist in the SAME boot
+        // must still land -- one boot, no ConfigWriteConflictError, token on
+        // disk. The 171 jump costs the fleet zero crashes.
+        expect(first.authPersistedGeneratedToken).toBe(true);
+
         const converged = JSON.parse(fs.readFileSync(configPath, "utf-8")) as {
+          gateway?: { auth?: { mode?: string; token?: string } };
           plugins: {
             load: { paths: string[] };
             entries: Record<string, unknown>;
@@ -268,6 +300,7 @@ describe("the 171 jump, tenant-shaped (env-pinned split layout)", () => {
             allow: string[];
           };
         };
+        expect(converged.gateway?.auth?.token).toBe(first.authGeneratedToken);
         expect(converged.plugins.load.paths).toEqual([whatsappRoot]);
         expect(converged.plugins.entries["team-orchestration"]).toBeUndefined();
         expect(converged.plugins.installs?.["team-orchestration"]).toBeUndefined();
@@ -306,6 +339,9 @@ describe("the 171 jump, tenant-shaped (env-pinned split layout)", () => {
         const second = await bootOnce();
         expect(second.reconcile.changed).toBe(false);
         expect(second.autoEnableChanges).toEqual([]);
+        // The persisted token holds: the second boot generates nothing.
+        expect(second.authPersistedGeneratedToken).toBe(false);
+        expect(second.authGeneratedToken).toBeUndefined();
         expect(
           second.migrations.results.map((result) => `${result.id}:${result.outcome}`),
         ).toEqual(ids.map((id) => `${id}:already-marked`));
@@ -321,6 +357,69 @@ describe("the 171 jump, tenant-shaped (env-pinned split layout)", () => {
           );
         expect(stripDb(after.state)).toEqual(stripDb(before.state));
         expect(after.home).toEqual(before.home);
+      },
+    );
+  });
+});
+
+describe("the 171 jump, token-present control (F2's negative space)", () => {
+  it("a config that already carries its token takes the same boot with no auth write at all", async () => {
+    // The control for the F2 pin above: the startup-auth step must be a
+    // read-only no-op when the token is present, so the fix to the token-less
+    // path cannot have changed the fleet's ordinary boots (every tenant with
+    // a persisted token, i.e. all of them after their first converged boot).
+    const root = makeTempRoot();
+    const home = path.join(root, "home");
+    const oldHome = path.join(home, ".openclaw");
+    const emptyApp = path.join(root, "app-empty");
+    fs.mkdirSync(oldHome, { recursive: true });
+    fs.mkdirSync(emptyApp, { recursive: true });
+
+    const configPath = path.join(oldHome, "openclaw.json");
+    fs.writeFileSync(
+      configPath,
+      `${JSON.stringify(
+        {
+          agents: { defaults: {} },
+          logging: { level: "info" },
+          gateway: { auth: { mode: "token", token: "fixture-token-that-is-long-enough" } },
+          plugins: {
+            load: { paths: [path.join(oldHome, "extensions", "team-orchestration")] },
+            entries: { "team-orchestration": { enabled: true } },
+            allow: ["team-orchestration"],
+          },
+        },
+        null,
+        2,
+      )}\n`,
+      "utf-8",
+    );
+
+    await withEnvAsync(
+      {
+        HOME: home,
+        USERPROFILE: undefined,
+        OPENCLAW_TEST_FAST: undefined,
+        OPENCLAW_STATE_DIR: undefined,
+        OPENCLAW_CONFIG_DIR: undefined,
+        OPENCLAW_CONFIG_PATH: undefined,
+        OPENCLAW_BUNDLED_PLUGIN_ROOT: emptyApp,
+        OPENCLAW_DISABLE_CONFIG_CACHE: "1",
+      },
+      async () => {
+        setEasyDbPathForTests(path.join(oldHome, "easy.db"));
+
+        const first = await bootOnce();
+
+        // The reconcile wrote (the scrub), and the auth step wrote NOTHING:
+        // no generated token, no persist, the fixture token untouched.
+        expect(first.reconcile.changed).toBe(true);
+        expect(first.authPersistedGeneratedToken).toBe(false);
+        expect(first.authGeneratedToken).toBeUndefined();
+        const converged = JSON.parse(fs.readFileSync(configPath, "utf-8")) as {
+          gateway?: { auth?: { token?: string } };
+        };
+        expect(converged.gateway?.auth?.token).toBe("fixture-token-that-is-long-enough");
       },
     );
   });
@@ -380,12 +479,19 @@ describe("the 171 jump, bare-metal-shaped (mai: no path env at all)", () => {
         // path) was always salvageable, and stays so.
         expect(first.initialReadSalvageable).toBe(true);
 
+        // F2 on the bare-metal branch (vr11-c3-boot1): token-less config plus
+        // a config-changing reconcile in one boot -- the startup-auth persist
+        // must land in that same boot.
+        expect(first.authPersistedGeneratedToken).toBe(true);
+
         // The retirement scrub ran on the bare-metal branch too.
         const converged = JSON.parse(fs.readFileSync(configPath, "utf-8")) as {
+          gateway?: { auth?: { token?: string } };
           plugins: { load: { paths: string[] }; entries: Record<string, unknown> };
         };
         expect(converged.plugins.load.paths).toEqual([]);
         expect(converged.plugins.entries["team-orchestration"]).toBeUndefined();
+        expect(converged.gateway?.auth?.token).toBe(first.authGeneratedToken);
 
         // The Easy step RAN here: this is the write surface.
         const aliasResult = first.migrations.results.at(-1);
@@ -412,6 +518,7 @@ describe("the 171 jump, bare-metal-shaped (mai: no path env at all)", () => {
         const before = snapshotTree(home);
         const second = await bootOnce();
         expect(second.reconcile.changed).toBe(false);
+        expect(second.authPersistedGeneratedToken).toBe(false);
         expect(
           second.migrations.results.every((result) => result.outcome === "already-marked"),
         ).toBe(true);
@@ -456,14 +563,24 @@ describe("the fresh install (never learns the old name)", () => {
         expect(aliasResult?.id).toBe("2026-09-01-easy-name-aliases");
         expect(aliasResult?.outcome).toBe("adopted");
 
+        // The boot's one write surface is the startup-auth persist: a fresh
+        // install has no token, so the first boot generates one and its write
+        // CREATES the config -- under the Easy name, as a real file. (The CAS
+        // baseline here is "no file existed", which still holds at write time:
+        // no earlier boot writer runs on a missing config.)
+        expect(first.authPersistedGeneratedToken).toBe(true);
+        const freshConfig = JSON.parse(
+          fs.readFileSync(path.join(home, ".easy", "easy.json"), "utf-8"),
+        ) as { gateway?: { auth?: { token?: string } } };
+        expect(freshConfig.gateway?.auth?.token).toBe(first.authGeneratedToken);
+
         // Nothing old-named exists, and no symlink was created: a fresh
-        // install has a real ~/.easy when something writes it, and never a
-        // link. The boot itself creates neither tree.
+        // install has a real ~/.easy the moment something writes it (the auth
+        // persist above), and never a link.
         expect(fs.existsSync(path.join(home, ".openclaw"))).toBe(false);
         const easyHome = path.join(home, ".easy");
-        if (fs.existsSync(easyHome)) {
-          expect(fs.lstatSync(easyHome).isSymbolicLink()).toBe(false);
-        }
+        expect(fs.lstatSync(easyHome).isSymbolicLink()).toBe(false);
+        expect(fs.lstatSync(path.join(easyHome, "easy.json")).isSymbolicLink()).toBe(false);
       },
     );
   });
