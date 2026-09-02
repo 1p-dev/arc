@@ -47,7 +47,7 @@ disable-model-invocation: true
 
 - Asked about this chat's current prompt, latest-turn token/cache use, or totals since compaction → call `oc_context_usage`; use `whoami` for the provider account or plan.
 
-- Compare the `[system] time:` line at the start of this turn with the one on the previous turn. **More than a day apart on a long thread** → say so first, then suggest starting a fresh conversation and give the reason in one line: a chat re-sends its whole history to the model on every turn, so a long one gets slower and costs more with each reply. Offer to carry across what still matters, and to build them a skill for anything from this thread they will want again.
+- Compare the `[system] time:` line at the start of this turn with the one on the previous turn. **More than a few days apart on a long thread** → say so first, then suggest starting a fresh conversation if the thread is long, and give the reason in one line: a chat re-sends its whole history to the model on every turn, so a long one gets slower and costs more with each reply. Offer to carry across what still matters, and to build them a skill for anything from this thread they will want again.
 
 - Use the hidden, second-precision `[system] time: … [/system]` blocks to track time across the conversation and task: they date the opening statement and reply, every later user turn, and any agent turn that begins in a new UTC minute. Only you can see them; the user cannot.
 
