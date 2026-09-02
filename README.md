@@ -12,7 +12,7 @@
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
 [![Docs](https://img.shields.io/badge/docs-customer%20%26%20technical-6366f1)](docs/README.md)
 
-> Easy is a UI-first self-hosted agentic platform, based on proto-holographic memory: a self-healing, self-learning runtime that turns language models into a working team of agents with durable memory, tools, skills, channels, scheduled work and compiled business processes, plus a web application to run it from.
+> Easy is a UI-first self-hosted agentic platform, based on proto-holographic memory: a self-healing, self-learning runtime that turns language models into a working team of agents with durable memory, tools, skills, channels, scheduled work and compiled business processes.
 
 ## Why?
 
