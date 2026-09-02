@@ -78,7 +78,7 @@ Reference pages are generated from the source tree: [RPC methods](docs/technical
 
 ## Contributing and security
 
-[CONTRIBUTING.md](CONTRIBUTING.md) is the short version; [Conventions and contributing](docs/technical/develop/contributing.md) covers the toolchain, the tests a change must run, path-scoped staging and the guards that keep a running installation safe, and [Testing](docs/technical/develop/testing.md) covers the test tiers.
+[CONTRIBUTING.md](CONTRIBUTING.md) says what to open where, what is and is not accepted, and how to become a maintainer. [Conventions and contributing](docs/technical/develop/contributing.md) covers the toolchain, the tests a change must run, path-scoped staging and the guards that keep a running installation safe, and [Testing](docs/technical/develop/testing.md) covers the test tiers.
 
 [SECURITY.md](SECURITY.md) describes the trust model, the boundaries the project relies on, what counts as a vulnerability, how to report one privately, and what an operator must do to run an installation safely.
 
