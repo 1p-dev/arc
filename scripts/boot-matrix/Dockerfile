@@ -77,6 +77,15 @@ RUN --mount=type=cache,id=runtime-pnpm-store,target=/root/.local/share/pnpm/stor
 
 COPY runtime/ ./
 
+# Verbatim from the production Dockerfile, and load-bearing: `build:docker`
+# below runs scripts/copy-sandbox-cli.ts, which reads the sandbox provisioning
+# CLI from `../plugin/scripts` relative to the runtime package and THROWS when
+# it is absent (deliberately, so the miss is loud). This stage carries
+# `runtime/` alone, so the script is copied in at the same position relative to
+# the workdir. Missing here since 8ca1aaed8 landed the pair on main, which
+# failed every harness build from that commit on.
+COPY plugin/scripts/sandbox-agent.sh /plugin/scripts/sandbox-agent.sh
+
 RUN for dir in /app/extensions /app/.agent /app/.agents; do \
       if [ -d "$dir" ]; then \
         find "$dir" -type d -exec chmod 755 {} +; \
