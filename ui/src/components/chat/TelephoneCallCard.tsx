@@ -1,9 +1,14 @@
-// The telephone call block in a chat: the started card at the call's first
-// marker (direction, number, provider, a live timer and a hang-up button while
-// the call is live) and the ended card at its last (duration and outcome). The
-// caller's words between them are CallerEntryBubble rows; the browser call's
-// own marker card is untouched (ModeChangeNoticeCard in thread/cards.tsx
-// branches here only for a telephony start or a paired telephony end).
+// The telephone call in a chat, in three pieces. In the scrolling transcript:
+// a plain started card at the call's first marker (direction, number,
+// provider, line; the ended card's visual family) and the ended card at its
+// last (duration and outcome). Above the composer, in the fixed slot the
+// compaction banner also uses: the live banner, shown only while a telephone
+// call is live on the chat, carrying the same facts plus the live timer, the
+// Hang up button and the one-line hint that typed text reaches the caller
+// only through the agent's next spoken reply. The caller's words between the
+// two cards are CallerEntryBubble rows; the browser call's own marker card is
+// untouched (ModeChangeNoticeCard in thread/cards.tsx branches here only for
+// a telephony start or a paired telephony end).
 
 import { useId, useState } from "react";
 import { PhoneIncoming, PhoneOff, PhoneOutgoing } from "lucide-react";
@@ -11,7 +16,8 @@ import { toast } from "sonner";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useGateway } from "@/gateway/hooks";
 import { useNow } from "@/hooks/useNow";
-import { ALL_PROJECTS_TRIGGER_CLASS } from "@/lib/all-projects-tone";
+import { ALL_PROJECTS_TONE_CLASS } from "@/lib/all-projects-tone";
+import { useLiveTelephoneCall } from "@/lib/telephony-call-store";
 import {
   describeCallOutcome,
   describeTelephonyCall,
@@ -21,28 +27,31 @@ import {
 } from "@/lib/telephony-calls";
 import { cn } from "@/lib/utils";
 
-/** The gateway method Lane A adds in its step 5 (planning/voice/telephony-bridge-log.md, "Shared names"). */
+/** The gateway method Lane A added in its step 5 (planning/voice/telephony-bridge-log.md, "Shared names"). */
 export const PHONE_LINE_END_METHOD = "phoneLine.end";
 export const HANG_UP_UNAVAILABLE_MESSAGE = "Hanging up from the chat is not available on this runtime yet.";
 export const HANG_UP_PENDING_MESSAGE = "Hanging up…";
 export const HANG_UP_HELP_MESSAGE = "End the telephone call for the caller.";
 const HANG_UP_FAILED_MESSAGE = "The call could not be ended.";
+/** The banner's subtitle: the operator's typed message does not go to the caller directly
+ *  (planning/voice/telephony-bridge.md, "Locked operator decisions"). */
+export const LIVE_CALL_HINT =
+  "Live telephone call: what you type here goes to the agent, which folds it into its next reply to the caller.";
 
-/** Ticks once a second while mounted; mounted only while the call is live, so
- *  an ended card carries no timer. Hidden from assistive technology: the card's
- *  status text says the call is in progress once, and the digits change silently. */
-function LiveCallTimer({ startedAt }: { startedAt: number }) {
+/** Ticks once a second while mounted; mounted only while the call is live.
+ *  Hidden from assistive technology: the banner's status text says the call
+ *  is in progress once, and the digits change silently. */
+function LiveCallTimer({ startedAt, className }: { startedAt: number; className?: string }) {
   const now = useNow(1000).getTime();
   return (
-    <span
-      aria-hidden="true"
-      data-live-call-timer
-      className="font-mono text-[11px] tabular-nums text-foreground/70"
-    >
+    <span aria-hidden="true" data-live-call-timer className={cn("font-mono text-[11px] tabular-nums", className)}>
       {formatCallDuration(now - startedAt)}
     </span>
   );
 }
+
+/** Sits on the solid red banner, so it is the family's inverse: white pill, the red as text. */
+const HANG_UP_BUTTON_CLASS = "bg-white text-red-700 shadow-sm ring-1 ring-white/70 hover:bg-red-50";
 
 function HangUpButton({ sessionKey }: { sessionKey: string }) {
   const gateway = useGateway();
@@ -92,13 +101,11 @@ function HangUpButton({ sessionKey }: { sessionKey: string }) {
               disabled={disabled}
               aria-describedby={reasonId}
               data-hang-up
-              // The "All projects" red (lib/all-projects-tone.ts): solid red, white text and glyph,
-              // readable in both themes; --destructive alone went dim on the dark card. Disabled
-              // keeps the pill and fades it, so "Hanging up…" is still a white-on-red button.
+              // Disabled keeps the pill and fades it, so "Hanging up…" is still a readable button.
               className={cn(
                 "inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors",
-                ALL_PROJECTS_TRIGGER_CLASS,
-                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive/40 focus-visible:ring-offset-2 focus-visible:ring-offset-card",
+                HANG_UP_BUTTON_CLASS,
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-red-700",
                 "disabled:pointer-events-none disabled:opacity-60",
               )}
             >
@@ -117,72 +124,36 @@ function HangUpButton({ sessionKey }: { sessionKey: string }) {
   );
 }
 
+function callMeta(start: Pick<TelephonyCallStart, "provider" | "lineId">): string[] {
+  const parts: string[] = [];
+  if (start.provider) parts.push(`via ${start.provider}`);
+  if (start.lineId) parts.push(`line ${start.lineId}`);
+  return parts;
+}
+
 /**
- * The card at a telephone call's started entry. `record` is the call as the
- * loaded transcript knows it (TelephonyCallsContext); without one the card
- * shows the call but claims nothing about it being live.
+ * The transcript card at a telephone call's started entry: the facts of the
+ * call in the ended card's visual family. Live state lives on the banner
+ * above the composer, never here, so an old started marker never claims a call
+ * is still going.
  */
-export function TelephoneCallStartedCard({
-  start,
-  record,
-  sessionKey,
-}: {
-  start: TelephonyCallStart;
-  record: TelephonyCallRecord | undefined;
-  sessionKey: string;
-}) {
-  const live = record !== undefined && !record.ended;
-  const startedAt = record?.startedAt;
-  const statusId = useId();
+export function TelephoneCallStartedCard({ start }: { start: TelephonyCallStart }) {
   const Icon = start.direction === "inbound" ? PhoneIncoming : PhoneOutgoing;
-  const description = describeTelephonyCall(start);
   return (
     <div
-      role="group"
-      aria-labelledby={statusId}
+      role="status"
       data-telephone-call="started"
       data-call-id={start.callId}
-      data-live={live ? "true" : "false"}
-      className={cn(
-        "my-2 flex items-center gap-2.5 rounded-lg border border-border bg-card px-3 py-2 text-xs",
-        live ? "border-l-4 border-l-brand-icon" : "border-l-2 border-l-border",
-      )}
+      className="my-2 flex items-center gap-2.5 rounded-lg border border-border border-l-2 border-l-border bg-card px-3 py-2 text-xs"
     >
-      <span
-        aria-hidden="true"
-        className={cn(
-          "relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full",
-          live ? "live-call-pulse bg-[hsl(var(--brand-icon)/0.12)] text-brand-icon" : "bg-muted text-muted-foreground",
-        )}
-      >
-        <Icon className="h-3.5 w-3.5" strokeWidth={2.25} />
-      </span>
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-          {/* One status sentence, stable for the life of the card: a screen
-              reader hears it once; the ticking digits beside it are hidden. */}
-          <span id={statusId} role="status" className="font-medium text-foreground/90">
-            {description}
-            {live ? <span className="sr-only">, telephone call in progress</span> : null}
-          </span>
-          {live ? (
-            <span
-              aria-hidden="true"
-              className="rounded-full bg-[hsl(var(--brand-icon)/0.12)] px-1.5 py-0.5 text-[10px] font-semibold uppercase leading-none tracking-wide text-brand-icon"
-            >
-              Live
-            </span>
-          ) : null}
-          {live && startedAt !== undefined ? <LiveCallTimer startedAt={startedAt} /> : null}
-        </div>
-        {start.provider || start.lineId ? (
-          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground">
-            {start.provider ? <span>via {start.provider}</span> : null}
-            {start.lineId ? <span>line {start.lineId}</span> : null}
-          </div>
-        ) : null}
+      <Icon aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={2.25} />
+      <div className="min-w-0 break-words text-foreground/80">
+        <span className="font-medium text-foreground/90">Telephone call started</span>
+        <span>{` · ${describeTelephonyCall(start)}`}</span>
+        {callMeta(start).map((part) => (
+          <span key={part} className="text-muted-foreground">{` · ${part}`}</span>
+        ))}
       </div>
-      {live ? <HangUpButton sessionKey={sessionKey} /> : null}
     </div>
   );
 }
@@ -212,6 +183,57 @@ export function TelephoneCallEndedCard({ record }: { record: TelephonyCallRecord
         ) : null}
         {outcome ? <span className="text-muted-foreground">{` · ${outcome}`}</span> : null}
       </div>
+    </div>
+  );
+}
+
+/**
+ * The fixed banner above the composer while a telephone call is live on this
+ * chat, in the "All projects" red (lib/all-projects-tone.ts): the call's
+ * facts, the live timer, Hang up, and the hint as its subtitle. Reads the
+ * session-keyed store the open chat's transcript feeds. The polite status
+ * region is always in the tree and only its content comes and goes, so a
+ * screen reader hears the change rather than a freshly mounted live region
+ * it may never announce; while idle it is sr-only and takes no flow space.
+ */
+export function LiveTelephoneCallBanner({ sessionKey, className }: { sessionKey?: string; className?: string }) {
+  const live = useLiveTelephoneCall(sessionKey);
+  const start = live && live.direction ? (live as TelephonyCallStart) : null;
+  const Icon = start?.direction === "outbound" ? PhoneOutgoing : PhoneIncoming;
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      data-live-call-banner={start ? "true" : "false"}
+      className={start ? cn("mx-auto w-full px-3 pb-1", className) : "sr-only"}
+    >
+      {start ? (
+        <div
+          data-call-id={start.callId}
+          className={cn("flex items-center gap-3 rounded-2xl px-3.5 py-2.5 text-xs", ALL_PROJECTS_TONE_CLASS)}
+        >
+          <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/15">
+            <Icon className="h-4 w-4" strokeWidth={2.25} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              {/* One stable sentence for a screen reader; the ticking digits beside it are hidden. */}
+              <span className="text-sm font-medium">
+                {describeTelephonyCall(start)}
+                <span className="sr-only">, telephone call in progress</span>
+              </span>
+              {live?.startedAt !== undefined ? <LiveCallTimer startedAt={live.startedAt} className="text-white/85" /> : null}
+              {callMeta(start).map((part) => (
+                <span key={part} className="text-[11px] text-white/80">
+                  {part}
+                </span>
+              ))}
+            </div>
+            <div className="mt-0.5 text-[11px] leading-snug text-white/90">{LIVE_CALL_HINT}</div>
+          </div>
+          <HangUpButton sessionKey={sessionKey ?? ""} />
+        </div>
+      ) : null}
     </div>
   );
 }

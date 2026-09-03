@@ -1696,15 +1696,7 @@ const SystemNoticeStrip = ({
 const ModeChangeNoticeCard = ({ text, data }: { text: string; data?: Record<string, unknown> }) => {
   const telephony = useContext(TelephonyCallsContext);
   const phoneStart = readTelephonyCallStart({ type: "mode-change", data });
-  if (phoneStart) {
-    return (
-      <TelephoneCallStartedCard
-        start={phoneStart}
-        record={telephony.index.calls.get(phoneStart.callId)}
-        sessionKey={telephony.sessionKey}
-      />
-    );
-  }
+  if (phoneStart) return <TelephoneCallStartedCard start={phoneStart} />;
   const callState = readCallStateEvent({ type: "mode-change", data });
   if (callState?.event === "call-ended") {
     const record = telephony.index.calls.get(callState.callId);

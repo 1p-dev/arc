@@ -28,7 +28,7 @@ import { findLatestTodoCallRenderKey } from "@/components/chat/todo-visibility";
 import { ArtifactStreamingContext, CompactLayoutContext, HiddenSystemNoticesContext, LatestTodoCallContext, MessageCallbacksContext, NowContext, type MessageCallbacks } from "./contexts";
 import type { PreviewUrlOpenTarget, WorkspaceOpenTarget } from "./markdown";
 import { Composer } from "./composer";
-import { LiveCallHint } from "@/components/chat/LiveCallHint";
+import { LiveTelephoneCallBanner } from "@/components/chat/TelephoneCallCard";
 import { UserMessage } from "./UserMessage";
 import { AssistantMessage } from "./AssistantMessage";
 import { InlineSystemTimeline, SystemMessage } from "./SystemMessage";
@@ -1212,11 +1212,6 @@ const Thread = ({
             SystemMessage,
           }}
         />
-        {/* The last row of the transcript while a telephone call is live:
-            typed text reaches the caller only through the agent's next spoken
-            reply. Inside the content column, so the follow latch sees it grow
-            like any appended message; sr-only (no flow space) while idle. */}
-        {!readOnly && runtimeSessionKey ? <LiveCallHint sessionKey={runtimeSessionKey} /> : null}
         {!compact && !sidebarHidden && <div className="shrink-0" style={{ height: voiceMode ? 90 : 16, transition: "height 400ms ease-in-out" }} />}
         </div>
         </ThreadPrimitive.Viewport>
@@ -1303,6 +1298,17 @@ const Thread = ({
             <CompactionRunningIndicator />
           </div>
         )}
+        {/* The live telephone call banner: the call's facts, timer and Hang up,
+            with the hint that typed text reaches the caller only through the
+            agent's next spoken reply. Same slot and width as the compaction
+            banner, so it stays in view however far the transcript is scrolled;
+            sr-only (no flow space) while no telephone call is live. */}
+        {!readOnly && runtimeSessionKey ? (
+          <LiveTelephoneCallBanner
+            sessionKey={runtimeSessionKey}
+            className={compact ? "max-w-full" : "max-w-[795px]"}
+          />
+        ) : null}
         {readOnly ? (
           <div className="mx-auto w-full max-w-[795px] px-3 pb-3 text-center text-xs text-muted-foreground" role="note">
             {readOnlyNotice ?? "This Engram sleep session is read-only."}

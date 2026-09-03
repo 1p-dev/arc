@@ -22,9 +22,12 @@ import {
   HANG_UP_HELP_MESSAGE,
   HANG_UP_PENDING_MESSAGE,
   HANG_UP_UNAVAILABLE_MESSAGE,
+  LIVE_CALL_HINT,
+  LiveTelephoneCallBanner,
   PHONE_LINE_END_METHOD,
 } from "@/components/chat/TelephoneCallCard";
-import { ALL_PROJECTS_TRIGGER_CLASS } from "@/lib/all-projects-tone";
+import { ALL_PROJECTS_TONE_CLASS } from "@/lib/all-projects-tone";
+import { publishTelephonyCalls, resetTelephonyCallStoreForTests } from "@/lib/telephony-call-store";
 import { indexTelephonyCalls, type TelephonyCallIndex } from "@/lib/telephony-calls";
 import type { RawChatMessage } from "@/lib/message-converter";
 
@@ -102,38 +105,89 @@ function renderEnded(index: TelephonyCallIndex, data: Record<string, unknown> = 
   );
 }
 
+function renderBanner(index: TelephonyCallIndex = liveIndex(), sessionKey = SESSION_KEY) {
+  publishTelephonyCalls(SESSION_KEY, index);
+  return render(<LiveTelephoneCallBanner sessionKey={sessionKey} />);
+}
+
 beforeEach(() => {
   mocks.request.mockReset();
   mocks.toastError.mockReset();
+  resetTelephonyCallStoreForTests();
 });
 
 afterEach(() => {
   cleanup();
+  resetTelephonyCallStoreForTests();
   vi.useRealTimers();
 });
 
 describe("the telephone call started card", () => {
-  it("shows the direction, the number and the provider, and is live while no ended entry follows", () => {
+  it("is a plain transcript card in the ended card's family: direction, number, provider and line", () => {
     renderStarted(liveIndex());
-    const card = screen.getByRole("group", { name: /Inbound call from \+44 7700 900123/ });
+    const card = screen.getByRole("status");
     expect(card).toHaveAttribute("data-telephone-call", "started");
-    expect(card).toHaveAttribute("data-live", "true");
     expect(card).toHaveAttribute("data-call-id", "call-1");
-    expect(card).toHaveClass("border-l-brand-icon");
-    expect(card).toHaveTextContent("via vapi");
-    expect(card).toHaveTextContent("line line-main");
-    expect(screen.getByRole("status")).toHaveTextContent("Inbound call from +44 7700 900123, telephone call in progress");
-    expect(screen.getByRole("button", { name: "Hang up" })).toBeEnabled();
+    expect(card).toHaveClass("border-l-2", "border-l-border", "bg-card", "rounded-lg");
+    expect(card).toHaveTextContent("Telephone call started · Inbound call from +44 7700 900123 · via vapi · line line-main");
+    expect(card.querySelector("svg")).toHaveClass("lucide-phone-incoming", "text-muted-foreground");
     // The model-facing entry text and its instruction block never show.
     expect(card).not.toHaveTextContent("spoken aloud");
+  });
+
+  it("carries no live state: no timer, no button, whether the call is live or over", () => {
+    for (const index of [liveIndex(), endedIndex(), { calls: new Map(), live: null } as TelephonyCallIndex]) {
+      const { unmount } = renderStarted(index);
+      expect(document.querySelector("[data-live-call-timer]")).toBeNull();
+      expect(document.querySelector("[data-hang-up]")).toBeNull();
+      expect(screen.getByRole("status")).not.toHaveAttribute("data-live");
+      unmount();
+    }
+  });
+
+  it("names the callee on an outbound call", () => {
+    renderStarted(indexTelephonyCalls([raw({ ...PHONE_START, direction: "outbound" }, T0)]), {
+      ...PHONE_START,
+      direction: "outbound",
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("Outbound call to +44 20 7946 0000");
+    expect(screen.getByRole("status").querySelector("svg")).toHaveClass("lucide-phone-outgoing");
+  });
+});
+
+describe("the live telephone call banner", () => {
+  it("keeps a quiet, empty status region that takes no flow space while no call is live", () => {
+    render(<LiveTelephoneCallBanner sessionKey={SESSION_KEY} />);
+    const region = screen.getByRole("status");
+    expect(region).toHaveAttribute("aria-live", "polite");
+    expect(region).toHaveAttribute("data-live-call-banner", "false");
+    expect(region).toBeEmptyDOMElement();
+    expect(region).toHaveClass("sr-only");
+  });
+
+  it("shows the call's facts, the hint as its subtitle and Hang up, in the All projects red, while live", () => {
+    renderBanner();
+    const region = screen.getByRole("status");
+    expect(region).toHaveAttribute("data-live-call-banner", "true");
+    expect(region).not.toHaveClass("sr-only");
+    const banner = region.querySelector("[data-call-id=\"call-1\"]");
+    for (const cls of ALL_PROJECTS_TONE_CLASS.split(" ")) expect(banner).toHaveClass(cls);
+    expect(region).toHaveTextContent("Inbound call from +44 7700 900123, telephone call in progress");
+    expect(region).toHaveTextContent("via vapi");
+    expect(region).toHaveTextContent("line line-main");
+    expect(region).toHaveTextContent(LIVE_CALL_HINT);
+    expect(banner?.querySelector("svg")).toHaveClass("lucide-phone-incoming");
+    const button = screen.getByRole("button", { name: "Hang up" });
+    expect(button).toBeEnabled();
+    // The family's inverse on a solid red ground: white pill, the red as text.
+    expect(button).toHaveClass("bg-white", "text-red-700", "disabled:opacity-60");
   });
 
   it("ticks a timer once a second that assistive technology does not hear", () => {
     vi.useFakeTimers();
     vi.setSystemTime(T0 + 65_000);
-    renderStarted(liveIndex());
+    renderBanner();
     const timer = document.querySelector("[data-live-call-timer]");
-    expect(timer).not.toBeNull();
     expect(timer).toHaveAttribute("aria-hidden", "true");
     expect(timer).toHaveTextContent("1:05");
     act(() => {
@@ -141,51 +195,23 @@ describe("the telephone call started card", () => {
     });
     expect(timer).toHaveTextContent("1:06");
     // The status sentence carries no digits, so the tick announces nothing.
-    expect(screen.getByRole("status")).not.toHaveTextContent(/\d:\d\d/);
+    expect(screen.getByRole("status").textContent?.replace(timer?.textContent ?? "", "")).not.toMatch(/\d:\d\d/);
   });
 
-  it("drops the live accent, the timer and the hang-up button once the call has ended", () => {
-    renderStarted(endedIndex());
-    const card = screen.getByRole("group");
-    expect(card).toHaveAttribute("data-live", "false");
-    expect(card).toHaveClass("border-l-border");
-    expect(document.querySelector("[data-live-call-timer]")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Hang up" })).toBeNull();
-    expect(screen.getByRole("status")).toHaveTextContent("Inbound call from +44 7700 900123");
-    expect(screen.getByRole("status")).not.toHaveTextContent("in progress");
-  });
-
-  it("claims nothing about liveness without a loaded transcript index", () => {
-    renderStarted({ calls: new Map(), live: null });
-    expect(screen.getByRole("group")).toHaveAttribute("data-live", "false");
-    expect(screen.queryByRole("button", { name: "Hang up" })).toBeNull();
-  });
-
-  it("names the callee on an outbound call", () => {
-    renderStarted(
-      indexTelephonyCalls([raw({ ...PHONE_START, direction: "outbound" }, T0)]),
-      { ...PHONE_START, direction: "outbound" },
-    );
-    expect(screen.getByRole("status")).toHaveTextContent("Outbound call to +44 20 7946 0000");
+  it("empties once the call has ended, and ignores a live call on another chat", () => {
+    renderBanner();
+    act(() => publishTelephonyCalls(SESSION_KEY, endedIndex()));
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    act(() => publishTelephonyCalls("agent:main:other", liveIndex()));
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
   });
 });
 
 describe("the hang-up button", () => {
-  it("wears the All projects red, white on solid, with the selector's hover, and stays a pill when down", () => {
-    renderStarted(liveIndex());
-    const button = screen.getByRole("button", { name: "Hang up" });
-    for (const cls of ALL_PROJECTS_TRIGGER_CLASS.split(" ")) expect(button).toHaveClass(cls);
-    expect(button).not.toHaveClass("text-destructive", "bg-destructive/10");
-    expect(button).toHaveClass("disabled:opacity-60");
-    expect(button).not.toHaveClass("disabled:opacity-50");
-    // The glyph inherits the white: no colour class of its own.
-    expect(button.querySelector("svg")?.className.baseVal ?? "").not.toMatch(/text-/);
-  });
-
   it("calls phoneLine.end with the chat's session key and is down with its reason while waiting", async () => {
     let resolve!: (value: { ok: boolean }) => void;
     mocks.request.mockImplementation(() => new Promise((r) => { resolve = r; }));
-    renderStarted(liveIndex());
+    renderBanner();
     const button = screen.getByRole("button", { name: "Hang up" });
     expect(button).toHaveAccessibleDescription(HANG_UP_HELP_MESSAGE);
 
@@ -206,7 +232,7 @@ describe("the hang-up button", () => {
       ok: false,
       error: { code: "INVALID_REQUEST", message: `unknown method: ${PHONE_LINE_END_METHOD}` },
     });
-    renderStarted(liveIndex());
+    renderBanner();
     const button = screen.getByRole("button", { name: "Hang up" });
     fireEvent.click(button);
     await waitFor(() => expect(button).toHaveAccessibleDescription(HANG_UP_UNAVAILABLE_MESSAGE));
@@ -218,9 +244,9 @@ describe("the hang-up button", () => {
   it("reports any other refusal in the runtime's words and lets the operator try again", async () => {
     mocks.request.mockResolvedValue({
       ok: false,
-      error: { code: "phone_line_call_not_found", message: "No live telephone call on this chat." },
+      error: { code: "phone_line_no_live_call", message: "No live telephone call on this chat." },
     });
-    renderStarted(liveIndex());
+    renderBanner();
     const button = screen.getByRole("button", { name: "Hang up" });
     fireEvent.click(button);
     await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith("No live telephone call on this chat."));
@@ -229,7 +255,7 @@ describe("the hang-up button", () => {
 
   it("survives a rejected request, such as a runtime that is not connected", async () => {
     mocks.request.mockRejectedValue(new Error("Not connected"));
-    renderStarted(liveIndex());
+    renderBanner();
     const button = screen.getByRole("button", { name: "Hang up" });
     fireEvent.click(button);
     await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith("Not connected"));
@@ -288,7 +314,6 @@ describe("browser calls render exactly as before", () => {
     expect(card).not.toHaveAttribute("data-telephone-call");
     expect(document.querySelector("[data-hang-up]")).toBeNull();
     expect(document.querySelector("[data-live-call-timer]")).toBeNull();
-    expect(screen.queryByRole("group")).toBeNull();
   });
 
   it("keeps the ended marker's muted card even when a telephone call is indexed on the same chat", () => {
