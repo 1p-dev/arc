@@ -87,14 +87,14 @@ describe("resolveGatewayConnection", () => {
     envSnapshot = captureEnv([
       "OPENCLAW_GATEWAY_URL",
       "EASY_GATEWAY_TOKEN",
-      "OPENCLAW_GATEWAY_PASSWORD",
+      "EASY_GATEWAY_PASSWORD",
     ]);
     loadConfig.mockClear();
     resolveGatewayPort.mockClear();
     resolveGatewayPort.mockReturnValue(18789);
     delete process.env.OPENCLAW_GATEWAY_URL;
     delete process.env.EASY_GATEWAY_TOKEN;
-    delete process.env.OPENCLAW_GATEWAY_PASSWORD;
+    delete process.env.EASY_GATEWAY_PASSWORD;
   });
 
   afterEach(() => {
@@ -214,7 +214,7 @@ describe("resolveGatewayConnection", () => {
     );
   });
 
-  it("prefers OPENCLAW_GATEWAY_PASSWORD over remote password fallback", async () => {
+  it("prefers EASY_GATEWAY_PASSWORD over remote password fallback", async () => {
     loadConfig.mockReturnValue({
       gateway: {
         mode: "remote",
@@ -222,7 +222,7 @@ describe("resolveGatewayConnection", () => {
       },
     });
 
-    const gatewayPasswordEnv = "OPENCLAW_GATEWAY_PASSWORD"; // pragma: allowlist secret
+    const gatewayPasswordEnv = "EASY_GATEWAY_PASSWORD"; // pragma: allowlist secret
     const gatewayPassword = "env-pass"; // pragma: allowlist secret
     await withEnvAsync({ [gatewayPasswordEnv]: gatewayPassword }, async () => {
       const result = await resolveGatewayConnection({});

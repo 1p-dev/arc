@@ -73,7 +73,7 @@ const ORCHESTRATION_PLUGIN_ID = "team-orchestration";
  * `resolveEasyConfigHome`), and `stock` is the bundled extensions directory the
  * build ships.
  *
- * `OPENCLAW_PLUGIN_ROOT` stays first: it is the explicit override, and a
+ * `EASY_PLUGIN_ROOT` stays first: it is the explicit override, and a
  * process told where the plugin is should not be second-guessed.
  *
  * Global before stock, and the first that EXISTS wins, because the value this
@@ -82,7 +82,7 @@ const ORCHESTRATION_PLUGIN_ID = "team-orchestration";
  * so the field is always resolver-derived and never hand-built from `$HOME`.
  */
 function resolveOrchestrationPluginRoot(): string {
-  const override = process.env.OPENCLAW_PLUGIN_ROOT?.trim();
+  const override = process.env.EASY_PLUGIN_ROOT?.trim();
   if (override) return override;
 
   const roots = resolvePluginSourceRoots({});

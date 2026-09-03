@@ -43,7 +43,7 @@ afterAll(async () => {
 describe("gateway skills.status", () => {
   it("does not expose raw config values to operator.read clients", async () => {
     await withEnvAsync(
-      { OPENCLAW_BUNDLED_SKILLS_DIR: await createBundledDiscordSkillDir() },
+      { EASY_BUNDLED_SKILLS_DIR: await createBundledDiscordSkillDir() },
       async () => {
         const secret = "discord-token-secret-abc"; // pragma: allowlist secret
         const { writeConfigFile } = await import("../config/config.js");

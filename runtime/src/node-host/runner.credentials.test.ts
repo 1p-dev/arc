@@ -41,7 +41,7 @@ describe("resolveNodeHostGatewayCredentials", () => {
 
     await expectNoGatewayCredentials(config, {
       EASY_GATEWAY_TOKEN: undefined,
-      OPENCLAW_GATEWAY_PASSWORD: undefined,
+      EASY_GATEWAY_PASSWORD: undefined,
     });
   });
 
@@ -62,7 +62,7 @@ describe("resolveNodeHostGatewayCredentials", () => {
 
     await expectNoGatewayCredentials(config, {
       EASY_GATEWAY_TOKEN: undefined,
-      OPENCLAW_GATEWAY_PASSWORD: undefined,
+      EASY_GATEWAY_PASSWORD: undefined,
       MISSING_REMOTE_GATEWAY_TOKEN: undefined,
     });
   });
@@ -73,7 +73,7 @@ describe("resolveNodeHostGatewayCredentials", () => {
     await withEnvAsync(
       {
         EASY_GATEWAY_TOKEN: undefined,
-        OPENCLAW_GATEWAY_PASSWORD: undefined,
+        EASY_GATEWAY_PASSWORD: undefined,
         REMOTE_GATEWAY_TOKEN: "token-from-ref",
       },
       async () => {
@@ -89,7 +89,7 @@ describe("resolveNodeHostGatewayCredentials", () => {
     await withEnvAsync(
       {
         EASY_GATEWAY_TOKEN: "token-from-env",
-        OPENCLAW_GATEWAY_PASSWORD: undefined,
+        EASY_GATEWAY_PASSWORD: undefined,
         REMOTE_GATEWAY_TOKEN: "token-from-ref",
       },
       async () => {
@@ -105,7 +105,7 @@ describe("resolveNodeHostGatewayCredentials", () => {
     await withEnvAsync(
       {
         EASY_GATEWAY_TOKEN: undefined,
-        OPENCLAW_GATEWAY_PASSWORD: undefined,
+        EASY_GATEWAY_PASSWORD: undefined,
         MISSING_REMOTE_GATEWAY_TOKEN: undefined,
       },
       async () => {
@@ -135,7 +135,7 @@ describe("resolveNodeHostGatewayCredentials", () => {
     await withEnvAsync(
       {
         EASY_GATEWAY_TOKEN: undefined,
-        OPENCLAW_GATEWAY_PASSWORD: undefined,
+        EASY_GATEWAY_PASSWORD: undefined,
         REMOTE_GATEWAY_TOKEN: "token-from-ref",
         MISSING_REMOTE_GATEWAY_PASSWORD: undefined,
       },

@@ -46,7 +46,7 @@ describe("runDaemonInstall integration", () => {
       "EASY_STATE_DIR",
       "EASY_CONFIG_PATH",
       "EASY_GATEWAY_TOKEN",
-      "OPENCLAW_GATEWAY_PASSWORD",
+      "EASY_GATEWAY_PASSWORD",
     ]);
     tempHome = await makeTempWorkspace("easy-daemon-install-int-");
     configPath = path.join(tempHome, "openclaw.json");
@@ -65,7 +65,7 @@ describe("runDaemonInstall integration", () => {
     resetRuntimeCapture();
     // Keep these defined-but-empty so dotenv won't repopulate from local .env.
     process.env.EASY_GATEWAY_TOKEN = "";
-    process.env.OPENCLAW_GATEWAY_PASSWORD = "";
+    process.env.EASY_GATEWAY_PASSWORD = "";
     serviceMock.isLoaded.mockResolvedValue(false);
     await fs.writeFile(configPath, JSON.stringify({}, null, 2));
     clearConfigCache();

@@ -4,7 +4,7 @@
 // the real store accumulates leaks. The decision is memoised per process, so
 // this must run before the first path resolution -- module scope, above the
 // imports.
-process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+process.env.EASY_AUTH_SINGLE_STORE = "0";
 
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import type { ModelProviderConfig } from "../config/types.models.js";

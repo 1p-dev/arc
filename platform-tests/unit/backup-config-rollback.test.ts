@@ -21,16 +21,16 @@ beforeEach(() => {
   agentPath = path.join(root, "agents", "work", "agent.json");
   stagingDir = path.join(root, "staging");
   for (const key of [
-    "OPENCLAW_AGENT_FILES",
+    "EASY_AGENT_FILES",
     "EASY_CONFIG_PATH",
-    "OPENCLAW_DISABLE_CONFIG_CACHE",
+    "EASY_DISABLE_CONFIG_CACHE",
     "EASY_STATE_DIR",
   ]) {
     savedEnv[key] = process.env[key];
   }
-  process.env.OPENCLAW_AGENT_FILES = "only";
+  process.env.EASY_AGENT_FILES = "only";
   process.env.EASY_CONFIG_PATH = configPath;
-  process.env.OPENCLAW_DISABLE_CONFIG_CACHE = "1";
+  process.env.EASY_DISABLE_CONFIG_CACHE = "1";
   process.env.EASY_STATE_DIR = root;
   fs.mkdirSync(path.dirname(agentPath), { recursive: true });
   fs.mkdirSync(path.join(stagingDir, "agents", "work"), { recursive: true });

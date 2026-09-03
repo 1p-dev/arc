@@ -86,11 +86,11 @@ describe("gateway e2e", () => {
         "EASY_STATE_DIR",
         "EASY_CONFIG_PATH",
         "EASY_GATEWAY_TOKEN",
-        "OPENCLAW_SKIP_CHANNELS",
-        "OPENCLAW_SKIP_GMAIL_WATCHER",
+        "EASY_SKIP_CHANNELS",
+        "EASY_SKIP_GMAIL_WATCHER",
         "EASY_SKIP_CRON",
-        "OPENCLAW_SKIP_CANVAS_HOST",
-        "OPENCLAW_SKIP_BROWSER_CONTROL_SERVER",
+        "EASY_SKIP_CANVAS_HOST",
+        "EASY_SKIP_BROWSER_CONTROL_SERVER",
       ]);
 
       const { baseUrl: openaiBaseUrl, restore } = installOpenAiResponsesMock();
@@ -99,11 +99,11 @@ describe("gateway e2e", () => {
       process.env.HOME = tempHome;
       process.env.EASY_STATE_DIR = path.join(tempHome, ".openclaw");
       delete process.env.EASY_CONFIG_PATH;
-      process.env.OPENCLAW_SKIP_CHANNELS = "1";
-      process.env.OPENCLAW_SKIP_GMAIL_WATCHER = "1";
+      process.env.EASY_SKIP_CHANNELS = "1";
+      process.env.EASY_SKIP_GMAIL_WATCHER = "1";
       process.env.EASY_SKIP_CRON = "1";
-      process.env.OPENCLAW_SKIP_CANVAS_HOST = "1";
-      process.env.OPENCLAW_SKIP_BROWSER_CONTROL_SERVER = "1";
+      process.env.EASY_SKIP_CANVAS_HOST = "1";
+      process.env.EASY_SKIP_BROWSER_CONTROL_SERVER = "1";
 
       const token = nextGatewayId("test-token");
       process.env.EASY_GATEWAY_TOKEN = token;
@@ -204,18 +204,18 @@ describe("gateway e2e", () => {
         "EASY_STATE_DIR",
         "EASY_CONFIG_PATH",
         "EASY_GATEWAY_TOKEN",
-        "OPENCLAW_SKIP_CHANNELS",
-        "OPENCLAW_SKIP_GMAIL_WATCHER",
+        "EASY_SKIP_CHANNELS",
+        "EASY_SKIP_GMAIL_WATCHER",
         "EASY_SKIP_CRON",
-        "OPENCLAW_SKIP_CANVAS_HOST",
-        "OPENCLAW_SKIP_BROWSER_CONTROL_SERVER",
+        "EASY_SKIP_CANVAS_HOST",
+        "EASY_SKIP_BROWSER_CONTROL_SERVER",
       ]);
 
-      process.env.OPENCLAW_SKIP_CHANNELS = "1";
-      process.env.OPENCLAW_SKIP_GMAIL_WATCHER = "1";
+      process.env.EASY_SKIP_CHANNELS = "1";
+      process.env.EASY_SKIP_GMAIL_WATCHER = "1";
       process.env.EASY_SKIP_CRON = "1";
-      process.env.OPENCLAW_SKIP_CANVAS_HOST = "1";
-      process.env.OPENCLAW_SKIP_BROWSER_CONTROL_SERVER = "1";
+      process.env.EASY_SKIP_CANVAS_HOST = "1";
+      process.env.EASY_SKIP_BROWSER_CONTROL_SERVER = "1";
       delete process.env.EASY_GATEWAY_TOKEN;
 
       const tempHome = await fs.mkdtemp(path.join(os.tmpdir(), "easy-wizard-home-"));

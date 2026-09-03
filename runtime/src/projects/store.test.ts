@@ -99,7 +99,7 @@ afterEach(() => {
 
 /** Pin the composed registration projection the agent presence check reads. */
 function pinAgentRegistrations(agentIds: string[]): void {
-  vi.stubEnv("OPENCLAW_AGENT_FILES", "off");
+  vi.stubEnv("EASY_AGENT_FILES", "off");
   setRuntimeConfigSnapshot({
     agents: { list: agentIds.map((id) => ({ id })) },
   } as EasyConfig);

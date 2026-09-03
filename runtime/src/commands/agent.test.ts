@@ -1516,14 +1516,14 @@ describe("agentCommand", () => {
 
   it("forwards the fallback candidate timeout signal into the live embedded attempt", async () => {
     await withTempHome(async (home) => {
-      const previousTimeout = process.env.OPENCLAW_FALLBACK_CANDIDATE_TIMEOUT_MS;
+      const previousTimeout = process.env.EASY_FALLBACK_CANDIDATE_TIMEOUT_MS;
       const store = path.join(home, "sessions.json");
       const chain = ["xai/primary", "anthropic/bounded", "openai/final"];
       seedRoutingDefaultChain(chain);
       mockConfig(home, store, {
         models: Object.fromEntries(chain.map((model) => [model, {}])),
       });
-      process.env.OPENCLAW_FALLBACK_CANDIDATE_TIMEOUT_MS = "10";
+      process.env.EASY_FALLBACK_CANDIDATE_TIMEOUT_MS = "10";
       vi.mocked(runEmbeddedPiAgent).mockReset();
       let boundedSignal: AbortSignal | undefined;
       vi.mocked(runEmbeddedPiAgent)
@@ -1570,9 +1570,9 @@ describe("agentCommand", () => {
         expect(boundedSignal?.reason?.abortReason).toBe("candidate_timeout");
       } finally {
         if (previousTimeout === undefined) {
-          delete process.env.OPENCLAW_FALLBACK_CANDIDATE_TIMEOUT_MS;
+          delete process.env.EASY_FALLBACK_CANDIDATE_TIMEOUT_MS;
         } else {
-          process.env.OPENCLAW_FALLBACK_CANDIDATE_TIMEOUT_MS = previousTimeout;
+          process.env.EASY_FALLBACK_CANDIDATE_TIMEOUT_MS = previousTimeout;
         }
         resetModelFallbackFixture();
       }

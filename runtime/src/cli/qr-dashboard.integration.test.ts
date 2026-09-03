@@ -112,7 +112,7 @@ describe("cli integration: qr + dashboard token SecretRef", () => {
     envSnapshot = captureEnv([
       "SHARED_GATEWAY_TOKEN",
       "EASY_GATEWAY_TOKEN",
-      "OPENCLAW_GATEWAY_PASSWORD",
+      "EASY_GATEWAY_PASSWORD",
     ]);
   });
 
@@ -137,7 +137,7 @@ describe("cli integration: qr + dashboard token SecretRef", () => {
     runtimeErrors.length = 0;
     vi.clearAllMocks();
     delete process.env.EASY_GATEWAY_TOKEN;
-    delete process.env.OPENCLAW_GATEWAY_PASSWORD;
+    delete process.env.EASY_GATEWAY_PASSWORD;
     delete process.env.SHARED_GATEWAY_TOKEN;
   });
 

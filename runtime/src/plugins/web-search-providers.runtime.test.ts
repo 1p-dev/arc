@@ -172,7 +172,7 @@ describe("resolvePluginWebSearchProviders", () => {
     };
     const env = {
       EASY_HOME: "/tmp/openclaw-home",
-      OPENCLAW_DISABLE_PLUGIN_DISCOVERY_CACHE: "1",
+      EASY_DISABLE_PLUGIN_DISCOVERY_CACHE: "1",
     } as NodeJS.ProcessEnv;
 
     resolvePluginWebSearchProviders({
@@ -199,7 +199,7 @@ describe("resolvePluginWebSearchProviders", () => {
     };
     const env = {
       EASY_HOME: "/tmp/openclaw-home",
-      OPENCLAW_PLUGIN_DISCOVERY_CACHE_MS: "0",
+      EASY_PLUGIN_DISCOVERY_CACHE_MS: "0",
     } as NodeJS.ProcessEnv;
 
     resolvePluginWebSearchProviders({
@@ -259,8 +259,8 @@ describe("resolvePluginWebSearchProviders", () => {
     };
     const env = {
       EASY_HOME: "/tmp/openclaw-home",
-      OPENCLAW_PLUGIN_DISCOVERY_CACHE_MS: "5",
-      OPENCLAW_PLUGIN_MANIFEST_CACHE_MS: "20",
+      EASY_PLUGIN_DISCOVERY_CACHE_MS: "5",
+      EASY_PLUGIN_MANIFEST_CACHE_MS: "20",
     } as NodeJS.ProcessEnv;
 
     resolvePluginWebSearchProviders({
@@ -295,7 +295,7 @@ describe("resolvePluginWebSearchProviders", () => {
     };
     const env = {
       EASY_HOME: "/tmp/openclaw-home",
-      OPENCLAW_PLUGIN_DISCOVERY_CACHE_MS: "1000",
+      EASY_PLUGIN_DISCOVERY_CACHE_MS: "1000",
     } as NodeJS.ProcessEnv;
 
     resolvePluginWebSearchProviders({
@@ -305,7 +305,7 @@ describe("resolvePluginWebSearchProviders", () => {
       workspaceDir: "/tmp/workspace",
     });
 
-    env.OPENCLAW_PLUGIN_DISCOVERY_CACHE_MS = "5";
+    env.EASY_PLUGIN_DISCOVERY_CACHE_MS = "5";
 
     resolvePluginWebSearchProviders({
       config,

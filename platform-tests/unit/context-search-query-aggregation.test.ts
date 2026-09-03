@@ -99,7 +99,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  delete process.env.OPENCLAW_HIDE_PROMPT_CATALOGUES;
+  delete process.env.EASY_HIDE_PROMPT_CATALOGUES;
   vi.restoreAllMocks();
   closeDb();
   closeEasyDb();
@@ -179,7 +179,7 @@ describe("context_search query aggregation", () => {
   it("offers matching toolsets as loadable groups, with the caveat once", async () => {
     // Toolset rows replace the base-prompt table, so they only appear once
     // that table is hidden.
-    process.env.OPENCLAW_HIDE_PROMPT_CATALOGUES = "1";
+    process.env.EASY_HIDE_PROMPT_CATALOGUES = "1";
     mocks.searchToolsets.mockReturnValue([
       { id: "job-admin", label: "Job admin", description: "Create and inspect jobs.", tools: ["a", "b", "c"] },
       { id: "job-manage", label: "Job task management", description: "Task lifecycle.", tools: ["d", "e"] },

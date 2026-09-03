@@ -5,12 +5,12 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { captureEnv } from "../../test-utils/env.js";
 
 const envSnapshot = captureEnv([
-  "OPENCLAW_AUTH_SINGLE_STORE",
+  "EASY_AUTH_SINGLE_STORE",
   "EASY_STATE_DIR",
-  "OPENCLAW_AGENT_DIR",
+  "EASY_AGENT_DIR",
   "PI_CODING_AGENT_DIR",
 ]);
-process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+process.env.EASY_AUTH_SINGLE_STORE = "0";
 
 // Imported through the PUBLIC plugin-sdk barrel, not the implementation module,
 // and with nothing mocked. The orchestrator's gate reaches these two functions
@@ -34,7 +34,7 @@ describe("provider capacity over a real auth-profiles.json", () => {
     agentDir = path.join(tempDir, "agents", "main", "agent");
     await fs.mkdir(agentDir, { recursive: true });
     process.env.EASY_STATE_DIR = tempDir;
-    process.env.OPENCLAW_AGENT_DIR = agentDir;
+    process.env.EASY_AGENT_DIR = agentDir;
     process.env.PI_CODING_AGENT_DIR = agentDir;
   });
 

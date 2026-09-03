@@ -98,7 +98,7 @@ function makeIO() {
 beforeEach(() => {
   warnings = [];
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-files-partial-"));
-  env = { OPENCLAW_AGENT_FILES: "only", EASY_STATE_DIR: tmpDir };
+  env = { EASY_AGENT_FILES: "only", EASY_STATE_DIR: tmpDir };
   configPath = path.join(tmpDir, "openclaw.json");
   // Files-only, in the shape a converged install has it: an `agents` block that
   // carries defaults and NO list, plus the version stamp every written config

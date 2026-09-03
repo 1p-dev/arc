@@ -30,7 +30,7 @@ import {
 
 let dir: string;
 const savedEnv: Record<string, string | undefined> = {};
-const ENV_KEYS = ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "OPENCLAW_AGENT_FILES"] as const;
+const ENV_KEYS = ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "EASY_AGENT_FILES"] as const;
 
 function configPath(): string {
   return path.join(dir, "openclaw.json");
@@ -58,7 +58,7 @@ beforeEach(() => {
   for (const key of ENV_KEYS) savedEnv[key] = process.env[key];
   process.env.EASY_STATE_DIR = dir;
   delete process.env.EASY_CONFIG_PATH;
-  process.env.OPENCLAW_AGENT_FILES = "only";
+  process.env.EASY_AGENT_FILES = "only";
   fs.writeFileSync(configPath(), "{}\n", "utf-8");
 });
 
@@ -77,18 +77,18 @@ describe("agentFilesMode", () => {
     const savedVitest = process.env.VITEST;
     try {
       for (const raw of ["only", "files-only", " ONLY "]) {
-        process.env.OPENCLAW_AGENT_FILES = raw;
+        process.env.EASY_AGENT_FILES = raw;
         expect(agentFilesMode()).toBe("only");
       }
       for (const raw of ["1", "true", "yes", "on"]) {
-        process.env.OPENCLAW_AGENT_FILES = raw;
+        process.env.EASY_AGENT_FILES = raw;
         expect(agentFilesMode()).toBe("dual");
       }
       for (const raw of ["0", "false", "no", "off"]) {
-        process.env.OPENCLAW_AGENT_FILES = raw;
+        process.env.EASY_AGENT_FILES = raw;
         expect(agentFilesMode()).toBe("off");
       }
-      delete process.env.OPENCLAW_AGENT_FILES;
+      delete process.env.EASY_AGENT_FILES;
       process.env.VITEST = "true";
       expect(agentFilesMode()).toBe("off");
       delete process.env.VITEST;
@@ -108,11 +108,11 @@ describe("composeAgentsIntoConfig", () => {
 
   it("returns the same reference when the gate is off or no files exist", () => {
     const cfg = { agents: { list: [{ id: "main" }] } };
-    process.env.OPENCLAW_AGENT_FILES = "off";
+    process.env.EASY_AGENT_FILES = "off";
     writeAgentFile("scout", { id: "scout" });
     expect(composeAgentsIntoConfig(cfg)).toBe(cfg);
 
-    process.env.OPENCLAW_AGENT_FILES = "only";
+    process.env.EASY_AGENT_FILES = "only";
     fs.rmSync(path.join(dir, "agents"), { recursive: true, force: true });
     expect(composeAgentsIntoConfig(cfg)).toBe(cfg);
   });
@@ -180,9 +180,9 @@ describe("stripAgentsListForDisk", () => {
 
   it("is the same reference outside files-only mode or without a list", () => {
     const cfg = { agents: { list: [{ id: "main" }] } } as any;
-    process.env.OPENCLAW_AGENT_FILES = "dual";
+    process.env.EASY_AGENT_FILES = "dual";
     expect(stripAgentsListForDisk(cfg)).toBe(cfg);
-    process.env.OPENCLAW_AGENT_FILES = "only";
+    process.env.EASY_AGENT_FILES = "only";
     const noList = { agents: { defaults: {} } } as any;
     expect(stripAgentsListForDisk(noList)).toBe(noList);
   });

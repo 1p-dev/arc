@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { requireEasyEnvAlias } from "../canon/env-names.js";
 import {
   buildTaskScript,
   deriveScheduledTaskRuntimeStatus,
@@ -16,7 +17,11 @@ describe("scheduled task service environment", () => {
       description: "Easy Gateway",
       programArguments: ["openclaw", "gateway"],
       environment: {
-        OPENCLAW_VAULT_KEY: "raw-key-material",
+        // The legacy spelling, composed from the canon: written out as a
+        // literal it degenerates into a duplicate of the case below under a
+        // mechanical flip, and the legacy coverage vanishes while both cases
+        // still pass (r2-envs, 2026-09-03).
+        [requireEasyEnvAlias("EASY_VAULT_KEY").legacy]: "raw-key-material",
         EASY_VAULT_KEY_FILE: "C:\\ProgramData\\Easy\\vault-keyring.json",
       },
     });

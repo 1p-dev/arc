@@ -54,8 +54,8 @@ vi.mock("./external-cli-sync.js", () => ({
   syncExternalCliCredentials: vi.fn(() => false),
 }));
 
-const previousSingleStore = process.env.OPENCLAW_AUTH_SINGLE_STORE;
-process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+const previousSingleStore = process.env.EASY_AUTH_SINGLE_STORE;
+process.env.EASY_AUTH_SINGLE_STORE = "0";
 
 const { upsertOAuthAccountProfileVaultBacked } = await import("./profiles.js");
 const { authProfileDisplayName } = await import("./accounts.js");
@@ -90,9 +90,9 @@ describe("operator display name survives credential writes", () => {
 
   afterAll(() => {
     if (previousSingleStore === undefined) {
-      delete process.env.OPENCLAW_AUTH_SINGLE_STORE;
+      delete process.env.EASY_AUTH_SINGLE_STORE;
     } else {
-      process.env.OPENCLAW_AUTH_SINGLE_STORE = previousSingleStore;
+      process.env.EASY_AUTH_SINGLE_STORE = previousSingleStore;
     }
   });
 

@@ -11,7 +11,7 @@ let databasePathOverride: string | null = null;
 
 export function resolveEasyDbPath(): string {
   if (databasePathOverride) return databasePathOverride;
-  if (process.env.VITEST || process.env.OPENCLAW_TEST_FAST === "1") return ":memory:";
+  if (process.env.VITEST || process.env.EASY_TEST_FAST === "1") return ":memory:";
   return path.join(resolveStateDir(), "easy.db");
 }
 

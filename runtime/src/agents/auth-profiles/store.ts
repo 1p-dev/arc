@@ -906,7 +906,7 @@ function loadAuthProfileStoreForAgentDetailed(
     ? syncExternalCliCredentialsTimed(store, { log: !readOnly })
     : false;
   reconcileAuthProfileStoreReferences(store);
-  const forceReadOnly = process.env.OPENCLAW_AUTH_STORE_READONLY === "1";
+  const forceReadOnly = process.env.EASY_AUTH_STORE_READONLY === "1";
   const persistOnMutation = !forceReadOnly && (legacy !== null || mergedOAuth || syncedCli);
 
   if (!forMutation && !readOnly) {

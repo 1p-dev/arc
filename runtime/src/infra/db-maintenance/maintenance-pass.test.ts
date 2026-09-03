@@ -66,14 +66,14 @@ function recordingLogger(): {
 
 let tmpDir: string;
 const savedEnv = {
-  domainCap: process.env.OPENCLAW_DOMAIN_EVENT_CAP,
-  syncCap: process.env.OPENCLAW_SYNC_OPERATION_CAP,
+  domainCap: process.env.EASY_DOMAIN_EVENT_CAP,
+  syncCap: process.env.EASY_SYNC_OPERATION_CAP,
 };
 
 beforeEach(() => {
   resetMaintenanceThrottle();
-  delete process.env.OPENCLAW_DOMAIN_EVENT_CAP;
-  delete process.env.OPENCLAW_SYNC_OPERATION_CAP;
+  delete process.env.EASY_DOMAIN_EVENT_CAP;
+  delete process.env.EASY_SYNC_OPERATION_CAP;
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "db-maintenance-"));
   setOrchestrationDbPathForTests(nodePath.join(tmpDir, "test.db"));
 });
@@ -83,14 +83,14 @@ afterEach(() => {
   setOrchestrationDbPathForTests(null);
   resetMaintenanceThrottle();
   if (savedEnv.domainCap === undefined) {
-    delete process.env.OPENCLAW_DOMAIN_EVENT_CAP;
+    delete process.env.EASY_DOMAIN_EVENT_CAP;
   } else {
-    process.env.OPENCLAW_DOMAIN_EVENT_CAP = savedEnv.domainCap;
+    process.env.EASY_DOMAIN_EVENT_CAP = savedEnv.domainCap;
   }
   if (savedEnv.syncCap === undefined) {
-    delete process.env.OPENCLAW_SYNC_OPERATION_CAP;
+    delete process.env.EASY_SYNC_OPERATION_CAP;
   } else {
-    process.env.OPENCLAW_SYNC_OPERATION_CAP = savedEnv.syncCap;
+    process.env.EASY_SYNC_OPERATION_CAP = savedEnv.syncCap;
   }
   try {
     nodeFs.rmSync(tmpDir, { recursive: true, force: true });
@@ -140,8 +140,8 @@ function count(table: "domain_events" | "sync_operations"): number {
 
 describe("runDbMaintenance", () => {
   it("prunes both tables and truncates the WAL in one pass", async () => {
-    process.env.OPENCLAW_DOMAIN_EVENT_CAP = "10";
-    process.env.OPENCLAW_SYNC_OPERATION_CAP = "5";
+    process.env.EASY_DOMAIN_EVENT_CAP = "10";
+    process.env.EASY_SYNC_OPERATION_CAP = "5";
     await seedDomainEvents(40);
     seedSyncOperations(30);
 
@@ -171,7 +171,7 @@ describe("runDbMaintenance", () => {
   });
 
   it("does nothing on a second call inside the hour", async () => {
-    process.env.OPENCLAW_DOMAIN_EVENT_CAP = "10";
+    process.env.EASY_DOMAIN_EVENT_CAP = "10";
     await seedDomainEvents(40);
 
     const first = recordingLogger();
@@ -192,7 +192,7 @@ describe("runDbMaintenance", () => {
   });
 
   it("runs again once the window has passed", async () => {
-    process.env.OPENCLAW_DOMAIN_EVENT_CAP = "10";
+    process.env.EASY_DOMAIN_EVENT_CAP = "10";
     await runDbMaintenance();
 
     setDbMaintenanceLastRunForTests(Date.now() - 61 * 60 * 1000);
@@ -242,8 +242,8 @@ describe("runDbMaintenance", () => {
   });
 
   it("falls back to the default caps when the env values are not positive numbers", async () => {
-    process.env.OPENCLAW_DOMAIN_EVENT_CAP = "not-a-number";
-    process.env.OPENCLAW_SYNC_OPERATION_CAP = "-3";
+    process.env.EASY_DOMAIN_EVENT_CAP = "not-a-number";
+    process.env.EASY_SYNC_OPERATION_CAP = "-3";
     await seedDomainEvents(20);
     seedSyncOperations(20);
 

@@ -31,12 +31,12 @@ const runProviderModelSelectedHookMock = vi.hoisted(() =>
 );
 import qwenPortalPlugin from "../../../extensions/qwen-portal-auth/index.js";
 
-// Keep auth-store writes inside the temp OPENCLAW_AGENT_DIR: single-store is the
+// Keep auth-store writes inside the temp EASY_AGENT_DIR: single-store is the
 // system default and would auto-detect ON from the dev machine's real ~/.openclaw
 // state, redirecting reads/writes to the canonical HOME store. Set before the first
 // path resolution (the decision is memoised per-process). Mirrors the sibling
 // auth-store tests (e.g. provider-usage.auth.normalizes-keys.test.ts).
-process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+process.env.EASY_AUTH_SINGLE_STORE = "0";
 
 vi.mock("../../../extensions/qwen-portal-auth/oauth.js", () => ({
   loginQwenPortalOAuth: loginQwenPortalOAuthMock,
@@ -63,7 +63,7 @@ type StoredAuthProfile = {
 describe("provider auth-choice contract", () => {
   const lifecycle = createAuthTestLifecycle([
     "EASY_STATE_DIR",
-    "OPENCLAW_AGENT_DIR",
+    "EASY_AGENT_DIR",
     "PI_CODING_AGENT_DIR",
   ]);
   let activeStateDir: string | null = null;

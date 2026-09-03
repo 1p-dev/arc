@@ -4,7 +4,7 @@
 // the real store accumulates leaks. The decision is memoised per process, so
 // this must run before the first path resolution -- module scope, above the
 // imports.
-process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+process.env.EASY_AUTH_SINGLE_STORE = "0";
 
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -72,7 +72,7 @@ describe("getApiKeyForModel", () => {
       await withEnvAsync(
         {
           EASY_STATE_DIR: tempDir,
-          OPENCLAW_AGENT_DIR: agentDir,
+          EASY_AGENT_DIR: agentDir,
           PI_CODING_AGENT_DIR: agentDir,
         },
         async () => {
@@ -90,7 +90,7 @@ describe("getApiKeyForModel", () => {
             api: "openai-codex-responses",
           } as Model<Api>;
 
-          const store = ensureAuthProfileStore(process.env.OPENCLAW_AGENT_DIR, {
+          const store = ensureAuthProfileStore(process.env.EASY_AGENT_DIR, {
             allowKeychainPrompt: false,
           });
           const apiKey = await getApiKeyForModel({
@@ -106,7 +106,7 @@ describe("getApiKeyForModel", () => {
               },
             },
             store,
-            agentDir: process.env.OPENCLAW_AGENT_DIR,
+            agentDir: process.env.EASY_AGENT_DIR,
           });
           expect(apiKey.apiKey).toBe(oauthFixture.access);
 
@@ -118,7 +118,7 @@ describe("getApiKeyForModel", () => {
             store,
             provider: "openai-codex",
             profileId: "openai-codex:default",
-            agentDir: process.env.OPENCLAW_AGENT_DIR,
+            agentDir: process.env.EASY_AGENT_DIR,
           });
 
           const authProfiles = await fs.readFile(
@@ -150,7 +150,7 @@ describe("getApiKeyForModel", () => {
         {
           OPENAI_API_KEY: undefined,
           EASY_STATE_DIR: tempDir,
-          OPENCLAW_AGENT_DIR: agentDir,
+          EASY_AGENT_DIR: agentDir,
           PI_CODING_AGENT_DIR: agentDir,
         },
         async () => {

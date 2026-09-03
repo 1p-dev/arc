@@ -56,15 +56,15 @@ const writers = new Map<string, PayloadLogWriter>();
 const log = createSubsystemLogger("agent/anthropic-payload");
 
 function resolvePayloadLogConfig(env: NodeJS.ProcessEnv): PayloadLogConfig {
-  const enabled = parseBooleanValue(env.OPENCLAW_ANTHROPIC_PAYLOAD_LOG) ?? false;
-  const fileOverride = env.OPENCLAW_ANTHROPIC_PAYLOAD_LOG_FILE?.trim();
+  const enabled = parseBooleanValue(env.EASY_ANTHROPIC_PAYLOAD_LOG) ?? false;
+  const fileOverride = env.EASY_ANTHROPIC_PAYLOAD_LOG_FILE?.trim();
   const filePath = fileOverride
     ? resolveUserPath(fileOverride)
     : path.join(resolveStateDir(env), "logs", "anthropic-payload.jsonl");
   // Threads the cache-diagnosis beta (previous_message_id in, cache_miss_reason
   // out) through logged requests. Needs the postinstall pi-ai patch, which
   // pushes the beta header for the same env flag.
-  const cacheDiagnosis = parseBooleanValue(env.OPENCLAW_ANTHROPIC_CACHE_DIAGNOSIS) ?? false;
+  const cacheDiagnosis = parseBooleanValue(env.EASY_ANTHROPIC_CACHE_DIAGNOSIS) ?? false;
   return { enabled, filePath, cacheDiagnosis };
 }
 

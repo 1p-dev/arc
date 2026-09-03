@@ -32,9 +32,9 @@ describe("agent protected path policy", () => {
       USERPROFILE: homeDir,
       EASY_STATE_DIR: stateDir,
       EASY_CONFIG_PATH: path.join(externalDir, "gateway.json"),
-      OPENCLAW_OAUTH_DIR: path.join(externalDir, "oauth"),
+      EASY_OAUTH_DIR: path.join(externalDir, "oauth"),
       EASY_VAULT_KEY_FILE: path.join(externalDir, "vault-key.json"),
-      OPENCLAW_TEST_FAST: "1",
+      EASY_TEST_FAST: "1",
     };
   });
 

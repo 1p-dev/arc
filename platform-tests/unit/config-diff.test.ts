@@ -71,14 +71,14 @@ describe("diffConfig", () => {
 // size-drop alert on non-persisted bytes. The writer now diffs the disk
 // projection (stripAgentsListForDisk) on both sides.
 describe("#146 files-only agents.list is not a phantom diff", () => {
-  const prev = process.env.OPENCLAW_AGENT_FILES;
+  const prev = process.env.EASY_AGENT_FILES;
   afterEach(() => {
-    if (prev === undefined) delete process.env.OPENCLAW_AGENT_FILES;
-    else process.env.OPENCLAW_AGENT_FILES = prev;
+    if (prev === undefined) delete process.env.EASY_AGENT_FILES;
+    else process.env.EASY_AGENT_FILES = prev;
   });
 
   it("does not report agents.list as added when files-only strips it from disk", () => {
-    process.env.OPENCLAW_AGENT_FILES = "only";
+    process.env.EASY_AGENT_FILES = "only";
     // `before` = the persisted disk file: a prior files-only write already
     // stripped agents.list, so its `agents` object carries only non-list keys.
     // `after` = the composed in-memory config the writer holds, WITH the roster
@@ -106,7 +106,7 @@ describe("#146 files-only agents.list is not a phantom diff", () => {
   });
 
   it("still reports a real agents.list change when NOT files-only (strip is a no-op)", () => {
-    process.env.OPENCLAW_AGENT_FILES = "0"; // legacy array mode: list IS persisted
+    process.env.EASY_AGENT_FILES = "0"; // legacy array mode: list IS persisted
     const before = { agents: { list: [] } };
     const after = { agents: { list: [{ id: "main" }] } };
     const d = diffConfig(stripAgentsListForDisk(before), stripAgentsListForDisk(after));

@@ -92,12 +92,12 @@ async function withFixture<T>(
   }
   const env: NodeJS.ProcessEnv = {
     VITEST: "true",
-    OPENCLAW_AGENT_FILES: options.agentFilesMode ?? "0",
+    EASY_AGENT_FILES: options.agentFilesMode ?? "0",
     EASY_CONFIG_PATH: configPath,
     EASY_CONFIG_RECOVERY: "0",
     EASY_STATE_DIR: root,
-    OPENCLAW_TEST_FAST: "1",
-    ...(options.cache ? {} : { OPENCLAW_DISABLE_CONFIG_CACHE: "1" }),
+    EASY_TEST_FAST: "1",
+    ...(options.cache ? {} : { EASY_DISABLE_CONFIG_CACHE: "1" }),
   };
   const io = createConfigIO({
     configPath,
@@ -2748,10 +2748,10 @@ describe("raw structural config transaction durability", () => {
       configPath,
       env: {
         VITEST: "true",
-        OPENCLAW_AGENT_FILES: "0",
+        EASY_AGENT_FILES: "0",
         EASY_CONFIG_PATH: configPath,
         EASY_CONFIG_RECOVERY: "0",
-        OPENCLAW_DISABLE_CONFIG_CACHE: "1",
+        EASY_DISABLE_CONFIG_CACHE: "1",
         EASY_STATE_DIR: root,
       },
       fs: fsModule,
@@ -2816,10 +2816,10 @@ describe("raw structural config transaction durability", () => {
       configPath,
       env: {
         VITEST: "true",
-        OPENCLAW_AGENT_FILES: "0",
+        EASY_AGENT_FILES: "0",
         EASY_CONFIG_PATH: configPath,
         EASY_CONFIG_RECOVERY: "0",
-        OPENCLAW_DISABLE_CONFIG_CACHE: "1",
+        EASY_DISABLE_CONFIG_CACHE: "1",
         EASY_STATE_DIR: root,
       },
       fs: fsModule,

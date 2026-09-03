@@ -193,7 +193,7 @@ describe("human browser login", () => {
         hostDirectory: fs.realpathSync(runtimeRoot),
         containerExecutablePath: "/opt/easy-browser-runtime/chrome",
       });
-      expect(args).toContain("OPENCLAW_BROWSER_EXECUTABLE_PATH=/opt/easy-browser-runtime/chrome");
+      expect(args).toContain("EASY_BROWSER_EXECUTABLE_PATH=/opt/easy-browser-runtime/chrome");
       expect(args).toContain(`${fs.realpathSync(runtimeRoot)}:/opt/easy-browser-runtime:ro`);
       expect(args).toContain("/data/browser/client-one:/home/sandbox/.chrome");
     } finally {

@@ -32,8 +32,8 @@ describe("auth profile store reference integrity", () => {
   let previousSingleStore: string | undefined;
 
   beforeEach(() => {
-    previousSingleStore = process.env.OPENCLAW_AUTH_SINGLE_STORE;
-    process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+    previousSingleStore = process.env.EASY_AUTH_SINGLE_STORE;
+    process.env.EASY_AUTH_SINGLE_STORE = "0";
     agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth-profile-integrity-"));
     authPath = path.join(agentDir, "auth-profiles.json");
     mocks.syncExternalCliCredentials.mockClear();
@@ -42,9 +42,9 @@ describe("auth profile store reference integrity", () => {
   afterEach(() => {
     clearRuntimeAuthProfileStoreSnapshots();
     if (previousSingleStore === undefined) {
-      delete process.env.OPENCLAW_AUTH_SINGLE_STORE;
+      delete process.env.EASY_AUTH_SINGLE_STORE;
     } else {
-      process.env.OPENCLAW_AUTH_SINGLE_STORE = previousSingleStore;
+      process.env.EASY_AUTH_SINGLE_STORE = previousSingleStore;
     }
     fs.rmSync(agentDir, { recursive: true, force: true });
   });

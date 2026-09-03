@@ -96,7 +96,7 @@ beforeEach(() => {
   configPath = path.join(directory, "openclaw.json");
   previousConfigPath = process.env.EASY_CONFIG_PATH;
   previousStateDir = process.env.EASY_STATE_DIR;
-  previousAgentFiles = process.env.OPENCLAW_AGENT_FILES;
+  previousAgentFiles = process.env.EASY_AGENT_FILES;
   process.env.EASY_CONFIG_PATH = configPath;
   process.env.EASY_STATE_DIR = directory;
   invalidateSandboxCache();
@@ -107,7 +107,7 @@ afterEach(() => {
   for (const [name, value] of [
     ["EASY_CONFIG_PATH", previousConfigPath],
     ["EASY_STATE_DIR", previousStateDir],
-    ["OPENCLAW_AGENT_FILES", previousAgentFiles],
+    ["EASY_AGENT_FILES", previousAgentFiles],
   ] as const) {
     if (value === undefined) delete process.env[name];
     else process.env[name] = value;

@@ -73,7 +73,7 @@ describe("agent-files boot migration concurrency", () => {
     const result = await migrateAgentsListToFiles({
       config,
       configPath,
-      env: { OPENCLAW_AGENT_FILES: "only", EASY_STATE_DIR: root },
+      env: { EASY_AGENT_FILES: "only", EASY_STATE_DIR: root },
       logger,
     });
 

@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { requireEasyEnvAlias } from "../canon/env-names.js";
 import type { Component, SelectItem } from "@earendil-works/pi-tui";
 import { createSearchableSelectList } from "./components/selectors.js";
 
@@ -111,7 +112,12 @@ export function createLocalShellRunner(deps: LocalShellDeps) {
         // and is gated behind an explicit in-session approval prompt.
         shell: true,
         cwd: getCwd(),
-        env: { ...env, OPENCLAW_SHELL: "tui-local" },
+        env: {
+          ...env,
+          // Both spellings (R2): the marker is read by tenant shell startup files.
+          EASY_SHELL: "tui-local",
+          [requireEasyEnvAlias("EASY_SHELL").legacy]: "tui-local",
+        },
       });
 
       let stdout = "";

@@ -199,7 +199,7 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     const stateDir = getStateDir();
     const configFile = getConfigPath();
     const persistenceNoteOff = /^(1|true|yes|on)$/i.test(
-      (process.env.OPENCLAW_HIDE_PERSISTENCE_NOTE ?? "").trim(),
+      (process.env.EASY_HIDE_PERSISTENCE_NOTE ?? "").trim(),
     );
     const systemPathSections = buildSystemPathPromptSections({
       stateDir,

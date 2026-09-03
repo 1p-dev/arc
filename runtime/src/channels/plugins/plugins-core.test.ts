@@ -233,7 +233,7 @@ describe("channel plugin catalog", () => {
     const ids = listChannelPluginCatalogEntries({
       env: {
         ...process.env,
-        OPENCLAW_PLUGIN_CATALOG_PATHS: "~/catalog.json",
+        EASY_PLUGIN_CATALOG_PATHS: "~/catalog.json",
         EASY_HOME: home,
         HOME: home,
       },

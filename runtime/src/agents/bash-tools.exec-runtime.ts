@@ -90,7 +90,7 @@ export const DEFAULT_MAX_OUTPUT = clampWithDefault(
   200_000,
 );
 export const DEFAULT_PENDING_MAX_OUTPUT = clampWithDefault(
-  readEnvInt("OPENCLAW_BASH_PENDING_MAX_OUTPUT_CHARS"),
+  readEnvInt("EASY_BASH_PENDING_MAX_OUTPUT_CHARS"),
   30_000,
   1_000,
   200_000,
@@ -643,13 +643,18 @@ export async function runExecProcess(opts: {
   const supervisor = getProcessSupervisor();
   const shellRuntimeEnv: Record<string, string> = {
     ...opts.env,
-    OPENCLAW_SHELL: "exec",
+    // Both spellings (R2): this marker exists to be read by a tenant's own
+    // shell startup files, so dropping the legacy name would break a
+    // .bashrc written against it. The legacy spelling is composed from the
+    // canon pair and lives until the operator ends the compat window.
+    EASY_SHELL: "exec",
+    [requireEasyEnvAlias("EASY_SHELL").legacy]: "exec",
   };
   // Expose the calling cron job id to shell watchers (gap G1) so a shell-driven
   // poll can self-disable with `openclaw cron edit "$EASY_CRON_JOB_ID"
   // --disable` instead of hardcoding its id. Derived from the run's own session
   // key (`agent:<agentId>:cron:<jobId>`); empty for non-cron runs. Injected after
-  // env sanitization like OPENCLAW_SHELL -- the value is gateway-derived, not
+  // env sanitization like EASY_SHELL -- the value is gateway-derived, not
   // caller-supplied, and EASY_CRON_JOB_ID is not a blocked env name.
   const cronJobId = extractCronJobIdFromSessionKey(opts.sessionKey);
   if (cronJobId) {

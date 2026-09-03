@@ -4,7 +4,7 @@
 // the real store accumulates leaks. The decision is memoised per process, so
 // this must run before the first path resolution -- module scope, above the
 // imports.
-process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+process.env.EASY_AUTH_SINGLE_STORE = "0";
 
 import fs from "node:fs";
 import os from "node:os";
@@ -81,10 +81,10 @@ describe("auth profiles read-only external CLI sync", () => {
 
   it("keeps the main-store load API write-free while exposing CLI credentials in memory", () => {
     const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-auth-main-load-"));
-    const previousAgentDir = process.env.OPENCLAW_AGENT_DIR;
+    const previousAgentDir = process.env.EASY_AGENT_DIR;
     const previousPiAgentDir = process.env.PI_CODING_AGENT_DIR;
     try {
-      process.env.OPENCLAW_AGENT_DIR = agentDir;
+      process.env.EASY_AGENT_DIR = agentDir;
       process.env.PI_CODING_AGENT_DIR = agentDir;
       const authPath = path.join(agentDir, "auth-profiles.json");
       const baseline: AuthProfileStore = {
@@ -106,9 +106,9 @@ describe("auth profiles read-only external CLI sync", () => {
       expect(fs.readFileSync(authPath, "utf8")).toBe(baselineText);
     } finally {
       if (previousAgentDir === undefined) {
-        delete process.env.OPENCLAW_AGENT_DIR;
+        delete process.env.EASY_AGENT_DIR;
       } else {
-        process.env.OPENCLAW_AGENT_DIR = previousAgentDir;
+        process.env.EASY_AGENT_DIR = previousAgentDir;
       }
       if (previousPiAgentDir === undefined) {
         delete process.env.PI_CODING_AGENT_DIR;

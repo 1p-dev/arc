@@ -339,7 +339,7 @@ describe("launchd install", () => {
   it("restarts LaunchAgent with kickstart and no bootout", async () => {
     const env = {
       ...createDefaultLaunchdEnv(),
-      OPENCLAW_GATEWAY_PORT: "18789",
+      EASY_GATEWAY_PORT: "18789",
     };
     const result = await restartLaunchAgent({
       env,
@@ -359,7 +359,7 @@ describe("launchd install", () => {
   it("uses the configured gateway port for stale cleanup", async () => {
     const env = {
       ...createDefaultLaunchdEnv(),
-      OPENCLAW_GATEWAY_PORT: "19001",
+      EASY_GATEWAY_PORT: "19001",
     };
 
     await restartLaunchAgent({

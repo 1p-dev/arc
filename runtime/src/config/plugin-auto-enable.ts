@@ -37,7 +37,7 @@ const PROVIDER_PLUGIN_IDS: Array<{ pluginId: string; providerId: string }> = [
   { pluginId: "copilot-proxy", providerId: "copilot-proxy" },
   { pluginId: "minimax", providerId: "minimax-portal" },
 ];
-const ENV_CATALOG_PATHS = ["OPENCLAW_PLUGIN_CATALOG_PATHS", "OPENCLAW_MPM_CATALOG_PATHS"];
+const ENV_CATALOG_PATHS = ["EASY_PLUGIN_CATALOG_PATHS", "EASY_MPM_CATALOG_PATHS"];
 
 function collectModelRefs(cfg: EasyConfig): string[] {
   const refs: string[] = [];

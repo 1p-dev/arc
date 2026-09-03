@@ -16,7 +16,7 @@ import {
   scanEasyConfigMigration,
 } from "./config.js";
 
-process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+process.env.EASY_AUTH_SINGLE_STORE = "0";
 
 const operator: VaultAuthorizationContext = {
   principalType: "operator",

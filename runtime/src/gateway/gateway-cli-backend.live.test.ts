@@ -171,18 +171,18 @@ describeLive("gateway live (cli backend)", () => {
     const previous = {
       configPath: process.env.EASY_CONFIG_PATH,
       token: process.env.EASY_GATEWAY_TOKEN,
-      skipChannels: process.env.OPENCLAW_SKIP_CHANNELS,
-      skipGmail: process.env.OPENCLAW_SKIP_GMAIL_WATCHER,
+      skipChannels: process.env.EASY_SKIP_CHANNELS,
+      skipGmail: process.env.EASY_SKIP_GMAIL_WATCHER,
       skipCron: process.env.EASY_SKIP_CRON,
-      skipCanvas: process.env.OPENCLAW_SKIP_CANVAS_HOST,
+      skipCanvas: process.env.EASY_SKIP_CANVAS_HOST,
       anthropicApiKey: process.env.ANTHROPIC_API_KEY,
       anthropicApiKeyOld: process.env.ANTHROPIC_API_KEY_OLD,
     };
 
-    process.env.OPENCLAW_SKIP_CHANNELS = "1";
-    process.env.OPENCLAW_SKIP_GMAIL_WATCHER = "1";
+    process.env.EASY_SKIP_CHANNELS = "1";
+    process.env.EASY_SKIP_GMAIL_WATCHER = "1";
     process.env.EASY_SKIP_CRON = "1";
-    process.env.OPENCLAW_SKIP_CANVAS_HOST = "1";
+    process.env.EASY_SKIP_CANVAS_HOST = "1";
     delete process.env.ANTHROPIC_API_KEY;
     delete process.env.ANTHROPIC_API_KEY_OLD;
 
@@ -401,14 +401,14 @@ describeLive("gateway live (cli backend)", () => {
         process.env.EASY_GATEWAY_TOKEN = previous.token;
       }
       if (previous.skipChannels === undefined) {
-        delete process.env.OPENCLAW_SKIP_CHANNELS;
+        delete process.env.EASY_SKIP_CHANNELS;
       } else {
-        process.env.OPENCLAW_SKIP_CHANNELS = previous.skipChannels;
+        process.env.EASY_SKIP_CHANNELS = previous.skipChannels;
       }
       if (previous.skipGmail === undefined) {
-        delete process.env.OPENCLAW_SKIP_GMAIL_WATCHER;
+        delete process.env.EASY_SKIP_GMAIL_WATCHER;
       } else {
-        process.env.OPENCLAW_SKIP_GMAIL_WATCHER = previous.skipGmail;
+        process.env.EASY_SKIP_GMAIL_WATCHER = previous.skipGmail;
       }
       if (previous.skipCron === undefined) {
         delete process.env.EASY_SKIP_CRON;
@@ -416,9 +416,9 @@ describeLive("gateway live (cli backend)", () => {
         process.env.EASY_SKIP_CRON = previous.skipCron;
       }
       if (previous.skipCanvas === undefined) {
-        delete process.env.OPENCLAW_SKIP_CANVAS_HOST;
+        delete process.env.EASY_SKIP_CANVAS_HOST;
       } else {
-        process.env.OPENCLAW_SKIP_CANVAS_HOST = previous.skipCanvas;
+        process.env.EASY_SKIP_CANVAS_HOST = previous.skipCanvas;
       }
       if (previous.anthropicApiKey === undefined) {
         delete process.env.ANTHROPIC_API_KEY;

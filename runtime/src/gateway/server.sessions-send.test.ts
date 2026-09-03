@@ -37,14 +37,14 @@ function getSessionsSendTool(): SessionSendTool {
 
 beforeAll(async () => {
   envSnapshot = captureEnv([
-    "OPENCLAW_GATEWAY_PORT",
+    "EASY_GATEWAY_PORT",
     "EASY_GATEWAY_TOKEN",
     "OPENCLAW_GATEWAY_URL",
   ]);
   delete process.env.OPENCLAW_GATEWAY_URL;
   gatewayPort = await getFreePort();
   testState.gatewayAuth = { mode: "token", token: gatewayToken };
-  process.env.OPENCLAW_GATEWAY_PORT = String(gatewayPort);
+  process.env.EASY_GATEWAY_PORT = String(gatewayPort);
   process.env.EASY_GATEWAY_TOKEN = gatewayToken;
   const { approveDevicePairing, requestDevicePairing } = await import("../infra/device-pairing.js");
   const { loadOrCreateDeviceIdentity, publicKeyRawBase64UrlFromPem } =

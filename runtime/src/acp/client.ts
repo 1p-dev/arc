@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
+import { requireEasyEnvAlias } from "../canon/env-names.js";
 import { homedir } from "node:os";
 import path from "node:path";
 import * as readline from "node:readline";
@@ -380,7 +381,12 @@ export function resolveAcpClientSpawnEnv(
 ): NodeJS.ProcessEnv {
   return {
     ...buildAgentRuntimeBaseEnv({ sourceEnv: baseEnv }),
-    OPENCLAW_SHELL: "acp-client",
+    // Both spellings (R2): this marker exists to be read by a tenant's own
+    // shell startup files, so dropping the legacy name would break a
+    // .bashrc written against it. The legacy spelling is composed from the
+    // canon pair and lives until the operator ends the compat window.
+    EASY_SHELL: "acp-client",
+    [requireEasyEnvAlias("EASY_SHELL").legacy]: "acp-client",
   };
 }
 

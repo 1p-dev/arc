@@ -260,7 +260,7 @@ afterAll(async () => {
 
 beforeEach(() => {
   delete process.env.EASY_GATEWAY_TOKEN;
-  delete process.env.OPENCLAW_GATEWAY_PASSWORD;
+  delete process.env.EASY_GATEWAY_PASSWORD;
   pluginHttpHandlers = [];
   cfg = {};
   lastCreateEasyToolsContext = undefined;

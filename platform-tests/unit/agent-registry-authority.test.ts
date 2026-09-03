@@ -55,19 +55,19 @@ function writeProfileFile(agentId: string): void {
 beforeEach(() => {
   directory = fs.mkdtempSync(path.join(os.tmpdir(), "agent-registry-authority-"));
   previousConfigPath = process.env.EASY_CONFIG_PATH;
-  previousAgentFiles = process.env.OPENCLAW_AGENT_FILES;
+  previousAgentFiles = process.env.EASY_AGENT_FILES;
   previousStateDir = process.env.EASY_STATE_DIR;
   process.env.EASY_STATE_DIR = directory;
   process.env.EASY_CONFIG_PATH = path.join(directory, "openclaw.json");
-  process.env.OPENCLAW_AGENT_FILES = "only";
+  process.env.EASY_AGENT_FILES = "only";
   clearAgentProfileCache();
 });
 
 afterEach(() => {
   if (previousConfigPath === undefined) delete process.env.EASY_CONFIG_PATH;
   else process.env.EASY_CONFIG_PATH = previousConfigPath;
-  if (previousAgentFiles === undefined) delete process.env.OPENCLAW_AGENT_FILES;
-  else process.env.OPENCLAW_AGENT_FILES = previousAgentFiles;
+  if (previousAgentFiles === undefined) delete process.env.EASY_AGENT_FILES;
+  else process.env.EASY_AGENT_FILES = previousAgentFiles;
   if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
   else process.env.EASY_STATE_DIR = previousStateDir;
   clearAgentProfileCache();

@@ -29,8 +29,8 @@ vi.mock("./external-cli-sync.js", () => ({
   syncExternalCliCredentials: vi.fn(() => false),
 }));
 
-const previousSingleStore = process.env.OPENCLAW_AUTH_SINGLE_STORE;
-process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+const previousSingleStore = process.env.EASY_AUTH_SINGLE_STORE;
+process.env.EASY_AUTH_SINGLE_STORE = "0";
 
 const { chooseOAuthProfileId } = await import("./accounts.js");
 const { upsertOAuthAccountProfileVaultBacked } = await import("./profiles.js");
@@ -152,9 +152,9 @@ describe("upsertOAuthAccountProfileVaultBacked", () => {
 
   afterAll(() => {
     if (previousSingleStore === undefined) {
-      delete process.env.OPENCLAW_AUTH_SINGLE_STORE;
+      delete process.env.EASY_AUTH_SINGLE_STORE;
     } else {
-      process.env.OPENCLAW_AUTH_SINGLE_STORE = previousSingleStore;
+      process.env.EASY_AUTH_SINGLE_STORE = previousSingleStore;
     }
   });
 

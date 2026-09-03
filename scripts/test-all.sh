@@ -100,8 +100,8 @@ add_lane() { LANES+=("$1"$'\t'"$2"$'\t'"$3"$'\t'"${4:-tests}"); }
 # indistinguishable from an oversight -- which is how evals/agent went
 # uncollected long enough for nobody to have a baseline for it.
 #
-#   evals/agent            27 files. Needs a live gateway (OPENCLAW_URL,
-#                          OPENCLAW_TOKEN) plus SSH to the box (GATEWAY_SSH_*),
+#   evals/agent            27 files. Needs a live gateway (EASY_URL,
+#                          EASY_TOKEN) plus SSH to the box (GATEWAY_SSH_*),
 #                          and sends REAL prompts to the LLM -- 1-5 min a test.
 #   platform-tests/smoke    1 file.  Needs a live gateway and the test harness;
 #                          calls tools directly, so it proves plumbing, not

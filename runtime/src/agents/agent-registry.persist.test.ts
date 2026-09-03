@@ -33,7 +33,7 @@ const scout = {
 
 beforeEach(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-registry-persist-"));
-  env = { EASY_STATE_DIR: stateDir, OPENCLAW_TEST_FAST: "1" } as NodeJS.ProcessEnv;
+  env = { EASY_STATE_DIR: stateDir, EASY_TEST_FAST: "1" } as NodeJS.ProcessEnv;
   clearAgentProfileCache();
 });
 

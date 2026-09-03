@@ -341,7 +341,7 @@ function installExtensions() {
 // The implementation lives in a sibling LF module so it can be unit-tested.
 //
 // Overridable so the path can be redirected away from /app in tests.
-const BUNDLED_PLUGIN_ROOT = process.env.OPENCLAW_BUNDLED_PLUGIN_ROOT || "/app";
+const BUNDLED_PLUGIN_ROOT = process.env.EASY_BUNDLED_PLUGIN_ROOT || "/app";
 const BUNDLED_PLUGIN_ROOTS = [
   // team-orchestration left this list with THE FLIP (plugin-migration chunk
   // 23): /app/team-orchestration is pre-flight scripts only since ruling R4

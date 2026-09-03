@@ -130,21 +130,21 @@ describe("onboard (non-interactive): gateway and remote auth", () => {
       "HOME",
       "EASY_STATE_DIR",
       "EASY_CONFIG_PATH",
-      "OPENCLAW_SKIP_CHANNELS",
-      "OPENCLAW_SKIP_GMAIL_WATCHER",
+      "EASY_SKIP_CHANNELS",
+      "EASY_SKIP_GMAIL_WATCHER",
       "EASY_SKIP_CRON",
-      "OPENCLAW_SKIP_CANVAS_HOST",
-      "OPENCLAW_SKIP_BROWSER_CONTROL_SERVER",
+      "EASY_SKIP_CANVAS_HOST",
+      "EASY_SKIP_BROWSER_CONTROL_SERVER",
       "EASY_GATEWAY_TOKEN",
-      "OPENCLAW_GATEWAY_PASSWORD",
+      "EASY_GATEWAY_PASSWORD",
     ]);
-    process.env.OPENCLAW_SKIP_CHANNELS = "1";
-    process.env.OPENCLAW_SKIP_GMAIL_WATCHER = "1";
+    process.env.EASY_SKIP_CHANNELS = "1";
+    process.env.EASY_SKIP_GMAIL_WATCHER = "1";
     process.env.EASY_SKIP_CRON = "1";
-    process.env.OPENCLAW_SKIP_CANVAS_HOST = "1";
-    process.env.OPENCLAW_SKIP_BROWSER_CONTROL_SERVER = "1";
+    process.env.EASY_SKIP_CANVAS_HOST = "1";
+    process.env.EASY_SKIP_BROWSER_CONTROL_SERVER = "1";
     delete process.env.EASY_GATEWAY_TOKEN;
-    delete process.env.OPENCLAW_GATEWAY_PASSWORD;
+    delete process.env.EASY_GATEWAY_PASSWORD;
 
     tempHome = await makeTempWorkspace("openclaw-onboard-");
     process.env.HOME = tempHome;

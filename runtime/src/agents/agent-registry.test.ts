@@ -40,7 +40,7 @@ function cfgWith(
 
 beforeEach(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-registry-"));
-  env = { EASY_STATE_DIR: stateDir, OPENCLAW_TEST_FAST: "1" };
+  env = { EASY_STATE_DIR: stateDir, EASY_TEST_FAST: "1" };
   clearAgentProfileCache();
 });
 
@@ -227,7 +227,7 @@ describe("cache keying", () => {
 
   it("does not let one state dir serve another's profile for the same id", () => {
     const otherDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-registry-b-"));
-    const otherEnv = { EASY_STATE_DIR: otherDir, OPENCLAW_TEST_FAST: "1" };
+    const otherEnv = { EASY_STATE_DIR: otherDir, EASY_TEST_FAST: "1" };
     try {
       writeProfile("wanda", { agentId: "wanda", domain: "tenant-a" });
       const otherAgentDir = path.join(otherDir, "agents", "wanda");

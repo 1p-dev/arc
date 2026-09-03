@@ -70,7 +70,7 @@ export function readGatewayTokenEnv(env: NodeJS.ProcessEnv = process.env): strin
 }
 
 export function readGatewayPasswordEnv(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  return trimToUndefined(env.OPENCLAW_GATEWAY_PASSWORD);
+  return trimToUndefined(env.EASY_GATEWAY_PASSWORD);
 }
 
 export function hasGatewayTokenEnvCandidate(env: NodeJS.ProcessEnv = process.env): boolean {

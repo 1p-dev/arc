@@ -12,9 +12,9 @@ import {
 } from "./paths.js";
 
 describe("oauth paths", () => {
-  it("prefers OPENCLAW_OAUTH_DIR over EASY_STATE_DIR", () => {
+  it("prefers EASY_OAUTH_DIR over EASY_STATE_DIR", () => {
     const env = {
-      OPENCLAW_OAUTH_DIR: "/custom/oauth",
+      EASY_OAUTH_DIR: "/custom/oauth",
       EASY_STATE_DIR: "/custom/state",
     } as NodeJS.ProcessEnv;
 

@@ -301,7 +301,7 @@ describe("the boot chain does not rewrite openclaw.json", () => {
     console.warn = (...args: unknown[]) => { lines.push(args.map(String).join(" ")); };
     try {
       writeFixture();
-      process.env.OPENCLAW_TEST_CONFIG_OVERWRITE_LOG = "1";
+      process.env.EASY_TEST_CONFIG_OVERWRITE_LOG = "1";
       await mutateConfigFile(
         (config: Record<string, unknown>) => {
           const models = config.models as { providers: Record<string, unknown> };
@@ -312,7 +312,7 @@ describe("the boot chain does not rewrite openclaw.json", () => {
       );
     } finally {
       console.warn = restore;
-      delete process.env.OPENCLAW_TEST_CONFIG_OVERWRITE_LOG;
+      delete process.env.EASY_TEST_CONFIG_OVERWRITE_LOG;
     }
     const overwrite = lines.find((line) => line.includes("Config overwrite:"));
     expect(overwrite, `no Config overwrite line in: ${lines.join(" | ")}`).toBeDefined();

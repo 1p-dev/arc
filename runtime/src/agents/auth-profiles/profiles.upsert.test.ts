@@ -20,8 +20,8 @@ describe("upsertAuthProfileWithLock", () => {
   let previousSingleStore: string | undefined;
 
   beforeEach(() => {
-    previousSingleStore = process.env.OPENCLAW_AUTH_SINGLE_STORE;
-    process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+    previousSingleStore = process.env.EASY_AUTH_SINGLE_STORE;
+    process.env.EASY_AUTH_SINGLE_STORE = "0";
     agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "auth-profile-upsert-"));
     authPath = path.join(agentDir, "auth-profiles.json");
   });
@@ -29,8 +29,8 @@ describe("upsertAuthProfileWithLock", () => {
   afterEach(() => {
     runtimeCredentialUpdateTesting.reset();
     clearRuntimeAuthProfileStoreSnapshots();
-    if (previousSingleStore === undefined) delete process.env.OPENCLAW_AUTH_SINGLE_STORE;
-    else process.env.OPENCLAW_AUTH_SINGLE_STORE = previousSingleStore;
+    if (previousSingleStore === undefined) delete process.env.EASY_AUTH_SINGLE_STORE;
+    else process.env.EASY_AUTH_SINGLE_STORE = previousSingleStore;
     fs.rmSync(agentDir, { recursive: true, force: true });
   });
 

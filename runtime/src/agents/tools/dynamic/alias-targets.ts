@@ -179,7 +179,7 @@ export async function invokeAliasTarget(
   args: Record<string, unknown>,
   opts: { agentId: string; sessionKey?: string; timeoutMs: number },
 ): Promise<unknown> {
-  const port = process.env.OPENCLAW_GATEWAY_PORT?.trim() || "18789";
+  const port = process.env.EASY_GATEWAY_PORT?.trim() || "18789";
   const token = resolveGatewayToken();
   if (!token) {
     throw new Error("no gateway token available (EASY_GATEWAY_TOKEN / CLAWDBOT_GATEWAY_TOKEN / FLOWDOWN_AGENT_GATEWAY_TOKEN / gateway.auth.token)");

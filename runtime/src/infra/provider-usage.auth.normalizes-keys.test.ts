@@ -14,7 +14,7 @@ import type { ModelDefinitionConfig } from "../config/types.models.js";
 // auto-detects ON and every file-based read hits the real store instead of the
 // test's temp dir — the profiles never resolve and every case returns []).
 // Set before the first path resolution; the decision is cached per-process.
-process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+process.env.EASY_AUTH_SINGLE_STORE = "0";
 
 const resolveProviderUsageAuthWithPluginMock = vi.fn(async (..._args: unknown[]) => null);
 

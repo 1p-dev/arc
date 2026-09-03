@@ -89,7 +89,7 @@ beforeEach(() => {
   for (const key of [
     "EASY_STATE_DIR",
     "EASY_CONFIG_PATH",
-    "OPENCLAW_AGENT_FILES",
+    "EASY_AGENT_FILES",
     "OPENAI_API_KEY",
     "HOME",
     "USERPROFILE",
@@ -98,7 +98,7 @@ beforeEach(() => {
   }
   process.env.EASY_STATE_DIR = stateDir;
   process.env.EASY_CONFIG_PATH = configPath;
-  process.env.OPENCLAW_AGENT_FILES = "off";
+  process.env.EASY_AGENT_FILES = "off";
   process.env.HOME = tmpDir;
   process.env.USERPROFILE = tmpDir;
   delete process.env.OPENAI_API_KEY;

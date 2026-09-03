@@ -852,21 +852,21 @@ async function runGatewayModelSuite(params: GatewayModelSuiteParams) {
   const previous = {
     configPath: process.env.EASY_CONFIG_PATH,
     token: process.env.EASY_GATEWAY_TOKEN,
-    skipChannels: process.env.OPENCLAW_SKIP_CHANNELS,
-    skipGmail: process.env.OPENCLAW_SKIP_GMAIL_WATCHER,
+    skipChannels: process.env.EASY_SKIP_CHANNELS,
+    skipGmail: process.env.EASY_SKIP_GMAIL_WATCHER,
     skipCron: process.env.EASY_SKIP_CRON,
-    skipCanvas: process.env.OPENCLAW_SKIP_CANVAS_HOST,
-    agentDir: process.env.OPENCLAW_AGENT_DIR,
+    skipCanvas: process.env.EASY_SKIP_CANVAS_HOST,
+    agentDir: process.env.EASY_AGENT_DIR,
     piAgentDir: process.env.PI_CODING_AGENT_DIR,
     stateDir: process.env.EASY_STATE_DIR,
   };
   let tempAgentDir: string | undefined;
   let tempStateDir: string | undefined;
 
-  process.env.OPENCLAW_SKIP_CHANNELS = "1";
-  process.env.OPENCLAW_SKIP_GMAIL_WATCHER = "1";
+  process.env.EASY_SKIP_CHANNELS = "1";
+  process.env.EASY_SKIP_GMAIL_WATCHER = "1";
   process.env.EASY_SKIP_CRON = "1";
-  process.env.OPENCLAW_SKIP_CANVAS_HOST = "1";
+  process.env.EASY_SKIP_CANVAS_HOST = "1";
 
   const token = `test-${randomUUID()}`;
   process.env.EASY_GATEWAY_TOKEN = token;
@@ -893,7 +893,7 @@ async function runGatewayModelSuite(params: GatewayModelSuiteParams) {
   if (tempSessionAgentDir !== tempAgentDir) {
     saveAuthProfileStore(sanitizedStore, tempSessionAgentDir);
   }
-  process.env.OPENCLAW_AGENT_DIR = tempAgentDir;
+  process.env.EASY_AGENT_DIR = tempAgentDir;
   process.env.PI_CODING_AGENT_DIR = tempAgentDir;
 
   const workspaceDir = resolveAgentWorkspaceDir(params.cfg, agentId);
@@ -1473,11 +1473,11 @@ async function runGatewayModelSuite(params: GatewayModelSuiteParams) {
 
     process.env.EASY_CONFIG_PATH = previous.configPath;
     process.env.EASY_GATEWAY_TOKEN = previous.token;
-    process.env.OPENCLAW_SKIP_CHANNELS = previous.skipChannels;
-    process.env.OPENCLAW_SKIP_GMAIL_WATCHER = previous.skipGmail;
+    process.env.EASY_SKIP_CHANNELS = previous.skipChannels;
+    process.env.EASY_SKIP_GMAIL_WATCHER = previous.skipGmail;
     process.env.EASY_SKIP_CRON = previous.skipCron;
-    process.env.OPENCLAW_SKIP_CANVAS_HOST = previous.skipCanvas;
-    process.env.OPENCLAW_AGENT_DIR = previous.agentDir;
+    process.env.EASY_SKIP_CANVAS_HOST = previous.skipCanvas;
+    process.env.EASY_AGENT_DIR = previous.agentDir;
     process.env.PI_CODING_AGENT_DIR = previous.piAgentDir;
     process.env.EASY_STATE_DIR = previous.stateDir;
   }
@@ -1602,16 +1602,16 @@ describeLive("gateway live (dev agent, profile keys)", () => {
     const previous = {
       configPath: process.env.EASY_CONFIG_PATH,
       token: process.env.EASY_GATEWAY_TOKEN,
-      skipChannels: process.env.OPENCLAW_SKIP_CHANNELS,
-      skipGmail: process.env.OPENCLAW_SKIP_GMAIL_WATCHER,
+      skipChannels: process.env.EASY_SKIP_CHANNELS,
+      skipGmail: process.env.EASY_SKIP_GMAIL_WATCHER,
       skipCron: process.env.EASY_SKIP_CRON,
-      skipCanvas: process.env.OPENCLAW_SKIP_CANVAS_HOST,
+      skipCanvas: process.env.EASY_SKIP_CANVAS_HOST,
     };
 
-    process.env.OPENCLAW_SKIP_CHANNELS = "1";
-    process.env.OPENCLAW_SKIP_GMAIL_WATCHER = "1";
+    process.env.EASY_SKIP_CHANNELS = "1";
+    process.env.EASY_SKIP_GMAIL_WATCHER = "1";
     process.env.EASY_SKIP_CRON = "1";
-    process.env.OPENCLAW_SKIP_CANVAS_HOST = "1";
+    process.env.EASY_SKIP_CANVAS_HOST = "1";
 
     const token = `test-${randomUUID()}`;
     process.env.EASY_GATEWAY_TOKEN = token;
@@ -1755,10 +1755,10 @@ describeLive("gateway live (dev agent, profile keys)", () => {
 
       process.env.EASY_CONFIG_PATH = previous.configPath;
       process.env.EASY_GATEWAY_TOKEN = previous.token;
-      process.env.OPENCLAW_SKIP_CHANNELS = previous.skipChannels;
-      process.env.OPENCLAW_SKIP_GMAIL_WATCHER = previous.skipGmail;
+      process.env.EASY_SKIP_CHANNELS = previous.skipChannels;
+      process.env.EASY_SKIP_GMAIL_WATCHER = previous.skipGmail;
       process.env.EASY_SKIP_CRON = previous.skipCron;
-      process.env.OPENCLAW_SKIP_CANVAS_HOST = previous.skipCanvas;
+      process.env.EASY_SKIP_CANVAS_HOST = previous.skipCanvas;
     }
   }, 180_000);
 });

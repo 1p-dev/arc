@@ -451,8 +451,8 @@ describe("LLM proxying", () => {
   });
 
   it("targets the gateway port the environment names", async () => {
-    const previous = process.env.OPENCLAW_GATEWAY_PORT;
-    process.env.OPENCLAW_GATEWAY_PORT = "19999";
+    const previous = process.env.EASY_GATEWAY_PORT;
+    process.env.EASY_GATEWAY_PORT = "19999";
     const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
         new Response("{}", { status: 200 }),
       );
@@ -471,8 +471,8 @@ describe("LLM proxying", () => {
       expect(fetchMock.mock.calls[0]![0]).toBe("http://127.0.0.1:19999/v1/chat/completions");
     } finally {
       vi.unstubAllGlobals();
-      if (previous === undefined) delete process.env.OPENCLAW_GATEWAY_PORT;
-      else process.env.OPENCLAW_GATEWAY_PORT = previous;
+      if (previous === undefined) delete process.env.EASY_GATEWAY_PORT;
+      else process.env.EASY_GATEWAY_PORT = previous;
     }
   });
 });

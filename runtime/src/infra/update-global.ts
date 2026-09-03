@@ -92,8 +92,8 @@ export function resolveGlobalInstallSpec(params: {
   env?: NodeJS.ProcessEnv;
 }): string {
   const override =
-    params.env?.OPENCLAW_UPDATE_PACKAGE_SPEC?.trim() ||
-    process.env.OPENCLAW_UPDATE_PACKAGE_SPEC?.trim();
+    params.env?.EASY_UPDATE_PACKAGE_SPEC?.trim() ||
+    process.env.EASY_UPDATE_PACKAGE_SPEC?.trim();
   if (override) {
     return override;
   }

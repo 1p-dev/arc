@@ -90,11 +90,11 @@ function parse(result: { content: Array<{ text: string }> }) {
 
 beforeAll(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-create-config-transaction-"));
-  for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "OPENCLAW_AGENT_FILES"]) {
+  for (const key of ["EASY_STATE_DIR", "EASY_CONFIG_PATH", "EASY_AGENT_FILES"]) {
     savedEnv[key] = process.env[key];
   }
   process.env.EASY_STATE_DIR = stateDir;
-  process.env.OPENCLAW_AGENT_FILES = "only";
+  process.env.EASY_AGENT_FILES = "only";
   delete process.env.EASY_CONFIG_PATH;
 });
 

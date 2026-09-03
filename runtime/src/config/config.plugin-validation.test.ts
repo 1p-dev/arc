@@ -88,7 +88,7 @@ describe("config plugin validation", () => {
       HOME: suiteHome,
       EASY_HOME: undefined,
       EASY_STATE_DIR: path.join(suiteHome, ".openclaw"),
-      OPENCLAW_PLUGIN_MANIFEST_CACHE_MS: "10000",
+      EASY_PLUGIN_MANIFEST_CACHE_MS: "10000",
     }) satisfies NodeJS.ProcessEnv;
 
   const validateInSuite = (raw: unknown) =>

@@ -27,7 +27,7 @@ import {
   writeAuthStore,
 } from "./test-helpers/embedded-rotation-harness.js";
 
-process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+process.env.EASY_AUTH_SINGLE_STORE = "0";
 
 const REVOKED_OAUTH_ERROR = "Encountered invalidated oauth token for user, failing request";
 

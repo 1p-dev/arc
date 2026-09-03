@@ -58,7 +58,7 @@ function baseConfig(): EasyConfig {
 
 beforeEach(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-files-test-"));
-  env = { OPENCLAW_AGENT_FILES: "1", EASY_STATE_DIR: tmpDir };
+  env = { EASY_AGENT_FILES: "1", EASY_STATE_DIR: tmpDir };
 });
 
 afterEach(() => {
@@ -149,19 +149,19 @@ describe("agentFilesEnabled / agentFilesMode", () => {
   it("defaults to files-only; the env var is an explicit override", () => {
     expect(agentFilesMode({})).toBe("only");
     expect(agentFilesEnabled({})).toBe(true);
-    expect(agentFilesMode({ OPENCLAW_AGENT_FILES: "only" })).toBe("only");
-    expect(agentFilesMode({ OPENCLAW_AGENT_FILES: "files-only" })).toBe("only");
-    expect(agentFilesMode({ OPENCLAW_AGENT_FILES: "1" })).toBe("dual");
-    expect(agentFilesMode({ OPENCLAW_AGENT_FILES: "true" })).toBe("dual");
-    expect(agentFilesMode({ OPENCLAW_AGENT_FILES: "0" })).toBe("off");
-    expect(agentFilesMode({ OPENCLAW_AGENT_FILES: "false" })).toBe("off");
-    expect(agentFilesEnabled({ OPENCLAW_AGENT_FILES: "0" })).toBe(false);
+    expect(agentFilesMode({ EASY_AGENT_FILES: "only" })).toBe("only");
+    expect(agentFilesMode({ EASY_AGENT_FILES: "files-only" })).toBe("only");
+    expect(agentFilesMode({ EASY_AGENT_FILES: "1" })).toBe("dual");
+    expect(agentFilesMode({ EASY_AGENT_FILES: "true" })).toBe("dual");
+    expect(agentFilesMode({ EASY_AGENT_FILES: "0" })).toBe("off");
+    expect(agentFilesMode({ EASY_AGENT_FILES: "false" })).toBe("off");
+    expect(agentFilesEnabled({ EASY_AGENT_FILES: "0" })).toBe(false);
   });
 
   it("unit-test processes (VITEST) default to off for hermetic fixtures", () => {
     expect(agentFilesMode({ VITEST: "true" })).toBe("off");
-    expect(agentFilesMode({ VITEST: "true", OPENCLAW_AGENT_FILES: "only" })).toBe("only");
-    expect(agentFilesMode({ VITEST: "true", OPENCLAW_AGENT_FILES: "1" })).toBe("dual");
+    expect(agentFilesMode({ VITEST: "true", EASY_AGENT_FILES: "only" })).toBe("only");
+    expect(agentFilesMode({ VITEST: "true", EASY_AGENT_FILES: "1" })).toBe("dual");
   });
 });
 
@@ -170,7 +170,7 @@ describe("stripAgentsListForDisk", () => {
     const cfg = {
       agents: { defaults: { model: { primary: "x/y" } }, list: [{ id: "main" }] },
     } as EasyConfig;
-    const stripped = stripAgentsListForDisk(cfg, { OPENCLAW_AGENT_FILES: "only" });
+    const stripped = stripAgentsListForDisk(cfg, { EASY_AGENT_FILES: "only" });
     expect(stripped.agents?.list).toBeUndefined();
     expect((stripped.agents?.defaults?.model as { primary?: string })?.primary).toBe("x/y");
     // input untouched
@@ -179,8 +179,8 @@ describe("stripAgentsListForDisk", () => {
 
   it("is a no-op (same reference) outside only mode, and strips by default", () => {
     const cfg = baseConfig();
-    expect(stripAgentsListForDisk(cfg, { OPENCLAW_AGENT_FILES: "1" })).toBe(cfg);
-    expect(stripAgentsListForDisk(cfg, { OPENCLAW_AGENT_FILES: "0" })).toBe(cfg);
+    expect(stripAgentsListForDisk(cfg, { EASY_AGENT_FILES: "1" })).toBe(cfg);
+    expect(stripAgentsListForDisk(cfg, { EASY_AGENT_FILES: "0" })).toBe(cfg);
     // Default (unset) is files-only: the list is stripped.
     expect(stripAgentsListForDisk(cfg, {}).agents?.list).toBeUndefined();
   });
@@ -191,7 +191,7 @@ describe("composeAgentsListFromFiles", () => {
     writeAgentFile("helper", { id: "helper", name: "FromFile" });
     const cfg = baseConfig();
     const composed = composeAgentsListFromFiles(cfg, {
-      env: { ...env, OPENCLAW_AGENT_FILES: "0" },
+      env: { ...env, EASY_AGENT_FILES: "0" },
     });
     expect(composed).toBe(cfg);
   });
@@ -302,7 +302,7 @@ describe("syncAgentEntryFilesBestEffort", () => {
 
   it("is a no-op when the gate is off", () => {
     const written = syncAgentEntryFilesBestEffort(baseConfig(), {
-      env: { ...env, OPENCLAW_AGENT_FILES: "0" },
+      env: { ...env, EASY_AGENT_FILES: "0" },
     });
     expect(written).toBe(0);
     expect(listAgentEntryFiles(env).entries).toHaveLength(0);
@@ -322,7 +322,7 @@ describe("migrateAgentsListToFiles", () => {
     const result = await migrateAgentsListToFiles({
       config: baseConfig(),
       configPath: configPathInTmp(),
-      env: { ...env, OPENCLAW_AGENT_FILES: "0" },
+      env: { ...env, EASY_AGENT_FILES: "0" },
       logger: quiet,
     });
     expect(result).toBeNull();
@@ -392,7 +392,7 @@ describe("migrateAgentsListToFiles", () => {
   });
 
   it("only mode keeps the array when an entry has no valid agent file", async () => {
-    const onlyEnv = { ...env, OPENCLAW_AGENT_FILES: "only" };
+    const onlyEnv = { ...env, EASY_AGENT_FILES: "only" };
     const configPath = path.join(tmpDir, "openclaw.json");
     const legacyConfig = {
       agents: {
@@ -421,7 +421,7 @@ describe("migrateAgentsListToFiles", () => {
   });
 
   it("only mode prunes the array, keeps a standing backup, and is idempotent", async () => {
-    const onlyEnv = { ...env, OPENCLAW_AGENT_FILES: "only" };
+    const onlyEnv = { ...env, EASY_AGENT_FILES: "only" };
     const configPath = path.join(tmpDir, "openclaw.json");
     const original = {
       agents: { defaults: { model: { primary: "x/y" } }, list: baseConfig().agents?.list },
@@ -497,7 +497,7 @@ describe("migrateAgentsListToFiles", () => {
   ] as const)(
     "fails closed without touching config sources when the $artifact standing-backup path is a $alias include collision",
     async ({ artifact, alias }) => {
-      const onlyEnv = { ...env, OPENCLAW_AGENT_FILES: "only" };
+      const onlyEnv = { ...env, EASY_AGENT_FILES: "only" };
       const configPath = path.join(tmpDir, "openclaw.json");
       const artifactPath = path.join(
         tmpDir,
@@ -553,7 +553,7 @@ describe("migrateAgentsListToFiles", () => {
   );
 
   it("secures the exact legacy roster when an offline central writer performs the first files-only prune", async () => {
-    const onlyEnv = { ...env, OPENCLAW_AGENT_FILES: "only" };
+    const onlyEnv = { ...env, EASY_AGENT_FILES: "only" };
     const configPath = path.join(tmpDir, "openclaw.json");
     const agents = structuredClone(baseConfig().agents?.list ?? []);
     fs.writeFileSync(
@@ -591,7 +591,7 @@ describe("migrateAgentsListToFiles", () => {
   it.skipIf(process.platform === "win32")(
     "uses the authoritative target directory for migration and pending recovery through a cross-directory config symlink",
     async () => {
-      const onlyEnv = { ...env, OPENCLAW_AGENT_FILES: "only" };
+      const onlyEnv = { ...env, EASY_AGENT_FILES: "only" };
       const configuredDir = path.join(tmpDir, "configured");
       const authoritativeDir = path.join(tmpDir, "authoritative");
       fs.mkdirSync(configuredDir, { recursive: true });
@@ -650,7 +650,7 @@ describe("migrateAgentsListToFiles", () => {
   it.each(["symlink", "hardlink"] as const)(
     "fails closed before normal publication when the backup is a root %s alias",
     async (aliasKind) => {
-      const onlyEnv = { ...env, OPENCLAW_AGENT_FILES: "only" };
+      const onlyEnv = { ...env, EASY_AGENT_FILES: "only" };
       const configPath = path.join(tmpDir, "openclaw.json");
       const pendingPath = path.join(tmpDir, AGENTS_BACKUP_PENDING_BASENAME);
       const backupPath = path.join(tmpDir, AGENTS_BACKUP_BASENAME);
@@ -683,7 +683,7 @@ describe("migrateAgentsListToFiles", () => {
   it.each(["symlink", "hardlink"] as const)(
     "fails closed before normal publication when the pending backup is a root %s alias",
     async (aliasKind) => {
-      const onlyEnv = { ...env, OPENCLAW_AGENT_FILES: "only" };
+      const onlyEnv = { ...env, EASY_AGENT_FILES: "only" };
       const configPath = path.join(tmpDir, "openclaw.json");
       const pendingPath = path.join(tmpDir, AGENTS_BACKUP_PENDING_BASENAME);
       const backupPath = path.join(tmpDir, AGENTS_BACKUP_BASENAME);
@@ -716,7 +716,7 @@ describe("migrateAgentsListToFiles", () => {
   it.each(["symlink", "hardlink"] as const)(
     "fails closed when boot-time pending finalization targets a root %s alias",
     async (aliasKind) => {
-      const onlyEnv = { ...env, OPENCLAW_AGENT_FILES: "only" };
+      const onlyEnv = { ...env, EASY_AGENT_FILES: "only" };
       const configPath = path.join(tmpDir, "openclaw.json");
       const pendingPath = path.join(tmpDir, AGENTS_BACKUP_PENDING_BASENAME);
       const backupPath = path.join(tmpDir, AGENTS_BACKUP_BASENAME);
@@ -752,7 +752,7 @@ describe("migrateAgentsListToFiles", () => {
   it.each(["symlink", "hardlink"] as const)(
     "fails closed when boot recovery sees a pending root %s alias",
     async (aliasKind) => {
-      const onlyEnv = { ...env, OPENCLAW_AGENT_FILES: "only" };
+      const onlyEnv = { ...env, EASY_AGENT_FILES: "only" };
       const configPath = path.join(tmpDir, "openclaw.json");
       const pendingPath = path.join(tmpDir, AGENTS_BACKUP_PENDING_BASENAME);
       const backupPath = path.join(tmpDir, AGENTS_BACKUP_BASENAME);
@@ -829,7 +829,7 @@ describe("migrateAgentsListToFiles", () => {
   it.each(["symlink", "hardlink"] as const)(
     "fails closed when the standing-backup target becomes a root %s alias before copy fallback",
     async (aliasKind) => {
-      const onlyEnv = { ...env, OPENCLAW_AGENT_FILES: "only" };
+      const onlyEnv = { ...env, EASY_AGENT_FILES: "only" };
       const configPath = path.join(tmpDir, "openclaw.json");
       const pendingPath = path.join(tmpDir, AGENTS_BACKUP_PENDING_BASENAME);
       const backupPath = path.join(tmpDir, AGENTS_BACKUP_BASENAME);
@@ -872,7 +872,7 @@ describe("migrateAgentsListToFiles", () => {
   it.each(["symlink", "hardlink"] as const)(
     "fails closed when boot recovery sees a root %s alias before copy fallback",
     async (aliasKind) => {
-      const onlyEnv = { ...env, OPENCLAW_AGENT_FILES: "only" };
+      const onlyEnv = { ...env, EASY_AGENT_FILES: "only" };
       const configPath = path.join(tmpDir, "openclaw.json");
       const pendingPath = path.join(tmpDir, AGENTS_BACKUP_PENDING_BASENAME);
       const backupPath = path.join(tmpDir, AGENTS_BACKUP_BASENAME);
@@ -944,7 +944,7 @@ describe("deletion tombstone", () => {
 describe("agentsDirFingerprint", () => {
   it("changes when an agent is created or removed", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agents-fingerprint-"));
-    const env = { EASY_STATE_DIR: dir, OPENCLAW_TEST_FAST: "1", OPENCLAW_AGENT_FILES: "only" };
+    const env = { EASY_STATE_DIR: dir, EASY_TEST_FAST: "1", EASY_AGENT_FILES: "only" };
     try {
       fs.mkdirSync(path.join(dir, "agents"), { recursive: true });
       const empty = agentsDirFingerprint(env);
@@ -962,14 +962,14 @@ describe("agentsDirFingerprint", () => {
   });
 
   it("is null when the agent-files layer is off", () => {
-    expect(agentsDirFingerprint({ OPENCLAW_AGENT_FILES: "off" })).toBeNull();
+    expect(agentsDirFingerprint({ EASY_AGENT_FILES: "off" })).toBeNull();
   });
 });
 
 describe("deleteAgentEntryFile removes the capability card", () => {
   it("deletes profile.json so a recreated agent cannot inherit it", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-delete-card-"));
-    const env = { EASY_STATE_DIR: dir, OPENCLAW_TEST_FAST: "1", OPENCLAW_AGENT_FILES: "only" };
+    const env = { EASY_STATE_DIR: dir, EASY_TEST_FAST: "1", EASY_AGENT_FILES: "only" };
     try {
       const agentDir = path.join(dir, "agents", "wanda");
       fs.mkdirSync(agentDir, { recursive: true });
@@ -995,7 +995,7 @@ describe("deleteAgentEntryFile removes the capability card", () => {
 
   it("is a no-op when the agent carries no card", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-delete-nocard-"));
-    const env = { EASY_STATE_DIR: dir, OPENCLAW_TEST_FAST: "1", OPENCLAW_AGENT_FILES: "only" };
+    const env = { EASY_STATE_DIR: dir, EASY_TEST_FAST: "1", EASY_AGENT_FILES: "only" };
     try {
       fs.mkdirSync(path.join(dir, "agents", "wanda"), { recursive: true });
       expect(() => deleteAgentEntryFile("wanda", env)).not.toThrow();

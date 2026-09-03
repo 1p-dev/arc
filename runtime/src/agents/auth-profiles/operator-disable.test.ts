@@ -21,8 +21,8 @@ describe("operator disable (rulings 19/21)", () => {
   let previousSingleStore: string | undefined;
 
   beforeEach(() => {
-    previousSingleStore = process.env.OPENCLAW_AUTH_SINGLE_STORE;
-    process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+    previousSingleStore = process.env.EASY_AUTH_SINGLE_STORE;
+    process.env.EASY_AUTH_SINGLE_STORE = "0";
     agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "operator-disable-"));
     authPath = path.join(agentDir, "auth-profiles.json");
     fs.writeFileSync(
@@ -39,8 +39,8 @@ describe("operator disable (rulings 19/21)", () => {
 
   afterEach(() => {
     clearRuntimeAuthProfileStoreSnapshots();
-    if (previousSingleStore === undefined) delete process.env.OPENCLAW_AUTH_SINGLE_STORE;
-    else process.env.OPENCLAW_AUTH_SINGLE_STORE = previousSingleStore;
+    if (previousSingleStore === undefined) delete process.env.EASY_AUTH_SINGLE_STORE;
+    else process.env.EASY_AUTH_SINGLE_STORE = previousSingleStore;
     fs.rmSync(agentDir, { recursive: true, force: true });
   });
 

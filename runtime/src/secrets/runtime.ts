@@ -65,9 +65,9 @@ const RUNTIME_PATH_ENV_KEYS = [
   "EASY_HOME",
   "EASY_STATE_DIR",
   "EASY_CONFIG_PATH",
-  "OPENCLAW_AGENT_DIR",
+  "EASY_AGENT_DIR",
   "PI_CODING_AGENT_DIR",
-  "OPENCLAW_TEST_FAST",
+  "EASY_TEST_FAST",
 ] as const;
 
 let activeSnapshot: PreparedSecretsRuntimeSnapshot | null = null;
@@ -213,7 +213,7 @@ export async function prepareSecretsRuntimeSnapshot(params: {
   // Compose per-agent files into the RESOLVED side before anything derives
   // from it (agent-dir enumeration for auth stores, the runtime snapshot).
   // The SOURCE side stays at the on-disk shape -- write merge-patches project
-  // against it. No-op when OPENCLAW_AGENT_FILES is off or no files exist.
+  // against it. No-op when EASY_AGENT_FILES is off or no files exist.
   const resolvedConfig = composeAgentsListFromFiles(structuredClone(params.config), {
     logger: console,
   });

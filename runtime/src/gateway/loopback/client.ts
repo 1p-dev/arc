@@ -22,7 +22,7 @@ export async function withLoopbackGateway<T>(
   fn: (client: LoopbackGatewayClient) => Promise<T>,
   opts: { requestTimeoutMs?: number } = {},
 ): Promise<T> {
-  const port = process.env.OPENCLAW_GATEWAY_PORT?.trim() || "18789";
+  const port = process.env.EASY_GATEWAY_PORT?.trim() || "18789";
   const url = `ws://127.0.0.1:${port}`;
   const token =
     process.env.EASY_GATEWAY_TOKEN?.trim() ||

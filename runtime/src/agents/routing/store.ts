@@ -84,14 +84,14 @@ function routingDbPath(): string {
   // a rule seeded through one instance is invisible to the router another
   // instance serves. The environment is shared by every instance, so a suite
   // that must seed routing state points this at a temp file instead.
-  const testDb = process.env.OPENCLAW_TEST_ROUTING_DB?.trim();
+  const testDb = process.env.EASY_TEST_ROUTING_DB?.trim();
   if (testDb) {
     return testDb;
   }
   // Hermetic tests: unit tests that don't explicitly seed a store (via
   // setRoutingDbPathForTests) must never read a developer's real routing.db --
   // they get an empty in-memory store (= implicit-default routing).
-  if (process.env.VITEST || process.env.OPENCLAW_TEST_FAST === "1") {
+  if (process.env.VITEST || process.env.EASY_TEST_FAST === "1") {
     return ":memory:";
   }
   return path.join(resolveStateDir(), "routing.db");

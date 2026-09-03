@@ -27,7 +27,7 @@ describe("extractConfigSummary", () => {
           auth: {
             mode: "token",
             token: { source: "env", provider: "default", id: "EASY_GATEWAY_TOKEN" },
-            password: { source: "env", provider: "default", id: "OPENCLAW_GATEWAY_PASSWORD" },
+            password: { source: "env", provider: "default", id: "EASY_GATEWAY_PASSWORD" },
           },
           remote: {
             url: "wss://remote.example:18789",
@@ -109,7 +109,7 @@ describe("resolveAuthForTarget", () => {
     await withEnvAsync(
       {
         EASY_GATEWAY_TOKEN: undefined,
-        OPENCLAW_GATEWAY_PASSWORD: undefined,
+        EASY_GATEWAY_PASSWORD: undefined,
         LOCAL_GATEWAY_TOKEN: "resolved-local-token",
       },
       async () => {

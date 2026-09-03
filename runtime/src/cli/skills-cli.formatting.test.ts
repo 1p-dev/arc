@@ -14,10 +14,10 @@ describe("skills-cli (e2e)", () => {
   let envSnapshot: ReturnType<typeof captureEnv>;
 
   beforeAll(() => {
-    envSnapshot = captureEnv(["OPENCLAW_BUNDLED_SKILLS_DIR"]);
+    envSnapshot = captureEnv(["EASY_BUNDLED_SKILLS_DIR"]);
     tempWorkspaceDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-skills-test-"));
     tempBundledDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-bundled-skills-test-"));
-    process.env.OPENCLAW_BUNDLED_SKILLS_DIR = tempBundledDir;
+    process.env.EASY_BUNDLED_SKILLS_DIR = tempBundledDir;
   });
 
   afterAll(() => {

@@ -9,7 +9,7 @@ import type { AuthProfileStore } from "./auth-profiles/types.js";
 // the per-test temp agentDir (otherwise every read/write hits the real
 // ~/.openclaw store). Set before the first path resolution -- the decision is
 // cached per-process.
-process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+process.env.EASY_AUTH_SINGLE_STORE = "0";
 
 const mocks = vi.hoisted(() => ({
   syncExternalCliCredentials: vi.fn((_: AuthProfileStore) => false),
@@ -57,14 +57,14 @@ describe("ensureAuthProfileStore usageStats overlay (live cooldowns over the fro
   afterEach(() => {
     clearRuntimeAuthProfileStoreSnapshots();
     vi.clearAllMocks();
-    delete process.env.OPENCLAW_AGENT_DIR;
+    delete process.env.EASY_AGENT_DIR;
     delete process.env.PI_CODING_AGENT_DIR;
   });
 
   it("reflects a cooldown written to disk after the snapshot was frozen", () => {
     const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-usage-overlay-set-"));
     try {
-      process.env.OPENCLAW_AGENT_DIR = agentDir;
+      process.env.EASY_AGENT_DIR = agentDir;
       process.env.PI_CODING_AGENT_DIR = agentDir;
       const authPath = path.join(agentDir, "auth-profiles.json");
 
@@ -94,7 +94,7 @@ describe("ensureAuthProfileStore usageStats overlay (live cooldowns over the fro
   it("reflects a cooldown CLEARED on disk after the snapshot was frozen with one", () => {
     const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-usage-overlay-clear-"));
     try {
-      process.env.OPENCLAW_AGENT_DIR = agentDir;
+      process.env.EASY_AGENT_DIR = agentDir;
       process.env.PI_CODING_AGENT_DIR = agentDir;
       const authPath = path.join(agentDir, "auth-profiles.json");
 

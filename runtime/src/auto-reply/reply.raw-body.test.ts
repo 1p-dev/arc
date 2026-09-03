@@ -26,7 +26,7 @@ const { withTempHome } = createTempHomeHarness({ prefix: "easy-rawbody-" });
 
 describe("RawBody directive parsing", () => {
   beforeEach(() => {
-    vi.stubEnv("OPENCLAW_TEST_FAST", "1");
+    vi.stubEnv("EASY_TEST_FAST", "1");
     runEmbeddedPiAgentMock.mockClear();
     vi.mocked(loadModelCatalog).mockReset();
     vi.mocked(loadModelCatalog).mockResolvedValue(DEFAULT_TEST_MODEL_CATALOG);

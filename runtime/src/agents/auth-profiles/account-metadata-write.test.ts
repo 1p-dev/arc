@@ -4,8 +4,8 @@ import path from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AuthProfileStore } from "./types.js";
 
-const previousSingleStore = process.env.OPENCLAW_AUTH_SINGLE_STORE;
-process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+const previousSingleStore = process.env.EASY_AUTH_SINGLE_STORE;
+process.env.EASY_AUTH_SINGLE_STORE = "0";
 
 const { StaticVaultKeyProvider } = await import("../../vault/key-provider.js");
 const { storeOAuthCredential } = await import("../../vault/oauth-credentials.js");
@@ -42,9 +42,9 @@ describe("upsertAuthProfileAccount credential guard", () => {
 
   afterAll(() => {
     if (previousSingleStore === undefined) {
-      delete process.env.OPENCLAW_AUTH_SINGLE_STORE;
+      delete process.env.EASY_AUTH_SINGLE_STORE;
     } else {
-      process.env.OPENCLAW_AUTH_SINGLE_STORE = previousSingleStore;
+      process.env.EASY_AUTH_SINGLE_STORE = previousSingleStore;
     }
   });
 

@@ -24,10 +24,10 @@ import {
 const previousEnvironment = {
   home: process.env.HOME,
   easyHome: process.env.EASY_HOME,
-  singleStore: process.env.OPENCLAW_AUTH_SINGLE_STORE,
+  singleStore: process.env.EASY_AUTH_SINGLE_STORE,
   stateDir: process.env.EASY_STATE_DIR,
 };
-process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+process.env.EASY_AUTH_SINGLE_STORE = "0";
 
 function discover(config: EasyConfig = {}): string[] {
   return discoverAuthProfileStorePaths({
@@ -48,12 +48,12 @@ describe("auth profile centralisation locking", () => {
     process.env.HOME = homeDir;
     process.env.EASY_HOME = homeDir;
     process.env.EASY_STATE_DIR = stateDir;
-    process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+    process.env.EASY_AUTH_SINGLE_STORE = "0";
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
-    process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+    process.env.EASY_AUTH_SINGLE_STORE = "0";
     recheckAuthSingleStoreEnabled();
     fs.rmSync(root, { recursive: true, force: true });
   });
@@ -66,7 +66,7 @@ describe("auth profile centralisation locking", () => {
           : key === "easyHome"
             ? "EASY_HOME"
             : key === "singleStore"
-              ? "OPENCLAW_AUTH_SINGLE_STORE"
+              ? "EASY_AUTH_SINGLE_STORE"
               : "EASY_STATE_DIR";
       if (value === undefined) {
         delete process.env[envKey];
@@ -185,7 +185,7 @@ describe("auth profile centralisation locking", () => {
   });
 
   it("relocks the canonical identity when migration changes a waiting writer's source", async () => {
-    process.env.OPENCLAW_AUTH_SINGLE_STORE = "1";
+    process.env.EASY_AUTH_SINGLE_STORE = "1";
     const sourceDir = path.join(stateDir, "agents", "main", "agent");
     const sourcePath = path.join(sourceDir, "auth-profiles.json");
     // Barren home: the canonical resolves under ~/.easy (fresh-install
@@ -453,7 +453,7 @@ describe("auth profile centralisation locking", () => {
   });
 
   it("keeps the gateway deferred until the locked migration converges its state path", async () => {
-    process.env.OPENCLAW_AUTH_SINGLE_STORE = "1";
+    process.env.EASY_AUTH_SINGLE_STORE = "1";
     const sourcePath = path.join(stateDir, "agents", "main", "agent", "auth-profiles.json");
     fs.mkdirSync(path.dirname(sourcePath), { recursive: true });
     fs.writeFileSync(

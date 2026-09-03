@@ -61,7 +61,7 @@ function optionalContextString(value: unknown): string | undefined {
 }
 
 function localGatewayHttpBaseUrl(): string {
-  const rawPort = process.env.OPENCLAW_GATEWAY_PORT?.trim() || "18789";
+  const rawPort = process.env.EASY_GATEWAY_PORT?.trim() || "18789";
   const port = Number(rawPort);
   if (!Number.isSafeInteger(port) || port < 1 || port > 65_535) {
     throw new Error("cli_mirror: the local gateway port is invalid.");

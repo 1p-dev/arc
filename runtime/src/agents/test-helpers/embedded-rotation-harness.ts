@@ -27,7 +27,7 @@ import type { AuthProfileFailureReason } from "../auth-profiles.js";
 import type { EmbeddedRunAttemptResult } from "../pi-embedded-runner/run/types.js";
 
 // The rotation suites exercise the per-agent store file, not the single store.
-process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+process.env.EASY_AUTH_SINGLE_STORE = "0";
 
 // The router resolves through a routing STORE, and a hermetic suite gets an
 // empty in-memory one unless it says otherwise -- so every fixture chain these
@@ -45,7 +45,7 @@ process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
 // true rather than needing a rewrite.
 const ROTATION_TEST_DIR = mkdtempSync(path.join(os.tmpdir(), "easy-rotation-routing-"));
 export const ROTATION_TEST_ROUTING_DB = path.join(ROTATION_TEST_DIR, "routing.db");
-process.env.OPENCLAW_TEST_ROUTING_DB = ROTATION_TEST_ROUTING_DB;
+process.env.EASY_TEST_ROUTING_DB = ROTATION_TEST_ROUTING_DB;
 
 /**
  * Replay the boot-time legacy-to-store migration for one fixture config.
@@ -60,7 +60,7 @@ process.env.OPENCLAW_TEST_ROUTING_DB = ROTATION_TEST_ROUTING_DB;
  * `loadEmbeddedRunner` calls `vi.resetModules()`, so a static import at the top
  * of this file is a DIFFERENT module instance from the one the runner gets --
  * same file, same exported names, different objects and different caches. The
- * sqlite file is shared through OPENCLAW_TEST_ROUTING_DB so the seeded rows do
+ * sqlite file is shared through EASY_TEST_ROUTING_DB so the seeded rows do
  * cross, but `flushRouterCaches()` and `closeRoutingStore()` reach only the
  * instance that called them. Seeding through the pre-reset copy therefore wrote
  * the rows and left the runner's compiled route cache untouched, which is why

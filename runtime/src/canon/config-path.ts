@@ -204,7 +204,7 @@ export function resolvePreferredConfigHome(
   env: NodeJS.ProcessEnv = process.env,
 ): string {
   const newDir = newStateDir(homedir);
-  if (env.OPENCLAW_TEST_FAST === "1") {
+  if (env.EASY_TEST_FAST === "1") {
     return newDir;
   }
   const easyDir = easyStateDir(homedir);
@@ -227,7 +227,7 @@ export function resolveConfigFilenameIn(
   dir: string,
   env: NodeJS.ProcessEnv = process.env,
 ): string {
-  if (env.OPENCLAW_TEST_FAST === "1") {
+  if (env.EASY_TEST_FAST === "1") {
     return CONFIG_FILENAME;
   }
   const olderPath = [CONFIG_FILENAME, ...LEGACY_CONFIG_FILENAMES]
@@ -286,7 +286,7 @@ export function resolveStateDir(
     return resolveUserPath(override, env, effectiveHomedir);
   }
   const newDir = newStateDir(effectiveHomedir);
-  if (env.OPENCLAW_TEST_FAST === "1") {
+  if (env.EASY_TEST_FAST === "1") {
     return newDir;
   }
   const easyDir = easyStateDir(effectiveHomedir);
@@ -330,7 +330,7 @@ export function resolveConfigPathCandidate(
   env: NodeJS.ProcessEnv = process.env,
   homedir: () => string = envHomedir(env),
 ): string {
-  if (env.OPENCLAW_TEST_FAST === "1") {
+  if (env.EASY_TEST_FAST === "1") {
     return resolveCanonicalConfigPath(env, resolveStateDir(env, homedir));
   }
   const candidates = resolveDefaultConfigCandidates(env, homedir);
@@ -353,7 +353,7 @@ export function resolveConfigPath(
   if (override) {
     return resolveUserPath(override, env, homedir);
   }
-  if (env.OPENCLAW_TEST_FAST === "1") {
+  if (env.EASY_TEST_FAST === "1") {
     return path.join(stateDir, CONFIG_FILENAME);
   }
   const stateOverride = readEasyEnv(env, EASY_STATE_DIR_ENV);

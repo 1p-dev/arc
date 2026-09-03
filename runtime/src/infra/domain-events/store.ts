@@ -110,7 +110,7 @@ function resolveCap(override?: number): number {
   if (typeof override === "number" && Number.isFinite(override) && override > 0) {
     return Math.floor(override);
   }
-  const raw = process.env.OPENCLAW_DOMAIN_EVENT_CAP;
+  const raw = process.env.EASY_DOMAIN_EVENT_CAP;
   const parsed = raw ? Number(raw) : NaN;
   if (Number.isFinite(parsed) && parsed > 0) {
     return Math.floor(parsed);

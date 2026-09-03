@@ -96,7 +96,7 @@ function sessionsDbPath(): string {
     return dbPathOverride;
   }
   // Hermetic tests never touch a developer's real sessions.db.
-  if (process.env.VITEST || process.env.OPENCLAW_TEST_FAST === "1") {
+  if (process.env.VITEST || process.env.EASY_TEST_FAST === "1") {
     return ":memory:";
   }
   return path.join(resolveStateDir(), "sessions.db");

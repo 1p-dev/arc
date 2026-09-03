@@ -101,7 +101,7 @@ function resourceDbPath(): string {
     return dbPathOverride;
   }
   // Hermetic tests must never touch a developer's real history db.
-  if (process.env.VITEST || process.env.OPENCLAW_TEST_FAST === "1") {
+  if (process.env.VITEST || process.env.EASY_TEST_FAST === "1") {
     return ":memory:";
   }
   return path.join(resolveStateDir(), "resource-monitor", "history.db");

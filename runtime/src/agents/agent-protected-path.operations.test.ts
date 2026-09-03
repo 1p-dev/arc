@@ -27,7 +27,7 @@ describe("agent protected path operations", () => {
       HOME: homeDir,
       USERPROFILE: homeDir,
       EASY_STATE_DIR: stateDir,
-      OPENCLAW_TEST_FAST: "1",
+      EASY_TEST_FAST: "1",
     };
   });
 

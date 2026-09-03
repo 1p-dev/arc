@@ -1,4 +1,4 @@
-process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+process.env.EASY_AUTH_SINGLE_STORE = "0";
 
 import { mkdtempSync, rmSync } from "node:fs";
 import { IncomingMessage, type ServerResponse } from "node:http";

@@ -605,7 +605,7 @@ function resolveAuthStorePathForAgent(params: {
     return resolveUserPath(resolveAuthStorePath(configuredAgentDir));
   }
   // Route through the resolveAuthStorePath seam (not a hand-built path) so the
-  // single-store flag (OPENCLAW_AUTH_SINGLE_STORE) covers secret materialisation
+  // single-store flag (EASY_AUTH_SINGLE_STORE) covers secret materialisation
   // too. With the flag off this is byte-for-byte the same per-agent path as
   // before; with it on it resolves the one canonical store like every other
   // reader/writer.

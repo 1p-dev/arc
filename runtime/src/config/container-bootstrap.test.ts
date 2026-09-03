@@ -36,7 +36,7 @@ beforeEach(() => {
   writePluginManifest(userPluginRoot, "my-plugin");
   env = {
     HOME: path.join(root, "home", "node"),
-    OPENCLAW_BUNDLED_PLUGIN_ROOT: bundledRoot,
+    EASY_BUNDLED_PLUGIN_ROOT: bundledRoot,
     EASY_STATE_DIR: path.join(root, "state"),
   };
 });
@@ -53,7 +53,7 @@ afterEach(async () => {
 function env2NoArtefacts(): NodeJS.ProcessEnv {
   const bare = path.join(root, "bare-metal-root");
   fs.mkdirSync(bare, { recursive: true });
-  return { ...env, OPENCLAW_BUNDLED_PLUGIN_ROOT: bare };
+  return { ...env, EASY_BUNDLED_PLUGIN_ROOT: bare };
 }
 
 describe("container config bootstrap", () => {
@@ -526,10 +526,10 @@ describe("container config bootstrap", () => {
     const runtimeEnv = {
       ...env,
       VITEST: "true",
-      OPENCLAW_AGENT_FILES: "0",
+      EASY_AGENT_FILES: "0",
       EASY_CONFIG_PATH: configPath,
       EASY_CONFIG_RECOVERY: "0",
-      OPENCLAW_DISABLE_CONFIG_CACHE: "1",
+      EASY_DISABLE_CONFIG_CACHE: "1",
     };
     const logger = { info: () => {}, warn: () => {} };
 
@@ -583,10 +583,10 @@ describe("container config bootstrap", () => {
     const runtimeEnv = {
       ...env,
       VITEST: "true",
-      OPENCLAW_AGENT_FILES: "only",
+      EASY_AGENT_FILES: "only",
       EASY_CONFIG_PATH: configPath,
       EASY_CONFIG_RECOVERY: "0",
-      OPENCLAW_DISABLE_CONFIG_CACHE: "1",
+      EASY_DISABLE_CONFIG_CACHE: "1",
     };
     const logger = { info: () => {}, warn: () => {} };
 
@@ -643,10 +643,10 @@ describe("container config bootstrap", () => {
     const runtimeEnv = {
       ...env,
       VITEST: "true",
-      OPENCLAW_AGENT_FILES: "only",
+      EASY_AGENT_FILES: "only",
       EASY_CONFIG_PATH: configPath,
       EASY_CONFIG_RECOVERY: "1",
-      OPENCLAW_DISABLE_CONFIG_CACHE: "1",
+      EASY_DISABLE_CONFIG_CACHE: "1",
     };
     const logger = { info: () => {}, warn: () => {} };
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -784,7 +784,7 @@ describe("container config bootstrap", () => {
       VITEST: "true",
       EASY_CONFIG_PATH: configPath,
       EASY_CONFIG_RECOVERY: "0",
-      OPENCLAW_DISABLE_CONFIG_CACHE: "1",
+      EASY_DISABLE_CONFIG_CACHE: "1",
     };
 
     let bootSnapshot: Awaited<ReturnType<typeof readGatewayBootConfigSnapshot>> | undefined;

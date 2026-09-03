@@ -99,12 +99,12 @@ describe("backfillAccountProfiles", () => {
       HOME: process.env.HOME,
       USERPROFILE: process.env.USERPROFILE,
       EASY_STATE_DIR: process.env.EASY_STATE_DIR,
-      OPENCLAW_AUTH_SINGLE_STORE: process.env.OPENCLAW_AUTH_SINGLE_STORE,
+      EASY_AUTH_SINGLE_STORE: process.env.EASY_AUTH_SINGLE_STORE,
     };
     process.env.HOME = root;
     process.env.USERPROFILE = root;
     process.env.EASY_STATE_DIR = root;
-    process.env.OPENCLAW_AUTH_SINGLE_STORE = "1";
+    process.env.EASY_AUTH_SINGLE_STORE = "1";
     delete (globalThis as Record<string, unknown>).__g1_accountBackfillAttempts;
 
     const authDir = path.join(root, ".openclaw", "agents", "default", "agent");

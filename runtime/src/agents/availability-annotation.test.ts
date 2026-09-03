@@ -33,8 +33,8 @@ describe("availability annotation (ruling 23 choosing surfaces)", () => {
   }
 
   beforeEach(() => {
-    previousSingleStore = process.env.OPENCLAW_AUTH_SINGLE_STORE;
-    process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+    previousSingleStore = process.env.EASY_AUTH_SINGLE_STORE;
+    process.env.EASY_AUTH_SINGLE_STORE = "0";
     root = fs.mkdtempSync(path.join(os.tmpdir(), "availability-annotation-"));
     agentDir = path.join(root, "agent");
     fs.mkdirSync(agentDir, { recursive: true });
@@ -53,9 +53,9 @@ describe("availability annotation (ruling 23 choosing surfaces)", () => {
     closeProvidersStore();
     setProvidersDbPathForTests(null);
     if (previousSingleStore === undefined) {
-      delete process.env.OPENCLAW_AUTH_SINGLE_STORE;
+      delete process.env.EASY_AUTH_SINGLE_STORE;
     } else {
-      process.env.OPENCLAW_AUTH_SINGLE_STORE = previousSingleStore;
+      process.env.EASY_AUTH_SINGLE_STORE = previousSingleStore;
     }
     fs.rmSync(root, { recursive: true, force: true });
   });
