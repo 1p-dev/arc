@@ -26,9 +26,7 @@ const SHIPPED_TREES = ["skills", "skill-data", "skills-agent", "templates"];
  * because an unexplained exception is how a sweep quietly stops covering things.
  * Shrinking this list keeps the suite green; growing it needs a line here.
  */
-const ALLOWED_LEGACY = new Map<string, string>([
-  ["skills/phone-lines/SKILL.md", "owned by the telephony session; left out of this sweep by agreement"],
-]);
+const ALLOWED_LEGACY = new Map<string, string>([]);
 
 /**
  * Keys older than the fork that NO reader has ever accepted, so the block they
