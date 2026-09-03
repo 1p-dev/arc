@@ -322,7 +322,7 @@ export const promptConfigHandlers: GatewayRequestHandlers = {
 
     // Toggleable bootstrap files -- only show files that exist on disk
     for (const filename of TOGGLEABLE_BOOTSTRAP_FILES) {
-      const enabled = config.bootstrap.standard[filename];
+      const enabled = config.bootstrap.standard[filename] !== false;
       let content: string | null = null;
       let chars = 0;
       try {

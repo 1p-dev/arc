@@ -1616,7 +1616,7 @@ export function applyProjectGraph(input: ProjectGraphApplyInput): ProjectGraphAp
     name: nonEmpty(project.name, "project_name_required"),
     description: project.description?.trim() || null,
     avatar: normalizeProjectAvatar(project.avatar),
-    create: project.create,
+    create: project.create === true,
   }));
   const requestedMemberships = input.memberships.map((membership) => ({
     targetProjectId: assertProjectId(membership.targetProjectId),

@@ -114,7 +114,7 @@ function normalizeTurns(turns: readonly CompactableTurnSpan[]): CompactableTurnS
     .map((turn) => ({
       turnId: turn.turnId,
       tokens: nonNegativeInteger(turn.tokens),
-      complete: turn.complete,
+      complete: turn.complete === true,
     }))
     .filter((turn) => turn.turnId.length > 0 && turn.tokens > 0);
 }

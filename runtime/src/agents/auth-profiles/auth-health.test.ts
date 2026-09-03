@@ -100,7 +100,7 @@ describe("selectHealthProfileCandidates", () => {
     } as never);
     // `.sort()` not `.toSorted()`: the plugin lane's lib target predates it.
     expect(got.map((c: { profileId: string }) => c.profileId).toSorted()).toEqual(["anthropic:a", "anthropic:b"]);
-    expect(got.every((c: { bootstrap: boolean }) => !c.bootstrap)).toBe(true);
+    expect(got.every((c: { bootstrap: boolean }) => c.bootstrap === false)).toBe(true);
   });
 
   it("unions the overlay and the canonical store under single-store", () => {

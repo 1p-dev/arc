@@ -403,7 +403,7 @@ export class VaultBrokerControlClient {
     try {
       if (frame.kind === KIND.ack) {
         const ack = parseJson<BrokerAck>(frame.payload);
-        if (!ack.ok) {
+        if (ack.ok !== true) {
           throw new Error("Vault broker request was not acknowledged");
         }
         this.#resolvePending(frame.streamId, ack);

@@ -89,9 +89,9 @@ export function jailReadAccess(row: MemorySystemRow, agentId: string | undefined
   }
   const named = row.access_json.agents[agentId];
   if (named) {
-    return named.r ? "named" : null;
+    return named.r === true ? "named" : null;
   }
-  if (row.audience === "public" && row.access_json.agents["*"]?.r) {
+  if (row.audience === "public" && row.access_json.agents["*"]?.r === true) {
     return "public_fallback";
   }
   return null;
