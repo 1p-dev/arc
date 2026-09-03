@@ -13,6 +13,13 @@ import { beginVoiceRoutingSession, endVoiceRoutingSession } from "../agents/rout
 import { appendSystemEntryInSessionLane } from "../gateway/system-entry.js";
 import { attachSurface, detachSurface } from "../sessions/surface-presence.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import {
+  buildTelephonyCallEntryData,
+  buildTelephonyCallInstructions,
+  describeTelephonyCall,
+  readTelephonyCallMetadata,
+  TELEPHONY_TRANSPORT,
+} from "./telephony/entries.js";
 
 /** The skill that carries the spoken-reply rules. While a call is live it is
  *  force-loaded into the prompt every turn -- derived from the active-call
@@ -79,6 +86,19 @@ export type VoiceSessionLookup = {
 
 const VOICE_MARKER = ":voice:";
 const DEFAULT_TRANSPORT = "pipecat";
+
+/**
+ * The noun a transport's call markers use: "Voice call started", "Telephone
+ * call ended", "follow the telephone call speech rules". One started builder
+ * and one ended builder read it, so a future transport adds one row here.
+ */
+const CALL_NOUN_BY_TRANSPORT: Record<string, string> = {
+  [TELEPHONY_TRANSPORT]: "Telephone call",
+};
+
+export function callNounForTransport(transport: string): string {
+  return CALL_NOUN_BY_TRANSPORT[transport] ?? "Voice call";
+}
 
 // The plugin loader builds a second module graph over `easy/plugin-sdk/*`, so a
 // module reachable from both it and the runtime is evaluated twice and
@@ -314,6 +334,14 @@ function syncVoiceSurface(session: VoiceSessionRecord): void {
   const extraLines = [
     `[Live voice call | Agent: ${session.agentId} | Call ID: ${session.callId} | Transport: ${session.transport}]`,
   ];
+  // A phone call names its line and numbers every turn, so the model knows
+  // who is on the line without scrolling back to the started entry.
+  const telephony = readTelephonyCallMetadata(session);
+  if (telephony) {
+    extraLines.push(
+      `[Phone call: ${describeTelephonyCall(telephony)} | Line: ${telephony.lineId} | Provider: ${telephony.provider}]`,
+    );
+  }
 
   const sttLabel = formatProviderModel(session.sttProvider, session.sttModel);
   const ttsLabel = formatTtsLabel(session);
@@ -328,15 +356,21 @@ function syncVoiceSurface(session: VoiceSessionRecord): void {
     extraLines.push(`[Speech stack: ${speechBits.join(" | ")}]`);
   }
 
+  const noun = callNounForTransport(session.transport);
   attachSurface(session.sessionKey, {
     surface: "voice",
     instanceId: session.callId,
+    // The presence descriptor's own label is the browser call's; a transport
+    // with its own noun names itself in the standing line.
+    ...(noun !== callNounForTransport(DEFAULT_TRANSPORT)
+      ? { label: `live ${noun.toLowerCase()} (replies are spoken aloud)` }
+      : {}),
     extraLines,
     // No skills_load instruction: while this call is in the registry the
     // prompt builder force-loads channel-voice every turn (hasActiveVoiceCall),
     // so its body is always present. The standing line below just states the
     // surface; the speech rules arrive as the loaded skill.
-    firstTurnInstruction: `[Your replies are spoken aloud -- follow the voice call speech rules.]`,
+    firstTurnInstruction: `[Your replies are spoken aloud -- follow the ${noun.toLowerCase()} speech rules.]`,
     persistent: true,
   });
 }
@@ -500,18 +534,30 @@ function cancelVoiceSessionPreparationLease(session: VoiceSessionRecord): void {
   preparationLeases.delete(session.sessionKey);
 }
 
-/** Build the single typed entry used both as the visible start card and prime input. */
+/** The browser call's block: it prepares the invisible prime turn. */
+const BROWSER_CALL_INSTRUCTIONS =
+  "Live voice mode is active. The channel-voice skill is force-loaded for this turn; " +
+  "follow it now. " +
+  "The caller has not spoken yet. Prepare for their first utterance without greeting, " +
+  "using tools, or producing a user-visible reply.";
+
+/**
+ * Build the single typed entry used both as the visible start card and prime
+ * input. One builder for every transport: the noun comes from
+ * callNounForTransport, and a phone call (transport `telephony`) carries its
+ * line, direction and numbers in the data, the shape settled in
+ * planning/voice/telephony-bridge-log.md, plus its own instruction block
+ * (see buildTelephonyCallInstructions for why it differs).
+ */
 export function buildVoiceCallStartedEntry(session: VoiceSessionRecord): VoiceCallSystemEntry {
+  const telephony = buildTelephonyCallEntryData(session);
   return {
     type: "mode-change",
     severity: "info",
     text:
-      "Voice call started: replies on this session are now spoken aloud.\n\n" +
+      `${callNounForTransport(session.transport)} started: replies on this session are now spoken aloud.\n\n` +
       "[e:INSTRUCTIONS]\n" +
-      "Live voice mode is active. The channel-voice skill is force-loaded for this turn; " +
-      "follow it now. " +
-      "The caller has not spoken yet. Prepare for their first utterance without greeting, " +
-      "using tools, or producing a user-visible reply.\n" +
+      `${telephony ? buildTelephonyCallInstructions(telephony) : BROWSER_CALL_INSTRUCTIONS}\n` +
       "[/e:INSTRUCTIONS]",
     rollupKey: "voice:call-state",
     modelContextLimit: 1,
@@ -523,6 +569,7 @@ export function buildVoiceCallStartedEntry(session: VoiceSessionRecord): VoiceCa
       enabled: true,
       event: "call-started",
       callId: session.callId,
+      ...(telephony ?? {}),
     },
     // Scoped to instanceId, NOT callId: ending and restarting voice on the same
     // chat is a new prime, whilst a reconnect of the live instance is not.
@@ -580,7 +627,7 @@ export function recordVoiceCallEnded(session: VoiceSessionRecord): void {
   const appendEndedMarker = () =>
     appendSystemEntryInSessionLane({
       sessionKey: session.sessionKey,
-      text: "Voice call ended: replies are written text again. The channel-voice speech rules no longer apply.",
+      text: `${callNounForTransport(session.transport)} ended: replies are written text again. The channel-voice speech rules no longer apply.`,
       type: "mode-change",
       severity: "info",
       rollupKey: "voice:call-state",

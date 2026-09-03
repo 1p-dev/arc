@@ -55,6 +55,7 @@ vi.mock("../sessions/surface-presence.js", () => ({
 import {
   buildVoiceCallStartedEntry,
   buildVoiceSessionKey,
+  callNounForTransport,
   endVoiceSession,
   getVoiceSession,
   hasActiveVoiceCall,
@@ -248,6 +249,38 @@ describe("voice surface mirror", () => {
     }
   });
 
+  it("names a telephone call in the standing line, with its line and numbers every turn", () => {
+    const callId = uniqueCallId("phone-surface");
+    const sessionKey = `agent:main:chat:${callId}`;
+    startVoiceSession({
+      sessionKey,
+      callId,
+      transport: "telephony",
+      metadata: {
+        lineId: "line-1",
+        direction: "inbound",
+        from: "+44 20 7946 0001",
+        to: "+44 20 7946 0000",
+        provider: "vapi",
+      },
+    });
+    try {
+      expect(attachSurface).toHaveBeenCalledWith(sessionKey, {
+        surface: "voice",
+        instanceId: callId,
+        label: "live telephone call (replies are spoken aloud)",
+        extraLines: [
+          `[Live voice call | Agent: main | Call ID: ${callId} | Transport: telephony]`,
+          "[Phone call: inbound call from +44 20 7946 0001 to +44 20 7946 0000 | Line: line-1 | Provider: vapi]",
+        ],
+        firstTurnInstruction: "[Your replies are spoken aloud -- follow the telephone call speech rules.]",
+        persistent: true,
+      });
+    } finally {
+      endVoiceSession({ sessionKey });
+    }
+  });
+
   it("omits the speech-stack line when no provider or model is known", () => {
     const callId = uniqueCallId("nostack");
     const sessionKey = `agent:main:chat:${callId}`;
@@ -310,6 +343,92 @@ describe("voice call marker text", () => {
     } finally {
       endVoiceSession({ sessionKey });
     }
+  });
+
+  it("derives the marker noun from the transport, one row per transport", () => {
+    expect(callNounForTransport("pipecat")).toBe("Voice call");
+    expect(callNounForTransport("telephony")).toBe("Telephone call");
+    expect(callNounForTransport("something-new")).toBe("Voice call");
+  });
+
+  it("pins the telephone call-started entry: same head, the line and numbers in the data", () => {
+    const callId = uniqueCallId("phone-started");
+    const sessionKey = `agent:main:chat:${callId}`;
+    const session = startVoiceSession({
+      sessionKey,
+      callId,
+      transport: "telephony",
+      metadata: {
+        lineId: "line-1",
+        direction: "inbound",
+        from: "+44 20 7946 0001",
+        to: "+44 20 7946 0000",
+        provider: "vapi",
+      },
+    });
+    try {
+      const entry = buildVoiceCallStartedEntry(session);
+      expect(
+        entry.text.startsWith(
+          "Telephone call started: replies on this session are now spoken aloud.\n\n[e:INSTRUCTIONS]\n",
+        ),
+      ).toBe(true);
+      expect(entry.text.endsWith("\n[/e:INSTRUCTIONS]")).toBe(true);
+      expect(entry.text).toContain("Caller (+44 20 7946 0001)");
+      expect(entry.text).not.toContain("The caller has not spoken yet");
+      expect(entry.type).toBe("mode-change");
+      expect(entry.rollupKey).toBe("voice:call-state");
+      expect(entry.modelContextLimit).toBe(1);
+      expect(entry.idempotencyKey).toBe(`voice-start:${session.instanceId}`);
+      expect(entry.data).toEqual({
+        source: "conversation-mode",
+        surface: "voice",
+        instanceId: session.instanceId,
+        mode: "live-voice",
+        enabled: true,
+        event: "call-started",
+        callId,
+        lineId: "line-1",
+        direction: "inbound",
+        from: "+44 20 7946 0001",
+        to: "+44 20 7946 0000",
+        provider: "vapi",
+      });
+    } finally {
+      endVoiceSession({ sessionKey });
+    }
+  });
+
+  it("pins the telephone call-ended entry: same tail as the browser marker", async () => {
+    vi.useFakeTimers();
+    const callId = uniqueCallId("phone-ended");
+    const sessionKey = `agent:main:chat:${callId}`;
+    const session = startVoiceSession({
+      sessionKey,
+      callId,
+      transport: "telephony",
+      metadata: {
+        lineId: "line-1",
+        direction: "outbound",
+        from: "+44 20 7946 0000",
+        to: "+44 7700 900000",
+        provider: "vapi",
+      },
+    });
+    endVoiceSession({ sessionKey });
+    appendSystemEntryInSessionLane.mockClear();
+    appendSystemEntryInSessionLane.mockResolvedValue({ ok: true, messageId: "m1" });
+
+    recordVoiceCallEnded(session);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(appendSystemEntryInSessionLane).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey,
+        text: "Telephone call ended: replies are written text again. The channel-voice speech rules no longer apply.",
+        idempotencyKey: `voice-end:${session.instanceId}`,
+      }),
+    );
   });
 
   it("pins the call-ended entry the model sees", async () => {
