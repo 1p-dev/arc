@@ -510,6 +510,9 @@ export function addProjectSources(projectId: string, sourceIds: string[]): void 
   if (sourceIds.length === 0) {
     return;
   }
+  // search-scope-allow: the write path's own read-back. It reads the current
+  // connections in order to append to them; the result is persisted, never
+  // searched.
   const existing = getProjectSourceIds(projectId);
   const seen = new Set(existing);
   const merged = [...existing];
@@ -532,6 +535,7 @@ export function removeProjectSources(projectId: string, sourceIds: string[]): vo
   const drop = new Set(sourceIds);
   setProjectSources(
     projectId,
+    // search-scope-allow: the same read-back, on the removal side.
     getProjectSourceIds(projectId).filter((id) => !drop.has(id)),
   );
 }

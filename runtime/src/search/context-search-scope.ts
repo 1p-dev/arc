@@ -194,6 +194,9 @@ export function buildProjectContextSearchScope(
     sessions: sessionIndexProjectMembershipSet(projectId),
     flows: projectMembershipSet(projectId, "flow"),
     memories,
+    // search-scope-allow: the membership half of the resolver's INPUT. It is
+    // carried, not decided on: `resolveContextSearchSources` below is the only
+    // reader, and it hands the list to the policy that applies ownership.
     foldSourceIds: getProjectSourceIds(projectId),
     memoryRelations: new Map(resourceScope.memoryRelations),
     memoryPolicies: new Map(resourceScope.memoryPolicies ?? []),
@@ -239,6 +242,10 @@ export function resolveContextSearchSources(
   const effectiveProjectScope: EffectiveContextProjectScope | undefined = projectScope
     ? {
         projectId: projectScope.projectId,
+        // search-scope-allow: the hand-off itself -- membership shaped into
+        // `EffectiveContextProjectScope` and passed straight to
+        // `resolveEffectiveContextSources`. This expression's only consumer is
+        // the resolver, one call below.
         projectSources: projectScope.foldSourceIds.map((sourceId) => ({
           sourceId,
           relation: "direct",

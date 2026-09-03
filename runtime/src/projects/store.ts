@@ -1799,6 +1799,8 @@ export function exportProjectsBackupState(): ProjectsBackupState {
     .all() as Array<{ session_key: string; project_id: string; updated_at: string }>;
   const projectFoldSources = db
     .prepare(
+      // search-scope-allow: the backup EXPORT. It copies the membership rows
+      // verbatim into an archive; nothing reads them back as a search set.
       `SELECT project_id, source_id, priority, created_at
        FROM project_fold_sources
       ORDER BY project_id, priority DESC, source_id`,
@@ -2021,6 +2023,8 @@ export function restoreProjectsBackupState(state: ProjectsBackupState): void {
       );
     }
     const insertProjectFoldSource = db.prepare(
+      // search-scope-allow: the backup RESTORE, the other half of the export
+      // above. A write, and the only rows it writes are the ones it read.
       `INSERT INTO project_fold_sources (project_id, source_id, priority, created_at)
        VALUES (?, ?, ?, ?)`,
     );

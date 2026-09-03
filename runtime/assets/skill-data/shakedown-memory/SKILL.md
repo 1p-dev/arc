@@ -65,8 +65,20 @@ Search failures come in two shapes, and they need different probes: search that 
 | S.4 | `search_query` across each membership dimension (agent, project, session, file) | each dimension returns its own hits |
 | S.5 | `search_index_status`, `search_reindex`, then status again | the generation advances and the count is plausible against what exists |
 | S.6 | `context_search` for an agent by capability | `[fts5:agent]` hits appear, so agents are findable as entities |
+| S.7 | `context_search` with no `sources`, run as **two agents in the same project** who each own a Memory Space | each agent's own Space comes FIRST, and neither agent's set contains the other's Space |
+| S.8 | The same pair, one of them pinning the other's Space in `sources` | still allowed: automatic fan-out narrows by ownership, an explicit pin does not |
 
 S.2 is the security half of this lane. A leak there is more serious than a miss in S.1, so report it that way.
+
+S.7 and S.8 are the other half of that boundary, and the one that actually broke (2026-09-03). Membership is the project's inventory, not a search grant: a Space that records owners in `access.json` reaches its owners, an agent holding a named grant, a global connection or a public audience, and nobody else. A legacy engram is a `space_kind: shared` row whose ownership lives only in `access.json` owners, so an ownership reading taken from `owner_agent_id` alone sees nothing and passes.
+
+Three things make S.7 readable:
+
+- **Pick the pair in one project.** Two agents in different projects are excluded from each other by membership, so the reading says nothing about ownership; the tell is a refused pin naming both projects. Neither may be sandboxed -- `context_search` is not reachable from a jail (`sandbox_boundary`), whose transport is `sandbox_memory_search`.
+- **Read the set from `No matches:`.** Give the search a future `after` filter and pin every non-Fold provider to 0: every source then runs, returns nothing, and the tool names the whole searched set on one line in fan-out order. A nonsense query does not do this -- Fold has no default relevance floor and returns scored rows for gibberish.
+- **Take the control.** An absent Space proves ownership scoping only once its owner's own search finds it; unbound, unindexed and off-project Spaces are absent from everybody and read exactly like a pass.
+
+Developer-side the same four readings are one script, `probe-memory-scope-two-agents.mjs` under the repository's `scripts/probes/`, with its verdicts and the pairing rules in that directory's README.
 
 ## Reading a red result
 

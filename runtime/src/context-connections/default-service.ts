@@ -294,6 +294,10 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
 
     async listProjectSourceLinks(projectId) {
       const { getProjectSources } = await import("../context-sources/service.js");
+      // search-scope-allow: the Project Knowledge management surface listing
+      // which sources are CONNECTED, so a person can edit the connections.
+      // Nothing here is searched; `resolveSources` below is this port's search
+      // path and it goes through the resolver.
       return getProjectSources(projectId).map((link) => ({
         sourceId: link.sourceId,
         mutable: true,
@@ -303,6 +307,8 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
 
     async getProjectSourceIds(projectId) {
       const { getProjectSourceIds } = await import("../context-sources/service.js");
+      // search-scope-allow: the read-back for the same management surface --
+      // the ids `setProjectSourceIds` writes, echoed to the editor.
       return getProjectSourceIds(projectId);
     },
 
