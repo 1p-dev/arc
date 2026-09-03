@@ -348,6 +348,7 @@ import { setUpdateGateTarget } from "../../runtime/src/infra/boot-state.js";
 import { registerComponentVersionsRpc } from "../../runtime/src/platform/component-versions.js";
 import { resolveEasyShippedUpdatesDir } from "../../runtime/src/update-gate/shipped-updates-dir.js";
 import { getCacheSharedSkillNames, getEffectiveToolsConfig } from "../../runtime/src/agents/prompt-config/config.js";
+import { WORKSPACE_STATE_DIRNAME, WORKSPACE_STATE_FILENAME } from "../../runtime/src/canon/paths.js";
 import { forgeActiveSessions } from "../../runtime/src/agents/session-directives/forge.js";
 import { flowEditorSessions } from "../../runtime/src/agents/session-directives/flow-editor.js";
 
@@ -1602,5 +1603,110 @@ describe("the per-turn read set", () => {
       "/workspaces/jailbot/memory.md",
       "/workspaces/jailbot/notes/EXTRA.md",
     ]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// What the model is told the platform is called.
+//
+// The operator watched a main agent on the reference install say "I'm connected
+// to Claude, through OpenClaw" (2026-09-03). No prompt text says that, which is
+// exactly why it needed a pin rather than a fix: the name reached the model
+// through several small surfaces at once, and any one of them can come back.
+//
+// The fixture is an Easy-named install (`easy.json` under the state dir), which
+// is what makes this honest. Every path the builder prints is then resolved,
+// so an `openclaw` token left in the output is a LITERAL somebody wrote, not
+// the shape of the host it is running on.
+// ---------------------------------------------------------------------------
+
+const EASY_NAMED_STATE = "/data/state";
+const EASY_NAMED_CONFIG = "/data/state/easy.json";
+
+/** Every `openclaw` occurrence with enough either side to say what it is. */
+function openclawSpans(text: string): string[] {
+  return [...text.matchAll(/.{0,30}openclaw.{0,30}/gi)].map((match) => match[0].replace(/\s+/g, " ").trim());
+}
+
+/**
+ * The spellings a prompt may legitimately still carry, each a fact about the
+ * machine rather than a name for the product. Anything outside this list is a
+ * literal the model reads as the platform's name.
+ */
+const EXPLAINED = [
+  // The workspace-state marker: a real directory inside every workspace, whose
+  // spelling the canon owns (`canon/paths.ts`).
+  new RegExp(`${WORKSPACE_STATE_DIRNAME}/${WORKSPACE_STATE_FILENAME}`),
+];
+
+async function buildWholePrompt(agentId: string, sessionKey: string): Promise<string> {
+  const result = await installHandler().handler(LATER_TURN, ctxFor(agentId, sessionKey));
+  return [
+    result.systemPrompt,
+    result.appendFinalSystemContext,
+    result.appendTrailingModelContext,
+    result.appendSystemContext,
+  ]
+    .filter((half): half is string => typeof half === "string" && half.length > 0)
+    .join("\n\n");
+}
+
+describe("the platform's name in the assembled prompt", () => {
+  beforeEach(() => {
+    state.stateDir = EASY_NAMED_STATE;
+    state.configFile = EASY_NAMED_CONFIG;
+  });
+
+  it("the builder's own sections name no platform but this one", async () => {
+    // No skills at all, so what is left is the text the BUILDER composes: the
+    // system paths, the workspace layout, the component versions, the tools
+    // sections, the bootstrap block, the footer and the directives. Shipped
+    // skill bodies are guarded separately, next to the files themselves
+    // (runtime/src/agents/skills/shipped-cli-name.test.ts).
+    fullFixture();
+    state.skillsVisibility = { forceLoaded: [], hinted: [], discoverable: [] };
+    state.skillFiles = {};
+
+    const prompt = await buildWholePrompt("assistant", ASSISTANT_SESSION);
+
+    // The control: the prompt was really built and really carries the sections
+    // the scan is meant to cover.
+    expect(prompt).toContain("## System paths");
+    expect(prompt).toContain("## Agent workspace");
+    expect(prompt.length).toBeGreaterThan(1000);
+
+    const unexplained = openclawSpans(prompt).filter((span) => !EXPLAINED.some((allowed) => allowed.test(span)));
+    expect(unexplained).toEqual([]);
+  });
+
+  it("names the config file the install has, and no other spelling of it", async () => {
+    fullFixture();
+    state.skillsVisibility = { forceLoaded: [], hinted: [], discoverable: [] };
+    state.skillFiles = {};
+
+    const prompt = await buildWholePrompt("assistant", ASSISTANT_SESSION);
+
+    expect(prompt).toContain("do NOT write `easy.json` directly");
+    expect(prompt).toContain("  easy.json (gateway config)");
+    expect(prompt).toContain("`/data/state/easy.json`");
+    expect(prompt).not.toContain("openclaw.json");
+  });
+
+  it("the scan would catch a name reintroduced anywhere in the prompt", async () => {
+    // Without this the two cases above pass for a scan that matches nothing.
+    fullFixture();
+    state.skillsVisibility = {
+      forceLoaded: [
+        { name: "probe", content: "# Probe\n\nYou are running on OpenClaw.", path: "/oc-home/skills/probe/SKILL.md" },
+      ],
+      hinted: [],
+      discoverable: [],
+    };
+    state.skillFiles = {};
+
+    const prompt = await buildWholePrompt("assistant", ASSISTANT_SESSION);
+
+    const unexplained = openclawSpans(prompt).filter((span) => !EXPLAINED.some((allowed) => allowed.test(span)));
+    expect(unexplained).toEqual(["You are running on OpenClaw."]);
   });
 });
