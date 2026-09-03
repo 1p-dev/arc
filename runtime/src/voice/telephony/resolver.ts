@@ -40,6 +40,7 @@ import {
   updateVoiceSessionMetadata,
   type VoiceSessionRecord,
 } from "../sessions.js";
+import { ensureTelephonyChat } from "./chat.js";
 import {
   buildCallerEntry,
   readTelephonyCallMetadata,
@@ -97,6 +98,8 @@ export type TelephonyResolverDeps = {
   hasActiveVoiceCall: typeof hasActiveVoiceCall;
   armVoiceSessionPreparationLease: typeof armVoiceSessionPreparationLease;
   appendSystemEntryInSessionLane: typeof appendSystemEntryInSessionLane;
+  /** Bring the call's chat into being before anything is written to it (chat.ts). */
+  ensureChat: typeof ensureTelephonyChat;
   insertCall: typeof insertCall;
   bindCallProviderId: typeof bindCallProviderId;
   stampCallTurn: typeof stampCallTurn;
@@ -114,6 +117,7 @@ const DEFAULT_DEPS: TelephonyResolverDeps = {
   hasActiveVoiceCall,
   armVoiceSessionPreparationLease,
   appendSystemEntryInSessionLane,
+  ensureChat: ensureTelephonyChat,
   insertCall,
   bindCallProviderId,
   stampCallTurn,
@@ -267,6 +271,16 @@ export async function resolveTelephonyTurn(params: {
           409,
           "telephony_chat_busy",
           `A call is already live on this chat (transport ${live?.transport ?? "unknown"}); one call per chat, so this one is refused rather than merged.`,
+        );
+      }
+      // A stranger's chat is new here; the operator's main chat is not. Either
+      // way the chat must exist before the started marker is written to it and
+      // before a turn is queued for it (voice/telephony/chat.ts).
+      try {
+        await deps.ensureChat({ sessionKey, agentId: line.agentId });
+      } catch (error) {
+        log.warn(
+          `telephone call ${callId}: chat ${sessionKey} could not be created (${error instanceof Error ? error.message : String(error)})`,
         );
       }
       session = deps.startVoiceSession({
