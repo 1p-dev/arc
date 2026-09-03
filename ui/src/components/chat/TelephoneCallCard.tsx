@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useGateway } from "@/gateway/hooks";
 import { useNow } from "@/hooks/useNow";
+import { ALL_PROJECTS_TRIGGER_CLASS } from "@/lib/all-projects-tone";
 import {
   describeCallOutcome,
   describeTelephonyCall,
@@ -91,7 +92,15 @@ function HangUpButton({ sessionKey }: { sessionKey: string }) {
               disabled={disabled}
               aria-describedby={reasonId}
               data-hang-up
-              className="inline-flex h-7 items-center gap-1.5 rounded-full border border-destructive/30 bg-destructive/10 px-2.5 text-xs font-medium text-destructive transition-colors hover:bg-destructive/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive/40 disabled:pointer-events-none disabled:opacity-50"
+              // The "All projects" red (lib/all-projects-tone.ts): solid red, white text and glyph,
+              // readable in both themes; --destructive alone went dim on the dark card. Disabled
+              // keeps the pill and fades it, so "Hanging up…" is still a white-on-red button.
+              className={cn(
+                "inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors",
+                ALL_PROJECTS_TRIGGER_CLASS,
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive/40 focus-visible:ring-offset-2 focus-visible:ring-offset-card",
+                "disabled:pointer-events-none disabled:opacity-60",
+              )}
             >
               <PhoneOff aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2.5} />
               Hang up

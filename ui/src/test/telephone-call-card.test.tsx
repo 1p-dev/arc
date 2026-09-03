@@ -24,6 +24,7 @@ import {
   HANG_UP_UNAVAILABLE_MESSAGE,
   PHONE_LINE_END_METHOD,
 } from "@/components/chat/TelephoneCallCard";
+import { ALL_PROJECTS_TRIGGER_CLASS } from "@/lib/all-projects-tone";
 import { indexTelephonyCalls, type TelephonyCallIndex } from "@/lib/telephony-calls";
 import type { RawChatMessage } from "@/lib/message-converter";
 
@@ -170,6 +171,17 @@ describe("the telephone call started card", () => {
 });
 
 describe("the hang-up button", () => {
+  it("wears the All projects red, white on solid, with the selector's hover, and stays a pill when down", () => {
+    renderStarted(liveIndex());
+    const button = screen.getByRole("button", { name: "Hang up" });
+    for (const cls of ALL_PROJECTS_TRIGGER_CLASS.split(" ")) expect(button).toHaveClass(cls);
+    expect(button).not.toHaveClass("text-destructive", "bg-destructive/10");
+    expect(button).toHaveClass("disabled:opacity-60");
+    expect(button).not.toHaveClass("disabled:opacity-50");
+    // The glyph inherits the white: no colour class of its own.
+    expect(button.querySelector("svg")?.className.baseVal ?? "").not.toMatch(/text-/);
+  });
+
   it("calls phoneLine.end with the chat's session key and is down with its reason while waiting", async () => {
     let resolve!: (value: { ok: boolean }) => void;
     mocks.request.mockImplementation(() => new Promise((r) => { resolve = r; }));
