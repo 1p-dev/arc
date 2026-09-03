@@ -121,6 +121,10 @@ export function formatResults(opts: {
   backpressureSkips?: number;
   /** Source ids dropped by the MAX_SEARCH_SOURCES priority trim. */
   trimmedSources?: string[];
+  /** Fold sources actually searched. The caller's own Spaces are free of the
+   *  ceiling, so this is not always MAX_SEARCH_SOURCES and the count has to be
+   *  the measured one for "searched N/M" to stay true. */
+  searchedSourceCount?: number;
   /** Registered Fold roots, keyed by the slug rendered in result tags. */
   foldRootPathBySlug: ReadonlyMap<string, string>;
   detail: boolean;
@@ -181,7 +185,7 @@ export function formatResults(opts: {
   lines.push("");
 
   if (opts.trimmedSources && opts.trimmedSources.length > 0) {
-    const searched = MAX_SEARCH_SOURCES;
+    const searched = opts.searchedSourceCount ?? MAX_SEARCH_SOURCES;
     const total = searched + opts.trimmedSources.length;
     lines.push(
       `⚠️ SOURCES TRIMMED: searched ${searched}/${total} by priority; skipped ${opts.trimmedSources.join(", ")}. ` +

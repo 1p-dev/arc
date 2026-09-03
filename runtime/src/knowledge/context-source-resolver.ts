@@ -30,6 +30,11 @@ export type ContextSourceMemoryBinding = {
   primaryOwner: boolean;
   legacyNamedOverlay: boolean;
   legacyOwnerOverlay: boolean;
+  /** access.json names explicit owners. A legacy engram carries its agent here
+   *  even though the row is `space_kind: shared`. */
+  ownerScoped: boolean;
+  /** access.json audience is `public`, so the Space is offered to everyone. */
+  publicAudience: boolean;
   /** Deterministic automatic fan-out order: primary, global, project, legacy. */
   priority: number;
 };
@@ -57,6 +62,7 @@ export type ContextSourceRejectionReason =
   | "unsupported_source_type"
   | "memory_not_in_project"
   | "memory_auto_access_denied"
+  | "memory_owned_by_another_agent"
   | "memory_read_access_denied"
   | "workspace_not_in_project"
   | "resource_source_derived"
@@ -121,10 +127,41 @@ function uniqueRelations(values: readonly (ContextProjectRelation | null)[]): Co
   return uniqueInOrder(values.filter((value): value is ContextProjectRelation => value !== null));
 }
 
+/**
+ * The caller owns this Memory Space: its canonical primary, or a legacy engram
+ * whose access.json owners name it. "Ownership also beats membership: an
+ * agent's primary Memory Space and canonical Workspace follow that agent"
+ * (docs/technical/subsystems/projects.md).
+ */
+export function memoryBindingOwnedByCaller(binding: ContextSourceMemoryBinding): boolean {
+  return binding.primaryOwner || binding.legacyOwnerOverlay;
+}
+
+/**
+ * Whether an automatic fan-out may include this Space.
+ *
+ * A Space that records owners is that agent's own memory. Project membership
+ * says the Space belongs to the project's inventory; it does not make one
+ * agent's engram part of every other agent's recall. Genuinely shared Spaces
+ * -- no owners, an explicit global connection, a public audience, or a named
+ * grant to this caller -- stay in the set. An explicit `sources` pin is
+ * unaffected: an agent may still search another agent's memory by asking for
+ * it by name (operator ruling, 2026-09-03).
+ */
+export function memoryBindingInAutomaticScope(binding: ContextSourceMemoryBinding): boolean {
+  if (memoryBindingOwnedByCaller(binding)) {
+    return true;
+  }
+  if (binding.global || binding.publicAudience || binding.legacyNamedOverlay) {
+    return true;
+  }
+  return !binding.ownerScoped;
+}
+
 function automaticCandidates(input: ResolveEffectiveContextSourcesInput): string[] {
   const connected = input.projectScope?.projectSources.map((binding) => binding.sourceId) ?? [];
   const memories = input.memoryBindings
-    .filter((binding) => binding.searchAccess)
+    .filter((binding) => binding.searchAccess && memoryBindingInAutomaticScope(binding))
     .toSorted(
       (left, right) =>
         left.priority - right.priority ||
@@ -232,11 +269,23 @@ export function resolveEffectiveContextSources(input: ResolveEffectiveContextSou
         rejected.push({ sourceId, reason: "memory_not_in_project", projectRelations: [] });
         continue;
       }
-      const permitted = scopedBindings.find((binding) => (explicitRead ? binding.readAccess : binding.searchAccess));
+      // The automatic-scope rule is applied here too, not only when building
+      // the candidate list: a project_fold_sources row naming the same source
+      // must not be a second way into another agent's engram.
+      const permitted = scopedBindings.find((binding) =>
+        explicitRead ? binding.readAccess : binding.searchAccess && memoryBindingInAutomaticScope(binding),
+      );
       if (!permitted) {
+        const ownedElsewhere =
+          !explicitRead &&
+          scopedBindings.some((binding) => binding.searchAccess && !memoryBindingInAutomaticScope(binding));
         rejected.push({
           sourceId,
-          reason: explicitRead ? "memory_read_access_denied" : "memory_auto_access_denied",
+          reason: ownedElsewhere
+            ? "memory_owned_by_another_agent"
+            : explicitRead
+              ? "memory_read_access_denied"
+              : "memory_auto_access_denied",
           projectRelations: relations,
         });
         continue;

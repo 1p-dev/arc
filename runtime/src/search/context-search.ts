@@ -17,6 +17,7 @@ import {
   listSources,
   type ContextSource,
 } from "../context-sources/service.js";
+import { memoryBindingOwnedByCaller } from "../knowledge/context-source-resolver.js";
 import { listProjectSkills, readProjectSkillsConfig } from "../projects/skills-store.js";
 import { getSessionProjectId } from "../projects/store.js";
 import { formatError, formatResults } from "./context-search-format.js";
@@ -409,6 +410,19 @@ export async function handleSearchWithHits(
     ? contextSourceResourceScope(projectScope)
     : buildContextSearchResourceScope(undefined, agentId);
   const resourceSnapshot = getContextSourceResourceSnapshot(agentId, resourceScope, registeredSources);
+  // OPERATOR RULING 2026-09-03: the caller's OWN Memory Space is always in the
+  // searched set. Its own memory must never be the strand a cap trims or a pin
+  // of other spaces narrows away. Ownership is read from the bindings the
+  // source policy itself resolved -- canonical primary, or a legacy engram
+  // whose access.json owners name this agent -- so a jailed agent keeps its
+  // own space on exactly the terms the access policy already grants.
+  const ownSourceIds = [
+    ...new Set(
+      resourceSnapshot.memories
+        .filter((binding) => memoryBindingOwnedByCaller(binding) && binding.searchAccess)
+        .map((binding) => binding.sourceId),
+    ),
+  ];
 
   // Two-query mode: when query2 is set, per-provider defaults halve so total
   // output stays roughly comparable to single-query mode. User-supplied
@@ -480,6 +494,14 @@ export async function handleSearchWithHits(
     }
     dynamicSourceIds = resolution.allowedSourceIds;
   }
+  if (callerPolicy.kind !== "operator_memory" && ownSourceIds.length > 0) {
+    // First, so the source ceiling below can never reach them. In automatic
+    // mode this is the documented order anyway (own space, global shared,
+    // project-connected shared, retained legacy); in explicit mode the pin
+    // narrows the rest and the own space is appended to it.
+    const own = new Set(ownSourceIds);
+    dynamicSourceIds = [...ownSourceIds, ...dynamicSourceIds.filter((id) => !own.has(id))];
+  }
   const foldSources: ContextSource[] = [];
   // Sources the policy allowed but this fan-out cannot run. The policy rejects
   // an unknown or non-Fold id before it gets here, so this list is normally
@@ -499,10 +521,17 @@ export async function handleSearchWithHits(
   // specific request -- fail fast before any promise is created. A
   // automatic project/resource list is trimmed instead: refusing a mid-task
   // search over state the agent may not control teaches retry-thrash, not hygiene.
+  const ownFoldIds = new Set(ownSourceIds);
+  // The caller's own spaces are free of the ceiling: a caller pinning
+  // MAX_SEARCH_SOURCES other spaces still searches its own. They are bounded by
+  // the same number, so an agent owning many Spaces cannot fan out without end.
+  const sourceCeiling =
+    MAX_SEARCH_SOURCES + Math.min(foldSources.filter((source) => ownFoldIds.has(source.id)).length, MAX_SEARCH_SOURCES);
   let trimmedSources: string[] = [];
-  if (foldSources.length > MAX_SEARCH_SOURCES) {
-    trimmedSources = foldSources.splice(MAX_SEARCH_SOURCES).map((s) => s.id);
+  if (foldSources.length > sourceCeiling) {
+    trimmedSources = foldSources.splice(sourceCeiling).map((s) => s.id);
   }
+  const searchedSourceCount = foldSources.length;
   const foldRootPathBySlug = new Map<string, string>();
   for (const source of foldSources) {
     const config = source.config as { rootPath?: string };
@@ -853,6 +882,7 @@ export async function handleSearchWithHits(
     agentId,
     backpressureSkips,
     trimmedSources,
+    searchedSourceCount,
     foldRootPathBySlug,
     memoryProvenanceByFoldSlug: resourceSnapshot.memoryProvenanceByFoldSlug,
     detail: params.detail === true,
