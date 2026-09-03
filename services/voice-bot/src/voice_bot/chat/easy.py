@@ -7,6 +7,7 @@ from pipecat.services.openai.llm import OpenAILLMService
 
 from voice_bot.config import AppConfig
 from voice_bot.models import SessionDescriptor
+from voice_bot.wire import TUNNEL_API_KEY, gateway_headers, is_easy_target
 
 
 class TunnelLLMService(OpenAILLMService):
@@ -30,25 +31,13 @@ class TunnelLLMService(OpenAILLMService):
 
 
 def build_llm_service(session: SessionDescriptor, config: AppConfig) -> OpenAILLMService:
-    if config.chat.target == "openclaw":
+    if is_easy_target(config.chat.target):
         if not session.gateway_id:
             raise ValueError("gateway_id is required for Easy voice sessions")
 
-        headers = {
-            "x-openclaw-session-key": session.session_key,
-            "x-openclaw-agent-id": session.agent_id,
-            "x-openclaw-transport": "voice",
-            # Model Router surface. The runtime reads this header and nothing
-            # else to mark a request as a live call, so without it every spoken
-            # turn resolves as `surface=api` and a `surface=voice` rule only
-            # ever reaches the runtime-side prime turn.
-            "x-easy-routing-surface": "voice",
-        }
-
-        if session.voice_model:
-            headers["x-openclaw-voice-model"] = session.voice_model
-            if session.voice_model_provider:
-                headers["x-openclaw-voice-model-provider"] = session.voice_model_provider
+        # Both spellings of every paired header, from the one wire helper: this
+        # voice-bot serves gateways of several versions at once.
+        headers = gateway_headers(session, include_voice_model=True)
 
         # The Model Router owns the model for a spoken turn, so send the agent
         # form and let routing decide. A provider-qualified id
@@ -61,7 +50,7 @@ def build_llm_service(session: SessionDescriptor, config: AppConfig) -> OpenAILL
 
         return TunnelLLMService(
             gateway_id=session.gateway_id,
-            api_key="openclaw-tunnel",
+            api_key=TUNNEL_API_KEY,
             base_url=f"http://tunnel.{session.gateway_id}/v1",
             settings=OpenAILLMSettings(
                 model=model,
@@ -72,7 +61,7 @@ def build_llm_service(session: SessionDescriptor, config: AppConfig) -> OpenAILL
     model = session.llm_model or config.chat.default_model
     if not model:
         raise ValueError(
-            "VOICE_CHAT_DEFAULT_MODEL is required when VOICE_CHAT_TARGET is not 'openclaw'"
+            "VOICE_CHAT_DEFAULT_MODEL is required when VOICE_CHAT_TARGET is not 'easy'"
         )
     return OpenAILLMService(
         api_key=config.chat.api_key or "openai-compatible",
