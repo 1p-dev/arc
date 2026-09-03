@@ -94,6 +94,7 @@ function baseConfig(): EmailChannelConfig {
             pass: { type: "env", name: "EMAIL_PASS" },
             pollIntervalMs: 50,
             useIdle: false,
+            idleRefreshMs: 120000,
             folder: "INBOX",
             processExisting: true,
           },
@@ -488,6 +489,7 @@ describe("EmailChannelRuntime — end-to-end", () => {
             cooldownThresholdMs: 30 * 60_000,
             jitterRatio: 0,
             stableAfterMs: 5 * 60_000,
+            healthyUptimeMs: 2 * 60_000,
           },
         },
       });

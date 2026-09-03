@@ -74,6 +74,16 @@ const ImapInboundSchema = z.object({
     pass: SecretInputSchema,
     pollIntervalMs: z.number().int().positive().default(20000),
     useIdle: z.boolean().default(true),
+    // How often to break and re-issue IDLE while watching the folder.
+    //
+    // RFC 2177 lets a client hold IDLE for 29 minutes, and almost nothing in
+    // a real path tolerates that: providers reap quiet connections, NAT and
+    // firewall conntrack drop idle flows, and the IMAP client itself gives up
+    // on a silent socket after five minutes and breaks IDLE to send a NOOP.
+    // A DONE/IDLE round trip comfortably inside all of those keeps the
+    // connection watched instead of cycling (#673). Two minutes costs one
+    // round trip per account per two minutes.
+    idleRefreshMs: z.number().int().positive().default(120000),
     folder: z.string().min(1).default("INBOX"),
     processExisting: z.boolean().default(false),
   }),

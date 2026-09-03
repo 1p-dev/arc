@@ -19,6 +19,7 @@ function makeAccount(): ResolvedEmailAccount {
         pass: { type: "env", name: "UNUSED" },
         pollIntervalMs: 20000,
         useIdle: true,
+        idleRefreshMs: 120000,
         folder: "INBOX",
         processExisting: false,
       },
