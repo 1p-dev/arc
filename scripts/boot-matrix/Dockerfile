@@ -131,11 +131,13 @@ RUN apt-get update && \
 COPY --from=runtime-assets --chown=node:node /app/node_modules ./node_modules
 COPY --from=runtime-assets --chown=node:node /app/dist ./dist
 COPY --from=runtime-assets --chown=node:node /app/package.json .
+COPY --from=runtime-assets --chown=node:node /app/easy.mjs .
 COPY --from=runtime-assets --chown=node:node /app/openclaw.mjs .
 COPY --from=runtime-assets --chown=node:node /app/assets ./assets
 RUN ln -s /app/dist/extensions /app/extensions \
-    && ln -sf /app/openclaw.mjs /usr/local/bin/openclaw \
-    && chmod 755 /app/openclaw.mjs
+    && ln -sf /app/easy.mjs /usr/local/bin/easy \
+    && ln -sf /app/easy.mjs /usr/local/bin/openclaw \
+    && chmod 755 /app/easy.mjs /app/openclaw.mjs
 
 ENV EASY_BUNDLED_PLUGINS_DIR=/app/dist/extensions
 
