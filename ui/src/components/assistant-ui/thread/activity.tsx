@@ -82,7 +82,7 @@ const TOOL_DISPLAY_NAMES: Record<string, string> = {
   oc_message: "Send message",
   oc_cron: "Manage cron",
   oc_tts: "Text to speech",
-  gateway: "Gateway",
+  gateway: "Runtime",
   image_generate: "Generate image",
   memory_search: "Search memory",
   memory_get: "Get memory",

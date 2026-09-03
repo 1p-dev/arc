@@ -8,7 +8,7 @@
  */
 export const SETTINGS_TABS = [
   "Branding",
-  "Gateway",
+  "Runtime",
   "Providers",
   "Models",
   "Images",

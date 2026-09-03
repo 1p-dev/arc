@@ -57,7 +57,7 @@ const Trash = lazyWithRetry(() => import("./pages/Trash"));
 const AdminOverview = lazyWithRetry(() => import("./pages/admin/AdminOverview"));
 const AdminSite = lazyWithRetry(() => import("./pages/admin/AdminSite"));
 const AdminUser = lazyWithRetry(() => import("./pages/admin/AdminUser"));
-const AdminMaintenance = lazyWithRetry(() => import("./pages/admin/AdminMaintenance"));
+const AdminRuntime = lazyWithRetry(() => import("./pages/admin/AdminRuntime"));
 const AdminProviders = lazyWithRetry(() => import("./pages/admin/AdminProviders"));
 const AdminModels = lazyWithRetry(() => import("./pages/admin/AdminModels"));
 const AdminImages = lazyWithRetry(() => import("./pages/admin/AdminImages"));
@@ -233,7 +233,7 @@ const App = () => (
                         have already written into live transcripts, so it
                         redirects rather than 404s. */}
                     <Route path="/admin/branding/user" element={<Navigate to="/admin/user" replace />} />
-                    <Route path="/admin/gateway" element={<AdminMaintenance />} />
+                    <Route path="/admin/gateway" element={<AdminRuntime />} />
                     <Route path="/admin/backups" element={<Backups />} />
                     <Route path="/admin/backups/:tab" element={<Backups />} />
                     <Route path="/admin/resources" element={<SystemResources />} />

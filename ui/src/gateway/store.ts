@@ -152,8 +152,8 @@ function showGatewayReconnectedToast(
   const title = uiStale
     ? "A newer version is ready"
     : restartConfirmed
-      ? "Gateway restarted"
-      : "Gateway reconnected";
+      ? "Runtime restarted"
+      : "Runtime reconnected";
   const description = uiStale
     ? `Reload when you are ready to pick it up. · ${reconnectedAt}`
     : restartConfirmed

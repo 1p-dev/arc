@@ -169,7 +169,7 @@ function useGatewayRestart() {
  */
 const PAGE_PROMPTS: Partial<Record<SettingsTab, string>> = {
   Branding: "Explain the Branding page: where the name, logo and colours actually show up, who sees them, and what the theme changes.",
-  Gateway: "Explain the Runtime page: what the runtime does for me, what restarting it interrupts, and when I would need to.",
+  Runtime: "Explain the Runtime page: what the runtime does for me, what restarting it interrupts, and when I would need to.",
   Providers: "Explain providers: what connecting one gives my agents, how account order decides which is tried first, and where the keys are kept.",
   Models: "Explain agent models: which model answers by default, what happens when it cannot, and how I change that.",
   Images: "Explain image models: what this model is used for, how it differs from the models my agents chat with, and when to change it.",
@@ -183,7 +183,7 @@ const PAGE_HEADERS: Record<SettingsTab, { icon: typeof Globe; title: string; des
     title: "Branding",
     description: "How this installation looks: its name, logo and accent colour, the theme, and the name you go by in the workspace.",
   },
-  Gateway: {
+  Runtime: {
     icon: Wrench,
     title: "Runtime",
     description: "The running runtime: connection details, live status, the Advanced and Development toggles, cache flush, restart, and component versions.",
@@ -408,7 +408,7 @@ export default function Settings({ tab: activeTab }: SettingsSurfaceProps) {
           operator is on even when the tab has no assist definition. */}
       <div className="space-y-6" data-assist-surface={`Admin › ${settingsTabLabel(activeTab)}`}>
 
-        {activeTab === "Gateway" ? (
+        {activeTab === "Runtime" ? (
             <div className="space-y-5">
               <div>
                 <h2 className="text-base font-semibold text-foreground mb-0.5">Connection</h2>
@@ -457,9 +457,9 @@ export default function Settings({ tab: activeTab }: SettingsSurfaceProps) {
             </div>
         ) : null}
 
-        {activeTab === "Gateway" ? <div className="border-t border-border" /> : null}
+        {activeTab === "Runtime" ? <div className="border-t border-border" /> : null}
 
-        {activeTab === "Gateway" ? (
+        {activeTab === "Runtime" ? (
           <AdvancedControls
             uiVersion={UI_VERSION}
             gatewayVersion={componentVersions.gateway ?? serverInfo?.version}
@@ -637,7 +637,7 @@ function AdvancedControls({
           title="Restart runtime"
         >
           <RotateCw className={`w-4 h-4 shrink-0 ${restarting ? "animate-spin" : ""}`} />
-          <span className="truncate">{restarting ? "Restarting…" : "Restart Gateway"}</span>
+          <span className="truncate">{restarting ? "Restarting…" : "Restart Runtime"}</span>
         </button>
       </div>
     </div>

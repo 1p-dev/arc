@@ -94,7 +94,7 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/admin": { title: "Admin", subtitle: "Installation configuration and supervision" },
   "/admin/branding": { title: "Branding", subtitle: "How this installation looks to everyone" },
   "/admin/user": { title: "User", subtitle: "Your name, picture and theme" },
-  "/admin/gateway": { title: "Maintenance", subtitle: "Connection, restart and session settings" },
+  "/admin/gateway": { title: "Runtime", subtitle: "Connection, restart and session settings" },
   "/admin/providers": { title: "Providers", subtitle: "Connected model providers and accounts" },
   "/admin/models": { title: "Agent Models", subtitle: "Model chain, effort and routing rules" },
   "/admin/models/effort": { title: "Agent Models", subtitle: "Model chain, effort and routing rules" },
