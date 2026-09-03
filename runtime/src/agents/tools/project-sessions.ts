@@ -122,7 +122,7 @@ export function createProjectSessionsTool() {
                     : {
                         resetCount: changes.filter((item) => item.clearedSkillState.changed).length,
                         noticeFailures: changes
-                          .filter((item) => !item.notice?.ok)
+                          .filter((item) => item.notice?.ok === false)
                           .map((item) => ({ sessionKey: item.sessionKey, error: item.notice.error })),
                       }),
                   sessions: before.map((item) => ({ ...item, projectId })),

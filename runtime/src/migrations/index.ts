@@ -79,7 +79,7 @@ function rollbackQuietly(db: DatabaseSync): void {
 
 function safeVerify(migration: EasyMigration, context: EasyMigrationContext, when: "before" | "after"): boolean | null {
   try {
-    return migration.verify(context);
+    return migration.verify(context) === true;
   } catch (error) {
     context.log.warn(`${migration.id}: verify threw ${when} the run and was treated as unanswered: ${String(error)}`);
     return null;
