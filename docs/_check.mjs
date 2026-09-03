@@ -15,11 +15,7 @@ const BANNED = [
   'importantly', 'at the end of the day', 'in terms of', 'the fact that', 'game changer', 'game-changer',
   'paradigm shift', 'revolutionary', 'groundbreaking', "let's unpack", "here's the thing",
 ];
-const PROVIDERS_CUSTOMER = [
-  'anthropic', 'claude', 'openai', 'grok', 'xai', 'kimi', 'moonshot', 'gemini', 'mistral', 'openrouter',
-  'deepseek', 'bedrock', 'llama',
-];
-const PROVIDERS_ALL = ['anthropic', 'claude'];
+// Provider names are allowed on every page since the operator's ruling of 2026-09-03.
 
 function walk(p, out = []) {
   const st = statSync(p);
@@ -53,15 +49,10 @@ for (const file of targets.flatMap((t) => walk(t))) {
     if (inFence) return;
     if (l.includes('—')) report('error', file, n, 'em-dash');
     if (/\s--\s|^--\s|\s--$/.test(l)) report('error', file, n, 'double hyphen');
-    const lower = l.toLowerCase().replace(/claude[ _-]code/g, 'coding-harness');
+    const lower = l.toLowerCase();
     for (const b of BANNED) {
       const re = new RegExp(`(^|[^a-z])${b.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z]|$)`);
       if (re.test(lower)) report('warn', file, n, `banned pattern: "${b}"`);
-    }
-    const provs = isTechnical ? PROVIDERS_ALL : PROVIDERS_CUSTOMER;
-    for (const p of provs) {
-      const re = new RegExp(`(^|[^a-z])${p}([^a-z]|$)`);
-      if (re.test(lower)) report(isTechnical || PROVIDERS_ALL.includes(p) ? 'error' : 'warn', file, n, `provider name: "${p}"`);
     }
     // relative links
     for (const m of l.matchAll(/\]\(([^)\s]+)\)/g)) {
