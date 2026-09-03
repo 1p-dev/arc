@@ -12,7 +12,7 @@ import {
 } from "../vault/runtime.js";
 import type { VaultAuthorizationContext } from "../vault/types.js";
 
-process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+process.env.EASY_AUTH_SINGLE_STORE = "0";
 
 const resolveProviderUsageAuthWithPluginMock = vi.fn();
 

@@ -585,7 +585,7 @@ describe("discoverEasyPlugins", () => {
     const first = discoverEasyPlugins({
       env: {
         ...buildDiscoveryEnv(stateDir),
-        OPENCLAW_PLUGIN_DISCOVERY_CACHE_MS: "5000",
+        EASY_PLUGIN_DISCOVERY_CACHE_MS: "5000",
       },
     });
     expect(first.candidates.some((candidate) => candidate.idHint === "cached")).toBe(true);
@@ -595,7 +595,7 @@ describe("discoverEasyPlugins", () => {
     const second = discoverEasyPlugins({
       env: {
         ...buildDiscoveryEnv(stateDir),
-        OPENCLAW_PLUGIN_DISCOVERY_CACHE_MS: "5000",
+        EASY_PLUGIN_DISCOVERY_CACHE_MS: "5000",
       },
     });
     expect(second.candidates.some((candidate) => candidate.idHint === "cached")).toBe(true);
@@ -605,7 +605,7 @@ describe("discoverEasyPlugins", () => {
     const third = discoverEasyPlugins({
       env: {
         ...buildDiscoveryEnv(stateDir),
-        OPENCLAW_PLUGIN_DISCOVERY_CACHE_MS: "5000",
+        EASY_PLUGIN_DISCOVERY_CACHE_MS: "5000",
       },
     });
     expect(third.candidates.some((candidate) => candidate.idHint === "cached")).toBe(false);
@@ -623,7 +623,7 @@ describe("discoverEasyPlugins", () => {
 
     const env = {
       ...buildDiscoveryEnv(stateDir),
-      OPENCLAW_PLUGIN_DISCOVERY_CACHE_MS: "5000",
+      EASY_PLUGIN_DISCOVERY_CACHE_MS: "5000",
     };
     const first = discoverEasyPlugins({ workspaceDir: workspaceA, env });
     const second = discoverEasyPlugins({ workspaceDir: workspaceB, env });
@@ -656,7 +656,7 @@ describe("discoverEasyPlugins", () => {
 
     const env = {
       ...buildDiscoveryEnv(stateDir),
-      OPENCLAW_PLUGIN_DISCOVERY_CACHE_MS: "5000",
+      EASY_PLUGIN_DISCOVERY_CACHE_MS: "5000",
     };
     const plain = discoverEasyPlugins({ workspaceDir: plainWorkspace, env });
     const withPlugins = discoverEasyPlugins({ workspaceDir: pluginWorkspace, env });
@@ -681,13 +681,13 @@ describe("discoverEasyPlugins", () => {
     const first = discoverEasyPlugins({
       env: {
         ...buildDiscoveryEnv(stateDirA),
-        OPENCLAW_PLUGIN_DISCOVERY_CACHE_MS: "5000",
+        EASY_PLUGIN_DISCOVERY_CACHE_MS: "5000",
       },
     });
     const second = discoverEasyPlugins({
       env: {
         ...buildDiscoveryEnv(stateDirB),
-        OPENCLAW_PLUGIN_DISCOVERY_CACHE_MS: "5000",
+        EASY_PLUGIN_DISCOVERY_CACHE_MS: "5000",
       },
     });
 
@@ -713,7 +713,7 @@ describe("discoverEasyPlugins", () => {
       env: {
         ...buildDiscoveryEnv(stateDir),
         HOME: homeA,
-        OPENCLAW_PLUGIN_DISCOVERY_CACHE_MS: "5000",
+        EASY_PLUGIN_DISCOVERY_CACHE_MS: "5000",
       },
     });
     const second = discoverEasyPlugins({
@@ -721,7 +721,7 @@ describe("discoverEasyPlugins", () => {
       env: {
         ...buildDiscoveryEnv(stateDir),
         HOME: homeB,
-        OPENCLAW_PLUGIN_DISCOVERY_CACHE_MS: "5000",
+        EASY_PLUGIN_DISCOVERY_CACHE_MS: "5000",
       },
     });
 
@@ -741,7 +741,7 @@ describe("discoverEasyPlugins", () => {
 
     const env = {
       ...buildDiscoveryEnv(stateDir),
-      OPENCLAW_PLUGIN_DISCOVERY_CACHE_MS: "5000",
+      EASY_PLUGIN_DISCOVERY_CACHE_MS: "5000",
     };
 
     const first = discoverEasyPlugins({

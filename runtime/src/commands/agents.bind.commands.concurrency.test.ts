@@ -137,11 +137,11 @@ async function withTempConfig(
   try {
     await withEnvAsync(
       {
-        OPENCLAW_AGENT_FILES: "0",
+        EASY_AGENT_FILES: "0",
         EASY_CONFIG_PATH: configPath,
-        OPENCLAW_DISABLE_CONFIG_CACHE: "1",
+        EASY_DISABLE_CONFIG_CACHE: "1",
         EASY_STATE_DIR: root,
-        OPENCLAW_TEST_FAST: "1",
+        EASY_TEST_FAST: "1",
       },
       async () => {
         clearRuntimeConfigSnapshot();

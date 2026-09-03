@@ -207,7 +207,7 @@ export class VaultIntegrityError extends Error {
 }
 
 function defaultDbPath(): string {
-  if (process.env.VITEST || process.env.OPENCLAW_TEST_FAST === "1") {
+  if (process.env.VITEST || process.env.EASY_TEST_FAST === "1") {
     return ":memory:";
   }
   return path.join(resolveStateDir(), "vault.db");

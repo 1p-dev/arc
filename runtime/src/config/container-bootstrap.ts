@@ -264,7 +264,7 @@ export function applyContainerConfigBootstrap(
   input: MutableConfig,
   env: NodeJS.ProcessEnv = process.env,
 ): { config: MutableConfig; changes: string[] } | null {
-  const bundledRoot = env.OPENCLAW_BUNDLED_PLUGIN_ROOT?.trim() || "/app";
+  const bundledRoot = env.EASY_BUNDLED_PLUGIN_ROOT?.trim() || "/app";
   const bundled = new Map<string, string>();
   for (const id of IMAGE_OWNED_PLUGIN_IDS) {
     const root = path.join(bundledRoot, id);

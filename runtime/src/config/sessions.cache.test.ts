@@ -61,12 +61,12 @@ describe("Session Store Cache", () => {
     clearSessionStoreCacheForTest();
 
     // Reset environment variable
-    delete process.env.OPENCLAW_SESSION_CACHE_TTL_MS;
+    delete process.env.EASY_SESSION_CACHE_TTL_MS;
   });
 
   afterEach(() => {
     clearSessionStoreCacheForTest();
-    delete process.env.OPENCLAW_SESSION_CACHE_TTL_MS;
+    delete process.env.EASY_SESSION_CACHE_TTL_MS;
   });
 
   it("should load session store from disk on first call", async () => {

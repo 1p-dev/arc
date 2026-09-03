@@ -38,8 +38,8 @@ vi.mock("./external-cli-sync.js", () => ({
   syncExternalCliCredentials: mocks.syncExternalCliCredentials, // secret-scan-ok: mock function
 }));
 
-const previousSingleStore = process.env.OPENCLAW_AUTH_SINGLE_STORE;
-process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+const previousSingleStore = process.env.EASY_AUTH_SINGLE_STORE;
+process.env.EASY_AUTH_SINGLE_STORE = "0";
 
 const {
   deleteAuthProfile,
@@ -445,9 +445,9 @@ describe("refreshOAuthProfileWithLock", () => {
       return true;
     });
 
-    const previousAgentDir = process.env.OPENCLAW_AGENT_DIR;
+    const previousAgentDir = process.env.EASY_AGENT_DIR;
     const previousPiAgentDir = process.env.PI_CODING_AGENT_DIR;
-    process.env.OPENCLAW_AGENT_DIR = agentDir;
+    process.env.EASY_AGENT_DIR = agentDir;
     process.env.PI_CODING_AGENT_DIR = agentDir;
     try {
       const loaded = loadAuthProfileStore({ mode: "canonical-no-external-sync" });
@@ -465,9 +465,9 @@ describe("refreshOAuthProfileWithLock", () => {
       });
     } finally {
       if (previousAgentDir === undefined) {
-        delete process.env.OPENCLAW_AGENT_DIR;
+        delete process.env.EASY_AGENT_DIR;
       } else {
-        process.env.OPENCLAW_AGENT_DIR = previousAgentDir;
+        process.env.EASY_AGENT_DIR = previousAgentDir;
       }
       if (previousPiAgentDir === undefined) {
         delete process.env.PI_CODING_AGENT_DIR;
@@ -895,9 +895,9 @@ describe("refreshOAuthProfileWithLock", () => {
 
   afterAll(() => {
     if (previousSingleStore === undefined) {
-      delete process.env.OPENCLAW_AUTH_SINGLE_STORE;
+      delete process.env.EASY_AUTH_SINGLE_STORE;
     } else {
-      process.env.OPENCLAW_AUTH_SINGLE_STORE = previousSingleStore;
+      process.env.EASY_AUTH_SINGLE_STORE = previousSingleStore;
     }
   });
 

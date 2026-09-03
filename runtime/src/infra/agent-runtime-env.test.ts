@@ -181,7 +181,7 @@ describe("agent runtime environment", () => {
         // platform token is ever projected into an agent runtime.
         [requireEasyEnvAlias("EASY_GATEWAY_TOKEN").legacy]: "never-projected", // secret-scan-ok
         EASY_ADMIN_INSTANCE_TOKEN: "never-projected", // secret-scan-ok
-        OPENCLAW_VAULT_KEY: "never-projected", // secret-scan-ok
+        EASY_VAULT_KEY: "never-projected", // secret-scan-ok
         EASY_VAULT_CAPABILITY: "never-projected", // secret-scan-ok
       },
     });

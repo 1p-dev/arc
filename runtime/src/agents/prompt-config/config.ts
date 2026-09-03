@@ -496,7 +496,7 @@ export function getCacheSharedSkillNames(): CacheSharedSkillNames {
 /**
  * TEMPORARY experiment switch: drop the catalogue tables from the base prompt.
  *
- * Set `OPENCLAW_HIDE_PROMPT_CATALOGUES=1` and the hinted-skills tables
+ * Set `EASY_HIDE_PROMPT_CATALOGUES=1` and the hinted-skills tables
  * (`## Available Skills` / `## Additional Skills` / `## Agent Skills`), the
  * hinted-tools table (`## Available Tools`) and the toolsets table all render
  * empty. Nothing else changes: force-loaded skills and tools are untouched,
@@ -512,7 +512,7 @@ export function getCacheSharedSkillNames(): CacheSharedSkillNames {
  * deploy. Delete this switch once the question is settled.
  */
 export function arePromptCataloguesHidden(): boolean {
-  return /^(1|true|yes|on)$/i.test((process.env.OPENCLAW_HIDE_PROMPT_CATALOGUES ?? "").trim());
+  return /^(1|true|yes|on)$/i.test((process.env.EASY_HIDE_PROMPT_CATALOGUES ?? "").trim());
 }
 
 // ---------------------------------------------------------------------------

@@ -70,7 +70,7 @@ export function mockEmbeddedTextResult(text = "done") {
  * config under test -- without it the router ignores the fixture's model and
  * resolves the implicit platform default instead.
  *
- * The store is pointed at a per-temp-home file through OPENCLAW_TEST_ROUTING_DB
+ * The store is pointed at a per-temp-home file through EASY_TEST_ROUTING_DB
  * (see `withTempHome` below), because `setRoutingDbPathForTests` only reaches
  * one module instance and these suites run behind a mock graph.
  */
@@ -88,9 +88,9 @@ export async function withTempHome<T>(fn: (home: string) => Promise<T>): Promise
     },
     {
       env: {
-        OPENCLAW_AGENT_DIR: (home) => path.join(home, ".openclaw", "agent"),
+        EASY_AGENT_DIR: (home) => path.join(home, ".openclaw", "agent"),
         PI_CODING_AGENT_DIR: (home) => path.join(home, ".openclaw", "agent"),
-        OPENCLAW_TEST_ROUTING_DB: (home) => path.join(home, "routing.db"),
+        EASY_TEST_ROUTING_DB: (home) => path.join(home, "routing.db"),
       },
       prefix: "easy-reply-",
     },

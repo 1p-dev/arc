@@ -138,7 +138,7 @@ export function applyCliProfileEnv(params: {
     env[EASY_CONFIG_PATH_ENV.legacy] = configPath;
   }
 
-  if (profile === "dev" && !env.OPENCLAW_GATEWAY_PORT?.trim()) {
-    env.OPENCLAW_GATEWAY_PORT = "19001";
+  if (profile === "dev" && !env.EASY_GATEWAY_PORT?.trim()) {
+    env.EASY_GATEWAY_PORT = "19001";
   }
 }

@@ -42,9 +42,9 @@ describe("MCP child-process boundary", () => {
   });
 
   // The refusal names every blocked key and `mcp-stdio.ts` sorts them, so the
-  // ORDER below is derived from the spellings: renaming OPENCLAW_GATEWAY_TOKEN
-  // to EASY_GATEWAY_TOKEN (2cfc08147, "feat(env): flip the read sites --
-  // EASY_* is canonical, tool-applied") moved that name from last to second and
+  // ORDER below is derived from the spellings: renaming the gateway token's
+  // legacy spelling to EASY_GATEWAY_TOKEN (2cfc08147, "feat(env): flip the
+  // read sites -- EASY_* is canonical, tool-applied") moved it from last to second and
   // left this regex pinning an order the guard can no longer produce. The tool
   // rewrote the identifier inside the literal; nothing told it that the literal
   // encoded a sort.

@@ -528,7 +528,7 @@ describe("gateway-status command", () => {
             auth: {
               mode: "token",
               token: { source: "env", provider: "default", id: "EASY_GATEWAY_TOKEN" },
-              password: { source: "env", provider: "default", id: "OPENCLAW_GATEWAY_PASSWORD" },
+              password: { source: "env", provider: "default", id: "EASY_GATEWAY_PASSWORD" },
             },
             remote: {
               url: "wss://remote.example:18789",

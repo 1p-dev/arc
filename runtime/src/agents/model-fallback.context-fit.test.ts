@@ -44,7 +44,7 @@ describe("runWithModelFallback context-window fit gate", () => {
     MODEL_CONTEXT_TOKEN_CACHE.delete(`provider-b/shared-model`);
     MODEL_CONTEXT_TOKEN_CACHE.delete("custom/foo");
     MODEL_CONTEXT_TOKEN_CACHE.delete("anthropic/previous-large-model");
-    delete process.env.OPENCLAW_FALLBACK_CANDIDATE_TIMEOUT_MS;
+    delete process.env.EASY_FALLBACK_CANDIDATE_TIMEOUT_MS;
     setLoggerOverride(null);
     resetLogger();
   });
@@ -745,7 +745,7 @@ describe("runWithModelFallback context-window fit gate", () => {
   });
 
   it("keeps compaction outside the fallback candidate timeout", async () => {
-    process.env.OPENCLAW_FALLBACK_CANDIDATE_TIMEOUT_MS = "5";
+    process.env.EASY_FALLBACK_CANDIDATE_TIMEOUT_MS = "5";
     MODEL_CONTEXT_TOKEN_CACHE.set(`anthropic/${SMALL_MODEL}`, 8_000);
     const cfg = makeModelFallbackCfg({
       agents: {

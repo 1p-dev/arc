@@ -75,7 +75,7 @@ describe("checkOnboardStatus -- providers-store overlay (#94)", () => {
     for (const k of [
       "EASY_STATE_DIR",
       "EASY_CONFIG_PATH",
-      "OPENCLAW_AUTH_SINGLE_STORE",
+      "EASY_AUTH_SINGLE_STORE",
       "HOME",
       "USERPROFILE",
       ...LLM_ENV_VARS,
@@ -83,7 +83,7 @@ describe("checkOnboardStatus -- providers-store overlay (#94)", () => {
       stash(k);
     }
     process.env.EASY_STATE_DIR = dir;
-    process.env.OPENCLAW_AUTH_SINGLE_STORE = "1";
+    process.env.EASY_AUTH_SINGLE_STORE = "1";
     delete process.env.EASY_CONFIG_PATH; // resolve <dir>/openclaw.json
     process.env.HOME = dir;
     process.env.USERPROFILE = dir;

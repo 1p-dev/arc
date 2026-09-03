@@ -108,8 +108,8 @@ const SAFE_DAEMON_ENV_KEYS = [
   "EASY_PROFILE",
   "EASY_STATE_DIR",
   "EASY_CONFIG_PATH",
-  "OPENCLAW_GATEWAY_PORT",
-  "OPENCLAW_NIX_MODE",
+  "EASY_GATEWAY_PORT",
+  "EASY_NIX_MODE",
 ];
 
 export function filterDaemonEnv(env: Record<string, string> | undefined): Record<string, string> {

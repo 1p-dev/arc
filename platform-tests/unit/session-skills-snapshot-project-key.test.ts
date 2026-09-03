@@ -107,11 +107,11 @@ beforeEach(() => {
   workspaceDir = join(directory, "workspace");
   writeSkill(join(workspaceDir, "skills"), "workspace-skill", "WORKSPACE SKILL");
   previousStateDir = process.env.EASY_STATE_DIR;
-  previousFastTests = process.env.OPENCLAW_TEST_FAST;
+  previousFastTests = process.env.EASY_TEST_FAST;
   process.env.EASY_STATE_DIR = directory;
   // `ensureSkillSnapshot` returns the stored snapshot untouched under the fast
   // flag, which is exactly the code this suite exists to drive.
-  delete process.env.OPENCLAW_TEST_FAST;
+  delete process.env.EASY_TEST_FAST;
   setEasyDbPathForTests(join(directory, "easy.db"));
   setOrchestrationDbPathForTests(join(directory, "orchestration.db"));
   mocks.appendSystemEntry.mockClear();
@@ -124,8 +124,8 @@ afterEach(() => {
   setOrchestrationDbPathForTests(null);
   if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
   else process.env.EASY_STATE_DIR = previousStateDir;
-  if (previousFastTests === undefined) delete process.env.OPENCLAW_TEST_FAST;
-  else process.env.OPENCLAW_TEST_FAST = previousFastTests;
+  if (previousFastTests === undefined) delete process.env.EASY_TEST_FAST;
+  else process.env.EASY_TEST_FAST = previousFastTests;
   rmSync(directory, { recursive: true, force: true });
 });
 

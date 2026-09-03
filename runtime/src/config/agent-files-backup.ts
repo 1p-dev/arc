@@ -43,7 +43,7 @@ export function createAgentsListStandingBackupArtifact(params: {
         savedAt: new Date().toISOString(),
         sourceRootHash: hashConfigSourceRaw(params.sourceRaw),
         committedRootHash: hashConfigSourceRaw(params.committedRaw),
-        note: "agents.list pruned from openclaw.json by agent-files migration (OPENCLAW_AGENT_FILES=only). Authoritative copies live in <state>/agents/<id>/agent.json.",
+        note: "agents.list pruned from openclaw.json by agent-files migration (EASY_AGENT_FILES=only). Authoritative copies live in <state>/agents/<id>/agent.json.",
         agents: sourceAgents,
       },
       null,

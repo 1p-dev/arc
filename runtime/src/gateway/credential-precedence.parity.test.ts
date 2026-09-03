@@ -21,7 +21,7 @@ type TestCase = {
 
 const gatewayEnv = {
   EASY_GATEWAY_TOKEN: "env-token", // pragma: allowlist secret
-  OPENCLAW_GATEWAY_PASSWORD: "env-password", // pragma: allowlist secret
+  EASY_GATEWAY_PASSWORD: "env-password", // pragma: allowlist secret
 } as NodeJS.ProcessEnv;
 
 function makeRemoteGatewayConfig(remote: { token?: string; password?: string }): EasyConfig {
@@ -40,7 +40,7 @@ function makeRemoteGatewayConfig(remote: { token?: string; password?: string }):
 function withGatewayAuthEnv<T>(env: NodeJS.ProcessEnv, fn: () => T): T {
   const keys = [
     "EASY_GATEWAY_TOKEN",
-    "OPENCLAW_GATEWAY_PASSWORD",
+    "EASY_GATEWAY_PASSWORD",
     "EASY_SERVICE_KIND",
   ] as const;
   const previous = new Map<string, string | undefined>();
@@ -82,7 +82,7 @@ describe("gateway credential precedence coverage", () => {
       } as EasyConfig,
       env: {
         EASY_GATEWAY_TOKEN: "env-token", // pragma: allowlist secret
-        OPENCLAW_GATEWAY_PASSWORD: "env-password", // pragma: allowlist secret
+        EASY_GATEWAY_PASSWORD: "env-password", // pragma: allowlist secret
       } as NodeJS.ProcessEnv,
       expected: {
         call: { token: "env-token", password: "env-password" }, // pragma: allowlist secret
@@ -131,7 +131,7 @@ describe("gateway credential precedence coverage", () => {
       } as EasyConfig,
       env: {
         EASY_GATEWAY_TOKEN: "env-token",
-        OPENCLAW_GATEWAY_PASSWORD: "env-password", // pragma: allowlist secret
+        EASY_GATEWAY_PASSWORD: "env-password", // pragma: allowlist secret
         EASY_SERVICE_KIND: "gateway",
       } as NodeJS.ProcessEnv,
       expected: {

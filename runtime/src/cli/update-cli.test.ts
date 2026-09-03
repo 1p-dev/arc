@@ -586,11 +586,11 @@ describe("update-cli", () => {
         expectedSpec: "github:openclaw/openclaw#main",
       },
       {
-        name: "OPENCLAW_UPDATE_PACKAGE_SPEC override",
+        name: "EASY_UPDATE_PACKAGE_SPEC override",
         run: async () => {
           mockPackageInstallStatus(createCaseDir("openclaw-update"));
           await withEnvAsync(
-            { OPENCLAW_UPDATE_PACKAGE_SPEC: "http://10.211.55.2:8138/openclaw-next.tgz" },
+            { EASY_UPDATE_PACKAGE_SPEC: "http://10.211.55.2:8138/openclaw-next.tgz" },
             async () => {
               await updateCommand({ yes: true, tag: "latest" });
             },

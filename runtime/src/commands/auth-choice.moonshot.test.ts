@@ -19,14 +19,14 @@ import {
 // system default now resolves the one canonical HOME-relative store
 // (src/agents/auth-profiles/paths.ts). Opt out at module scope -- the decision
 // is memoised on the first resolveAuthStorePath call.
-const previousSingleStore = process.env.OPENCLAW_AUTH_SINGLE_STORE;
-process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+const previousSingleStore = process.env.EASY_AUTH_SINGLE_STORE;
+process.env.EASY_AUTH_SINGLE_STORE = "0";
 
 afterAll(() => {
   if (previousSingleStore === undefined) {
-    delete process.env.OPENCLAW_AUTH_SINGLE_STORE;
+    delete process.env.EASY_AUTH_SINGLE_STORE;
   } else {
-    process.env.OPENCLAW_AUTH_SINGLE_STORE = previousSingleStore;
+    process.env.EASY_AUTH_SINGLE_STORE = previousSingleStore;
   }
 });
 
@@ -67,7 +67,7 @@ function createPrompter(overrides: Partial<WizardPrompter>): WizardPrompter {
 describe("applyAuthChoice (moonshot)", () => {
   const lifecycle = createAuthTestLifecycle([
     "EASY_STATE_DIR",
-    "OPENCLAW_AGENT_DIR",
+    "EASY_AGENT_DIR",
     "PI_CODING_AGENT_DIR",
     "MOONSHOT_API_KEY",
   ]);

@@ -102,7 +102,7 @@ function providersDbPath(): string {
   }
   // Hermetic tests that don't seed a store get an empty in-memory db, never a
   // developer's real providers.db.
-  if (process.env.VITEST || process.env.OPENCLAW_TEST_FAST === "1") {
+  if (process.env.VITEST || process.env.EASY_TEST_FAST === "1") {
     return ":memory:";
   }
   return path.join(resolveStateDir(), "providers.db");

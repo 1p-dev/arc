@@ -96,7 +96,7 @@ describeLaunchdIntegration("launchd integration", () => {
     env = {
       HOME: homeDir,
       EASY_LAUNCHD_LABEL: `ai.openclaw.launchd-int-${testId}`,
-      OPENCLAW_LOG_PREFIX: `gateway-launchd-int-${testId}`,
+      EASY_LOG_PREFIX: `gateway-launchd-int-${testId}`,
     };
   });
 

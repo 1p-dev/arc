@@ -37,7 +37,7 @@ import { reconcileWebhookEndpointsFromConfig } from "./webhook-endpoint-sync.js"
 // via env for emergency tuning without a deploy; deliberately NOT a config
 // field -- the model-system v2 work removes this reload path entirely.
 const CATALOG_RESET_DEBOUNCE_MS = (() => {
-  const raw = Number(process.env.OPENCLAW_CATALOG_RESET_DEBOUNCE_MS);
+  const raw = Number(process.env.EASY_CATALOG_RESET_DEBOUNCE_MS);
   return Number.isFinite(raw) && raw >= 0 ? raw : 1000;
 })();
 
@@ -206,17 +206,17 @@ export function createGatewayReloadHandlers(params: {
         cfg: nextConfig,
         log: params.logHooks,
         onSkipped: () =>
-          params.logHooks.info("skipping gmail watcher restart (OPENCLAW_SKIP_GMAIL_WATCHER=1)"),
+          params.logHooks.info("skipping gmail watcher restart (EASY_SKIP_GMAIL_WATCHER=1)"),
       });
     }
 
     if (plan.restartChannels.size > 0) {
       if (
-        isTruthyEnvValue(process.env.OPENCLAW_SKIP_CHANNELS) ||
-        isTruthyEnvValue(process.env.OPENCLAW_SKIP_PROVIDERS)
+        isTruthyEnvValue(process.env.EASY_SKIP_CHANNELS) ||
+        isTruthyEnvValue(process.env.EASY_SKIP_PROVIDERS)
       ) {
         params.logChannels.info(
-          "skipping channel reload (OPENCLAW_SKIP_CHANNELS=1 or OPENCLAW_SKIP_PROVIDERS=1)",
+          "skipping channel reload (EASY_SKIP_CHANNELS=1 or EASY_SKIP_PROVIDERS=1)",
         );
       } else {
         const restartChannel = async (name: ChannelKind) => {

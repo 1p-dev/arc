@@ -75,7 +75,7 @@ describe("gateway CLI config recovery", () => {
           EASY_CONFIG_PATH: configPath,
           EASY_CONFIG_RECOVERY: undefined,
           EASY_STATE_DIR: root,
-          OPENCLAW_TEST_FAST: "1",
+          EASY_TEST_FAST: "1",
           VITEST: "true",
         },
         async () => {

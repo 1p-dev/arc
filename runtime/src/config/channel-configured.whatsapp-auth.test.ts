@@ -26,15 +26,15 @@ describe("isChannelConfigured(whatsapp) credential presence", () => {
 
   beforeEach(() => {
     oauthDir = mkdtempSync(path.join(tmpdir(), "wa-auth-"));
-    previousOAuthDir = process.env.OPENCLAW_OAUTH_DIR;
-    process.env.OPENCLAW_OAUTH_DIR = oauthDir;
+    previousOAuthDir = process.env.EASY_OAUTH_DIR;
+    process.env.EASY_OAUTH_DIR = oauthDir;
   });
 
   afterEach(() => {
     if (previousOAuthDir === undefined) {
-      delete process.env.OPENCLAW_OAUTH_DIR;
+      delete process.env.EASY_OAUTH_DIR;
     } else {
-      process.env.OPENCLAW_OAUTH_DIR = previousOAuthDir;
+      process.env.EASY_OAUTH_DIR = previousOAuthDir;
     }
     rmSync(oauthDir, { recursive: true, force: true });
   });

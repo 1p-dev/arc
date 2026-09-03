@@ -51,7 +51,7 @@ function baseParams() {
       USER: "gateway",
       LOGNAME: "gateway",
       LANG: "C.UTF-8",
-      OPENCLAW_SHELL: "exec",
+      EASY_SHELL: "exec",
     },
     usePty: false,
     shell: { command: "/bin/bash", args: ["-c"] },

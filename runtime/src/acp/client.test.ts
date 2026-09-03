@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { RequestPermissionRequest } from "@agentclientprotocol/sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { requireEasyEnvAlias } from "../canon/env-names.js";
 import type { prepareAgentExecRuntime } from "../infra/exec-runtime.js";
 import type {
   issueLocalRuntimeGatewayCapability,
@@ -79,7 +80,15 @@ describe("resolveAcpClientSpawnEnv", () => {
       CUSTOM_VALUE: "not-projected",
     });
 
-    expect(env.OPENCLAW_SHELL).toBe("acp-client");
+    expect(env.EASY_SHELL).toBe("acp-client");
+    // The marker is a contract with things this repository does not own -- a
+    // tenant's shell startup file reads whichever spelling it was written
+    // against -- so BOTH names are set for the compat window (R2, 2026-09-03).
+    // The legacy name is composed from the canon pair, so a mechanical flip
+    // cannot quietly collapse the two into one.
+    const legacyShellMarker = requireEasyEnvAlias("EASY_SHELL").legacy;
+    expect(legacyShellMarker).not.toBe("EASY_SHELL");
+    expect(env[legacyShellMarker]).toBe("acp-client");
     expect(env.PATH).toBe("/usr/bin");
     expect(env.TERM).toBe("xterm-256color");
     expect(env.CUSTOM_VALUE).toBeUndefined();
@@ -100,7 +109,7 @@ describe("resolveAcpClientSpawnEnv", () => {
       PATH: "/usr/bin",
       OPENAI_API_KEY: "openai-secret", // pragma: allowlist secret
       GITHUB_TOKEN: "github-secret", // pragma: allowlist secret
-      OPENCLAW_API_KEY: "openclaw-secret", // pragma: allowlist secret
+      EASY_API_KEY: "openclaw-secret", // pragma: allowlist secret
       EASY_GATEWAY_TOKEN: "gateway-secret", // pragma: allowlist secret
       SIDECAR__ADMIN_TOKEN: "admin-secret", // pragma: allowlist secret
       OPENCLAW_AUTH_PROFILE: "profile-secret", // pragma: allowlist secret
@@ -111,7 +120,7 @@ describe("resolveAcpClientSpawnEnv", () => {
 
     expect(env.OPENAI_API_KEY).toBeUndefined();
     expect(env.GITHUB_TOKEN).toBeUndefined();
-    expect(env.OPENCLAW_API_KEY).toBeUndefined();
+    expect(env.EASY_API_KEY).toBeUndefined();
     expect(env.EASY_GATEWAY_TOKEN).toBeUndefined();
     expect(env.SIDECAR__ADMIN_TOKEN).toBeUndefined();
     expect(env.OPENCLAW_AUTH_PROFILE).toBeUndefined();
@@ -119,7 +128,7 @@ describe("resolveAcpClientSpawnEnv", () => {
     expect(env.HTTP_PROXY).toBeUndefined();
     expect(env.CUSTOM_VALUE).toBeUndefined();
     expect(env.PATH).toBe("/usr/bin");
-    expect(env.OPENCLAW_SHELL).toBe("acp-client");
+    expect(env.EASY_SHELL).toBe("acp-client");
   });
 
   it("uses the clean boundary for custom ACP servers too", () => {
@@ -130,7 +139,7 @@ describe("resolveAcpClientSpawnEnv", () => {
 
     expect(env.OPENAI_API_KEY).toBeUndefined();
     expect(env.EASY_GATEWAY_TOKEN).toBeUndefined();
-    expect(env.OPENCLAW_SHELL).toBe("acp-client");
+    expect(env.EASY_SHELL).toBe("acp-client");
   });
 });
 

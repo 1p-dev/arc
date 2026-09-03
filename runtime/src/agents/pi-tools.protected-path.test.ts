@@ -3,8 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const previousAuthSingleStore = process.env.OPENCLAW_AUTH_SINGLE_STORE;
-process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+const previousAuthSingleStore = process.env.EASY_AUTH_SINGLE_STORE;
+process.env.EASY_AUTH_SINGLE_STORE = "0";
 
 vi.mock("@earendil-works/pi-ai", async (importOriginal) => {
   const original = await importOriginal<typeof import("@earendil-works/pi-ai")>();
@@ -26,9 +26,9 @@ const { createEasyCodingTools } = await import("./pi-tools.js");
 
 afterAll(() => {
   if (previousAuthSingleStore === undefined) {
-    delete process.env.OPENCLAW_AUTH_SINGLE_STORE;
+    delete process.env.EASY_AUTH_SINGLE_STORE;
   } else {
-    process.env.OPENCLAW_AUTH_SINGLE_STORE = previousAuthSingleStore;
+    process.env.EASY_AUTH_SINGLE_STORE = previousAuthSingleStore;
   }
 });
 

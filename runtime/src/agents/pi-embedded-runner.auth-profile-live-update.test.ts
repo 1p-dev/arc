@@ -5,8 +5,8 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EmbeddedRunAttemptResult } from "./pi-embedded-runner/run/types.js";
 
-const previousSingleStore = process.env.OPENCLAW_AUTH_SINGLE_STORE;
-process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+const previousSingleStore = process.env.EASY_AUTH_SINGLE_STORE;
+process.env.EASY_AUTH_SINGLE_STORE = "0";
 
 const runEmbeddedAttemptMock = vi.fn<(params: unknown) => Promise<EmbeddedRunAttemptResult>>();
 const prepareNonCopilotRuntimeAuthMock = vi.fn(async (_params: unknown) => undefined);
@@ -104,9 +104,9 @@ afterEach(() => {
 
 afterAll(() => {
   if (previousSingleStore === undefined) {
-    delete process.env.OPENCLAW_AUTH_SINGLE_STORE;
+    delete process.env.EASY_AUTH_SINGLE_STORE;
   } else {
-    process.env.OPENCLAW_AUTH_SINGLE_STORE = previousSingleStore;
+    process.env.EASY_AUTH_SINGLE_STORE = previousSingleStore;
   }
 });
 

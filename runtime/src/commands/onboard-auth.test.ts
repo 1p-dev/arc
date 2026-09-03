@@ -72,14 +72,14 @@ type StoredOAuthCredentials = OAuthCredentials & {
   oauthRef?: { source: string; provider: string; id: string };
 };
 
-const previousSingleStore = process.env.OPENCLAW_AUTH_SINGLE_STORE;
-process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+const previousSingleStore = process.env.EASY_AUTH_SINGLE_STORE;
+process.env.EASY_AUTH_SINGLE_STORE = "0";
 
 afterAll(() => {
   if (previousSingleStore === undefined) {
-    delete process.env.OPENCLAW_AUTH_SINGLE_STORE;
+    delete process.env.EASY_AUTH_SINGLE_STORE;
   } else {
-    process.env.OPENCLAW_AUTH_SINGLE_STORE = previousSingleStore;
+    process.env.EASY_AUTH_SINGLE_STORE = previousSingleStore;
   }
 });
 
@@ -158,9 +158,9 @@ function expectAliasPreserved(
 describe("writeOAuthCredentials", () => {
   const lifecycle = createAuthTestLifecycle([
     "EASY_STATE_DIR",
-    "OPENCLAW_AGENT_DIR",
+    "EASY_AGENT_DIR",
     "PI_CODING_AGENT_DIR",
-    "OPENCLAW_OAUTH_DIR",
+    "EASY_OAUTH_DIR",
   ]);
 
   let tempStateDir: string;
@@ -170,7 +170,7 @@ describe("writeOAuthCredentials", () => {
     await lifecycle.cleanup();
   });
 
-  it("writes auth-profiles.json under OPENCLAW_AGENT_DIR when set", async () => {
+  it("writes auth-profiles.json under EASY_AGENT_DIR when set", async () => {
     const env = await setupAuthTestEnv("easy-oauth-");
     lifecycle.setStateDir(env.stateDir);
 
@@ -207,7 +207,7 @@ describe("writeOAuthCredentials", () => {
     await fs.mkdir(kidAgentDir, { recursive: true });
     await fs.mkdir(workerAgentDir, { recursive: true });
 
-    process.env.OPENCLAW_AGENT_DIR = kidAgentDir;
+    process.env.EASY_AGENT_DIR = kidAgentDir;
     process.env.PI_CODING_AGENT_DIR = kidAgentDir;
 
     const creds = {
@@ -242,7 +242,7 @@ describe("writeOAuthCredentials", () => {
     await fs.mkdir(mainAgentDir, { recursive: true });
     await fs.mkdir(kidAgentDir, { recursive: true });
 
-    process.env.OPENCLAW_AGENT_DIR = kidAgentDir;
+    process.env.EASY_AGENT_DIR = kidAgentDir;
     process.env.PI_CODING_AGENT_DIR = kidAgentDir;
 
     const creds = {
@@ -311,7 +311,7 @@ describe("writeOAuthCredentials", () => {
 describe("setMinimaxApiKey", () => {
   const lifecycle = createAuthTestLifecycle([
     "EASY_STATE_DIR",
-    "OPENCLAW_AGENT_DIR",
+    "EASY_AGENT_DIR",
     "PI_CODING_AGENT_DIR",
   ]);
 
@@ -319,7 +319,7 @@ describe("setMinimaxApiKey", () => {
     await lifecycle.cleanup();
   });
 
-  it("writes to OPENCLAW_AGENT_DIR when set", async () => {
+  it("writes to EASY_AGENT_DIR when set", async () => {
     const env = await setupAuthTestEnv("easy-minimax-", { agentSubdir: "custom-agent" });
     lifecycle.setStateDir(env.stateDir);
 

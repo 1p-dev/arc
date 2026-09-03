@@ -285,7 +285,7 @@ type PromptBuildHookRunner = {
 
 const SESSIONS_YIELD_INTERRUPT_CUSTOM_TYPE = "openclaw.sessions_yield_interrupt";
 const SESSIONS_YIELD_CONTEXT_CUSTOM_TYPE = "openclaw.sessions_yield";
-const SESSIONS_YIELD_ABORT_SETTLE_TIMEOUT_MS = process.env.OPENCLAW_TEST_FAST === "1" ? 250 : 2_000;
+const SESSIONS_YIELD_ABORT_SETTLE_TIMEOUT_MS = process.env.EASY_TEST_FAST === "1" ? 250 : 2_000;
 const MIN_SESSIONS_YIELD_ABORT_SETTLE_TIMEOUT_MS = 25;
 
 type SessionYieldTriggerOptions = {

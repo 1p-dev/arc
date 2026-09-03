@@ -492,7 +492,7 @@ describe("runEmbeddedPiAgent overflow compaction trigger routing", () => {
     const osMod = await import("node:os");
     const pathMod = await import("node:path");
     const dir = fsMod.mkdtempSync(pathMod.join(osMod.tmpdir(), "overflow-routing-"));
-    process.env.OPENCLAW_TEST_ROUTING_DB = pathMod.join(dir, "routing.db");
+    process.env.EASY_TEST_ROUTING_DB = pathMod.join(dir, "routing.db");
     const store = await import("../routing/store.js");
     const { flushRouterCaches } = await import("../routing/router.js");
     store.closeRoutingStore();
@@ -510,7 +510,7 @@ describe("runEmbeddedPiAgent overflow compaction trigger routing", () => {
         }),
       ).rejects.toBe(normalized);
     } finally {
-      delete process.env.OPENCLAW_TEST_ROUTING_DB;
+      delete process.env.EASY_TEST_ROUTING_DB;
       store.closeRoutingStore();
       flushRouterCaches();
     }

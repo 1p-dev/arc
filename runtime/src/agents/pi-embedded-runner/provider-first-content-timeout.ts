@@ -15,7 +15,7 @@ export type ProviderFirstContentTimeoutEvent = {
 };
 
 export function resolveProviderFirstContentTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
-  const raw = env.OPENCLAW_PROVIDER_FIRST_CONTENT_TIMEOUT_MS?.trim();
+  const raw = env.EASY_PROVIDER_FIRST_CONTENT_TIMEOUT_MS?.trim();
   if (raw !== undefined && raw !== "") {
     const parsed = Number(raw);
     if (Number.isFinite(parsed) && parsed >= 0) {

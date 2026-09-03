@@ -74,12 +74,12 @@ describe("browser control evaluate gating", () => {
     ({ startBrowserControlServerFromConfig, stopBrowserControlServer } =
       await import("./server.js"));
     testPort = await getFreePort();
-    prevGatewayPort = process.env.OPENCLAW_GATEWAY_PORT;
-    process.env.OPENCLAW_GATEWAY_PORT = String(testPort - 2);
+    prevGatewayPort = process.env.EASY_GATEWAY_PORT;
+    process.env.EASY_GATEWAY_PORT = String(testPort - 2);
     prevGatewayToken = process.env.EASY_GATEWAY_TOKEN;
-    prevGatewayPassword = process.env.OPENCLAW_GATEWAY_PASSWORD;
+    prevGatewayPassword = process.env.EASY_GATEWAY_PASSWORD;
     delete process.env.EASY_GATEWAY_TOKEN;
-    delete process.env.OPENCLAW_GATEWAY_PASSWORD;
+    delete process.env.EASY_GATEWAY_PASSWORD;
 
     pwMocks.cookiesGetViaPlaywright.mockClear();
     pwMocks.storageGetViaPlaywright.mockClear();
@@ -91,9 +91,9 @@ describe("browser control evaluate gating", () => {
   afterEach(async () => {
     vi.restoreAllMocks();
     if (prevGatewayPort === undefined) {
-      delete process.env.OPENCLAW_GATEWAY_PORT;
+      delete process.env.EASY_GATEWAY_PORT;
     } else {
-      process.env.OPENCLAW_GATEWAY_PORT = prevGatewayPort;
+      process.env.EASY_GATEWAY_PORT = prevGatewayPort;
     }
     if (prevGatewayToken === undefined) {
       delete process.env.EASY_GATEWAY_TOKEN;
@@ -101,9 +101,9 @@ describe("browser control evaluate gating", () => {
       process.env.EASY_GATEWAY_TOKEN = prevGatewayToken;
     }
     if (prevGatewayPassword === undefined) {
-      delete process.env.OPENCLAW_GATEWAY_PASSWORD;
+      delete process.env.EASY_GATEWAY_PASSWORD;
     } else {
-      process.env.OPENCLAW_GATEWAY_PASSWORD = prevGatewayPassword;
+      process.env.EASY_GATEWAY_PASSWORD = prevGatewayPassword;
     }
 
     await stopBrowserControlServer();

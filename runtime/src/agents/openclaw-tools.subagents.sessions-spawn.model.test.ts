@@ -314,7 +314,7 @@ describe("openclaw-tools: subagents (sessions_spawn model + thinking)", () => {
     const os = await import("node:os");
     const path = await import("node:path");
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sessions-spawn-routing-"));
-    process.env.OPENCLAW_TEST_ROUTING_DB = path.join(dir, "routing.db");
+    process.env.EASY_TEST_ROUTING_DB = path.join(dir, "routing.db");
     // Curated model: the router drops chain entries the catalogue does not know.
     const routedPrimary = "zai/glm-4.7";
     const store = await import("./routing/store.js");
@@ -351,7 +351,7 @@ describe("openclaw-tools: subagents (sessions_spawn model + thinking)", () => {
         callId: "call-agent-primary-model",
       });
     } finally {
-      delete process.env.OPENCLAW_TEST_ROUTING_DB;
+      delete process.env.EASY_TEST_ROUTING_DB;
       store.closeRoutingStore();
       flushRouterCaches();
     }

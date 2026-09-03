@@ -15,7 +15,7 @@
 // concurrent creates safe by construction and shrink the blast radius of a
 // bad entry to that one agent. See planning/agent-storage/agent-storage-redesign.md.
 //
-// Gated by OPENCLAW_AGENT_FILES (opt-in: "1"/"true"/"yes"/"on"). When the
+// Gated by EASY_AGENT_FILES (opt-in: "1"/"true"/"yes"/"on"). When the
 // gate is off, or no files exist, every function here is a no-op and
 // composeAgentsListFromFiles returns its input untouched (same reference) --
 // the legacy behavior is bit-identical.
@@ -49,7 +49,7 @@ export type AgentFilesMode = "off" | "dual" | "only";
  * carries no agents.list, and the boot migrator moves any legacy array into
  * files automatically (keeping openclaw-agents-backup.json + the .bak ring).
  *
- * OPENCLAW_AGENT_FILES exists only as an explicit emergency override:
+ * EASY_AGENT_FILES exists only as an explicit emergency override:
  * - "1"/"true"      -> "dual": files authoritative at read, array kept in
  *                      lockstep on disk (use to stage a downgrade -- booting
  *                      dual rematerializes the array from the files).
@@ -60,10 +60,10 @@ export type AgentFilesMode = "off" | "dual" | "only";
  *
  * Unit-test processes (VITEST set) default to "off" so config fixtures stay
  * hermetic -- composition reads the real state dir, which tests must opt
- * into by setting OPENCLAW_AGENT_FILES explicitly.
+ * into by setting EASY_AGENT_FILES explicitly.
  */
 export function agentFilesMode(env: NodeJS.ProcessEnv = process.env): AgentFilesMode {
-  const raw = (env.OPENCLAW_AGENT_FILES ?? "").trim().toLowerCase();
+  const raw = (env.EASY_AGENT_FILES ?? "").trim().toLowerCase();
   if (raw === "only" || raw === "files-only") return "only";
   if (raw === "1" || raw === "true" || raw === "yes" || raw === "on") return "dual";
   if (raw === "0" || raw === "false" || raw === "no" || raw === "off") return "off";

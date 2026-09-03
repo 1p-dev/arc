@@ -72,12 +72,12 @@ beforeEach(() => {
   stateDir = path.join(tmpDir, "state");
   fs.mkdirSync(stateDir, { recursive: true });
   configPath = path.join(stateDir, "openclaw.json");
-  for (const key of ["EASY_CONFIG_PATH", "EASY_STATE_DIR", "OPENCLAW_AGENT_FILES", "HOME", "USERPROFILE"]) {
+  for (const key of ["EASY_CONFIG_PATH", "EASY_STATE_DIR", "EASY_AGENT_FILES", "HOME", "USERPROFILE"]) {
     savedEnv.set(key, process.env[key]);
   }
   process.env.EASY_CONFIG_PATH = configPath;
   process.env.EASY_STATE_DIR = stateDir;
-  process.env.OPENCLAW_AGENT_FILES = "off";
+  process.env.EASY_AGENT_FILES = "off";
   process.env.HOME = tmpDir;
   process.env.USERPROFILE = tmpDir;
 });

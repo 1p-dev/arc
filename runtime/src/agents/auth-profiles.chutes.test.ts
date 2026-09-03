@@ -32,9 +32,9 @@ describe("auth-profiles (chutes)", () => {
     await withEnvAsync(
       {
         EASY_STATE_DIR: tempDir,
-        OPENCLAW_AGENT_DIR: agentDir,
+        EASY_AGENT_DIR: agentDir,
         PI_CODING_AGENT_DIR: agentDir,
-        OPENCLAW_AUTH_SINGLE_STORE: "0",
+        EASY_AUTH_SINGLE_STORE: "0",
         CHUTES_CLIENT_ID: undefined,
       },
       async () => {
@@ -106,9 +106,9 @@ describe("auth-profiles (chutes)", () => {
     await withEnvAsync(
       {
         EASY_STATE_DIR: tempDir,
-        OPENCLAW_AGENT_DIR: agentDir,
+        EASY_AGENT_DIR: agentDir,
         PI_CODING_AGENT_DIR: agentDir,
-        OPENCLAW_AUTH_SINGLE_STORE: "0",
+        EASY_AUTH_SINGLE_STORE: "0",
         CHUTES_CLIENT_ID: undefined,
       },
       async () => {

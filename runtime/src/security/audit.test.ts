@@ -414,7 +414,7 @@ description: test skill
           withEnvAsync(
             {
               EASY_GATEWAY_TOKEN: undefined,
-              OPENCLAW_GATEWAY_PASSWORD: undefined,
+              EASY_GATEWAY_PASSWORD: undefined,
             },
             async () =>
               audit({
@@ -439,7 +439,7 @@ description: test skill
                   password: {
                     source: "env",
                     provider: "default",
-                    id: "OPENCLAW_GATEWAY_PASSWORD",
+                    id: "EASY_GATEWAY_PASSWORD",
                   },
                 },
               },
@@ -1646,7 +1646,7 @@ description: test skill
             password: {
               source: "env",
               provider: "default",
-              id: "OPENCLAW_GATEWAY_PASSWORD",
+              id: "EASY_GATEWAY_PASSWORD",
             },
           },
         },
@@ -3764,7 +3764,7 @@ description: test skill
         probeEnv.EASY_GATEWAY_TOKEN = env.token;
       }
       if (env?.password !== undefined) {
-        probeEnv.OPENCLAW_GATEWAY_PASSWORD = env.password;
+        probeEnv.EASY_GATEWAY_PASSWORD = env.password;
       }
       return probeEnv;
     };

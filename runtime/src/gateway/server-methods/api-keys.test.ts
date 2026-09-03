@@ -19,7 +19,7 @@ vi.mock("../protocol-proxy-inference.js", () => ({
 // ~/.openclaw state and would redirect key storage to the canonical store.
 // Force per-agent resolution before the first path resolution (the decision is
 // cached per-process). Mirrors src/secrets/apply.test.ts.
-process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+process.env.EASY_AUTH_SINGLE_STORE = "0";
 
 type RespondCall = [boolean, unknown?, { code: string; message: string }?];
 

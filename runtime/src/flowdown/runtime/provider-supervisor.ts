@@ -363,7 +363,7 @@ function releaseProviderAuthority(active: ActiveProviderRun): Promise<void> {
 }
 
 function resolveLocalGatewayUrl(): string {
-  const rawPort = process.env.OPENCLAW_GATEWAY_PORT?.trim();
+  const rawPort = process.env.EASY_GATEWAY_PORT?.trim();
   const parsedPort = rawPort && /^\d{1,5}$/u.test(rawPort) ? Number(rawPort) : 18789;
   const port =
     Number.isSafeInteger(parsedPort) && parsedPort > 0 && parsedPort <= 65_535 ? parsedPort : 18789;

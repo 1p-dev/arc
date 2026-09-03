@@ -66,14 +66,14 @@ const GATEWAY_TEST_ENV_KEYS = [
   "USERPROFILE",
   "EASY_STATE_DIR",
   "EASY_CONFIG_PATH",
-  "OPENCLAW_SKIP_BROWSER_CONTROL_SERVER",
-  "OPENCLAW_SKIP_GMAIL_WATCHER",
-  "OPENCLAW_SKIP_CANVAS_HOST",
+  "EASY_SKIP_BROWSER_CONTROL_SERVER",
+  "EASY_SKIP_GMAIL_WATCHER",
+  "EASY_SKIP_CANVAS_HOST",
   "EASY_BUNDLED_PLUGINS_DIR",
-  "OPENCLAW_SKIP_CHANNELS",
-  "OPENCLAW_SKIP_PROVIDERS",
+  "EASY_SKIP_CHANNELS",
+  "EASY_SKIP_PROVIDERS",
   "EASY_SKIP_CRON",
-  "OPENCLAW_TEST_MINIMAL_GATEWAY",
+  "EASY_TEST_MINIMAL_GATEWAY",
 ] as const;
 
 let gatewayEnvSnapshot: ReturnType<typeof captureEnv> | undefined;
@@ -220,13 +220,13 @@ async function setupGatewayTestHome() {
 }
 
 function applyGatewaySkipEnv() {
-  process.env.OPENCLAW_SKIP_BROWSER_CONTROL_SERVER = "1";
-  process.env.OPENCLAW_SKIP_GMAIL_WATCHER = "1";
-  process.env.OPENCLAW_SKIP_CANVAS_HOST = "1";
-  process.env.OPENCLAW_SKIP_CHANNELS = "1";
-  process.env.OPENCLAW_SKIP_PROVIDERS = "1";
+  process.env.EASY_SKIP_BROWSER_CONTROL_SERVER = "1";
+  process.env.EASY_SKIP_GMAIL_WATCHER = "1";
+  process.env.EASY_SKIP_CANVAS_HOST = "1";
+  process.env.EASY_SKIP_CHANNELS = "1";
+  process.env.EASY_SKIP_PROVIDERS = "1";
   process.env.EASY_SKIP_CRON = "1";
-  process.env.OPENCLAW_TEST_MINIMAL_GATEWAY = "1";
+  process.env.EASY_TEST_MINIMAL_GATEWAY = "1";
   process.env.EASY_BUNDLED_PLUGINS_DIR = tempHome
     ? path.join(tempHome, "easy-test-no-bundled-extensions")
     : "easy-test-no-bundled-extensions";
@@ -738,7 +738,7 @@ export async function connectReq(
       ? undefined
       : typeof (testState.gatewayAuth as { password?: unknown } | undefined)?.password === "string"
         ? ((testState.gatewayAuth as { password?: string }).password ?? undefined)
-        : process.env.OPENCLAW_GATEWAY_PASSWORD;
+        : process.env.EASY_GATEWAY_PASSWORD;
   const token = opts?.token ?? defaultToken;
   const deviceToken = opts?.deviceToken?.trim() || undefined;
   const password = opts?.password ?? defaultPassword;

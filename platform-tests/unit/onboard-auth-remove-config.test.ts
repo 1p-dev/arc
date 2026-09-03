@@ -200,7 +200,7 @@ describe("removal's effect on gateway config", () => {
       "USERPROFILE",
       "EASY_STATE_DIR",
       "EASY_CONFIG_PATH",
-      "OPENCLAW_AUTH_SINGLE_STORE",
+      "EASY_AUTH_SINGLE_STORE",
     ]) {
       savedEnv.set(key, process.env[key]);
     }
@@ -208,7 +208,7 @@ describe("removal's effect on gateway config", () => {
     process.env.USERPROFILE = rootDir;
     process.env.EASY_STATE_DIR = stateDir;
     process.env.EASY_CONFIG_PATH = paths.configPath;
-    process.env.OPENCLAW_AUTH_SINGLE_STORE = "1";
+    process.env.EASY_AUTH_SINGLE_STORE = "1";
 
     configRuntime.writeConfigFile.mockImplementation(async (config: unknown) => {
       fs.writeFileSync(paths.configPath, `${JSON.stringify(config, null, 2)}\n`);

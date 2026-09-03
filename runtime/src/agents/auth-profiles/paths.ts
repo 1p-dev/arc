@@ -19,7 +19,7 @@ export function resolveCanonicalAuthStorePath(): string {
 
 // One-time, per-process decision: should EVERY agent's auth read/write resolve
 // the single canonical store? This is the SYSTEM DEFAULT -- opt out only with an
-// explicit `OPENCLAW_AUTH_SINGLE_STORE=0|false|off` (a safety kill-switch). The
+// explicit `EASY_AUTH_SINGLE_STORE=0|false|off` (a safety kill-switch). The
 // dangerous part is that the gateway reads state-dir-relative while the canonical
 // is HOME-relative, so on k8s the per-agent symlink is the ONLY bridge. So even
 // as the default we centralise ONLY when it is provably safe: the gateway default
@@ -32,7 +32,7 @@ let singleStoreDecision: boolean | null = null;
 
 /** Whether the operator has left the single-store default enabled. */
 export function isAuthSingleStoreConfigured(): boolean {
-  const raw = process.env.OPENCLAW_AUTH_SINGLE_STORE?.trim().toLowerCase();
+  const raw = process.env.EASY_AUTH_SINGLE_STORE?.trim().toLowerCase();
   return raw !== "0" && raw !== "false" && raw !== "off";
 }
 
@@ -44,7 +44,7 @@ export function isAuthSingleStoreEnabled(): boolean {
   if (!isAuthSingleStoreConfigured()) {
     singleStoreDecision = false;
     log.info(
-      "auth single-store disabled by OPENCLAW_AUTH_SINGLE_STORE opt-out; using per-agent resolution",
+      "auth single-store disabled by EASY_AUTH_SINGLE_STORE opt-out; using per-agent resolution",
     );
     return false;
   }

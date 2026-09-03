@@ -3,8 +3,8 @@ import type { AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
 import { createAnthropicPayloadLogger } from "./anthropic-payload-log.js";
 
 const ENV = {
-  OPENCLAW_ANTHROPIC_PAYLOAD_LOG: "1",
-  OPENCLAW_ANTHROPIC_CACHE_DIAGNOSIS: "1",
+  EASY_ANTHROPIC_PAYLOAD_LOG: "1",
+  EASY_ANTHROPIC_CACHE_DIAGNOSIS: "1",
 } as NodeJS.ProcessEnv;
 
 const MODEL = { api: "anthropic-messages", provider: "anthropic", id: "claude-opus-5" };

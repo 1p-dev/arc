@@ -32,7 +32,7 @@ describe("resolveGatewayWsCompressionMode", () => {
 
 describe("resolveGatewayWsPerMessageDeflate", () => {
   it("returns false when disabled", () => {
-    expect(resolveGatewayWsPerMessageDeflate({ OPENCLAW_GATEWAY_WS_COMPRESSION: "off" })).toBe(
+    expect(resolveGatewayWsPerMessageDeflate({ EASY_GATEWAY_WS_COMPRESSION: "off" })).toBe(
       false,
     );
   });
@@ -49,7 +49,7 @@ describe("resolveGatewayWsPerMessageDeflate", () => {
 
   it("leaves context takeover on for max mode with a lower default threshold", () => {
     const opts = resolveGatewayWsPerMessageDeflate({
-      OPENCLAW_GATEWAY_WS_COMPRESSION: "max",
+      EASY_GATEWAY_WS_COMPRESSION: "max",
     });
     expect(opts).not.toBe(false);
     if (opts === false) return;
@@ -62,15 +62,15 @@ describe("resolveGatewayWsPerMessageDeflate", () => {
   it("honours a valid threshold override and ignores invalid ones", () => {
     expect(
       resolveGatewayWsPerMessageDeflate({
-        OPENCLAW_GATEWAY_WS_COMPRESSION: "deflate",
-        OPENCLAW_GATEWAY_WS_COMPRESSION_THRESHOLD: "4096",
+        EASY_GATEWAY_WS_COMPRESSION: "deflate",
+        EASY_GATEWAY_WS_COMPRESSION_THRESHOLD: "4096",
       }),
     ).toMatchObject({ threshold: 4096 });
 
     expect(
       resolveGatewayWsPerMessageDeflate({
-        OPENCLAW_GATEWAY_WS_COMPRESSION: "deflate",
-        OPENCLAW_GATEWAY_WS_COMPRESSION_THRESHOLD: "not-a-number",
+        EASY_GATEWAY_WS_COMPRESSION: "deflate",
+        EASY_GATEWAY_WS_COMPRESSION_THRESHOLD: "not-a-number",
       }),
     ).toMatchObject({ threshold: 1024 });
   });

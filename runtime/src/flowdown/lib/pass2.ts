@@ -154,11 +154,11 @@ export async function runPass2(
   const pass2Rules = RULES.filter((r) => r.pass === 2);
   const gatewayUrl = (
     options.gatewayUrl ||
-    process.env.OPENCLAW_URL ||
+    process.env.EASY_URL ||
     "http://localhost:3000"
   ).replace(/\/+$/, "");
-  const model = options.model || process.env.OPENCLAW_MODEL || "default";
-  const token = process.env.OPENCLAW_TOKEN || "";
+  const model = options.model || process.env.EASY_MODEL || "default";
+  const token = process.env.EASY_TOKEN || "";
 
   const { systemPrompt, userMessage } = buildPass2Request(flowContent, pass1Results);
 

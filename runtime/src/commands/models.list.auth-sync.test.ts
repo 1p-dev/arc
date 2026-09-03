@@ -38,7 +38,7 @@ async function withAuthSyncFixture(run: (fixture: AuthSyncFixture) => Promise<vo
     await withEnvAsync(
       {
         EASY_STATE_DIR: stateDir,
-        OPENCLAW_AGENT_DIR: agentDir,
+        EASY_AGENT_DIR: agentDir,
         PI_CODING_AGENT_DIR: agentDir,
         EASY_CONFIG_PATH: configPath,
         OPENROUTER_API_KEY: undefined,

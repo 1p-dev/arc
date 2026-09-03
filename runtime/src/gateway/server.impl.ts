@@ -517,7 +517,7 @@ async function startOwnedGatewayServer(
   opts: GatewayServerOptions,
 ): Promise<GatewayServer> {
   const minimalTestGateway =
-    process.env.VITEST === "1" && process.env.OPENCLAW_TEST_MINIMAL_GATEWAY === "1";
+    process.env.VITEST === "1" && process.env.EASY_TEST_MINIMAL_GATEWAY === "1";
 
   // Recompute degraded-boot state fresh for this boot (covers in-process restarts).
   clearStartupDegraded();
@@ -552,13 +552,13 @@ async function startOwnedGatewayServer(
   enableConfigRecoveryForThisProcess();
 
   // Ensure all default port derivations (browser/canvas) see the actual runtime port.
-  process.env.OPENCLAW_GATEWAY_PORT = String(port);
+  process.env.EASY_GATEWAY_PORT = String(port);
   logAcceptedEnvOption({
-    key: "OPENCLAW_RAW_STREAM",
+    key: "EASY_RAW_STREAM",
     description: "raw stream logging enabled",
   });
   logAcceptedEnvOption({
-    key: "OPENCLAW_RAW_STREAM_PATH",
+    key: "EASY_RAW_STREAM_PATH",
     description: "raw stream log path override",
   });
 
@@ -671,7 +671,7 @@ async function startOwnedGatewayServer(
   // beside it was deleted on 2026-08-29. The environment name below is kept as
   // it is because it is an existing test contract.
   const runVaultBootCredentialSync =
-    process.env.VITEST !== "1" || process.env.OPENCLAW_TEST_VAULT_BOOT_MIGRATION === "1";
+    process.env.VITEST !== "1" || process.env.EASY_TEST_VAULT_BOOT_MIGRATION === "1";
   if (runVaultBootCredentialSync) {
     try {
       const managedGroq = await syncManagedGroqCredential({ env: process.env });

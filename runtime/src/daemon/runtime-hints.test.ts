@@ -8,7 +8,7 @@ describe("buildPlatformRuntimeLogHints", () => {
         platform: "darwin",
         env: {
           EASY_STATE_DIR: "/tmp/openclaw-state",
-          OPENCLAW_LOG_PREFIX: "gateway",
+          EASY_LOG_PREFIX: "gateway",
         },
         systemdServiceName: "openclaw-gateway",
         windowsTaskName: "OpenClaw Gateway",

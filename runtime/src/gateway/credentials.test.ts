@@ -16,7 +16,7 @@ const DEFAULT_GATEWAY_AUTH = { token: "config-token", password: "config-password
 const DEFAULT_REMOTE_AUTH = { token: "remote-token", password: "remote-password" }; // pragma: allowlist secret
 const DEFAULT_GATEWAY_ENV = {
   EASY_GATEWAY_TOKEN: "env-token",
-  OPENCLAW_GATEWAY_PASSWORD: "env-password", // pragma: allowlist secret
+  EASY_GATEWAY_PASSWORD: "env-password", // pragma: allowlist secret
 } as NodeJS.ProcessEnv;
 
 function resolveGatewayCredentialsFor(
@@ -165,7 +165,7 @@ describe("resolveGatewayCredentialsFromConfig", () => {
       }),
       env: {
         EASY_GATEWAY_TOKEN: "env-token",
-        OPENCLAW_GATEWAY_PASSWORD: "env-password", // pragma: allowlist secret
+        EASY_GATEWAY_PASSWORD: "env-password", // pragma: allowlist secret
         EASY_SERVICE_KIND: "gateway",
       } as NodeJS.ProcessEnv,
     });
@@ -506,7 +506,7 @@ describe("resolveGatewayCredentialsFromValues", () => {
       configPassword: "config-password", // pragma: allowlist secret
       env: {
         EASY_GATEWAY_TOKEN: "env-token",
-        OPENCLAW_GATEWAY_PASSWORD: "env-password", // pragma: allowlist secret
+        EASY_GATEWAY_PASSWORD: "env-password", // pragma: allowlist secret
       } as NodeJS.ProcessEnv,
       tokenPrecedence: "config-first",
       passwordPrecedence: "config-first", // pragma: allowlist secret
@@ -523,7 +523,7 @@ describe("resolveGatewayCredentialsFromValues", () => {
       configPassword: "config-password", // pragma: allowlist secret
       env: {
         EASY_GATEWAY_TOKEN: "env-token",
-        OPENCLAW_GATEWAY_PASSWORD: "env-password", // pragma: allowlist secret
+        EASY_GATEWAY_PASSWORD: "env-password", // pragma: allowlist secret
       } as NodeJS.ProcessEnv,
     });
     expect(resolved).toEqual({
@@ -535,7 +535,7 @@ describe("resolveGatewayCredentialsFromValues", () => {
   it("rejects unresolved env var placeholders in config credentials", () => {
     const resolved = resolveGatewayCredentialsFromValues({
       configToken: "${EASY_GATEWAY_TOKEN}",
-      configPassword: "${OPENCLAW_GATEWAY_PASSWORD}",
+      configPassword: "${EASY_GATEWAY_PASSWORD}",
       env: {} as NodeJS.ProcessEnv,
       tokenPrecedence: "config-first",
       passwordPrecedence: "config-first", // pragma: allowlist secret

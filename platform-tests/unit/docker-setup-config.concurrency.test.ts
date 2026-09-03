@@ -76,7 +76,7 @@ describe("docker setup config concurrency", () => {
         HOME: homeDir,
         EASY_CONFIG_PATH: configPath,
         EASY_STATE_DIR: stateDir,
-        OPENCLAW_BUNDLED_PLUGIN_ROOT: path.join(root, "bundled"),
+        EASY_BUNDLED_PLUGIN_ROOT: path.join(root, "bundled"),
       },
       encoding: "utf8",
     });

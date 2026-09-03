@@ -144,12 +144,12 @@ describe("configureGatewayForSetup", () => {
   });
 
   it("honors secretInputMode=ref for gateway password prompts", async () => {
-    const previous = process.env.OPENCLAW_GATEWAY_PASSWORD;
-    process.env.OPENCLAW_GATEWAY_PASSWORD = "gateway-secret"; // pragma: allowlist secret
+    const previous = process.env.EASY_GATEWAY_PASSWORD;
+    process.env.EASY_GATEWAY_PASSWORD = "gateway-secret"; // pragma: allowlist secret
     try {
       const prompter = createPrompter({
         selectQueue: ["loopback", "password", "off", "env"],
-        textQueue: ["18789", "OPENCLAW_GATEWAY_PASSWORD"],
+        textQueue: ["18789", "EASY_GATEWAY_PASSWORD"],
       });
       const runtime = createRuntime();
 
@@ -168,13 +168,13 @@ describe("configureGatewayForSetup", () => {
       expect(result.nextConfig.gateway?.auth?.password).toEqual({
         source: "env",
         provider: "default",
-        id: "OPENCLAW_GATEWAY_PASSWORD",
+        id: "EASY_GATEWAY_PASSWORD",
       });
     } finally {
       if (previous === undefined) {
-        delete process.env.OPENCLAW_GATEWAY_PASSWORD;
+        delete process.env.EASY_GATEWAY_PASSWORD;
       } else {
-        process.env.OPENCLAW_GATEWAY_PASSWORD = previous;
+        process.env.EASY_GATEWAY_PASSWORD = previous;
       }
     }
   });

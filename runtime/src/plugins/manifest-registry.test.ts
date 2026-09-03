@@ -764,7 +764,7 @@ describe("clearPluginManifestRegistryCache", () => {
       EASY_STATE_DIR: stateDir,
       EASY_HOME: undefined,
       EASY_BUNDLED_PLUGINS_DIR: "/nonexistent/bundled/plugins",
-      OPENCLAW_PLUGIN_DISCOVERY_CACHE_MS: "60000",
+      EASY_PLUGIN_DISCOVERY_CACHE_MS: "60000",
     };
 
     const first = discoverEasyPlugins({ env });

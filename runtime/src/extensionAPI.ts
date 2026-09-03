@@ -5,7 +5,7 @@
 const shouldWarnExtensionApiImport =
   process.env.VITEST !== "true" &&
   process.env.NODE_ENV !== "test" &&
-  process.env.OPENCLAW_SUPPRESS_EXTENSION_API_WARNING !== "1";
+  process.env.EASY_SUPPRESS_EXTENSION_API_WARNING !== "1";
 
 if (shouldWarnExtensionApiImport) {
   process.emitWarning(

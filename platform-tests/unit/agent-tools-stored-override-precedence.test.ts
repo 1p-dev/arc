@@ -80,10 +80,10 @@ beforeEach(() => {
   directory = fs.mkdtempSync(path.join(os.tmpdir(), "stored-override-precedence-"));
   previousStateDir = process.env.EASY_STATE_DIR;
   previousConfigPath = process.env.EASY_CONFIG_PATH;
-  previousAgentFiles = process.env.OPENCLAW_AGENT_FILES;
+  previousAgentFiles = process.env.EASY_AGENT_FILES;
   process.env.EASY_STATE_DIR = directory;
   process.env.EASY_CONFIG_PATH = path.join(directory, "openclaw.json");
-  process.env.OPENCLAW_AGENT_FILES = "only";
+  process.env.EASY_AGENT_FILES = "only";
   fs.writeFileSync(process.env.EASY_CONFIG_PATH, "{}\n");
 
   state.entry = { id: AGENT, tools: { ...MINIMAL } };
@@ -115,8 +115,8 @@ afterEach(() => {
   else process.env.EASY_STATE_DIR = previousStateDir;
   if (previousConfigPath === undefined) delete process.env.EASY_CONFIG_PATH;
   else process.env.EASY_CONFIG_PATH = previousConfigPath;
-  if (previousAgentFiles === undefined) delete process.env.OPENCLAW_AGENT_FILES;
-  else process.env.OPENCLAW_AGENT_FILES = previousAgentFiles;
+  if (previousAgentFiles === undefined) delete process.env.EASY_AGENT_FILES;
+  else process.env.EASY_AGENT_FILES = previousAgentFiles;
   fs.rmSync(directory, { recursive: true, force: true });
   loadToolConfigCache();
 });

@@ -3,12 +3,12 @@ import { buildChatTraceRecord, isChatTraceEnabled, readChatTraceClientId } from 
 
 describe("chat trace", () => {
   afterEach(() => {
-    delete process.env.OPENCLAW_CHAT_TRACE;
+    delete process.env.EASY_CHAT_TRACE;
   });
 
   it("is opt-in", () => {
     expect(isChatTraceEnabled()).toBe(false);
-    process.env.OPENCLAW_CHAT_TRACE = "1";
+    process.env.EASY_CHAT_TRACE = "1";
     expect(isChatTraceEnabled()).toBe(true);
   });
 

@@ -123,9 +123,9 @@ function createExpiredOauthStore(params: {
 describe("resolveApiKeyForProfile openai-codex refresh fallback", () => {
   const envSnapshot = captureEnv([
     "EASY_STATE_DIR",
-    "OPENCLAW_AGENT_DIR",
+    "EASY_AGENT_DIR",
     "PI_CODING_AGENT_DIR",
-    "OPENCLAW_AUTH_SINGLE_STORE",
+    "EASY_AUTH_SINGLE_STORE",
   ]);
   let tempRoot = "";
   let agentDir = "";
@@ -147,11 +147,11 @@ describe("resolveApiKeyForProfile openai-codex refresh fallback", () => {
     agentDir = path.join(tempRoot, "agents", "main", "agent");
     await fs.mkdir(agentDir, { recursive: true });
     process.env.EASY_STATE_DIR = tempRoot;
-    process.env.OPENCLAW_AGENT_DIR = agentDir;
+    process.env.EASY_AGENT_DIR = agentDir;
     process.env.PI_CODING_AGENT_DIR = agentDir;
     // Keep this file hermetic on Windows, where os.homedir() continues to
     // resolve the real user profile despite Vitest's HOME/USERPROFILE sandbox.
-    process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+    process.env.EASY_AUTH_SINGLE_STORE = "0";
   });
 
   afterEach(async () => {

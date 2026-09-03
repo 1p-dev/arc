@@ -285,7 +285,7 @@ describe("buildServiceEnvironment", () => {
     } else {
       expect(env.PATH).toContain("/usr/bin");
     }
-    expect(env.OPENCLAW_GATEWAY_PORT).toBe("18789");
+    expect(env.EASY_GATEWAY_PORT).toBe("18789");
     expect(env.EASY_GATEWAY_TOKEN).toBeUndefined();
     expect(env.EASY_SERVICE_MARKER).toBe("openclaw");
     expect(env.EASY_SERVICE_KIND).toBe("gateway");

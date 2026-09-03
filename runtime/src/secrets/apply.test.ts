@@ -13,7 +13,7 @@ import { clearSecretsRuntimeSnapshot } from "./runtime.js";
 // store instead of this test's temp fixture. Force per-agent resolution before the
 // first path resolution (the decision is cached per-process). Mirrors
 // src/infra/provider-usage.auth.normalizes-keys.test.ts.
-process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+process.env.EASY_AUTH_SINGLE_STORE = "0";
 
 const OPENAI_API_KEY_ENV_REF = {
   source: "env",
@@ -82,7 +82,7 @@ async function createApplyFixture(): Promise<ApplyFixture> {
     env: {
       EASY_STATE_DIR: paths.stateDir,
       EASY_CONFIG_PATH: paths.configPath,
-      OPENCLAW_AGENT_FILES: "0",
+      EASY_AGENT_FILES: "0",
       OPENAI_API_KEY: "sk-live-env", // pragma: allowlist secret
     },
   };

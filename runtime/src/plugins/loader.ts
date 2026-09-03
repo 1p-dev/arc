@@ -490,7 +490,7 @@ function recordPluginError(params: {
   fatalOnCriticalActivation: boolean;
 }) {
   const errorText =
-    process.env.OPENCLAW_PLUGIN_LOADER_DEBUG_STACKS === "1" &&
+    process.env.EASY_PLUGIN_LOADER_DEBUG_STACKS === "1" &&
     params.error instanceof Error &&
     typeof params.error.stack === "string"
       ? params.error.stack
@@ -515,14 +515,14 @@ function recordPluginError(params: {
   if (
     params.fatalOnCriticalActivation &&
     CRITICAL_PLUGIN_IDS.has(params.record.id) &&
-    process.env.OPENCLAW_ALLOW_CRITICAL_PLUGIN_FAILURE !== "1"
+    process.env.EASY_ALLOW_CRITICAL_PLUGIN_FAILURE !== "1"
   ) {
     params.logger.error(
       `[plugins] FATAL: critical plugin "${params.record.id}" failed to load/register, so the ` +
         `gateway cannot serve app RPCs -- every method would answer "unknown method" and the UI ` +
         `would fall back to onboarding. Exiting so the failure is visible and systemd restarts; a ` +
         `broken or version-skewed deploy must fail loud, not boot into a dead shell. Set ` +
-        `OPENCLAW_ALLOW_CRITICAL_PLUGIN_FAILURE=1 to boot anyway. Error: ${displayError}`,
+        `EASY_ALLOW_CRITICAL_PLUGIN_FAILURE=1 to boot anyway. Error: ${displayError}`,
     );
     process.exit(1);
   }

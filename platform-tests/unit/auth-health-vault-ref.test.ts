@@ -51,10 +51,10 @@ describe("auth health OAuth delegation", () => {
   let killSpy: MockInstance<typeof process.kill>;
   const previousEnv = {
     EASY_STATE_DIR: process.env.EASY_STATE_DIR,
-    OPENCLAW_AUTH_SINGLE_STORE: process.env.OPENCLAW_AUTH_SINGLE_STORE,
+    EASY_AUTH_SINGLE_STORE: process.env.EASY_AUTH_SINGLE_STORE,
     EASY_HOME: process.env.EASY_HOME,
     HOME: process.env.HOME,
-    OPENCLAW_AGENT_DIR: process.env.OPENCLAW_AGENT_DIR,
+    EASY_AGENT_DIR: process.env.EASY_AGENT_DIR,
     PI_CODING_AGENT_DIR: process.env.PI_CODING_AGENT_DIR,
   };
 
@@ -97,9 +97,9 @@ describe("auth health OAuth delegation", () => {
     process.env.EASY_STATE_DIR = stateDir;
     process.env.EASY_HOME = stateDir;
     process.env.HOME = stateDir;
-    process.env.OPENCLAW_AUTH_SINGLE_STORE = "1";
-    process.env.OPENCLAW_AGENT_DIR = path.join(stateDir, "agents", "main", "agent");
-    process.env.PI_CODING_AGENT_DIR = process.env.OPENCLAW_AGENT_DIR;
+    process.env.EASY_AUTH_SINGLE_STORE = "1";
+    process.env.EASY_AGENT_DIR = path.join(stateDir, "agents", "main", "agent");
+    process.env.PI_CODING_AGENT_DIR = process.env.EASY_AGENT_DIR;
     providerAuth.isAuthSingleStoreEnabled.mockReturnValue(true);
     providerAuth.loadAuthProfileStore.mockReturnValue({ version: 1, profiles: {} });
     providerRefresh.refreshProviderOAuthProfile.mockResolvedValue({

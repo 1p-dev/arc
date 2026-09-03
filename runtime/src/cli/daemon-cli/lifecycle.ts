@@ -57,7 +57,7 @@ async function assertUnmanagedGatewayRestartEnabled(port: number): Promise<void>
     url: `${scheme}://127.0.0.1:${port}`,
     auth: {
       token: process.env.EASY_GATEWAY_TOKEN?.trim() || undefined,
-      password: process.env.OPENCLAW_GATEWAY_PASSWORD?.trim() || undefined,
+      password: process.env.EASY_GATEWAY_PASSWORD?.trim() || undefined,
     },
     timeoutMs: 1_000,
   }).catch(() => null);

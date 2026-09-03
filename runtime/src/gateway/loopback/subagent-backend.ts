@@ -65,7 +65,7 @@ export function shouldFallbackToLoopbackSubagent(error: unknown): boolean {
 export async function createLoopbackGatewaySubagentBackend(params: {
   requestTimeoutMs?: number;
 } = {}): Promise<SubagentBackend> {
-  const port = process.env.OPENCLAW_GATEWAY_PORT?.trim() || "18789";
+  const port = process.env.EASY_GATEWAY_PORT?.trim() || "18789";
   const url = process.env.FLOWDOWN_AGENT_GATEWAY_WS_URL?.trim() || `ws://127.0.0.1:${port}`;
   const token = process.env.FLOWDOWN_AGENT_GATEWAY_TOKEN?.trim() || process.env.EASY_GATEWAY_TOKEN?.trim();
   const client = await connectGatewayClient({

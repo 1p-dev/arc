@@ -54,7 +54,7 @@ const {
 } = await import("./subagent-backend.js");
 
 const ENV_KEYS = [
-  "OPENCLAW_GATEWAY_PORT",
+  "EASY_GATEWAY_PORT",
   "EASY_GATEWAY_TOKEN",
   "OPENCLAW_GATEWAY_URL",
   "FLOWDOWN_AGENT_GATEWAY_TOKEN",
@@ -87,7 +87,7 @@ describe("withLoopbackGateway", () => {
 
   it("honours the port, since that is the one thing that does vary", async () => {
     process.env.EASY_GATEWAY_TOKEN = "t";
-    process.env.OPENCLAW_GATEWAY_PORT = " 18999 ";
+    process.env.EASY_GATEWAY_PORT = " 18999 ";
     await withLoopbackGateway(async () => undefined);
     expect(constructed[0].url).toBe("ws://127.0.0.1:18999");
   });
@@ -174,7 +174,7 @@ describe("createLoopbackGatewaySubagentBackend", () => {
 
   it("falls back to loopback on the configured port", async () => {
     process.env.FLOWDOWN_AGENT_GATEWAY_TOKEN = "t";
-    process.env.OPENCLAW_GATEWAY_PORT = "18999";
+    process.env.EASY_GATEWAY_PORT = "18999";
     await createLoopbackGatewaySubagentBackend();
     expect(constructed[0].url).toBe("ws://127.0.0.1:18999");
   });

@@ -25,17 +25,17 @@ const DEFAULT_DISCOVERY_CACHE_MS = 1000;
 const DEFAULT_MANIFEST_CACHE_MS = 1000;
 
 function shouldUseProviderWizardCache(env: NodeJS.ProcessEnv): boolean {
-  if (env.OPENCLAW_DISABLE_PLUGIN_DISCOVERY_CACHE?.trim()) {
+  if (env.EASY_DISABLE_PLUGIN_DISCOVERY_CACHE?.trim()) {
     return false;
   }
-  if (env.OPENCLAW_DISABLE_PLUGIN_MANIFEST_CACHE?.trim()) {
+  if (env.EASY_DISABLE_PLUGIN_MANIFEST_CACHE?.trim()) {
     return false;
   }
-  const discoveryCacheMs = env.OPENCLAW_PLUGIN_DISCOVERY_CACHE_MS?.trim();
+  const discoveryCacheMs = env.EASY_PLUGIN_DISCOVERY_CACHE_MS?.trim();
   if (discoveryCacheMs === "0") {
     return false;
   }
-  const manifestCacheMs = env.OPENCLAW_PLUGIN_MANIFEST_CACHE_MS?.trim();
+  const manifestCacheMs = env.EASY_PLUGIN_MANIFEST_CACHE_MS?.trim();
   if (manifestCacheMs === "0") {
     return false;
   }
@@ -44,11 +44,11 @@ function shouldUseProviderWizardCache(env: NodeJS.ProcessEnv): boolean {
 
 function resolveProviderWizardCacheTtlMs(env: NodeJS.ProcessEnv): number {
   const discoveryCacheMs = resolveCacheMs(
-    env.OPENCLAW_PLUGIN_DISCOVERY_CACHE_MS,
+    env.EASY_PLUGIN_DISCOVERY_CACHE_MS,
     DEFAULT_DISCOVERY_CACHE_MS,
   );
   const manifestCacheMs = resolveCacheMs(
-    env.OPENCLAW_PLUGIN_MANIFEST_CACHE_MS,
+    env.EASY_PLUGIN_MANIFEST_CACHE_MS,
     DEFAULT_MANIFEST_CACHE_MS,
   );
   return Math.min(discoveryCacheMs, manifestCacheMs);
@@ -79,12 +79,12 @@ function buildProviderWizardCacheKey(params: {
     config: params.config,
     env: {
       EASY_BUNDLED_PLUGINS_DIR: params.env.EASY_BUNDLED_PLUGINS_DIR ?? "",
-      OPENCLAW_DISABLE_PLUGIN_DISCOVERY_CACHE:
-        params.env.OPENCLAW_DISABLE_PLUGIN_DISCOVERY_CACHE ?? "",
-      OPENCLAW_DISABLE_PLUGIN_MANIFEST_CACHE:
-        params.env.OPENCLAW_DISABLE_PLUGIN_MANIFEST_CACHE ?? "",
-      OPENCLAW_PLUGIN_DISCOVERY_CACHE_MS: params.env.OPENCLAW_PLUGIN_DISCOVERY_CACHE_MS ?? "",
-      OPENCLAW_PLUGIN_MANIFEST_CACHE_MS: params.env.OPENCLAW_PLUGIN_MANIFEST_CACHE_MS ?? "",
+      EASY_DISABLE_PLUGIN_DISCOVERY_CACHE:
+        params.env.EASY_DISABLE_PLUGIN_DISCOVERY_CACHE ?? "",
+      EASY_DISABLE_PLUGIN_MANIFEST_CACHE:
+        params.env.EASY_DISABLE_PLUGIN_MANIFEST_CACHE ?? "",
+      EASY_PLUGIN_DISCOVERY_CACHE_MS: params.env.EASY_PLUGIN_DISCOVERY_CACHE_MS ?? "",
+      EASY_PLUGIN_MANIFEST_CACHE_MS: params.env.EASY_PLUGIN_MANIFEST_CACHE_MS ?? "",
       EASY_HOME: params.env.EASY_HOME ?? "",
       EASY_STATE_DIR: params.env.EASY_STATE_DIR ?? "",
       EASY_CONFIG_PATH: params.env.EASY_CONFIG_PATH ?? "",

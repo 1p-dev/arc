@@ -112,7 +112,7 @@ async function createContainerFixture(
   const root = await fsp.mkdtemp(path.join(os.tmpdir(), "container-boot-order-"));
   // The image as 0.3.177 ships it: the two extensions live under
   // `dist/extensions/<id>`, and the roots the persisted config still names are
-  // GONE. `OPENCLAW_BUNDLED_PLUGIN_ROOT` is the production knob for that root
+  // GONE. `EASY_BUNDLED_PLUGIN_ROOT` is the production knob for that root
   // (it defaults to `/app`, which a test cannot create).
   const imageRoot = path.join(root, "app");
   for (const id of RETIRED_ROOT_IDS) {
@@ -172,13 +172,13 @@ async function createContainerFixture(
     retiredRoots,
     env: {
       HOME: root,
-      OPENCLAW_BUNDLED_PLUGIN_ROOT: imageRoot,
+      EASY_BUNDLED_PLUGIN_ROOT: imageRoot,
       EASY_CONFIG_PATH: configPath,
       EASY_CONFIG_RECOVERY: "0",
-      OPENCLAW_DISABLE_CONFIG_CACHE: "1",
-      OPENCLAW_HIDE_BANNER: "1",
+      EASY_DISABLE_CONFIG_CACHE: "1",
+      EASY_HIDE_BANNER: "1",
       EASY_STATE_DIR: stateDir,
-      OPENCLAW_TEST_FAST: "1",
+      EASY_TEST_FAST: "1",
     },
   };
 }

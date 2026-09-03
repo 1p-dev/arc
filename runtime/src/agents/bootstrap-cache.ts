@@ -27,7 +27,7 @@ const MAX_BOOTSTRAP_SNAPSHOT_PRUNE_INTERVAL_MS = 10 * 60_000;
 
 function getBootstrapSnapshotTtlMs(): number {
   return resolveCacheTtlMs({
-    envValue: process.env.OPENCLAW_BOOTSTRAP_SNAPSHOT_TTL_MS,
+    envValue: process.env.EASY_BOOTSTRAP_SNAPSHOT_TTL_MS,
     defaultTtlMs: DEFAULT_BOOTSTRAP_SNAPSHOT_TTL_MS,
   });
 }

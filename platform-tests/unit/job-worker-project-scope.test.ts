@@ -109,11 +109,11 @@ function resultJson(result: { content: Array<{ text?: string }> }): Record<strin
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "job-worker-project-scope-"));
   previousConfigPath = process.env.EASY_CONFIG_PATH;
-  previousAgentFiles = process.env.OPENCLAW_AGENT_FILES;
+  previousAgentFiles = process.env.EASY_AGENT_FILES;
   previousStateDir = process.env.EASY_STATE_DIR;
   process.env.EASY_STATE_DIR = directory;
   process.env.EASY_CONFIG_PATH = join(directory, "openclaw.json");
-  process.env.OPENCLAW_AGENT_FILES = "only";
+  process.env.EASY_AGENT_FILES = "only";
   writeFileSync(process.env.EASY_CONFIG_PATH, "{}\n");
   setEasyDbPathForTests(join(directory, "easy.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
@@ -129,8 +129,8 @@ afterEach(() => {
   setEasyDbPathForTests(null);
   if (previousConfigPath === undefined) delete process.env.EASY_CONFIG_PATH;
   else process.env.EASY_CONFIG_PATH = previousConfigPath;
-  if (previousAgentFiles === undefined) delete process.env.OPENCLAW_AGENT_FILES;
-  else process.env.OPENCLAW_AGENT_FILES = previousAgentFiles;
+  if (previousAgentFiles === undefined) delete process.env.EASY_AGENT_FILES;
+  else process.env.EASY_AGENT_FILES = previousAgentFiles;
   if (previousStateDir === undefined) delete process.env.EASY_STATE_DIR;
   else process.env.EASY_STATE_DIR = previousStateDir;
   rmSync(directory, { recursive: true, force: true });

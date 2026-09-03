@@ -51,7 +51,7 @@ describe("getReplyFromConfig typing (heartbeat)", () => {
   }
 
   beforeEach(() => {
-    vi.stubEnv("OPENCLAW_TEST_FAST", "1");
+    vi.stubEnv("EASY_TEST_FAST", "1");
     vi.mocked(loadModelCatalog).mockResolvedValue(DEFAULT_TEST_MODEL_CATALOG);
   });
 

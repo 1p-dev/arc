@@ -10,7 +10,7 @@ import type { AuthProfileStore } from "./types.js";
 describe("resolveApiKeyForProfile fallback to main agent", () => {
   const envSnapshot = captureEnv([
     "EASY_STATE_DIR",
-    "OPENCLAW_AGENT_DIR",
+    "EASY_AGENT_DIR",
     "PI_CODING_AGENT_DIR",
   ]);
   let tmpDir: string;
@@ -26,7 +26,7 @@ describe("resolveApiKeyForProfile fallback to main agent", () => {
 
     // Set environment variables so resolveEasyCodingAgentDir() returns mainAgentDir
     process.env.EASY_STATE_DIR = tmpDir;
-    process.env.OPENCLAW_AGENT_DIR = mainAgentDir;
+    process.env.EASY_AGENT_DIR = mainAgentDir;
     process.env.PI_CODING_AGENT_DIR = mainAgentDir;
   });
 

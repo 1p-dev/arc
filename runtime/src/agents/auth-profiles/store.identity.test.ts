@@ -5,12 +5,12 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { captureEnv } from "../../test-utils/env.js";
 
 const envSnapshot = captureEnv([
-  "OPENCLAW_AUTH_SINGLE_STORE",
+  "EASY_AUTH_SINGLE_STORE",
   "EASY_STATE_DIR",
-  "OPENCLAW_AGENT_DIR",
+  "EASY_AGENT_DIR",
   "PI_CODING_AGENT_DIR",
 ]);
-process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+process.env.EASY_AUTH_SINGLE_STORE = "0";
 
 const { __testing, resolveAuthProfileStoreIdentity, resolveAuthProfileStoreIdentityForProfile } =
   await import("./store.js");
@@ -27,7 +27,7 @@ describe("auth profile store identity", () => {
     await fs.mkdir(mainAgentDir, { recursive: true });
     await fs.mkdir(secondaryAgentDir, { recursive: true });
     process.env.EASY_STATE_DIR = tempDir;
-    process.env.OPENCLAW_AGENT_DIR = mainAgentDir;
+    process.env.EASY_AGENT_DIR = mainAgentDir;
     process.env.PI_CODING_AGENT_DIR = mainAgentDir;
   });
 

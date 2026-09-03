@@ -24,7 +24,7 @@ import {
 // Disable the HOME-canonical single-store collapse so resolveAuthStorePath honours
 // the per-test temp agentDir; the decision is cached per-process, so set it before
 // the first path resolution. Mirrors the sibling per-agent-store tests.
-process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+process.env.EASY_AUTH_SINGLE_STORE = "0";
 
 const OPENAI_ENV_KEY_REF = { source: "env", provider: "default", id: "OPENAI_API_KEY" } as const;
 const allowInsecureTempSecretFile = process.platform === "win32";

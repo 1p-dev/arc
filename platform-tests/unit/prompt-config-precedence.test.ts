@@ -90,8 +90,8 @@ const DISCOVERY_KERNEL = [
 const savedEnv = new Map<string, string | undefined>();
 
 beforeEach(() => {
-  savedEnv.set("OPENCLAW_HIDE_PROMPT_CATALOGUES", process.env.OPENCLAW_HIDE_PROMPT_CATALOGUES);
-  delete process.env.OPENCLAW_HIDE_PROMPT_CATALOGUES;
+  savedEnv.set("EASY_HIDE_PROMPT_CATALOGUES", process.env.EASY_HIDE_PROMPT_CATALOGUES);
+  delete process.env.EASY_HIDE_PROMPT_CATALOGUES;
   // The dynamic-tool catalogue is process-global; empty it so a case that seeds
   // one cannot leak into the next.
   setCatalogue([]);
@@ -488,11 +488,11 @@ describe("arePromptCataloguesHidden", () => {
   it("is off unless the env flag is one of the accepted truthy spellings", () => {
     expect(arePromptCataloguesHidden()).toBe(false);
     for (const value of ["1", "true", "TRUE", "yes", "on", " on "]) {
-      process.env.OPENCLAW_HIDE_PROMPT_CATALOGUES = value;
+      process.env.EASY_HIDE_PROMPT_CATALOGUES = value;
       expect(arePromptCataloguesHidden()).toBe(true);
     }
     for (const value of ["0", "false", "no", "", "maybe"]) {
-      process.env.OPENCLAW_HIDE_PROMPT_CATALOGUES = value;
+      process.env.EASY_HIDE_PROMPT_CATALOGUES = value;
       expect(arePromptCataloguesHidden()).toBe(false);
     }
   });

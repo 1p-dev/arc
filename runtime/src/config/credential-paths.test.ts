@@ -72,7 +72,7 @@ describe("resolveCredentialLayout", () => {
       env: {
         HOME: home,
         EASY_STATE_DIR: "/data/state",
-        OPENCLAW_OAUTH_DIR: "/mounted/oauth",
+        EASY_OAUTH_DIR: "/mounted/oauth",
       },
     });
 

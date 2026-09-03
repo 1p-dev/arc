@@ -204,8 +204,8 @@ registerHooks({
 });
 
 process.env.EASY_TEST_HARNESS_PROVIDER = "1";
-process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
-process.env.OPENCLAW_AUTH_STORE_READONLY = "1";
+process.env.EASY_AUTH_SINGLE_STORE = "0";
+process.env.EASY_AUTH_STORE_READONLY = "1";
 
 const harnessPort = await new Promise((resolve, reject) => {
   const reservation = net.createServer();

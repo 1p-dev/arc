@@ -72,7 +72,7 @@ function buildCtx(overrides: Partial<MsgContext> = {}): MsgContext {
 
 describe("getReplyFromConfig message hooks", () => {
   beforeEach(() => {
-    delete process.env.OPENCLAW_TEST_FAST;
+    delete process.env.EASY_TEST_FAST;
     mocks.applyMediaUnderstanding.mockReset();
     mocks.applyLinkUnderstanding.mockReset();
     mocks.createInternalHookEvent.mockReset();
@@ -170,7 +170,7 @@ describe("getReplyFromConfig message hooks", () => {
   });
 
   it("skips message hooks in fast test mode", async () => {
-    process.env.OPENCLAW_TEST_FAST = "1";
+    process.env.EASY_TEST_FAST = "1";
 
     await getReplyFromConfig(buildCtx(), undefined, {});
 

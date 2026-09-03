@@ -583,7 +583,7 @@ export function collectSecretsInConfigFindings(cfg: EasyConfig): SecurityAuditFi
       detail:
         "gateway.auth.password is set in the config file; prefer environment variables for secrets when possible.",
       remediation:
-        "Prefer OPENCLAW_GATEWAY_PASSWORD (env) and remove gateway.auth.password from disk.",
+        "Prefer EASY_GATEWAY_PASSWORD (env) and remove gateway.auth.password from disk.",
     });
   }
 

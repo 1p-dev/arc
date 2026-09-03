@@ -95,10 +95,10 @@ describe("config snapshot cache (stat-validated)", () => {
     expect(state.reads).toBe(2); // no statSync -> no cache -> two reads
   });
 
-  it("respects OPENCLAW_DISABLE_CONFIG_CACHE", async () => {
+  it("respects EASY_DISABLE_CONFIG_CACHE", async () => {
     const raw = JSON.stringify({});
     const state: FakeState = { raw, mtimeMs: 1000, size: raw.length, reads: 0 };
-    const io = makeIo(state, { OPENCLAW_DISABLE_CONFIG_CACHE: "1" });
+    const io = makeIo(state, { EASY_DISABLE_CONFIG_CACHE: "1" });
 
     await io.readConfigFileSnapshot();
     await io.readConfigFileSnapshot();

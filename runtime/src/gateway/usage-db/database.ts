@@ -25,7 +25,7 @@ let statements = new Map<string, ReturnType<DatabaseSync["prepare"]>>();
 
 export function resolveUsageDbPath(): string {
   if (databasePathOverride) return databasePathOverride;
-  if (process.env.VITEST || process.env.OPENCLAW_TEST_FAST === "1") return ":memory:";
+  if (process.env.VITEST || process.env.EASY_TEST_FAST === "1") return ":memory:";
   return path.join(resolveStateDir(), "usage.db");
 }
 

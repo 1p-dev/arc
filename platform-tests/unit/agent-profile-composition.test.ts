@@ -70,18 +70,18 @@ function readCard(agentId: string): Record<string, unknown> {
 beforeEach(() => {
   directory = fs.mkdtempSync(path.join(os.tmpdir(), "agent-profile-composition-"));
   previousConfigPath = process.env.EASY_CONFIG_PATH;
-  previousAgentFiles = process.env.OPENCLAW_AGENT_FILES;
+  previousAgentFiles = process.env.EASY_AGENT_FILES;
   previousStateDir = process.env.EASY_STATE_DIR;
   process.env.EASY_STATE_DIR = directory;
   process.env.EASY_CONFIG_PATH = path.join(directory, "openclaw.json");
-  process.env.OPENCLAW_AGENT_FILES = "only";
+  process.env.EASY_AGENT_FILES = "only";
   clearAgentProfileCache();
 });
 
 afterEach(() => {
   for (const [name, value] of [
     ["EASY_CONFIG_PATH", previousConfigPath],
-    ["OPENCLAW_AGENT_FILES", previousAgentFiles],
+    ["EASY_AGENT_FILES", previousAgentFiles],
     ["EASY_STATE_DIR", previousStateDir],
   ] as const) {
     if (value === undefined) delete process.env[name];

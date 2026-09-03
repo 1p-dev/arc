@@ -40,12 +40,28 @@ function normaliseWsUrl(raw: string): string {
  * Load test configuration from environment variables.
  * Reads from process.env; call with a .env loader if needed.
  */
-export function loadConfig(): TestConfig {
-  const rawUrl = process.env.OPENCLAW_URL ?? "";
-  const token = (process.env.OPENCLAW_TOKEN ?? "").trim();
+/**
+ * An explicit dual-read, and one of the few places the rule allows one.
+ *
+ * This package compiles with `rootDir: "src"`, so it cannot import the canon
+ * pair table; and the values arrive from a `.env.test` file loaded INTO the
+ * test process after `applyEasyEnvAliases` would have run -- which under vitest
+ * it does not run at all. So neither half of the boot mapping reaches these two
+ * names, and a bare Easy read would stop seeing every `.env.test` written
+ * before the flip. Easy wins, empty is not a value, and the legacy spelling
+ * keeps working for the compat window (r2-envs, 2026-09-03).
+ */
+function readHarnessEnv(easy: string, legacy: string): string {
+  const easyValue = (process.env[easy] ?? "").trim();
+  return easyValue || (process.env[legacy] ?? "").trim();
+}
 
-  if (!rawUrl) throw new Error("OPENCLAW_URL is required");
-  if (!token) throw new Error("OPENCLAW_TOKEN is required");
+export function loadConfig(): TestConfig {
+  const rawUrl = readHarnessEnv("EASY_URL", "OPENCLAW_URL");
+  const token = readHarnessEnv("EASY_TOKEN", "OPENCLAW_TOKEN");
+
+  if (!rawUrl) throw new Error("EASY_URL is required");
+  if (!token) throw new Error("EASY_TOKEN is required");
 
   return {
     gatewayUrl: normaliseHttpUrl(rawUrl),

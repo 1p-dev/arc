@@ -24,9 +24,9 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  originalTestFileLog = process.env.OPENCLAW_TEST_FILE_LOG;
+  originalTestFileLog = process.env.EASY_TEST_FILE_LOG;
   originalEasyLogLevel = process.env.EASY_LOG_LEVEL;
-  delete process.env.OPENCLAW_TEST_FILE_LOG;
+  delete process.env.EASY_TEST_FILE_LOG;
   delete process.env.EASY_LOG_LEVEL;
   readLoggingConfigMock.mockClear();
   fallbackRequireMock.mockClear();
@@ -36,9 +36,9 @@ beforeEach(() => {
 
 afterEach(() => {
   if (originalTestFileLog === undefined) {
-    delete process.env.OPENCLAW_TEST_FILE_LOG;
+    delete process.env.EASY_TEST_FILE_LOG;
   } else {
-    process.env.OPENCLAW_TEST_FILE_LOG = originalTestFileLog;
+    process.env.EASY_TEST_FILE_LOG = originalTestFileLog;
   }
   if (originalEasyLogLevel === undefined) {
     delete process.env.EASY_LOG_LEVEL;
@@ -59,7 +59,7 @@ describe("getResolvedLoggerSettings", () => {
   });
 
   it("reads logging config when test file logging is explicitly enabled", () => {
-    process.env.OPENCLAW_TEST_FILE_LOG = "1";
+    process.env.EASY_TEST_FILE_LOG = "1";
     const settings = logging.getResolvedLoggerSettings();
     expect(settings.level).toBe("info");
   });

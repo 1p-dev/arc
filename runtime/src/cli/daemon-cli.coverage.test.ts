@@ -27,7 +27,7 @@ const buildGatewayInstallPlan = vi.fn(
     programArguments: ["/bin/node", "cli", "gateway", "--port", String(params.port)],
     workingDirectory: process.cwd(),
     environment: {
-      OPENCLAW_GATEWAY_PORT: String(params.port),
+      EASY_GATEWAY_PORT: String(params.port),
       ...(params.token ? { EASY_GATEWAY_TOKEN: params.token } : {}),
     },
   }),
@@ -126,12 +126,12 @@ describe("daemon-cli coverage", () => {
     envSnapshot = captureEnv([
       "EASY_STATE_DIR",
       "EASY_CONFIG_PATH",
-      "OPENCLAW_GATEWAY_PORT",
+      "EASY_GATEWAY_PORT",
       "EASY_PROFILE",
     ]);
     process.env.EASY_STATE_DIR = "/tmp/openclaw-cli-state";
     process.env.EASY_CONFIG_PATH = "/tmp/openclaw-cli-state/openclaw.json";
-    delete process.env.OPENCLAW_GATEWAY_PORT;
+    delete process.env.EASY_GATEWAY_PORT;
     delete process.env.EASY_PROFILE;
     serviceReadCommand.mockResolvedValue(null);
     resolveGatewayProbeAuthWithSecretInputs.mockClear();
@@ -165,7 +165,7 @@ describe("daemon-cli coverage", () => {
         EASY_PROFILE: "dev",
         EASY_STATE_DIR: "/tmp/openclaw-daemon-state",
         EASY_CONFIG_PATH: "/tmp/openclaw-daemon-state/openclaw.json",
-        OPENCLAW_GATEWAY_PORT: "19001",
+        EASY_GATEWAY_PORT: "19001",
       },
       sourcePath: "/tmp/ai.openclaw.gateway.plist",
     });

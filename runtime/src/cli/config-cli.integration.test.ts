@@ -107,7 +107,7 @@ describe("config cli integration", () => {
   it("unset of an array index removes only that element, in the persisted file", async () => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-config-cli-array-"));
     const configPath = path.join(tempDir, "openclaw.json");
-    const envSnapshot = captureEnv(["EASY_CONFIG_PATH", "OPENCLAW_TEST_FAST"]);
+    const envSnapshot = captureEnv(["EASY_CONFIG_PATH", "EASY_TEST_FAST"]);
     try {
       fs.writeFileSync(
         configPath,
@@ -115,7 +115,7 @@ describe("config cli integration", () => {
         "utf8",
       );
       process.env.EASY_CONFIG_PATH = configPath;
-      process.env.OPENCLAW_TEST_FAST = "1";
+      process.env.EASY_TEST_FAST = "1";
       clearConfigCache();
       clearRuntimeConfigSnapshot();
       const runtime = createTestRuntime();
@@ -141,11 +141,11 @@ describe("config cli integration", () => {
     async (operation) => {
       const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-config-cli-legacy-"));
       const configPath = path.join(tempDir, "openclaw.json");
-      const envSnapshot = captureEnv(["EASY_CONFIG_PATH", "OPENCLAW_TEST_FAST"]);
+      const envSnapshot = captureEnv(["EASY_CONFIG_PATH", "EASY_TEST_FAST"]);
       try {
         fs.writeFileSync(configPath, '{"gateway":{"port":18789}}\n', "utf8");
         process.env.EASY_CONFIG_PATH = configPath;
-        process.env.OPENCLAW_TEST_FAST = "1";
+        process.env.EASY_TEST_FAST = "1";
         clearConfigCache();
         clearRuntimeConfigSnapshot();
         const runtime = createTestRuntime();
@@ -182,11 +182,11 @@ describe("config cli integration", () => {
     async (operation) => {
       const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-config-cli-stale-"));
       const configPath = path.join(tempDir, "openclaw.json");
-      const envSnapshot = captureEnv(["EASY_CONFIG_PATH", "OPENCLAW_TEST_FAST"]);
+      const envSnapshot = captureEnv(["EASY_CONFIG_PATH", "EASY_TEST_FAST"]);
       try {
         fs.writeFileSync(configPath, '{"gateway":{"port":18789}}\n', "utf8");
         process.env.EASY_CONFIG_PATH = configPath;
-        process.env.OPENCLAW_TEST_FAST = "1";
+        process.env.EASY_TEST_FAST = "1";
         clearConfigCache();
         clearRuntimeConfigSnapshot();
         const captured = createDeferred();
@@ -231,7 +231,7 @@ describe("config cli integration", () => {
     const batchPath = path.join(tempDir, "batch.json");
     const envSnapshot = captureEnv([
       "EASY_CONFIG_PATH",
-      "OPENCLAW_TEST_FAST",
+      "EASY_TEST_FAST",
       "DISCORD_BOT_TOKEN",
     ]);
     try {
@@ -269,7 +269,7 @@ describe("config cli integration", () => {
         "utf8",
       );
 
-      process.env.OPENCLAW_TEST_FAST = "1";
+      process.env.EASY_TEST_FAST = "1";
       process.env.EASY_CONFIG_PATH = configPath;
       process.env.DISCORD_BOT_TOKEN = "test-token";
       clearConfigCache();
@@ -319,7 +319,7 @@ describe("config cli integration", () => {
     const configPath = path.join(tempDir, "openclaw.json");
     const envSnapshot = captureEnv([
       "EASY_CONFIG_PATH",
-      "OPENCLAW_TEST_FAST",
+      "EASY_TEST_FAST",
       "MISSING_TEST_SECRET",
     ]);
     try {
@@ -340,7 +340,7 @@ describe("config cli integration", () => {
         "utf8",
       );
 
-      process.env.OPENCLAW_TEST_FAST = "1";
+      process.env.EASY_TEST_FAST = "1";
       process.env.EASY_CONFIG_PATH = configPath;
       delete process.env.MISSING_TEST_SECRET;
       clearConfigCache();
@@ -390,7 +390,7 @@ describe("config cli integration", () => {
     const configPath = path.join(tempDir, "openclaw.json");
     const batchPath = path.join(tempDir, "batch.json");
     const markerPath = path.join(tempDir, "marker.txt");
-    const envSnapshot = captureEnv(["EASY_CONFIG_PATH", "OPENCLAW_TEST_FAST"]);
+    const envSnapshot = captureEnv(["EASY_CONFIG_PATH", "EASY_TEST_FAST"]);
     try {
       fs.writeFileSync(
         configPath,
@@ -409,7 +409,7 @@ describe("config cli integration", () => {
         "utf8",
       );
 
-      process.env.OPENCLAW_TEST_FAST = "1";
+      process.env.EASY_TEST_FAST = "1";
       process.env.EASY_CONFIG_PATH = configPath;
       clearConfigCache();
       clearRuntimeConfigSnapshot();
@@ -445,7 +445,7 @@ describe("config cli integration", () => {
     const configPath = path.join(tempDir, "openclaw.json");
     const batchPath = path.join(tempDir, "batch.json");
     const markerPath = path.join(tempDir, "marker.txt");
-    const envSnapshot = captureEnv(["EASY_CONFIG_PATH", "OPENCLAW_TEST_FAST"]);
+    const envSnapshot = captureEnv(["EASY_CONFIG_PATH", "EASY_TEST_FAST"]);
     try {
       fs.writeFileSync(
         configPath,
@@ -464,7 +464,7 @@ describe("config cli integration", () => {
         "utf8",
       );
 
-      process.env.OPENCLAW_TEST_FAST = "1";
+      process.env.EASY_TEST_FAST = "1";
       process.env.EASY_CONFIG_PATH = configPath;
       clearConfigCache();
       clearRuntimeConfigSnapshot();

@@ -703,7 +703,12 @@ export function createExecTool(
         if (!vaultImport || !agentId) {
           throw new Error("Secure Vault import requires an agent runtime identity.");
         }
-        const runtimeEnv: Record<string, string> = { ...env, OPENCLAW_SHELL: "exec" };
+        const runtimeEnv: Record<string, string> = {
+          ...env,
+          // Both spellings (R2): tenant shell startup files read either.
+          EASY_SHELL: "exec",
+          [requireEasyEnvAlias("EASY_SHELL").legacy]: "exec",
+        };
         const cronJobId = extractCronJobIdFromSessionKey(notifySessionKey);
         if (cronJobId) {
           // Both spellings (1.2 flip): tenant scripts read either; legacy composed
@@ -869,7 +874,12 @@ export function createExecTool(
               runtimeExecCommand = preparedImportRuntime.execCommand;
               return;
             }
-            const runtimeEnv: Record<string, string> = { ...env, OPENCLAW_SHELL: "exec" };
+            const runtimeEnv: Record<string, string> = {
+          ...env,
+          // Both spellings (R2): tenant shell startup files read either.
+          EASY_SHELL: "exec",
+          [requireEasyEnvAlias("EASY_SHELL").legacy]: "exec",
+        };
             const cronJobId = extractCronJobIdFromSessionKey(notifySessionKey);
             if (cronJobId) {
               // Both spellings (1.2 flip): tenant scripts read either; legacy

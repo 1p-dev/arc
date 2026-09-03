@@ -1,7 +1,7 @@
 import { BUNDLED_PROVIDER_AUTH_ENV_VAR_CANDIDATES } from "../plugins/bundled-provider-auth-env-vars.js";
 
 const CORE_PROVIDER_AUTH_ENV_VAR_CANDIDATES = {
-  clawhub: ["OPENCLAW_CLAWHUB_TOKEN", "CLAWHUB_TOKEN", "CLAWHUB_AUTH_TOKEN"],
+  clawhub: ["EASY_CLAWHUB_TOKEN", "CLAWHUB_TOKEN", "CLAWHUB_AUTH_TOKEN"],
   chutes: ["CHUTES_OAUTH_TOKEN", "CHUTES_API_KEY"],
   voyage: ["VOYAGE_API_KEY"],
   groq: ["GROQ_API_KEY"],
@@ -60,7 +60,7 @@ export function getProviderRotationEnvSpec(providerId: string): {
     return {
       liveSingle: "EASY_LIVE_ANTHROPIC_KEY",
       liveSingleLegacy,
-      listVar: "OPENCLAW_LIVE_ANTHROPIC_KEYS",
+      listVar: "EASY_LIVE_ANTHROPIC_KEYS",
       prefix: "ANTHROPIC_API_KEY_",
     };
   }
@@ -101,7 +101,7 @@ const KNOWN_SECRET_ENV_VARS = [
   ...new Set(Object.values(PROVIDER_ENV_VARS).flatMap((keys) => keys)),
 ];
 
-// OPENCLAW_API_KEY authenticates the local OpenClaw bridge itself and must
+// EASY_API_KEY authenticates the local OpenClaw bridge itself and must
 // remain available to child bridge/runtime processes.
 const KNOWN_PROVIDER_AUTH_ENV_VARS = [
   ...new Set([

@@ -127,14 +127,14 @@ export const DEV_FORCED_RATE_LIMIT_ERROR_CODE = "dev_forced_rate_limit";
 
 /**
  * Developer-only toggle for testing model fallback without a live rate limit.
- * When OPENCLAW_DEV_RATELIMIT_MODELS is set to a comma-separated list of model
+ * When EASY_DEV_RATELIMIT_MODELS is set to a comma-separated list of model
  * refs ("provider/model" or bare "model"), any attempt on a listed model throws
  * a rate-limit FailoverError immediately, before the real provider call, so the
  * fallback chain engages deterministically. Invisible to UI users; unset to
  * disable. Call this at the start of each fallback candidate run.
  */
 export function maybeForceDevRateLimit(provider: string, model: string): void {
-  const raw = process.env.OPENCLAW_DEV_RATELIMIT_MODELS?.trim();
+  const raw = process.env.EASY_DEV_RATELIMIT_MODELS?.trim();
   if (!raw) return;
   const forced = new Set(
     raw
@@ -144,7 +144,7 @@ export function maybeForceDevRateLimit(provider: string, model: string): void {
   );
   if (forced.has(`${provider}/${model}`) || forced.has(model)) {
     throw new FailoverError(
-      `dev forced rate limit (OPENCLAW_DEV_RATELIMIT_MODELS) for ${provider}/${model}`,
+      `dev forced rate limit (EASY_DEV_RATELIMIT_MODELS) for ${provider}/${model}`,
       {
         reason: "rate_limit",
         provider,
@@ -290,13 +290,13 @@ export function formatFallbackAttemptReason(attempt?: {
  * cut off.
  *
  * OPT-IN: defaults to 0 (disabled) so the run contract is unchanged until an
- * operator enables it (OPENCLAW_FALLBACK_CANDIDATE_TIMEOUT_MS, e.g. 120000) on
+ * operator enables it (EASY_FALLBACK_CANDIDATE_TIMEOUT_MS, e.g. 120000) on
  * an affected tenant to validate. Flip the default to a generous value (~120s)
  * in a follow-up once it's confirmed live that aborting the signal actually
  * cancels the in-flight provider request.
  */
 function resolveFallbackCandidateTimeoutMs(): number {
-  const raw = process.env.OPENCLAW_FALLBACK_CANDIDATE_TIMEOUT_MS?.trim();
+  const raw = process.env.EASY_FALLBACK_CANDIDATE_TIMEOUT_MS?.trim();
   if (raw !== undefined && raw !== "") {
     const parsed = Number(raw);
     if (Number.isFinite(parsed) && parsed >= 0) return Math.floor(parsed);

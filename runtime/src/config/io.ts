@@ -130,7 +130,7 @@ const SHELL_ENV_EXPECTED_KEYS = [
   "SLACK_BOT_TOKEN",
   "SLACK_APP_TOKEN",
   "EASY_GATEWAY_TOKEN",
-  "OPENCLAW_GATEWAY_PASSWORD",
+  "EASY_GATEWAY_PASSWORD",
 ];
 
 const OPEN_DM_POLICY_ALLOW_FROM_RE =
@@ -1229,7 +1229,7 @@ function finalizeSnapshotConfig(validatedConfig: EasyConfig): EasyConfig {
 // Operators can force the strict (fatal-on-invalid) boot behavior by setting
 // this -- e.g. if they would rather crash-loop than boot on a sanitized config.
 function isBootConfigSanitizeDisabled(env: NodeJS.ProcessEnv): boolean {
-  return Boolean(env.OPENCLAW_DISABLE_BOOT_CONFIG_SANITIZE?.trim());
+  return Boolean(env.EASY_DISABLE_BOOT_CONFIG_SANITIZE?.trim());
 }
 
 export function createConfigIO(overrides: ConfigIoDeps = {}) {
@@ -1353,7 +1353,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
       // Merge per-agent files (<state>/agents/<id>/agent.json) into
       // agents.list BEFORE the defaults pipeline so file-sourced entries get
       // the same defaults/normalization as array entries. No-op (same
-      // reference) when OPENCLAW_AGENT_FILES is off or no files exist.
+      // reference) when EASY_AGENT_FILES is off or no files exist.
       const composedConfig = composeAgentsListFromFiles(validated.config, {
         env: deps.env,
         logger: deps.logger,
@@ -1477,10 +1477,10 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
     maybeLoadDotEnvForConfig(deps.env);
     // Stat-validated snapshot cache (see configSnapshotCache). An unchanged config
     // file (same path+mtime+size) skips the whole read+parse+validate pipeline.
-    // Disabled for test fakes without statSync and via OPENCLAW_DISABLE_CONFIG_CACHE.
+    // Disabled for test fakes without statSync and via EASY_DISABLE_CONFIG_CACHE.
     const snapshotCacheEnabled =
       !options?.bypassCache &&
-      !deps.env.OPENCLAW_DISABLE_CONFIG_CACHE?.trim() &&
+      !deps.env.EASY_DISABLE_CONFIG_CACHE?.trim() &&
       typeof deps.fs.statSync === "function";
     let statForCache: { mtimeMs: number; size: number } | null = null;
     let agentsFingerprintForCache: string | null = null;
@@ -2587,7 +2587,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
               return;
             }
             const isVitest = deps.env.VITEST === "true";
-            const shouldLogInVitest = deps.env.OPENCLAW_TEST_CONFIG_OVERWRITE_LOG === "1";
+            const shouldLogInVitest = deps.env.EASY_TEST_CONFIG_OVERWRITE_LOG === "1";
             if (isVitest && !shouldLogInVitest) {
               return;
             }
@@ -2607,7 +2607,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
             }
             // Tests often write minimal configs (missing meta, etc); keep output quiet unless requested.
             const isVitest = deps.env.VITEST === "true";
-            const shouldLogInVitest = deps.env.OPENCLAW_TEST_CONFIG_WRITE_ANOMALY_LOG === "1";
+            const shouldLogInVitest = deps.env.EASY_TEST_CONFIG_WRITE_ANOMALY_LOG === "1";
             if (isVitest && !shouldLogInVitest) {
               return;
             }
@@ -2625,7 +2625,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
             // Same suppression as `Config overwrite:` -- config tests create and
             // delete agents constantly and the line is for a live journal.
             const isVitest = deps.env.VITEST === "true";
-            if (isVitest && deps.env.OPENCLAW_TEST_CONFIG_OVERWRITE_LOG !== "1") {
+            if (isVitest && deps.env.EASY_TEST_CONFIG_OVERWRITE_LOG !== "1") {
               return;
             }
             const writer = options.writerLabel
@@ -2654,16 +2654,16 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
             cwd: process.cwd(),
             argv: process.argv.slice(0, 8),
             execArgv: process.execArgv.slice(0, 8),
-            watchMode: deps.env.OPENCLAW_WATCH_MODE === "1",
+            watchMode: deps.env.EASY_WATCH_MODE === "1",
             watchSession:
-              typeof deps.env.OPENCLAW_WATCH_SESSION === "string" &&
-              deps.env.OPENCLAW_WATCH_SESSION.trim().length > 0
-                ? deps.env.OPENCLAW_WATCH_SESSION.trim()
+              typeof deps.env.EASY_WATCH_SESSION === "string" &&
+              deps.env.EASY_WATCH_SESSION.trim().length > 0
+                ? deps.env.EASY_WATCH_SESSION.trim()
                 : null,
             watchCommand:
-              typeof deps.env.OPENCLAW_WATCH_COMMAND === "string" &&
-              deps.env.OPENCLAW_WATCH_COMMAND.trim().length > 0
-                ? deps.env.OPENCLAW_WATCH_COMMAND.trim()
+              typeof deps.env.EASY_WATCH_COMMAND === "string" &&
+              deps.env.EASY_WATCH_COMMAND.trim().length > 0
+                ? deps.env.EASY_WATCH_COMMAND.trim()
                 : null,
             existsBefore: snapshot.exists,
             previousHash: previousHash ?? null,
@@ -3068,7 +3068,7 @@ function configWriteIntentDigest(cfg: EasyConfig, options: ConfigWriteOptions): 
 }
 
 function resolveConfigCacheMs(env: NodeJS.ProcessEnv): number {
-  const raw = env.OPENCLAW_CONFIG_CACHE_MS?.trim();
+  const raw = env.EASY_CONFIG_CACHE_MS?.trim();
   if (raw === "" || raw === "0") {
     return 0;
   }
@@ -3083,7 +3083,7 @@ function resolveConfigCacheMs(env: NodeJS.ProcessEnv): number {
 }
 
 function shouldUseConfigCache(env: NodeJS.ProcessEnv): boolean {
-  if (env.OPENCLAW_DISABLE_CONFIG_CACHE?.trim()) {
+  if (env.EASY_DISABLE_CONFIG_CACHE?.trim()) {
     return false;
   }
   return resolveConfigCacheMs(env) > 0;
@@ -3128,7 +3128,7 @@ export function setRuntimeConfigSnapshot(
   // per-agent files here too so the runtime view always includes them. The
   // SOURCE snapshot stays uncomposed on purpose: it mirrors the on-disk file,
   // and the write-time merge-patch projects against it. No-op (same
-  // reference) when OPENCLAW_AGENT_FILES is off or no files exist.
+  // reference) when EASY_AGENT_FILES is off or no files exist.
   runtimeConfigSnapshot = composeAgentsListFromFiles(config, { logger: console });
   runtimeConfigSourceSnapshot = sourceConfig ?? null;
   const canonicalPath = canonicalizeConfigPathSync(resolveConfigPath());

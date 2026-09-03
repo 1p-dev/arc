@@ -509,7 +509,7 @@ describe("secrets audit", () => {
     const report = await runSecretsAudit({
       env: {
         ...fixture.env,
-        OPENCLAW_AGENT_DIR: externalAgentDir,
+        EASY_AGENT_DIR: externalAgentDir,
       },
     });
     expect(

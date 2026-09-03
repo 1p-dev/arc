@@ -5,7 +5,7 @@
 // a sibling's credential makes the "no credential present" cases register
 // providers they should not. Pin the opt-out before the first path
 // resolution -- module scope, above the imports.
-process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+process.env.EASY_AUTH_SINGLE_STORE = "0";
 
 import * as fs from "node:fs";
 import * as os from "node:os";

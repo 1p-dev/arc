@@ -775,8 +775,8 @@ beforeEach(() => {
   process.env.TZ = "UTC";
   process.env.EASY_PUBLIC_URL = "https://easy.example/";
   delete process.env.EASY_TOOLS;
-  delete process.env.OPENCLAW_HIDE_PERSISTENCE_NOTE;
-  delete process.env.OPENCLAW_HIDE_PROMPT_CATALOGUES;
+  delete process.env.EASY_HIDE_PERSISTENCE_NOTE;
+  delete process.env.EASY_HIDE_PROMPT_CATALOGUES;
   delete process.env.EASY_TURN_TIMING;
   delete (globalThis as Record<PropertyKey, unknown>)[Symbol.for("easy.boot.state")];
   state.stateDir = "/data/state";
@@ -972,9 +972,9 @@ describe("custom mode: every section, in order, byte for byte", () => {
     expect(result.appendFinalSystemContext).not.toContain("## Forge session");
   });
 
-  it("drops every catalogue table behind OPENCLAW_HIDE_PROMPT_CATALOGUES and nothing else", async () => {
+  it("drops every catalogue table behind EASY_HIDE_PROMPT_CATALOGUES and nothing else", async () => {
     fullFixture();
-    process.env.OPENCLAW_HIDE_PROMPT_CATALOGUES = "1";
+    process.env.EASY_HIDE_PROMPT_CATALOGUES = "1";
     const result = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
 
     const whole = `${result.systemPrompt}\n\n${result.appendFinalSystemContext}`;
@@ -987,7 +987,7 @@ describe("custom mode: every section, in order, byte for byte", () => {
     expect(result.appendFinalSystemContext).toContain("# Assistant-specific Core\n\n" + PRIMARY_MEMORY);
   });
 
-  it("drops the persistence note off /data and behind OPENCLAW_HIDE_PERSISTENCE_NOTE, and the public URL line when unset", async () => {
+  it("drops the persistence note off /data and behind EASY_HIDE_PERSISTENCE_NOTE, and the public URL line when unset", async () => {
     fullFixture();
     state.stateDir = "/home/x/.openclaw";
     state.configFile = "/etc/easy/openclaw.json";
@@ -1011,7 +1011,7 @@ describe("custom mode: every section, in order, byte for byte", () => {
     expect(result.systemPrompt).not.toContain("Public UI base URL");
 
     state.stateDir = "/data/state";
-    process.env.OPENCLAW_HIDE_PERSISTENCE_NOTE = "yes";
+    process.env.EASY_HIDE_PERSISTENCE_NOTE = "yes";
     const hidden = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
     expect(hidden.systemPrompt).not.toContain("## What survives a restart");
   });

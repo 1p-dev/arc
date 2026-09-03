@@ -65,11 +65,11 @@ beforeEach(() => {
   unbindConversationBindingRecord.mockResolvedValue(undefined);
   mocks.resolvePluginSourceRoots.mockReset();
   mocks.resolvePluginSourceRoots.mockReturnValue({ global: "/var/lib/easy/state/extensions" });
-  delete process.env.OPENCLAW_PLUGIN_ROOT;
+  delete process.env.EASY_PLUGIN_ROOT;
 });
 
 afterEach(() => {
-  delete process.env.OPENCLAW_PLUGIN_ROOT;
+  delete process.env.EASY_PLUGIN_ROOT;
   closeDb();
   setDbPathForTests(null);
   try {
@@ -478,8 +478,8 @@ describe("flow conversation locks: claimConversationForRun (G8)", () => {
     }
   });
 
-  it("lets OPENCLAW_PLUGIN_ROOT override the resolver, and asks it first", async () => {
-    process.env.OPENCLAW_PLUGIN_ROOT = "/opt/plugins/team-orchestration";
+  it("lets EASY_PLUGIN_ROOT override the resolver, and asks it first", async () => {
+    process.env.EASY_PLUGIN_ROOT = "/opt/plugins/team-orchestration";
     createConversationBindingRecord.mockResolvedValue({ bindingId: "b", status: "active" });
 
     await claimConversationForRun({
@@ -497,7 +497,7 @@ describe("flow conversation locks: claimConversationForRun (G8)", () => {
 
     // Control: without the override the SAME fixture does consult it, so the
     // zero above measures the override and not a resolver that never runs.
-    delete process.env.OPENCLAW_PLUGIN_ROOT;
+    delete process.env.EASY_PLUGIN_ROOT;
     createConversationBindingRecord.mockClear();
     await claimConversationForRun({
       channel: "telegram",

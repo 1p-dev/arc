@@ -70,7 +70,7 @@ describe("readGatewayBootConfigSnapshot", () => {
   });
 
   afterEach(() => {
-    delete process.env.OPENCLAW_DISABLE_BOOT_CONFIG_SANITIZE;
+    delete process.env.EASY_DISABLE_BOOT_CONFIG_SANITIZE;
     clearRuntimeConfigSnapshot();
   });
 
@@ -225,7 +225,7 @@ describe("readGatewayBootConfigSnapshot", () => {
   });
 
   it("honors the kill switch and stays fatal when sanitize is disabled", async () => {
-    process.env.OPENCLAW_DISABLE_BOOT_CONFIG_SANITIZE = "1";
+    process.env.EASY_DISABLE_BOOT_CONFIG_SANITIZE = "1";
     const corrupted = { ...REAL_CONFIG, brokenKey: true };
     await withTempHomeConfig(corrupted, async () => {
       const snapshot = await readGatewayBootConfigSnapshot();
