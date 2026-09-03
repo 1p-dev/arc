@@ -93,6 +93,7 @@
     "webhook.endpoint.revoke",
     "webhook.consumer.revoke",
     "webhook.list",
+    "phoneLine.end",
     "flowdown.startRun",
     "flowdown.getRun",
     "flowdown.getRunEvents",
