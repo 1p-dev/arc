@@ -127,7 +127,7 @@ const declaredLanes = (): string[] =>
     .filter((cols) => cols.length >= 2 && cols[0] !== "" && cols[1] !== "(SKIPPED)")
     .map((cols) => cols[0]!);
 
-type MatrixEntry = { lane: string; timeout: number };
+type MatrixEntry = { lane: string; timeout: number; scale: number };
 const matrixEntries = (filter?: string): MatrixEntry[] =>
   JSON.parse(sh(join(ROOT, "scripts/ci/battery-matrix.sh"), filter ? [filter] : [])) as MatrixEntry[];
 
@@ -169,6 +169,35 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
       expect(Number.isInteger(entry.timeout), `${entry.lane} timeout`).toBe(true);
       expect(entry.timeout).toBeGreaterThan(0);
     }
+  });
+
+  it("carries a per-lane test timeout scale, and never one that tightens a budget", () => {
+    // #692. The job timeout is how long the lane may take; the scale is how
+    // long ONE TEST may take before vitest kills it. A lane can finish inside
+    // its job timeout and still be full of `Test timed out in 120000ms`, which
+    // is what made the battery NOT CLEAN on every run.
+    const entries = matrixEntries();
+    for (const entry of entries) {
+      expect(entry.scale, `${entry.lane} scale`).toBeGreaterThanOrEqual(1);
+    }
+    const byLane = new Map(entries.map((e) => [e.lane, e.scale]));
+    // The runtime lanes measured 2.5x the dev box per test at the same sha.
+    expect(byLane.get("runtime-unit")).toBe(3);
+    expect(byLane.get("runtime-auto-reply")).toBe(3);
+    // The other packages' vitest configs do not read the dial, so a number for
+    // them would be coverage that is not there.
+    expect(byLane.get("ui")).toBe(1);
+    expect(byLane.get("tests-unit")).toBe(1);
+  });
+
+  it("hands that scale to the lane as the env the vitest config reads", () => {
+    const yaml = readFileSync(WORKFLOW, "utf8");
+    expect(yaml).toContain("EASY_TEST_TIMEOUT_SCALE: ${{ matrix.entry.scale }}");
+    // The name is one fact with one owner: the config and the timing probe
+    // both take it from runtime/test/helpers/timeout-scale.ts, so a rename
+    // that missed the workflow would leave the dial silently unread.
+    const helper = readFileSync(join(ROOT, "runtime/test/helpers/timeout-scale.ts"), "utf8");
+    expect(helper).toContain('TEST_TIMEOUT_SCALE_ENV = "EASY_TEST_TIMEOUT_SCALE"');
   });
 
   it("the lane filter is test-all.sh's own selection, not a second implementation", () => {
@@ -237,6 +266,40 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
       encoding: "utf8",
     }).trim();
     expect(summary).toBe("files 13/0f tests 107/0f");
+  });
+
+  it("counts a killed-on-the-clock test apart from one that asserted", () => {
+    // Run 33784096559's auto-reply lane: FOUR failing tests, three of them
+    // `Test timed out in 120000ms` on a 4-vCPU runner and one a real assertion
+    // (#693). A table that renders those identically loses the fourth.
+    //
+    // The GitHub reporter echoes each failure as a `::error ...::` annotation,
+    // so the phrase appears twice per test in a CI log. This fixture carries
+    // both forms, because counting them naively is how the number doubles.
+    const timedOut = [
+      "Error: Test timed out in 120000ms.",
+      "::error file=/home/runner/work/x/runtime/src/auto-reply/status.test.ts," +
+        "title=status > prefers cached prompt tokens,line=916,column=3::Error: Test timed out in 120000ms.",
+    ].join("\n");
+    const log = join(tempTree(), "timeouts.log");
+    writeFileSync(
+      log,
+      `${timedOut}\n Test Files  3 failed | 113 passed (116)\n      Tests  4 failed | 1428 passed (1432)\n`,
+    );
+    expect(execFileSync("python3", [summariserPath(), log], { encoding: "utf8" }).trim()).toBe(
+      "files 113/3f tests 1428/4f TIMEOUTS:1",
+    );
+
+    // The control: a lane with failures and no timeouts carries no flag, so
+    // the flag cannot be a constant that always fires.
+    const clean = join(tempTree(), "no-timeouts.log");
+    writeFileSync(
+      clean,
+      " Test Files  3 failed | 113 passed (116)\n      Tests  4 failed | 1428 passed (1432)\n",
+    );
+    expect(execFileSync("python3", [summariserPath(), clean], { encoding: "utf8" }).trim()).toBe(
+      "files 113/3f tests 1428/4f",
+    );
   });
 
   it("refuses to call a lane green when a must-run file SKIPPED", () => {
@@ -645,6 +708,37 @@ describe("the summary table cannot report a lane it never heard from", () => {
     const failed = shFails(summary, [dir, matrix("runtime-line", "runtime-unit"), "skipped", "abc1234"]);
     expect(failed.out).toContain("ZERO-COLLECTION");
     expect(failed.out).toContain("MAYBE-TRUNCATED");
+  });
+
+  it("renders a timeout row as TIMEOUT, and says when a real red is among them", () => {
+    // #692's ask, and the reason for it: the battery was NOT CLEAN on every run
+    // because of rows nothing in the code caused, and a genuine failure sat
+    // inside one of them looking exactly the same.
+    const allClock = rowsDir({
+      "runtime-gateway":
+        "runtime-gateway\t1\t=== runtime-gateway exit=1 files 290/1f tests 3128/3f TIMEOUTS:3 ===\tRESULT: NOT CLEAN\tfail\n",
+    });
+    const clock = shFails(summary, [allClock, matrix("runtime-gateway"), "skipped", "abc1234"]);
+    expect(clock.status).toBe(1);
+    expect(clock.out).toContain("**TIMEOUT**");
+    expect(clock.out).toContain("none asserted");
+
+    // Three of four: the fourth is #693 and must stay visible.
+    const mixed = rowsDir({
+      "runtime-auto-reply":
+        "runtime-auto-reply\t1\t=== runtime-auto-reply exit=1 files 113/3f tests 1428/4f TIMEOUTS:3 ===\tRESULT: NOT CLEAN\tfail\n",
+    });
+    const both = shFails(summary, [mixed, matrix("runtime-auto-reply"), "skipped", "abc1234"]);
+    expect(both.out).toContain("**TIMEOUT x3 + 1 real**");
+    expect(both.out).toContain("the rest asserted");
+
+    // A failing lane with no timeouts is untouched: no TIMEOUT wording at all.
+    const asserted = rowsDir({
+      "runtime-browser":
+        "runtime-browser\t1\t=== runtime-browser exit=1 files 10/1f tests 90/2f ===\tRESULT: NOT CLEAN\tfail\n",
+    });
+    const plain = shFails(summary, [asserted, matrix("runtime-browser"), "skipped", "abc1234"]);
+    expect(plain.out).not.toContain("TIMEOUT");
   });
 
   it("renders a must-run skip as NO RESULT, not as a green lane", () => {

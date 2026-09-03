@@ -9,6 +9,7 @@ import {
   unitTimingManifestPath,
 } from "./scripts/test-runner-manifest.mjs";
 import { GATEWAY_PACKAGE_NAMES } from "./src/canon/env-names.ts";
+import { scaleTestTimeout } from "./test/helpers/timeout-scale.ts";
 import { loadVitestExperimentalConfig, resolveVitestCompileCacheDir } from "./vitest.performance-config.ts";
 
 const repoRoot = path.dirname(fileURLToPath(import.meta.url));
@@ -48,8 +49,14 @@ export default defineConfig({
     ]),
   },
   test: {
-    testTimeout: 120_000,
-    hookTimeout: isWindows ? 180_000 : 120_000,
+    // Scaled by EASY_TEST_TIMEOUT_SCALE, which is 1 (unchanged) unless the
+    // environment sets it. The CI battery sets it per lane because the hosted
+    // 4-vCPU runners measure 2.5x the dev box on the same sha, and a family of
+    // tests was going red there for no reason but the clock (#692). Every
+    // scoped config below spreads this `test` block, so one edit covers every
+    // runtime lane. See test/helpers/timeout-scale.ts for the measurement.
+    testTimeout: scaleTestTimeout(120_000),
+    hookTimeout: scaleTestTimeout(isWindows ? 180_000 : 120_000),
     // Many suites rely on `vi.stubEnv(...)` and expect it to be scoped to the test.
     // Keep env restoration automatic so shared-worker runs do not leak state.
     unstubEnvs: true,

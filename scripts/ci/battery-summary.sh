@@ -79,7 +79,20 @@ while read -r lane; do
     # ZERO-TEST, SUB-LANES and MAYBE-TRUNCATED are test-all.sh's own honesty
     # flags. A truncated lane measured less than it looks like it measured, so
     # the flag travels into the table rather than being dropped as noise.
-    note="$(printf '%s' "$summary" | grep -oE '(ZERO-TEST:[0-9]+|SUB-LANES:[0-9]+|MAYBE-TRUNCATED|TRUNCATED|MUST-RUN-SKIPPED:[^ ]+)' | tr '\n' ' ' || true)"
+    note="$(printf '%s' "$summary" | grep -oE '(ZERO-TEST:[0-9]+|SUB-LANES:[0-9]+|MAYBE-TRUNCATED|TRUNCATED|TIMEOUTS:[0-9]+|MUST-RUN-SKIPPED:[^ ]+)' | tr '\n' ' ' || true)"
+    # TIMEOUT vs a failing suite (#692). A test the runner killed on the clock
+    # and a test that asserted and failed send the reader to different places,
+    # and the second is the one that gets lost: the auto-reply lane of run
+    # 33784096559 had four failing tests, three of them timeouts and one a real
+    # assertion. So the row says which, and how many of each.
+    to="$(printf '%s' "$summary" | sed -nE 's/.*TIMEOUTS:([0-9]+).*/\1/p')"
+    if [ -n "$to" ] && [ "${tf:-0}" -gt 0 ]; then
+      if [ "$to" -ge "${tf:-0}" ]; then
+        note="**TIMEOUT** -- every failing test in this lane ran out of clock, none asserted. ${note}"
+      else
+        note="**TIMEOUT x${to} + $(( tf - to )) real** -- ${to} of ${tf} failing tests ran out of clock; the rest asserted. ${note}"
+      fi
+    fi
   else
     note="$summary"
   fi

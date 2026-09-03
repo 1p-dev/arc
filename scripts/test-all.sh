@@ -407,6 +407,22 @@ def _must_run_skipped(text, list_path):
 must_run = _must_run_skipped(t, sys.argv[2] if len(sys.argv) > 2 else "")
 must_run_flag = " MUST-RUN-SKIPPED:" + ",".join(must_run) if must_run else ""
 
+# TIMEOUTS (agency-agent#692). A test the runner killed on the clock and a test
+# that asserted and failed are different facts, and a table that renders them
+# identically loses the second among the first: run 33784096559's auto-reply
+# lane had FOUR failing tests, three of them timeouts and one a real assertion
+# (#693). Counting them here lets the battery table say which row is which.
+#
+# The GitHub reporter echoes each failure as a `::error ...::` annotation, so
+# the phrase appears twice per test in a CI log and once locally. Excluding the
+# annotation lines counts each timeout once in both places -- checked against
+# that lane's log: 6 raw occurrences, 3 tests.
+timeouts = len([
+    line for line in t.split("\n")
+    if "Test timed out in" in line and not line.startswith("::")
+])
+timeout_flag = f" TIMEOUTS:{timeouts}" if timeouts else ""
+
 # Three bugs lived in this block, every one found by READING output rather
 # than by anything failing:
 #  1. `set(...)` deduplicated summaries, so 54 sub-lanes each reporting
@@ -475,7 +491,7 @@ else:
     fsk = f"/{fs}s" if fs else ""
     tsk = f"/{tss}s" if tss else ""
     print(f"files {fp}/{ff}f{fsk} tests {tp}/{tf}f{tsk}"
-          + (f" ZERO-TEST:{zero}" if zero else "") + extra + must_run_flag)
+          + (f" ZERO-TEST:{zero}" if zero else "") + extra + timeout_flag + must_run_flag)
 PY
 )
     echo "=== ${name} exit=${rc} ${summary} ==="

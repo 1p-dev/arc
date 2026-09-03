@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { scaleTestTimeout } from "../../test/helpers/timeout-scale.js";
 import { resolveProviderRuntimePlugin } from "./provider-runtime.js";
 
 /**
@@ -22,8 +23,18 @@ import { resolveProviderRuntimePlugin } from "./provider-runtime.js";
  * below the defect to still catch it. Healthy is ~12s, the defect was ~183s, and 60s
  * sits an order of magnitude clear of a return of the defect while tolerating a heavily
  * loaded lane.
+ *
+ * AND SCALED BY THE LANE'S MULTIPLIER (#692). This is the one test in the tree
+ * that measures its own cost, so it is also the calibration: inside a full
+ * battery on 2026-09-03 it read 24,435 ms on the 6-core dev box and 60,123 ms
+ * on the 4-vCPU hosted runner, at the same sha. The 60s budget therefore failed
+ * every CI battery while the graph was healthy. Scaled by the runtime lanes'
+ * factor of 3 it is 180s on a runner: the same relative headroom over the
+ * healthy reading that 60s has over 24s locally, and still far below a return
+ * of the 183s defect, which on that runner would cost several times as much
+ * again. Unset, the scale is 1 and this budget is exactly what it was.
  */
-const RESOLUTION_BUDGET_MS = 60_000;
+const RESOLUTION_BUDGET_MS = scaleTestTimeout(60_000);
 
 describe("provider runtime resolution cost", () => {
   it("resolves the anthropic provider plugin without loading a heavy graph", () => {
@@ -31,7 +42,10 @@ describe("provider runtime resolution cost", () => {
     const plugin = resolveProviderRuntimePlugin({ provider: "anthropic" });
     const elapsedMs = performance.now() - startedAt;
 
-    console.error(`[probe] resolveProviderRuntimePlugin(anthropic) took ${elapsedMs.toFixed(1)}ms`);
+    console.error(
+      `[probe] resolveProviderRuntimePlugin(anthropic) took ${elapsedMs.toFixed(1)}ms` +
+        ` (budget ${RESOLUTION_BUDGET_MS}ms)`,
+    );
 
     expect(plugin).toBeDefined();
     expect(elapsedMs).toBeLessThan(RESOLUTION_BUDGET_MS);
