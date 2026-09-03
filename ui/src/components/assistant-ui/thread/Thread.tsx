@@ -1212,6 +1212,20 @@ const Thread = ({
             SystemMessage,
           }}
         />
+        {/* Live compaction banner, at the end of the transcript rather than
+            pinned above the composer. It sat outside the scroller so a run that
+            produces no assistant output for minutes could not read as a frozen
+            chat; the cost was a pill that floated free of the conversation it
+            described. In transcript position it lands where the work is
+            happening, and the follow-lock keeps it in view for a reader at the
+            bottom. Scrolled up, the "scroll to end" pill is the way back to it.
+            No width wrapper: inside the content column the pill centres itself
+            like every other divider-style notice. */}
+        {showCompactionBanner && (
+          <div role="status" aria-live="polite">
+            <CompactionRunningIndicator />
+          </div>
+        )}
         {!compact && !sidebarHidden && <div className="shrink-0" style={{ height: voiceMode ? 90 : 16, transition: "height 400ms ease-in-out" }} />}
         </div>
         </ThreadPrimitive.Viewport>
@@ -1282,22 +1296,6 @@ const Thread = ({
             hero. NOT `centered`: that's forced off on mobile (Index passes
             centerOnEmpty={...&& !isMobile}) so the phone uses the top-aligned
             layout, which would hide the row exactly where we want it. */}
-        {/* Live compaction banner. Sits above the composer rather than in the
-            transcript because compaction can take minutes with no assistant
-            output at all -- the operator otherwise sees a chat that looks
-            frozen, which is exactly how the 79-second run read. */}
-        {showCompactionBanner && (
-          <div
-            className={cn(
-              "mx-auto w-full px-3 pb-1",
-              compact ? "max-w-full" : "max-w-[795px]",
-            )}
-            role="status"
-            aria-live="polite"
-          >
-            <CompactionRunningIndicator />
-          </div>
-        )}
         {/* The live telephone call banner: the call's facts, timer and Hang up,
             with the hint that typed text reaches the caller only through the
             agent's next spoken reply. Same slot and width as the compaction
