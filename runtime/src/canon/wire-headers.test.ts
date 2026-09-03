@@ -86,6 +86,7 @@ describe("the pair table", () => {
       "x-easy-vault-import-capability",
       "x-easy-vault-runtime-identity",
       "x-easy-post-token",
+      "x-easy-proxy-unsupported",
     ]);
     const legacyTwins = EASY_ONLY_WIRE_HEADERS.map((name) => name.replace("x-easy-", "x-openclaw-"));
     const registered = new Set(WIRE_HEADER_PAIRS.map((pair) => pair.legacy));

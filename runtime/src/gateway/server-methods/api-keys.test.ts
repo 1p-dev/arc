@@ -9,7 +9,12 @@ import { ErrorCodes } from "../protocol/index.js";
 import { apiKeysHandlers } from "./api-keys.js";
 
 vi.mock("../protocol-proxy-inference.js", () => ({
-  listProtocolProxyModels: vi.fn(async () => [{ id: "openai/gpt-test" }, { id: "anthropic/claude-test" }]),
+  // Two rows on two wires: an endpoint's model count depends on which wire
+  // it speaks, so a fixture of one family could not tell the counts apart.
+  listProtocolProxyModels: vi.fn(async () => [
+    { id: "openai/gpt-test", model: { api: "openai-completions", provider: "openai", id: "gpt-test" } },
+    { id: "anthropic/claude-test", model: { api: "anthropic-messages", provider: "anthropic", id: "claude-test" } },
+  ]),
 }));
 
 // The auth single-store resolver auto-detects ON from the dev machine's real
@@ -191,7 +196,7 @@ describe("apikeys.revoke", () => {
 });
 
 describe("endpoints.list", () => {
-  it("returns the generic endpoint descriptor with the raw-callable model count", async () => {
+  it("returns every endpoint descriptor with the routes it declares", async () => {
     const { respond, run } = call("endpoints.list", {});
     await run();
     expect(ok(respond)?.[0]).toBe(true);
@@ -202,15 +207,30 @@ describe("endpoints.list", () => {
       expect(descriptor).toMatchObject({
         id: endpoint.id,
         label: endpoint.label,
+        wire: endpoint.wire,
+        translate: endpoint.translate,
         basePath: endpoint.basePath,
-        completionsPath: endpoint.completionsPath,
-        responsesPath: endpoint.responsesPath,
         modelsPath: endpoint.modelsPath,
         scope: "completions",
         enabled: true, // No proxy config in the isolated test home -> default on.
       });
-      expect(descriptor["modelCount"]).toBe(2);
+      // A route an endpoint does not have is absent, not present-and-empty:
+      // the UI decides which quickstart to show by asking whether it is there.
+      for (const route of ["completionsPath", "responsesPath", "messagesPath", "countTokensPath"] as const) {
+        expect(descriptor[route], `${endpoint.id}.${route}`).toBe(endpoint[route]);
+      }
     }
+  });
+
+  it("counts models per endpoint, because a strict one serves fewer", async () => {
+    const { respond, run } = call("endpoints.list", {});
+    await run();
+    const { endpoints } = ok(respond)![1] as { endpoints: Array<Record<string, unknown>> };
+    const byId = new Map(endpoints.map((entry) => [entry["id"], entry["modelCount"]]));
+    expect(byId.get("openai")).toBe(2);
+    expect(byId.get("anthropic-any")).toBe(2);
+    // Only the Anthropic-wire row of the two fixtures.
+    expect(byId.get("anthropic")).toBe(1);
   });
 
   it("is a pure read: it never broadcasts", async () => {

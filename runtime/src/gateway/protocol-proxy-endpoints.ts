@@ -1,22 +1,51 @@
 /**
- * Descriptor for the scoped OpenAI-compatible endpoint.
+ * Descriptors for the scoped inference endpoints.
  *
  * Both the HTTP auth wrapper and runtime RPC layer read this so its paths and
  * labels have one source of truth.
+ *
+ * Two facts separate the endpoints, and they are independent. `wire` is the
+ * protocol the CALLER speaks, which decides the routes and the shape of every
+ * reply including errors. `translate` is whether the endpoint accepts model
+ * families other than its own wire's: on a translating endpoint the request is
+ * converted into the internal form and the reply rendered back, so a caller
+ * reaches every model this instance can serve; on a strict one the body and
+ * the protocol's own headers go to the upstream provider unchanged, which is
+ * what a client depending on the protocol's full feature set needs.
  */
 
-export type ProtocolProxyId = "openai";
+export type ProtocolProxyId = "openai" | "anthropic" | "anthropic-any";
+
+/** The protocol a caller speaks to an endpoint. */
+export type ProtocolProxyWire = "openai" | "anthropic";
 
 export type ProtocolProxyEndpoint = {
   id: ProtocolProxyId;
   /** Human-facing label for UI and docs. */
   label: string;
-  /** URL path prefix this protocol is mounted under (SDK baseURL value). */
+  /** The protocol the caller speaks; decides routes and reply shapes. */
+  wire: ProtocolProxyWire;
+  /**
+   * Whether model families other than this wire's own are accepted, by
+   * translating in both directions. False means Anthropic models only, with
+   * the body and the protocol headers forwarded upstream untouched.
+   */
+  translate: boolean;
+  /**
+   * URL path prefix this protocol is mounted under, and the base URL a client
+   * is configured with. OpenAI SDKs expect `/v1` inside `baseURL`; Claude Code
+   * appends `/v1/messages` to `ANTHROPIC_BASE_URL`, so an Anthropic-wire base
+   * path stops short of it. Same meaning, different value.
+   */
   basePath: string;
-  /** Full path of the chat/messages completion route. */
-  completionsPath: string;
-  /** Full path of the Responses route. */
-  responsesPath: string;
+  /** Full path of the OpenAI chat-completions route. */
+  completionsPath?: string;
+  /** Full path of the OpenAI Responses route. */
+  responsesPath?: string;
+  /** Full path of the Anthropic Messages route. */
+  messagesPath?: string;
+  /** Full path of the Anthropic token-counting route. */
+  countTokensPath?: string;
   /** Full path of the model-listing route. */
   modelsPath: string;
   /** API key scope (api-keys-store.ts) required to call this endpoint. */
@@ -27,10 +56,38 @@ export const PROTOCOL_PROXY_ENDPOINTS: readonly ProtocolProxyEndpoint[] = [
   {
     id: "openai",
     label: "OpenAI-compatible",
+    wire: "openai",
+    translate: true,
     basePath: "/proxy/openai/v1",
     completionsPath: "/proxy/openai/v1/chat/completions",
     responsesPath: "/proxy/openai/v1/responses",
     modelsPath: "/proxy/openai/v1/models",
+    scope: "completions",
+  },
+  {
+    id: "anthropic",
+    label: "Anthropic-compatible (Claude models)",
+    wire: "anthropic",
+    translate: false,
+    basePath: "/proxy/anthropic",
+    messagesPath: "/proxy/anthropic/v1/messages",
+    countTokensPath: "/proxy/anthropic/v1/messages/count_tokens",
+    modelsPath: "/proxy/anthropic/v1/models",
+    scope: "completions",
+  },
+  {
+    id: "anthropic-any",
+    label: "Anthropic-compatible (any model)",
+    wire: "anthropic",
+    translate: true,
+    basePath: "/proxy/anthropic-any",
+    messagesPath: "/proxy/anthropic-any/v1/messages",
+    // Registered so the route is recognised and refused by name rather than
+    // as an unknown path: there is no honest token counter for a model family
+    // that is not Anthropic's, and an absent counting endpoint is a case the
+    // Anthropic gateway protocol already expects.
+    countTokensPath: "/proxy/anthropic-any/v1/messages/count_tokens",
+    modelsPath: "/proxy/anthropic-any/v1/models",
     scope: "completions",
   },
 ] as const;

@@ -166,6 +166,13 @@ export const VAULT_IMPORT_CAPABILITY_HEADER = `${EASY_PREFIX}vault-import-capabi
 export const VAULT_IMPORT_RUNTIME_HEADER = `${EASY_PREFIX}vault-runtime-identity`;
 /** Hosted-site interactive posts: the per-mount post token. */
 export const HOST_SITE_POST_TOKEN_HEADER = `${EASY_PREFIX}post-token`;
+/**
+ * What a translating protocol proxy could not carry across: a comma-separated
+ * list of feature names dropped from the request. The one header here that is
+ * only ever a RESPONSE header, and the reason a caller whose prompt caching
+ * quietly stopped working can tell that it did.
+ */
+export const PROXY_UNSUPPORTED_HEADER = `${EASY_PREFIX}proxy-unsupported`;
 
 /** Every born-Easy header. */
 export const EASY_ONLY_WIRE_HEADERS: readonly string[] = [
@@ -177,6 +184,7 @@ export const EASY_ONLY_WIRE_HEADERS: readonly string[] = [
   VAULT_IMPORT_CAPABILITY_HEADER,
   VAULT_IMPORT_RUNTIME_HEADER,
   HOST_SITE_POST_TOKEN_HEADER,
+  PROXY_UNSUPPORTED_HEADER,
 ];
 
 /**

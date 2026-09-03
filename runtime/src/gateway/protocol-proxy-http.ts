@@ -2,11 +2,25 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { isWireHeaderName } from "../canon/wire-headers.js";
 import type { EasyConfig } from "../config/config.js";
 import type { GatewayHttpProxyConfig } from "../config/types.gateway.js";
+import { anthropicErrorBody } from "./anthropic-wire.js";
 import type { AuthRateLimiter } from "./auth-rate-limit.js";
 import { authorizeHttpGatewayConnect, type ResolvedGatewayAuth } from "./auth.js";
 import { sendJson } from "./http-common.js";
 import { getBearerToken, getHeader } from "./http-utils.js";
-import { PROTOCOL_PROXY_ENDPOINTS, type ProtocolProxyEndpoint } from "./protocol-proxy-endpoints.js";
+import {
+  handleProtocolProxyAnthropicCountTokensRequest,
+  handleProtocolProxyAnthropicForwardRequest,
+} from "./protocol-proxy-anthropic-strict.js";
+import {
+  handleProtocolProxyAnthropicCountTokensUnsupported,
+  handleProtocolProxyAnthropicMessagesRequest,
+  handleProtocolProxyAnthropicModelsRequest,
+} from "./protocol-proxy-anthropic.js";
+import {
+  PROTOCOL_PROXY_ENDPOINTS,
+  type ProtocolProxyEndpoint,
+  type ProtocolProxyWire,
+} from "./protocol-proxy-endpoints.js";
 import {
   handleProtocolProxyChatRequest,
   handleProtocolProxyModelsRequest,
@@ -48,11 +62,20 @@ function openAiErrorTypeForStatus(status: number): string {
   }
 }
 
+/**
+ * A wrapper-level failure, in the protocol the caller speaks.
+ *
+ * A caller that reached the wrong path, or presented no key, has not got far
+ * enough for a handler to answer, so the shaping happens here -- and it must
+ * follow the endpoint, because an Anthropic client parsing an OpenAI error
+ * envelope sees an unrecognised body and reports nothing useful. `wire` is
+ * absent only before an endpoint has been matched at all.
+ */
 function sendProtocolError(
   res: ServerResponse,
   status: number,
   message: string,
-  opts?: { retryAfterMs?: number },
+  opts?: { retryAfterMs?: number; wire?: ProtocolProxyWire },
 ): void {
   if (res.headersSent || res.destroyed) {
     res.destroy();
@@ -60,6 +83,10 @@ function sendProtocolError(
   }
   if (opts?.retryAfterMs && opts.retryAfterMs > 0) {
     res.setHeader("Retry-After", String(Math.ceil(opts.retryAfterMs / 1000)));
+  }
+  if (opts?.wire === "anthropic") {
+    sendJson(res, status, anthropicErrorBody(status, message));
+    return;
   }
   sendJson(res, status, {
     error: { message, type: openAiErrorTypeForStatus(status) },
@@ -76,6 +103,7 @@ async function authorizeProtocolProxyRequestOrReply(params: {
   req: IncomingMessage;
   res: ServerResponse;
   auth: ResolvedGatewayAuth;
+  wire: ProtocolProxyWire;
   trustedProxies?: string[];
   allowRealIpFallback?: boolean;
   rateLimiter?: AuthRateLimiter;
@@ -98,14 +126,15 @@ async function authorizeProtocolProxyRequestOrReply(params: {
     if (authResult.rateLimited) {
       sendProtocolError(res, 429, "Too many failed authentication attempts.", {
         retryAfterMs: authResult.retryAfterMs,
+        wire: params.wire,
       });
       return undefined;
     }
-    sendProtocolError(res, 401, "Unauthorized.");
+    sendProtocolError(res, 401, "Unauthorized.", { wire: params.wire });
     return undefined;
   }
   if (authResult.method !== "api-key" || !authResult.apiKeyId) {
-    sendProtocolError(res, 401, "Unauthorized.");
+    sendProtocolError(res, 401, "Unauthorized.", { wire: params.wire });
     return undefined;
   }
   return {
@@ -128,18 +157,17 @@ export async function handleProtocolProxyHttpRequest(
     return false;
   }
 
-  const isCompletions = pathname === endpoint.completionsPath;
-  const isResponses = pathname === endpoint.responsesPath;
-  const isModels = pathname === endpoint.modelsPath;
-  if (!isCompletions && !isResponses && !isModels) {
-    sendProtocolError(res, 404, `Unknown ${endpoint.label} endpoint path "${pathname}".`);
+  const route = routeForPath(endpoint, pathname);
+  const { wire } = endpoint;
+  if (!route) {
+    sendProtocolError(res, 404, `Unknown ${endpoint.label} endpoint path "${pathname}".`, { wire });
     return true;
   }
 
-  const expectedMethod = isCompletions || isResponses ? "POST" : "GET";
+  const expectedMethod = route === "models" ? "GET" : "POST";
   if (req.method !== expectedMethod) {
     res.setHeader("Allow", expectedMethod);
-    sendProtocolError(res, 405, "Method Not Allowed");
+    sendProtocolError(res, 405, "Method Not Allowed", { wire });
     return true;
   }
 
@@ -147,6 +175,7 @@ export async function handleProtocolProxyHttpRequest(
     req,
     res,
     auth: opts.auth,
+    wire,
     trustedProxies: opts.trustedProxies,
     allowRealIpFallback: opts.allowRealIpFallback,
     rateLimiter: opts.rateLimiter,
@@ -158,15 +187,19 @@ export async function handleProtocolProxyHttpRequest(
   // this refusal would be a way to inject internal routing from outside.
   const internalHeader = Object.keys(req.headers).find((name) => isWireHeaderName(name));
   if (internalHeader) {
-    sendProtocolError(res, 400, "Internal Easy routing headers are not accepted.");
+    sendProtocolError(res, 400, "Internal Easy routing headers are not accepted.", { wire });
     return true;
   }
 
-  if (isModels) {
+  if (route === "models") {
     try {
-      await handleProtocolProxyModelsRequest(res, { cfg: opts.cfg });
+      if (wire === "anthropic") {
+        await handleProtocolProxyAnthropicModelsRequest(res, { cfg: opts.cfg, endpoint });
+      } else {
+        await handleProtocolProxyModelsRequest(res, { cfg: opts.cfg });
+      }
     } catch {
-      sendProtocolError(res, 503, "Model catalogue is temporarily unavailable.");
+      sendProtocolError(res, 503, "Model catalogue is temporarily unavailable.", { wire });
     }
     return true;
   }
@@ -182,10 +215,54 @@ export async function handleProtocolProxyHttpRequest(
       storePreview: authorization.apiKeyStorePreview,
     },
   };
-  if (isResponses) {
-    await handleProtocolProxyResponsesRequest(req, res, rawOptions);
-  } else {
-    await handleProtocolProxyChatRequest(req, res, rawOptions);
+  switch (route) {
+    case "responses":
+      await handleProtocolProxyResponsesRequest(req, res, rawOptions);
+      return true;
+    case "completions":
+      await handleProtocolProxyChatRequest(req, res, rawOptions);
+      return true;
+    case "messages":
+      if (endpoint.translate) {
+        await handleProtocolProxyAnthropicMessagesRequest(req, res, rawOptions);
+      } else {
+        await handleProtocolProxyAnthropicForwardRequest(req, res, rawOptions);
+      }
+      return true;
+    case "count_tokens":
+      if (endpoint.translate) {
+        handleProtocolProxyAnthropicCountTokensUnsupported(res);
+      } else {
+        await handleProtocolProxyAnthropicCountTokensRequest(req, res, rawOptions);
+      }
+      return true;
   }
-  return true;
+}
+
+type ProtocolProxyRoute = "completions" | "responses" | "messages" | "count_tokens" | "models";
+
+/**
+ * Which of an endpoint's routes a path is, if any.
+ *
+ * Keyed on the descriptor's own paths rather than on a suffix, so an endpoint
+ * that does not declare a route simply does not have it: the strict and
+ * translating Anthropic endpoints differ only in what their descriptors say.
+ */
+function routeForPath(endpoint: ProtocolProxyEndpoint, pathname: string): ProtocolProxyRoute | undefined {
+  if (pathname === endpoint.modelsPath) {
+    return "models";
+  }
+  if (pathname === endpoint.completionsPath) {
+    return "completions";
+  }
+  if (pathname === endpoint.responsesPath) {
+    return "responses";
+  }
+  if (pathname === endpoint.messagesPath) {
+    return "messages";
+  }
+  if (pathname === endpoint.countTokensPath) {
+    return "count_tokens";
+  }
+  return undefined;
 }
