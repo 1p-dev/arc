@@ -44,6 +44,7 @@ describe("readTelephonyRequest", () => {
       utterance: "I would like to book an appointment.",
       providerLastAssistantText: "It is. What can I do for you today?",
       userMessageCount: 2,
+      providerSpokeFirst: true,
       roles: ["system", "assistant", "user", "assistant", "user"],
     });
   });
@@ -85,6 +86,7 @@ describe("readTelephonyRequest", () => {
       callerNumber: "+1",
       lineNumber: "+2",
       userMessageCount: 0,
+      providerSpokeFirst: false,
     });
     expect(outbound.utterance).toBeUndefined();
     expect(outbound.providerLastAssistantText).toBeUndefined();

@@ -118,6 +118,7 @@ describe("resolveTelephonyTurn: first turn", () => {
         to: "+442079460000",
         provider: "vapi",
         controlUrl: "https://c.vapi.ai/vapi-1/control",
+        providerGreeted: true,
       },
     });
     expect(d.insertCall).toHaveBeenCalledWith(

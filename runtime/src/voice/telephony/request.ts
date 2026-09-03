@@ -43,6 +43,12 @@ export type TelephonyRequest = {
   /** The provider's copy of the last assistant reply: after a barge-in it is shorter than ours. */
   providerLastAssistantText?: string;
   userMessageCount: number;
+  /**
+   * An assistant message precedes the first user message: the provider spoke
+   * the call's greeting itself (Vapi's firstMessage) before asking us anything,
+   * so the caller has already been greeted when their first words arrive.
+   */
+  providerSpokeFirst: boolean;
   /** The roles of the messages, in order, for diagnostics. */
   roles: string[];
 };
@@ -103,6 +109,16 @@ function messageText(message: Record<string, unknown>): string | undefined {
   return cleanString(extractTextFromChatContent(content));
 }
 
+/** True when an assistant message comes before the first user message (or there is no user message at all). */
+export function providerSpokeFirst(roles: readonly string[]): boolean {
+  const firstAssistant = roles.indexOf("assistant");
+  if (firstAssistant === -1) {
+    return false;
+  }
+  const firstUser = roles.indexOf("user");
+  return firstUser === -1 || firstAssistant < firstUser;
+}
+
 export function readTelephonyRequest(body: unknown): TelephonyRequest {
   const messages = isRecord(body) && Array.isArray(body.messages) ? body.messages.filter(isRecord) : [];
   const roles = messages.map((message) => (typeof message.role === "string" ? message.role : "?"));
@@ -127,6 +143,7 @@ export function readTelephonyRequest(body: unknown): TelephonyRequest {
     ...(utterance ? { utterance } : {}),
     ...(providerLastAssistantText ? { providerLastAssistantText } : {}),
     userMessageCount: roles.filter((role) => role === "user").length,
+    providerSpokeFirst: providerSpokeFirst(roles),
     roles,
   };
 }
