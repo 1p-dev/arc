@@ -12,21 +12,34 @@
  *    the PVC — heal once, stays healed; bump `FOLD_HEAL_VERSION` to ship a
  *    fresh one-time pass to every instance on the next image roll.
  *
- * 2. `runFoldEmptyIndexProbe` — CATEGORY 1, every boot, globalThis-gated by
- *    the caller, fast no-op when healthy. A stats probe per fold-bound
- *    project (memory systems AND workspace corpora): an empty (or clearly
- *    behind) index with source files present gets one INCREMENTAL reindex.
- *    This is the guard against missed notifications, not the mechanism.
+ * 2. `runFoldIndexReport` — CATEGORY 1, every boot, REPORT ONLY. Reads each
+ *    fold-bound project's stats and says what Fold makes of its index. It
+ *    queues nothing, ever.
  *
  * The marker is only written after a sweep that could actually talk to Fold —
  * a boot where Fold is down or unconfigured leaves the marker absent so the
  * next boot retries.
+ *
+ * NO AUTOMATIC REINDEX FROM A HEALTH READING (operator, 2026-09-03, #681).
+ * A reading of Fold — a memory count, /health, a project's status — may be
+ * reported and must never queue indexing work. The removed `empty-index
+ * probe` did exactly that: it compared Fold's memory count with a count of
+ * the files under the root and reindexed when memories lost. That inequality
+ * is not an invariant (a file chunks to any number of memories, fold skips
+ * files it will not index, and a failed file yields none), so the comparison
+ * never converged: on the reference install it re-queued the same eight
+ * projects on every boot, three identical rounds in three hours, buying
+ * nothing but indexing work and embedding calls. Indexing is queued by a
+ * CHANGE — a file changed on disk (`fold-change-notifier`), a binding this
+ * runtime just made, a migration repairing rows it owns — or by an operator
+ * or agent asking for it (`memory_system_attach_fold`,
+ * `memory_system_rebuild_fold`, `fold.reindex`, `fold.runtime.reindex`).
  */
 
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
-import { FoldApiError, isFoldConfigured, getFoldClient } from "./fold-client.js";
+import { FoldApiError, isFoldConfigured, getFoldClient, type FoldProjectStats } from "./fold-client.js";
 import { foldPathEquals } from "./fold-manager.js";
 
 type Log = { info?: (msg: string) => void; warn?: (msg: string) => void };
@@ -50,6 +63,9 @@ export interface HealDb {
   updatedAt: string;
   lastResult?: Record<string, unknown>;
   noChunksResult?: Record<string, unknown>;
+  /** Last index reading logged per project ref, so the boot report speaks
+   *  once per CHANGE of state instead of once per boot. */
+  indexReport?: Record<string, string>;
 }
 
 export function healDbPath(mainWorkspace: string): string {
@@ -157,7 +173,7 @@ export async function runFoldBindingHealSweep(opts: { mainWorkspace: string; log
   }
 
   const { listMemorySystems, foldIndexedRoot } = await import("./memory-systems.js");
-  const { attachFoldToMemorySystem, ensureMemorySystemIndexed } = await import("./fold-manager.js");
+  const { attachFoldToMemorySystem } = await import("./fold-manager.js");
   // The Fold path mapping is the canon's, taken directly rather than through
   // the Fold manager's re-export: one source of truth for a path helper.
   const { toFoldPath } = await import("../canon/paths.js");
@@ -174,15 +190,21 @@ export async function runFoldBindingHealSweep(opts: { mainWorkspace: string; log
   // -- Per-row verify-and-heal ---------------------------------------------
   for (const row of listMemorySystems()) {
     try {
+      const boundBefore = row.fold_project_id ?? null;
       const project = await attachFoldToMemorySystem(row.slug);
       if (project) {
         result.healed.push(row.slug);
-        // Kick an incremental reindex when the index is empty/behind; no
-        // poll at boot — the notifier + UI carry it from here.
-        const idx = await ensureMemorySystemIndexed(row.slug);
-        if (idx.status === "reindex_queued") {
+        // An index is queued here only when THIS sweep bound the project —
+        // it created one, or replaced a binding whose project was gone. A
+        // fresh local project gets no initial scan from Fold and the tenant
+        // watcher is off, so nothing would ever index it. That is a binding
+        // change the runtime just made, not a reading of Fold's health: a
+        // row whose binding came through unchanged is left alone whatever
+        // its counts say (#681).
+        if (project.id !== boundBefore) {
+          await client.reindexProject(project.id);
           logger?.info?.(
-            `[fold-heal] queued initial index for '${row.slug}' (${idx.source_files} file(s), was ${idx.memory_count ?? 0} memories)`,
+            `[fold-heal] queued the initial index for '${row.slug}' — this sweep bound it to fold project '${project.slug}' (${project.id})`,
           );
         }
       }
@@ -483,25 +505,51 @@ export async function runFoldNoChunksHeal(opts: {
   return result;
 }
 
-export interface EmptyIndexProbeResult {
+export interface FoldIndexReportResult {
+  /** Fold-bound projects whose stats were read. */
   checked: number;
-  reindexed: string[];
+  /** Refs whose reading CHANGED since the last boot, so a line was logged. */
+  reported: string[];
   errors: Array<{ ref: string; error: string }>;
 }
 
+/** The short reading a boot line carries and the marker compares. `null` when
+ *  this Fold reports no file counts at all (pre-0.5.5x), which is reported as
+ *  such rather than filled in from a memory count. */
+function foldIndexReading(stats: FoldProjectStats): string | null {
+  const indexed = typeof stats.indexed_files === "number" ? stats.indexed_files : null;
+  const total = typeof stats.total_files === "number" ? stats.total_files : null;
+  if (indexed === null || total === null) {
+    return null;
+  }
+  const skipped = typeof stats.files_skipped === "number" ? stats.files_skipped : 0;
+  const failed = typeof stats.failed_items === "number" ? stats.failed_items : 0;
+  return `indexed ${indexed}/${total} file(s), ${skipped} skipped, ${failed} failed`;
+}
+
 /**
- * Cheap every-boot safety net: for every fold-bound project on this instance
- * (memory systems AND workspace corpora), if the index is empty — or reports
- * fewer memories than there are source files, which cannot happen on a fully
- * indexed tree since every indexed file yields at least one memory row — fire
- * ONE incremental reindex. Healthy projects cost one stats call each; the
- * reindex itself hash-skips unchanged files server-side. Heals the
- * stale-legacy cases (Linode `scout` 14 files/2 memories, `social` 10/0)
- * on a plain image roll with zero manual steps.
+ * Say what Fold makes of each index on this instance. REPORT ONLY: this
+ * function queues no indexing work of any kind, and neither may anything that
+ * reads its result (#681 — see the file header).
+ *
+ * What it reads is Fold's own account of completeness — `indexed_files` and
+ * `total_files` from `GET /projects/:id/stats`, with `files_skipped` and
+ * `failed_items` beside them, plus `embeddings.available` from `GET /status`.
+ * Memory counts are deliberately not used: fold's maintainer confirmed on
+ * 1p-dev/fold#41 that files and memories are unrelated counts (a file
+ * chunks to several memories, a stub file is skipped, a failed file yields
+ * none), so no inequality between them can be a health test.
+ *
+ * A line is logged once per CHANGE of state. The last reading per project
+ * lives in the heal marker beside the sweep versions, so a steady index is
+ * silent from the second boot on and a change speaks for itself.
  */
-export async function runFoldEmptyIndexProbe(opts?: { logger?: Log }): Promise<EmptyIndexProbeResult> {
-  const logger = opts?.logger;
-  const result: EmptyIndexProbeResult = { checked: 0, reindexed: [], errors: [] };
+export async function runFoldIndexReport(opts: {
+  mainWorkspace: string;
+  logger?: Log;
+}): Promise<FoldIndexReportResult> {
+  const { mainWorkspace, logger } = opts;
+  const result: FoldIndexReportResult = { checked: 0, reported: [], errors: [] };
   if (!isFoldConfigured()) {
     return result;
   }
@@ -510,66 +558,87 @@ export async function runFoldEmptyIndexProbe(opts?: { logger?: Log }): Promise<E
     return result;
   }
 
-  const { listMemorySystems } = await import("./memory-systems.js");
-  const { ensureMemorySystemIndexed, countFilesUnder } = await import("./fold-manager.js");
+  const previous = readHealDb(mainWorkspace)?.indexReport ?? {};
+  const current: Record<string, string> = {};
+  const say = (key: string, fingerprint: string, line: string): void => {
+    current[key] = fingerprint;
+    if (previous[key] === fingerprint) {
+      return;
+    }
+    result.reported.push(key);
+    logger?.info?.(line);
+  };
 
-  for (const row of listMemorySystems()) {
-    if (!row.fold_project_id && !row.fold_project) {
-      continue;
+  // -- Server-wide: can fold embed at all? ----------------------------------
+  // A provider quota outage shows here, and it explains every `failed` count
+  // below. Older servers have no /status; silence is the honest answer then.
+  try {
+    const status = await client.serverStatus();
+    const available = status?.embeddings?.available;
+    if (available === false) {
+      say(
+        "server:embeddings",
+        "unavailable",
+        "[fold-index] fold reports embeddings UNAVAILABLE — files that fail to embed stay unindexed until it recovers",
+      );
+    } else if (available === true) {
+      say("server:embeddings", "available", "[fold-index] fold reports embeddings available again");
     }
-    result.checked++;
-    try {
-      const idx = await ensureMemorySystemIndexed(row.slug);
-      if (idx.status === "reindex_queued") {
-        result.reindexed.push(`memory-system:${row.slug}`);
-        logger?.info?.(
-          `[fold-heal] empty-index probe queued reindex for memory system '${row.slug}' (${idx.source_files} file(s), ${idx.memory_count ?? 0} memories)`,
-        );
-      } else if (idx.status === "error") {
-        result.errors.push({ ref: `memory-system:${row.slug}`, error: idx.error ?? "unknown" });
-      }
-    } catch (err) {
-      result.errors.push({ ref: `memory-system:${row.slug}`, error: err instanceof Error ? err.message : String(err) });
-    }
+  } catch {
+    /* no /status on this server — nothing to report, nothing to invent */
   }
 
+  // -- Per-project readings --------------------------------------------------
+  const { listMemorySystems } = await import("./memory-systems.js");
+  const targets: Array<{ ref: string; projectRef: string }> = [];
+  for (const row of listMemorySystems()) {
+    const projectRef = row.fold_project_id || row.fold_project;
+    if (projectRef) {
+      targets.push({ ref: `memory-system:${row.slug}`, projectRef });
+    }
+  }
   const db = getDb();
   const wsRows = db
-    .prepare(
-      "SELECT id, name, localPath, foldProjectId, foldSubdir FROM workspaces WHERE foldProjectId IS NOT NULL AND foldProjectId != ''",
-    )
-    .all() as Array<{
-    id: string;
-    name?: string;
-    localPath: string;
-    foldProjectId: string;
-    foldSubdir?: string | null;
-  }>;
+    .prepare("SELECT id, name, foldProjectId FROM workspaces WHERE foldProjectId IS NOT NULL AND foldProjectId != ''")
+    .all() as Array<{ id: string; name?: string; foldProjectId: string }>;
   for (const w of wsRows) {
-    result.checked++;
-    try {
-      const subdir = w.foldSubdir ? w.foldSubdir.replace(/^[/\\]+|[/\\]+$/g, "") : "";
-      const sourceDir = subdir ? path.join(w.localPath, subdir) : w.localPath;
-      const files = countFilesUnder(sourceDir);
-      if (files === 0) {
-        continue;
-      }
-      const stats = await client.getProjectStats(w.foldProjectId);
-      if (stats.total_memories > 0 && stats.total_memories >= files) {
-        continue;
-      }
-      await client.reindexProject(w.foldProjectId);
-      result.reindexed.push(`workspace:${w.name ?? w.id}`);
-      logger?.info?.(
-        `[fold-heal] empty-index probe queued reindex for workspace '${w.name ?? w.id}' (${files} file(s), ${stats.total_memories} memories)`,
-      );
-    } catch (err) {
-      result.errors.push({
-        ref: `workspace:${w.name ?? w.id}`,
-        error: err instanceof Error ? err.message : String(err),
-      });
-    }
+    targets.push({ ref: `workspace:${w.name ?? w.id}`, projectRef: w.foldProjectId });
   }
 
+  // A 0.2.2 shared binding puts a memory system and its agent's workspace on
+  // the SAME fold project; one project, one reading.
+  const seen = new Set<string>();
+  let statsUnavailable = 0;
+  for (const { ref, projectRef } of targets) {
+    if (seen.has(projectRef)) {
+      continue;
+    }
+    seen.add(projectRef);
+    result.checked++;
+    try {
+      const reading = foldIndexReading(await client.getProjectStats(projectRef));
+      if (reading === null) {
+        statsUnavailable++;
+        continue;
+      }
+      say(`project:${projectRef}`, reading, `[fold-index] ${ref}: ${reading}`);
+    } catch (err) {
+      result.errors.push({ ref, error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+  if (statsUnavailable > 0) {
+    say(
+      "server:stats",
+      `unavailable:${statsUnavailable}`,
+      `[fold-index] stats unavailable on this Fold for ${statsUnavailable} project(s) — index completeness is not reported; upgrade fold for indexed_files/total_files`,
+    );
+  }
+
+  const existing = readHealDb(mainWorkspace);
+  writeHealDb(mainWorkspace, {
+    ...(existing ?? { foldMemoryHealVersion: 0 }),
+    updatedAt: new Date().toISOString(),
+    indexReport: current,
+  });
   return result;
 }
