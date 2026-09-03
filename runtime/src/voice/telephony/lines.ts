@@ -92,6 +92,22 @@ function cleanNumbers(value: unknown, label: string): string[] {
   return numbers;
 }
 
+/** The provider's "speak the buffered text now" token, when it has one: a short string, or nothing. */
+const FLUSH_TOKEN_MAX_CHARS = 64;
+
+function cleanFlushToken(value: unknown): string | undefined {
+  if (value === undefined || value === null || (typeof value === "string" && !value.trim())) {
+    return undefined;
+  }
+  const token = typeof value === "string" ? value.trim() : "";
+  if (!token || token.length > FLUSH_TOKEN_MAX_CHARS) {
+    throw new Error(
+      "flushToken must be a short string: the provider's own token for speaking buffered text at once (Vapi: <flush />).",
+    );
+  }
+  return token;
+}
+
 export type RegisterPhoneLineInput = {
   agentId: string;
   /** The chat's project: the vault items that hold the line's secrets belong to the agent there. */
@@ -102,6 +118,8 @@ export type RegisterPhoneLineInput = {
   numbers?: unknown;
   operatorNumbers?: unknown;
   control?: unknown;
+  /** The provider's flush token (Vapi: `<flush />`), written after each closed say block on the call's stream. */
+  flushToken?: unknown;
 };
 
 /**
@@ -157,6 +175,7 @@ export async function registerPhoneLine(input: RegisterPhoneLineInput): Promise<
       `control must be { url, headers?, actions: { ${PHONE_LINE_CONTROL_ACTIONS.join(" | ")} } } with string headers.`,
     );
   }
+  const flushToken = cleanFlushToken(input.flushToken);
   const lineId = `line_${randomBytes(6).toString("hex")}`;
   const urls = phoneLineUrls(lineId);
   if (!urls) {
@@ -204,6 +223,7 @@ export async function registerPhoneLine(input: RegisterPhoneLineInput): Promise<
     numbers,
     operatorNumbers,
     ...(control ? { control } : {}),
+    ...(flushToken ? { flushToken } : {}),
     apiKeyId: key.record.id,
     keyPrefix: key.record.keyPrefix,
     keyVaultItemId: minted.key.ref.id,

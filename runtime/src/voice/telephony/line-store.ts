@@ -22,7 +22,8 @@ import { normalizeControlRecipe, type PhoneLineControlRecipe } from "./control.j
 const log = createSubsystemLogger("phone-lines-store");
 
 // 2 adds the vault item ids; `webhook_secret` stays only so a pre-vault row can be recognised and refused.
-const SCHEMA_VERSION = 2;
+// 3 adds the flush token.
+const SCHEMA_VERSION = 3;
 
 export const PHONE_LINE_MODES = ["brain", "consult"] as const;
 export type PhoneLineMode = (typeof PHONE_LINE_MODES)[number];
@@ -46,6 +47,12 @@ export type PhoneLineRecord = {
   /** Numbers that belong to the operator: calls from them join the agent's main chat. */
   operatorNumbers: string[];
   control?: PhoneLineControlRecipe;
+  /**
+   * The provider's token for "speak the buffered text now", written after each
+   * closed say block on the call's stream (voice/telephony/spoken-stream.ts).
+   * Vapi's is `<flush />`; a provider without one leaves it unset.
+   */
+  flushToken?: string;
   /** The api-keys row holding the line key's hash. */
   apiKeyId: string;
   keyPrefix: string;
@@ -122,6 +129,7 @@ function migrate(db: DatabaseSync): void {
       numbers_json          TEXT NOT NULL,
       operator_numbers_json TEXT NOT NULL,
       control_json          TEXT,
+      flush_token           TEXT,
       api_key_id            TEXT NOT NULL,
       key_prefix            TEXT NOT NULL,
       webhook_secret        TEXT,
@@ -170,6 +178,9 @@ function migrate(db: DatabaseSync): void {
   if (current < 2) {
     addColumnIfMissing(db, "phone_lines", "key_vault_item_id", "TEXT");
     addColumnIfMissing(db, "phone_lines", "webhook_secret_vault_item_id", "TEXT");
+  }
+  if (current < 3) {
+    addColumnIfMissing(db, "phone_lines", "flush_token", "TEXT");
   }
   if (current < SCHEMA_VERSION) {
     db.prepare(
@@ -243,6 +254,7 @@ type PhoneLineRow = {
   numbers_json: string;
   operator_numbers_json: string;
   control_json: string | null;
+  flush_token: string | null;
   api_key_id: string;
   key_prefix: string;
   webhook_secret: string | null;
@@ -283,6 +295,7 @@ function rowToRecord(row: PhoneLineRow): PhoneLineRecord {
     numbers: parseStringList(row.numbers_json),
     operatorNumbers: parseStringList(row.operator_numbers_json),
     ...(control ? { control } : {}),
+    ...(row.flush_token ? { flushToken: row.flush_token } : {}),
     apiKeyId: row.api_key_id,
     keyPrefix: row.key_prefix,
     ...(row.key_vault_item_id ? { keyVaultItemId: row.key_vault_item_id } : {}),
@@ -295,7 +308,8 @@ function rowToRecord(row: PhoneLineRow): PhoneLineRecord {
 }
 
 const SELECT_COLUMNS = `line_id, agent_id, name, provider, mode, numbers_json, operator_numbers_json, control_json,
-  api_key_id, key_prefix, webhook_secret, key_vault_item_id, webhook_secret_vault_item_id, created_at, updated_at`;
+  flush_token, api_key_id, key_prefix, webhook_secret, key_vault_item_id, webhook_secret_vault_item_id, created_at,
+  updated_at`;
 
 /** Every line, oldest first; a line for one agent when `agentId` is given. Fail-open: empty when the store is unavailable. */
 export function listPhoneLines(filter?: { agentId?: string }): PhoneLineRecord[] {
@@ -354,9 +368,9 @@ export function insertPhoneLine(record: PhoneLineRecord): void {
   stmt(
     s,
     `INSERT INTO phone_lines
-       (line_id, agent_id, name, provider, mode, numbers_json, operator_numbers_json, control_json,
+       (line_id, agent_id, name, provider, mode, numbers_json, operator_numbers_json, control_json, flush_token,
         api_key_id, key_prefix, webhook_secret, key_vault_item_id, webhook_secret_vault_item_id, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`,
   ).run(
     record.lineId,
     record.agentId,
@@ -366,6 +380,7 @@ export function insertPhoneLine(record: PhoneLineRecord): void {
     JSON.stringify(record.numbers),
     JSON.stringify(record.operatorNumbers),
     record.control ? JSON.stringify(record.control) : null,
+    record.flushToken ?? null,
     record.apiKeyId,
     record.keyPrefix,
     record.keyVaultItemId ?? null,

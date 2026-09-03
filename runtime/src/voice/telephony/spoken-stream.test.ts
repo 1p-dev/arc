@@ -59,7 +59,41 @@ describe("spoken stream filter: the say block", () => {
   it("filters a whole reply at once for the non-streaming path", () => {
     expect(filterSpokenText("[[e:say]]Bye for now.[[/e:say]] [hangup]")).toEqual({
       text: "Bye for now.",
-      state: { hangup: true, spokenChars: 12, chatOnlyChars: 1, sawSayBlock: true },
+      state: { hangup: true, spokenText: "Bye for now.", spokenChars: 12, chatOnlyChars: 1, sawSayBlock: true },
+    });
+  });
+});
+
+describe("spoken stream filter: the line's flush token", () => {
+  // mai, 2026-09-04 00:28: the opener reached the provider before the tool
+  // ran and was still heard with the answer, because the provider speaks
+  // sentences of a minimum length; the token after a closed block is the
+  // provider's own "speak it now", on the wire and never in the spoken record.
+  it("follows each closed block that spoke something, on the wire and never in the spoken record", () => {
+    const filter = createSpokenStreamFilter({ flushToken: "<flush />" });
+    expect(filter.push("[[e:say]]Let me have a look, one second.[[/e:")).toBe("Let me have a look, one second.");
+    expect(filter.push("say]]\n\nLooking that up.\n\n")).toBe("<flush />");
+    expect(filter.push("[[e:say]]Here it is.[[/e:say]] [hangup]")).toBe("Here it is.<flush />");
+    expect(filter.finish()).toBe("");
+    expect(filter.state).toMatchObject({
+      hangup: true,
+      spokenText: "Let me have a look, one second.Here it is.",
+      spokenChars: 42,
+      sawSayBlock: true,
+    });
+  });
+
+  it("adds nothing for an empty block, an unclosed block, or a line without a token", () => {
+    const empty = createSpokenStreamFilter({ flushToken: "<flush />" });
+    expect(empty.push("[[e:say]][[/e:say]] note [[e:say]]Hi.")).toBe("Hi.");
+    expect(empty.finish()).toBe("");
+    expect(empty.state.spokenText).toBe("Hi.");
+    const blank = createSpokenStreamFilter({ flushToken: "  " });
+    expect(blank.push("[[e:say]]Hi.[[/e:say]]")).toBe("Hi.");
+    expect(filterSpokenText("[[e:say]]Hi.[[/e:say]]").text).toBe("Hi.");
+    expect(filterSpokenText("[[e:say]]Hi.[[/e:say]]", { flushToken: "<flush />" })).toMatchObject({
+      text: "Hi.<flush />",
+      state: { spokenText: "Hi.", spokenChars: 3 },
     });
   });
 });

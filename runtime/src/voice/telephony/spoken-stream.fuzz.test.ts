@@ -113,3 +113,30 @@ describe("spoken stream filter: the opener is forwarded before the answer exists
     expect(filter.push("[[/e:say]]")).toBe("");
   });
 });
+
+describe("spoken stream filter: the flush token lands after each closed block at every split", () => {
+  const FLUSHED: Array<{ reply: string; wire: string }> = [
+    {
+      reply: "[[e:say]]Let me have a look, one second.[[/e:say]]\n\n[[e:say]]Here it is.[[/e:say]]",
+      wire: "Let me have a look, one second.<flush />Here it is.<flush />",
+    },
+    { reply: "[[e:say]]Goodbye.[[/e:say]] [hangup]", wire: "Goodbye.<flush />" },
+    { reply: "[[e:say]]Unclosed block at the end", wire: "Unclosed block at the end" },
+    { reply: "Note.\n\n[[e:say]]One [two] three.[[/e:say]] shown", wire: "One [two] three.<flush />" },
+    { reply: "[[e:say]][[/e:say]] nothing said [[e:say]]Then this.[[/e:say]]", wire: "Then this.<flush />" },
+  ];
+  for (const { reply, wire } of FLUSHED) {
+    it(`every single cut: ${JSON.stringify(reply)}`, () => {
+      for (let cut = 1; cut < reply.length; cut += 1) {
+        const filter = createSpokenStreamFilter({ flushToken: "<flush />" });
+        let out = "";
+        for (const chunk of splitAt(reply, [cut])) {
+          out += filter.push(chunk);
+        }
+        out += filter.finish();
+        expect(out, `cut at ${cut}`).toBe(wire);
+        expect(filter.state.spokenText, `spoken at cut ${cut}`).toBe(wire.replaceAll("<flush />", ""));
+      }
+    });
+  }
+});

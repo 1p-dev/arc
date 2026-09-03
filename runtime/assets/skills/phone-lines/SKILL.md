@@ -123,6 +123,10 @@ For the key, POST the line key and the URL to Vapi's `/credential` endpoint thro
 { "type": "end-call" }
 ```
 
+Register the line with `flushToken: "<flush />"` as well. Vapi gathers the model's text into chunks of at least thirty characters at punctuation before it speaks them, so a short filler in its own say block waits, unspoken, through the tool call that follows it and is heard together with the answer; the bridge writes the token after each closed say block and Vapi speaks the block at once (its flush syntax, which needs `voice.chunkPlan.enabled` left at its default of `true`).
+
+Vapi ends the call itself when the assistant speaks one of the assistant's `endCallPhrases`, so a goodbye that matches one ends the call before the bridge's `end` request arrives; that request is the fallback for a goodbye that does not match, and a `400 Not Active` answer to it means the call was already down, recorded as the agent hanging up.
+
 **6. Place an outbound call.** `POST /call`:
 
 ```json

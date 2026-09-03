@@ -78,6 +78,12 @@ const PhoneLineToolSchema = Type.Object({
         'register: the control recipe: { "url": "{{controlUrl}}", "headers": {...}, "actions": { "say": {...}, "add-message": {...}, "end": {...} } }. Strings may carry {{controlUrl}}, {{callId}}, {{message}} and {{role}}, filled from the live call.',
     }),
   ),
+  flushToken: Type.Optional(
+    Type.String({
+      description:
+        'register: the provider\'s token for "speak the buffered text now", written after each spoken block so a short filler is heard before the tool call that follows it. Vapi\'s is "<flush />". Leave unset for a provider without one.',
+    }),
+  ),
   controlAction: optionalStringEnum([...PHONE_LINE_CONTROL_ACTIONS], {
     description: "control: which recipe action to run on the live call in this chat.",
   }),
@@ -152,6 +158,7 @@ function describeLine(line: PhoneLineRecord, dependencies: PhoneLineToolDependen
           webhookSecretRef: `vault:{${line.webhookSecretVaultItemId}}`,
         }),
     controlActions: listRecipeActions(line.control),
+    ...(line.flushToken ? { flushToken: line.flushToken } : {}),
     ...(urls ? { modelUrl: urls.modelUrl, webhookUrl: urls.webhookUrl } : {}),
     createdAt: new Date(line.createdAt).toISOString(),
   };
@@ -258,6 +265,7 @@ export function createPhoneLineTool(
             numbers: params.numbers,
             operatorNumbers: params.operatorNumbers,
             control: params.control,
+            flushToken: readStringParam(params, "flushToken"),
           });
           return jsonResult({
             line: describeLine(receipt.line, dependencies),

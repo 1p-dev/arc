@@ -1961,6 +1961,118 @@ describe("telephony: a phone line's key on /v1/chat/completions", () => {
     endVoiceSession({ callId });
   });
 
+  it("streams the opener the moment its say block closes, before the tool runs, with the line's flush token after it", async () => {
+    // mai, 2026-09-04 00:28 (call 01a06963): "Let me have a look, one second."
+    // was on the wire before the tool ran and the caller still heard it with
+    // the answer, because the provider speaks sentences of a minimum length.
+    // A line registered with the provider's flush token gets it after each
+    // closed block: on the wire, never in the spoken record. The tool here
+    // resolves on a promise the test holds, so "before the tool ran" is a
+    // fact about this response, not a timing.
+    const receipt = await registerPhoneLine({
+      agentId: "main",
+      projectId: "project-e2e",
+      provider: "vapi",
+      numbers: ["+442079460010"],
+      flushToken: "<flush />",
+    });
+    const flushLineKey = (await readPhoneLineSecret(receipt.line.lineId, receipt.line.keyVaultItemId))!;
+    const callId = `vapi-${Date.now()}-h`;
+    const opener = "Let me have a look, one second.";
+    const answer = "Here's a recent one: last month you asked when I had rebooted.";
+    let releaseTool!: () => void;
+    const toolDone = new Promise<void>((resolve) => {
+      releaseTool = resolve;
+    });
+    let toolResolved = false;
+    agentCommand.mockClear();
+    agentCommand.mockImplementationOnce((async (opts: CapturedOpts) => {
+      const say = (delta: string) => emitAgentEvent({ runId: opts.runId, stream: "assistant", data: { delta } });
+      say("[[e:say]]Let me have a look,");
+      say(" one second.[[/e:");
+      say("say]]\n\n");
+      // The tool call: nothing streams until the test lets it finish.
+      await Promise.race([
+        toolDone,
+        new Promise((resolve) => opts.abortSignal?.addEventListener("abort", resolve, { once: true })),
+      ]);
+      toolResolved = true;
+      say(`[[e:say]]${answer}[[/e:say]]`);
+      return { payloads: [{ text: `[[e:say]]${opener}[[/e:say]]\n\n[[e:say]]${answer}[[/e:say]]` }] };
+    }) as never);
+
+    /** The content on the wire so far, from the complete SSE lines only. */
+    const wireSoFar = (sse: string): string =>
+      sse
+        .split("\n")
+        .filter((line) => line.startsWith("data: ") && !line.includes("[DONE]"))
+        .flatMap((line) => {
+          try {
+            const chunk = JSON.parse(line.slice(6)) as { choices?: Array<{ delta?: { content?: string } }> };
+            return chunk.choices ?? [];
+          } catch {
+            return [];
+          }
+        })
+        .map((choice) => choice.delta?.content)
+        .filter((value): value is string => typeof value === "string")
+        .join("");
+    let received = "";
+    let resolveOpener!: () => void;
+    const openerOnWire = new Promise<void>((resolve) => {
+      resolveOpener = resolve;
+    });
+    let resolveEnded!: () => void;
+    const ended = new Promise<void>((resolve) => {
+      resolveEnded = resolve;
+    });
+    const req = httpRequest(
+      {
+        host: "127.0.0.1",
+        port: enabledPort,
+        path: "/v1/chat/completions",
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${flushLineKey}` },
+      },
+      (res) => {
+        res.on("data", (chunk) => {
+          received += String(chunk);
+          if (wireSoFar(received).includes(`${opener}<flush />`)) {
+            resolveOpener();
+          }
+        });
+        res.on("end", resolveEnded);
+        res.on("error", () => {});
+      },
+    );
+    req.on("error", () => {});
+    req.end(JSON.stringify({ ...vapiBody(callId, "+447700900130", ["what did you save recently"]), stream: true }));
+    try {
+      await Promise.race([
+        openerOnWire,
+        new Promise((_resolve, reject) =>
+          setTimeout(() => reject(new Error("the opener never reached the wire")), 5_000),
+        ),
+      ]);
+      // The opener and its flush token are on the wire while the tool is still running: nothing of the answer yet.
+      expect(toolResolved).toBe(false);
+      expect(wireSoFar(received)).toBe(`${opener}<flush />`);
+      expect(received).not.toContain("recent one");
+    } finally {
+      releaseTool();
+    }
+    await Promise.race([
+      ended,
+      new Promise((_resolve, reject) => setTimeout(() => reject(new Error("the stream never closed")), 5_000)),
+    ]);
+    expect(wireSoFar(received)).toBe(`${opener}<flush />${answer}<flush />`);
+    expect(received).not.toContain("e:say");
+    // What was said is recorded without the token, so the next turn's barge-in
+    // check compares like with like against the provider's copy.
+    expect(getVoiceSession({ callId })?.metadata?.lastReplyText).toBe(`${opener}${answer}`);
+    endVoiceSession({ callId });
+  });
+
   it("refuses a line registered before its secrets moved to the vault, until it is registered again", async () => {
     const legacy = await registerPhoneLine({ agentId: "main", projectId: "project-e2e", provider: "vapi" });
     const legacyKey = (await readPhoneLineSecret(legacy.line.lineId, legacy.line.keyVaultItemId))!;

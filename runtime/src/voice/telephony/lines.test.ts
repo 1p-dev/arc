@@ -78,6 +78,7 @@ describe("registerPhoneLine", () => {
       numbers: ["+442079460000", " +442079460000 "],
       operatorNumbers: ["+447700900000"],
       control: vapiControl,
+      flushToken: " <flush /> ",
     });
     const { line } = receipt;
     expect(line.lineId).toMatch(/^line_[0-9a-f]{12}$/);
@@ -89,6 +90,7 @@ describe("registerPhoneLine", () => {
       numbers: ["+442079460000"],
       operatorNumbers: ["+447700900000"],
       control: vapiControl,
+      flushToken: "<flush />",
     });
     expect(receipt.modelUrl).toBe("https://tenant.example.test/v1");
     expect(receipt.webhookUrl).toBe(`https://tenant.example.test/webhooks/${line.lineId}`);
@@ -154,6 +156,12 @@ describe("registerPhoneLine", () => {
     await expect(registerPhoneLine({ agentId: "main", projectId: " ", provider: "vapi" })).rejects.toThrow(
       /needs an active project/,
     );
+    await expect(
+      registerPhoneLine({ agentId: "main", projectId: "project-1", provider: "vapi", flushToken: 42 }),
+    ).rejects.toThrow(/flushToken must be/);
+    await expect(
+      registerPhoneLine({ agentId: "main", projectId: "project-1", provider: "vapi", flushToken: "x".repeat(65) }),
+    ).rejects.toThrow(/flushToken must be/);
     expect(listApiKeys()).toHaveLength(0);
     expect(listPhoneLines()).toHaveLength(0);
   });
