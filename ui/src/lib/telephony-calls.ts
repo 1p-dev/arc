@@ -276,6 +276,11 @@ export function callerNumberLabel(from: string | undefined): string {
   return label.slice("Caller (".length, -1);
 }
 
+/** The caller entry's identity row, "Caller · +44 ...", the unknown-number wording kept. */
+export function callerIdentityLabel(from: string | undefined): string {
+  return `Caller · ${callerNumberLabel(from)}`;
+}
+
 /** "Inbound call from +44…" / "Outbound call to +44…", with the unknown-number wording spelt out. */
 export function describeTelephonyCall(start: Pick<TelephonyCallStart, "direction" | "from" | "to">): string {
   const number = telephonyRemoteParty(start);

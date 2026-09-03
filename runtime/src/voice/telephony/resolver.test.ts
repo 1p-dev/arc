@@ -66,6 +66,7 @@ function deps(overrides: Partial<TelephonyResolverDeps> = {}): TelephonyResolver
     hasActiveVoiceCall: vi.fn(() => false),
     armVoiceSessionPreparationLease: vi.fn(),
     appendSystemEntryInSessionLane: vi.fn(async () => ({ ok: true, messageId: "m1" })),
+    ensureChat: vi.fn(async () => ({ created: false, sessionId: "sid" })),
     insertCall: vi.fn(),
     bindCallProviderId: vi.fn(() => true),
     stampCallTurn: vi.fn(() => true),

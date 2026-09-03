@@ -20,6 +20,10 @@ import { listTools } from "./catalog.js";
  * Until then this pins the measured difference. A row that moves here is
  * either that ruling landing (update deliberately) or a drift between two
  * hand-kept tables (the 2026-05-19 class), which is exactly what should fail.
+ *
+ * Re-measured 2026-09-03 for `phone_line` (#523), added to both tables at
+ * once: one more in each count and one more shared, with the only-mirror,
+ * only-core and same-description lists unchanged.
  */
 
 function measure() {
@@ -46,11 +50,11 @@ function measure() {
 describe("the built-in mirror and CORE_TOOL_DEFINITIONS are two tables today", () => {
   it("differs exactly as measured", () => {
     expect(measure()).toEqual({
-      mirrorCount: 31,
-      coreCount: 32,
+      mirrorCount: 32,
+      coreCount: 33,
       onlyMirror: ["channel_pairing", "connections", "oc_pdf", "oc_resource_status", "teammate"],
       onlyCore: ["apply_patch", "memory_search", "memory_get", "sessions_send", "agent_chat", "sessions_yield"],
-      sharedCount: 26,
+      sharedCount: 27,
       sameDescription: ["read", "write"],
       registeredUnderOcPrefix: [
         "oc_sessions_list->sessions_list",

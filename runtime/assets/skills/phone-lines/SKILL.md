@@ -5,7 +5,7 @@ tier: deferred
 tags: [phone, telephony, phone-line, calls, inbound, outbound, pstn, vapi, caller]
 metadata:
   {
-    "openclaw":
+    "easy":
       {
         "emoji": "☎️",
         "skillKey": "phone-lines",

@@ -1,17 +1,16 @@
-// A telephone caller's words in the chat: the voice panel the agent's spoken
-// words wear (components/chat/VoicePanel.tsx), in the other party's colour,
-// labelled "Caller" with the phone glyph and the number the model is told
-// (the runtime's formatCallerLabel wording). The panel carries the identity,
-// so there is no separate name row; the phone glyph still sits in the agent
-// avatar's slot (AssistantMessage.tsx: the 32px ring-2 circle outdented from
-// the reading column on desktop, dropped in the squeezed side-chat) so the
-// avatar column stays consistent down the thread.
+// A telephone caller's words in the chat, in the agent entry's exact shape:
+// the identity row above (the phone glyph in the agent avatar's slot, then
+// "Caller · <number>" in the agent's name-row classes, AssistantMessage.tsx),
+// and below it the voice panel the agent's spoken words wear
+// (components/chat/VoicePanel.tsx) in the other party's colour, with the same
+// header, the waveform and "Spoken". The number lives in the identity row, the
+// way the agent's name does, never inside the bubble.
 
 import { useContext } from "react";
-import { Phone } from "lucide-react";
+import { AudioLines, Phone } from "lucide-react";
 import { CompactLayoutContext } from "@/components/assistant-ui/thread/contexts";
 import { VoicePanel } from "@/components/chat/VoicePanel";
-import { callerNumberLabel } from "@/lib/telephony-calls";
+import { callerIdentityLabel } from "@/lib/telephony-calls";
 
 /** The agent avatar's box (AssistantMessage renderSenderAvatar), with the phone glyph in the caller's colour. */
 function CallerGlyph({ className }: { className: string }) {
@@ -28,24 +27,30 @@ function CallerGlyph({ className }: { className: string }) {
 
 export function CallerEntryBubble({ from, text }: { from?: string; text: string }) {
   // Squeezed side-chat (next to a wide preview): the assistant drops its
-  // avatar there and keeps going; the caller row does the same.
+  // avatar there and keeps the name; the caller row does the same.
   const squeezed = useContext(CompactLayoutContext);
   const words = text.trim();
   if (!words) return null;
+  const identity = callerIdentityLabel(from);
   return (
     <div className="flex items-start gap-3" data-caller-entry="true">
-      {/* mt-1.5 lines the glyph up with the panel's own top margin, the way the
-          agent's avatar (mt-3) lines up with its name row (pt-3). */}
-      {!squeezed && <CallerGlyph className="hidden md:flex mt-1.5 -ml-11" />}
-      <div className="min-w-0 flex-1 text-base text-foreground">
-        <VoicePanel
-          tone="caller"
-          icon={<Phone className="h-3.5 w-3.5" strokeWidth={2.25} />}
-          label="Caller"
-          detail={callerNumberLabel(from)}
+      {!squeezed && <CallerGlyph className="hidden md:flex mt-3 -ml-11" />}
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2 pt-3 pb-1 md:hidden">
+          {!squeezed && <CallerGlyph className="" />}
+          <span className="text-xs font-semibold text-foreground leading-tight tracking-tight">{identity}</span>
+        </div>
+        <div
+          data-caller-label
+          className="hidden text-xs font-semibold text-foreground leading-tight pt-3 tracking-tight md:block"
         >
-          {words}
-        </VoicePanel>
+          {identity}
+        </div>
+        <div className="text-foreground text-base">
+          <VoicePanel tone="caller" icon={<AudioLines className="h-3.5 w-3.5" strokeWidth={2.25} />} label="Spoken">
+            {words}
+          </VoicePanel>
+        </div>
       </div>
     </div>
   );
