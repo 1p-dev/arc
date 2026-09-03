@@ -264,6 +264,12 @@ export function formatCallerLabel(from: string | undefined): string {
   return `Caller (${shown})`;
 }
 
+/** The number alone, in the label's wording: the cleaned caller ID, or the unknown-number phrase. */
+export function callerNumberLabel(from: string | undefined): string {
+  const label = formatCallerLabel(from);
+  return label.slice("Caller (".length, -1);
+}
+
 /** "Inbound call from +44…" / "Outbound call to +44…", with the unknown-number wording spelt out. */
 export function describeTelephonyCall(start: Pick<TelephonyCallStart, "direction" | "from" | "to">): string {
   const number = telephonyRemoteParty(start);

@@ -4,6 +4,7 @@
 import { memo, useContext } from "react";
 import type { MessageState } from "@assistant-ui/react";
 import { PhoneOff, AudioLines, MessageSquare } from "lucide-react";
+import { VoicePanel } from "@/components/chat/VoicePanel";
 import { MessageCallbacksContext, TelephonyCallsContext } from "./contexts";
 import { maskSecrets } from "./utils";
 import {
@@ -30,19 +31,17 @@ function VoiceQuote({ text, marked = false }: { text: string; marked?: boolean }
   if (!displayText) return null;
 
   if (marked) {
+    // The shared voice panel (components/chat/VoicePanel.tsx): the caller's
+    // words wear the same construction in the other party's colour.
     return (
-      <div
+      <VoicePanel
+        tone="spoken"
+        icon={<AudioLines className="h-3.5 w-3.5" strokeWidth={2.25} />}
+        label="Spoken"
         data-voice-quote="spoken"
-        className="my-1.5 flex gap-2 rounded-md border-l-2 border-brand-icon/50 bg-brand-icon/5 pl-2.5 pr-3 py-1.5"
       >
-        <AudioLines className="h-3.5 w-3.5 shrink-0 mt-1 text-brand-icon/80" strokeWidth={2.25} aria-hidden="true" />
-        <div className="min-w-0">
-          <span className="block text-[10px] font-semibold uppercase leading-none tracking-wide text-brand-icon/80">
-            Spoken
-          </span>
-          <p className="mt-1 text-[15px] leading-relaxed text-foreground/90 min-w-0">{displayText}</p>
-        </div>
-      </div>
+        {displayText}
+      </VoicePanel>
     );
   }
 
