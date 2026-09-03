@@ -26,8 +26,8 @@ const fastRetryPolicy = {
   jitterRatio: 0,
   stableAfterMs: 50,
   // High on purpose: these suites assert the escalation ladder, so their
-  // connections must never qualify as a healthy watch cycle (#673).
-  healthyUptimeMs: 60_000,
+  // connections must never qualify as a watch cycle (#673).
+  watchCycleFloorMs: 60_000,
 } as const;
 
 /**
@@ -921,7 +921,7 @@ describe("ImapMonitor (idle path — watch cycles, #673)", () => {
     expect(clients.length).toBe(1);
   });
 
-  it("reconnects at once after a healthy watch cycle, without growing the backoff", async () => {
+  it("reconnects at once after a watch cycle, without growing the backoff", async () => {
     const clients: FakeImapClient[] = [];
     const states: string[] = [];
     const factory: ImapClientFactory = () => {
@@ -938,12 +938,12 @@ describe("ImapMonitor (idle path — watch cycles, #673)", () => {
       null,
       {
         // A five-second ladder, so any escalation would be plain to see.
-        retryPolicy: { ...fastRetryPolicy, transientDelaysMs: [5000], healthyUptimeMs: 20 },
+        retryPolicy: { ...fastRetryPolicy, transientDelaysMs: [5000], watchCycleFloorMs: 20 },
       },
     );
     await monitor.start();
     await waitFor(() => clients.length === 1 && clients[0].idleResolver !== null, 1000);
-    // Past the healthy window, then the connection goes away.
+    // Past the hot-loop floor, then the connection goes away.
     await new Promise((resolve) => setTimeout(resolve, 40));
     clients[0].emit("close");
 
@@ -953,7 +953,7 @@ describe("ImapMonitor (idle path — watch cycles, #673)", () => {
     expect(states).not.toContain("reconnecting");
   });
 
-  it("still escalates when the connection fails before the healthy window", async () => {
+  it("still escalates when the connection fails inside the hot-loop floor", async () => {
     const clients: FakeImapClient[] = [];
     const states: Array<{ phase: string; failureCount: number }> = [];
     const factory: ImapClientFactory = () => {
@@ -968,7 +968,7 @@ describe("ImapMonitor (idle path — watch cycles, #673)", () => {
       factory,
       {},
       null,
-      { retryPolicy: { ...fastRetryPolicy, healthyUptimeMs: 60_000 } },
+      { retryPolicy: { ...fastRetryPolicy, watchCycleFloorMs: 60_000 } },
     );
     await monitor.start();
     await waitFor(() => clients.length === 1 && clients[0].idleResolver !== null, 1000);

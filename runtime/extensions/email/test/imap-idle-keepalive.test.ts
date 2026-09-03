@@ -24,7 +24,7 @@ const PRODUCTION_LIKE_POLICY = {
   cooldownThresholdMs: 30 * 60_000,
   jitterRatio: 0,
   stableAfterMs: 5 * 60_000,
-  healthyUptimeMs: 60_000,
+  watchCycleFloorMs: 60_000,
 } as const;
 
 function accountFor(
@@ -92,11 +92,16 @@ async function startWatching(opts: {
   idleCloseAfterMs: number;
   idleRefreshMs: number;
   socketTimeoutMs?: number;
+  closeAfterSelectedMs?: number;
+  watchCycleFloorMs?: number;
 }): Promise<Harness> {
   const server = new FakeImapServer({
     user: "u",
     pass: "p",
     idleCloseAfterMs: opts.idleCloseAfterMs,
+    ...(opts.closeAfterSelectedMs === undefined
+      ? {}
+      : { closeAfterSelectedMs: opts.closeAfterSelectedMs }),
   });
   const address = await server.listen();
   const delivered: number[] = [];
@@ -111,7 +116,10 @@ async function startWatching(opts: {
     {},
     null,
     {
-      retryPolicy: PRODUCTION_LIKE_POLICY,
+      retryPolicy:
+        opts.watchCycleFloorMs === undefined
+          ? PRODUCTION_LIKE_POLICY
+          : { ...PRODUCTION_LIKE_POLICY, watchCycleFloorMs: opts.watchCycleFloorMs },
       ...(opts.socketTimeoutMs === undefined ? {} : { socketTimeoutMs: opts.socketTimeoutMs }),
     },
   );
@@ -175,6 +183,44 @@ describe("ImapMonitor IDLE keep-alive (real imapflow over a socket)", () => {
 
     expect(server.connectionsAccepted).toBe(1);
     expect(states.map((s) => s.phase)).not.toContain("reconnecting");
+  });
+});
+
+describe("ImapMonitor session closes (real imapflow over a socket)", () => {
+  it("treats a session the server ends on its own schedule as a cycle, not a failure", async () => {
+    // Gmail closes a watched session at about thirty minutes whatever the
+    // client is sending, and it closed a second one 91 seconds later on the
+    // same account. Neither is a fault, and neither is preventable from this
+    // side, so both have to reconnect without touching the retry ladder.
+    // Time-compressed: the server ends the session at four times the floor.
+    const { server, delivered, states } = await startWatching({
+      idleCloseAfterMs: 0,
+      idleRefreshMs: 5_000,
+      closeAfterSelectedMs: 400,
+      watchCycleFloorMs: 100,
+    });
+
+    await waitFor(() => server.sessionClosures >= 3, 4_000);
+    server.append("Subject: after several sessions\r\nMessage-ID: <d@example.com>\r\n\r\nhello");
+
+    await waitFor(() => delivered.length === 1, 3_000);
+    expect(states.map((s) => s.phase)).not.toContain("reconnecting");
+    expect(states.map((s) => s.phase)).not.toContain("cooldown");
+  });
+
+  it("still escalates when the server closes faster than the floor", async () => {
+    // The safety valve: a server that accepts the login and then drops the
+    // connection at once is not cycling, it is broken, and it must still
+    // reach the bounded ladder rather than reconnecting forever.
+    const { states } = await startWatching({
+      idleCloseAfterMs: 0,
+      idleRefreshMs: 5_000,
+      closeAfterSelectedMs: 60,
+      watchCycleFloorMs: 5_000,
+    });
+
+    await waitFor(() => states.some((s) => s.phase === "reconnecting"), 4_000);
+    expect(states[0]?.failureCount).toBe(1);
   });
 });
 

@@ -542,19 +542,24 @@ export class ImapMonitor {
   }
 
   /**
-   * Did a healthy, established connection simply end? Providers and
-   * middleboxes cycle long-lived IMAP connections on their own schedules, and
-   * before #673 every such cycle was counted as a transport failure: the
-   * backoff ladder climbed, the account reported "reconnecting", and mail
-   * waited for the next retry. A watch-stage transport loss on a connection
-   * that had been up past the policy's healthy window, with no drain in
-   * flight, is that cycle rather than a fault.
+   * Did an established session simply end? Providers cycle IMAP connections
+   * on their own schedules -- Gmail ends a watched session at around thirty
+   * minutes whatever the client is sending, and not only then -- and before
+   * #673 every such close was counted as a transport failure: the ladder
+   * climbed, the account reported "reconnecting", and mail waited for the
+   * next retry.
+   *
+   * A watch-stage transport loss with no drain in flight is that cycle. By
+   * the time we are watching, the connection has authenticated, opened the
+   * folder and drained, so the account demonstrably works; the only thing
+   * the uptime is asked here is whether the close came back fast enough to
+   * be a hot loop, which `watchCycleFloorMs` answers.
    */
   private isWatchCycle(classification: ImapFailureClassification): boolean {
     if (classification.stage !== "watch" || classification.kind !== "transient") return false;
     if (this._draining) return false;
     if (this.connectedAtMs === null) return false;
-    return this.now() - this.connectedAtMs >= this.retryPolicy.healthyUptimeMs;
+    return this.now() - this.connectedAtMs >= this.retryPolicy.watchCycleFloorMs;
   }
 
   /**
