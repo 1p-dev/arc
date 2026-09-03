@@ -14,41 +14,53 @@ import type {
   ToolResultMessage,
   Usage,
 } from "@earendil-works/pi-ai";
-import { curatedSupportsForcedToolChoice } from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
-import { readJsonBodyWithLimit } from "../infra/http-body.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { estimateBase64DecodedBytes } from "../media/base64.js";
-import { DEFAULT_INPUT_IMAGE_MAX_BYTES, DEFAULT_INPUT_IMAGE_MIMES } from "../media/input-files.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
-import { recordClientUsage } from "./client-usage-store.js";
 import { sendJson, setSseHeaders, writeDone } from "./http-common.js";
-import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
+import { listProtocolProxyModels, runProtocolProxyModel, type ProtocolProxyModel } from "./protocol-proxy-inference.js";
 import {
-  listProtocolProxyModels,
-  resolveProtocolProxyModel,
-  runProtocolProxyModel,
-  type ProtocolProxyModel,
-} from "./protocol-proxy-inference.js";
-import { emptyPromptSummary, summarisePrompt, type PromptPart, type PromptSummary } from "./usage-db/prompt-summary.js";
-import { recordUsageEvent, type UsageOutcome } from "./usage-db/store.js";
+  addBase64Image,
+  applyReasoningEffort,
+  assertRequestOpen,
+  assistantMessage,
+  contentText,
+  createAbortScope,
+  DEFAULT_MAX_BODY_BYTES,
+  DEFAULT_UPSTREAM_TIMEOUT_MS,
+  hasImages,
+  isObject,
+  normalizeToolSchema,
+  optionalFiniteNumber,
+  optionalPositiveInteger,
+  parseDataImage,
+  parseToolArguments,
+  providerFailureMessage,
+  providerFailureStatus,
+  ProtocolRequestError,
+  readBody,
+  recordProxyCall,
+  requiredString,
+  resolveRequestModel,
+  resolveToolChoiceForApi,
+  summariseRequestPrompt,
+  textAndToolCalls,
+  TOOL_NAME_PATTERN,
+  asString,
+  type ImageBudget,
+  type JsonObject,
+  type ProxyUsageKey,
+  type RawToolChoice,
+} from "./protocol-proxy-shared.js";
+import type { PromptSummary } from "./usage-db/prompt-summary.js";
 
 const log = createSubsystemLogger("gateway/protocol-proxy-openai");
-
-const DEFAULT_MAX_BODY_BYTES = 20 * 1024 * 1024;
-const DEFAULT_UPSTREAM_TIMEOUT_MS = 120_000;
-const MAX_IMAGE_PARTS = 8;
-const MAX_TOTAL_IMAGE_BYTES = 20 * 1024 * 1024;
-const TOOL_NAME_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
-const ALLOWED_IMAGE_MIMES = new Set<string>(DEFAULT_INPUT_IMAGE_MIMES);
-
-type JsonObject = Record<string, unknown>;
 
 type RawOpenAiOptions = {
   cfg?: EasyConfig;
   maxBodyBytes?: number;
   /** The scoped key that authorised the call, for usage attribution (#427). */
-  apiKey?: { id: string; name: string; storePreview?: boolean };
+  apiKey?: ProxyUsageKey;
 };
 
 type ParsedRequest = {
@@ -60,102 +72,6 @@ type ParsedRequest = {
   reasoningEffort?: "low" | "medium" | "high";
   toolChoice?: RawToolChoice;
 };
-
-type RawToolChoice = "auto" | "none" | "required" | { type: "function"; name: string };
-
-type ImageBudget = {
-  count: number;
-  bytes: number;
-};
-
-class ProtocolRequestError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super(message);
-  }
-}
-
-function isObject(value: unknown): value is JsonObject {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function asString(value: unknown): string | undefined {
-  return typeof value === "string" ? value : undefined;
-}
-
-function requiredString(value: unknown, label: string): string {
-  const text = asString(value)?.trim();
-  if (!text) {
-    throw new ProtocolRequestError(400, `Missing required field: \`${label}\`.`);
-  }
-  return text;
-}
-
-function optionalFiniteNumber(value: unknown, label: string): number | undefined {
-  if (value === undefined) {
-    return undefined;
-  }
-  if (typeof value !== "number" || !Number.isFinite(value)) {
-    throw new ProtocolRequestError(400, `\`${label}\` must be a finite number.`);
-  }
-  return value;
-}
-
-function optionalPositiveInteger(value: unknown, label: string): number | undefined {
-  const number = optionalFiniteNumber(value, label);
-  if (number === undefined) {
-    return undefined;
-  }
-  if (!Number.isInteger(number) || number <= 0) {
-    throw new ProtocolRequestError(400, `\`${label}\` must be a positive integer.`);
-  }
-  return number;
-}
-
-function emptyUsage(): Usage {
-  return {
-    input: 0,
-    output: 0,
-    cacheRead: 0,
-    cacheWrite: 0,
-    totalTokens: 0,
-    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-  };
-}
-
-function parseToolArguments(value: unknown, label: string): Record<string, unknown> {
-  if (isObject(value)) {
-    return value;
-  }
-  if (typeof value !== "string") {
-    throw new ProtocolRequestError(400, `${label} must be a JSON object or encoded object.`);
-  }
-  try {
-    const parsed = JSON.parse(value) as unknown;
-    if (!isObject(parsed)) {
-      throw new Error("not an object");
-    }
-    return parsed;
-  } catch {
-    throw new ProtocolRequestError(400, `${label} must encode a JSON object.`);
-  }
-}
-
-function normalizeToolSchema(value: unknown): Tool["parameters"] {
-  const schema = isObject(value) ? value : {};
-  if (Object.keys(schema).length === 0) {
-    return { type: "object", properties: {} } as Tool["parameters"];
-  }
-  if (schema.type === "object") {
-    return schema as Tool["parameters"];
-  }
-  if ("properties" in schema || "required" in schema) {
-    return { ...schema, type: "object" } as Tool["parameters"];
-  }
-  throw new ProtocolRequestError(400, "Function tool parameters must use an object JSON schema.");
-}
 
 function parseTools(value: unknown): Tool[] | undefined {
   if (value === undefined) {
@@ -204,101 +120,6 @@ function parseToolChoice(value: unknown): RawToolChoice | undefined {
     throw new ProtocolRequestError(400, `Invalid function tool name "${name}".`);
   }
   return { type: "function", name };
-}
-
-function resolveToolChoiceForApi(
-  model: Pick<Model<Api>, "api" | "provider" | "id">,
-  choice: RawToolChoice | undefined,
-): unknown {
-  if (!choice) {
-    return undefined;
-  }
-  const api = model.api;
-  if (api === "azure-openai-responses") {
-    throw new ProtocolRequestError(400, "`tool_choice` is not supported by this model.");
-  }
-  if (choice === "auto" || choice === "none") {
-    return choice;
-  }
-  // From here the choice is forced ("required") or pinned to one tool. The
-  // catalogue declares the models that refuse those shapes outright (Claude
-  // Fable 5.1 answers 400 to both {"type":"any"} and {"type":"tool"} -- #665),
-  // so degrade to "auto" rather than fail the request, the same remedy as
-  // moonshot-stream-wrappers. The tools the caller sent stay forwarded in
-  // full; only the forcing gives.
-  if (!curatedSupportsForcedToolChoice(model.provider, model.id)) {
-    log.debug?.(`degrading forced tool_choice to auto: ${model.provider}/${model.id} refuses forced tool use (#665)`);
-    return "auto";
-  }
-  if (choice === "required") {
-    if (
-      api === "anthropic-messages" ||
-      api === "google-generative-ai" ||
-      api === "google-vertex" ||
-      api === "bedrock-converse-stream"
-    ) {
-      return "any";
-    }
-    return "required";
-  }
-  if (api === "anthropic-messages" || api === "bedrock-converse-stream") {
-    return { type: "tool", name: choice.name };
-  }
-  if (api === "openai-completions" || api === "mistral-conversations") {
-    return { type: "function", function: { name: choice.name } };
-  }
-  if (api === "openai-responses") {
-    return { type: "function", name: choice.name };
-  }
-  throw new ProtocolRequestError(400, "Named `tool_choice` is not supported by this model.");
-}
-
-function validateBase64(data: string, label: string): void {
-  if (!data || data.length % 4 === 1 || !/^[A-Za-z0-9+/]*={0,2}$/.test(data)) {
-    throw new ProtocolRequestError(400, `${label} must contain valid base64 data.`);
-  }
-}
-
-function addBase64Image(params: { data: string; mimeType: string; budget: ImageBudget; label: string }): ImageContent {
-  const mimeType = params.mimeType.toLowerCase();
-  if (!ALLOWED_IMAGE_MIMES.has(mimeType)) {
-    throw new ProtocolRequestError(400, `Unsupported image MIME type "${mimeType}".`);
-  }
-  validateBase64(params.data, params.label);
-  const bytes = estimateBase64DecodedBytes(params.data);
-  if (bytes > DEFAULT_INPUT_IMAGE_MAX_BYTES) {
-    throw new ProtocolRequestError(413, "Image payload exceeds the per-image limit.");
-  }
-  params.budget.count += 1;
-  params.budget.bytes += bytes;
-  if (params.budget.count > MAX_IMAGE_PARTS) {
-    throw new ProtocolRequestError(413, "Too many image inputs.");
-  }
-  if (params.budget.bytes > MAX_TOTAL_IMAGE_BYTES) {
-    throw new ProtocolRequestError(413, "Total image payload exceeds the request limit.");
-  }
-  return { type: "image", data: params.data, mimeType };
-}
-
-function parseDataImage(url: string, budget: ImageBudget, label: string): ImageContent {
-  if (!url.startsWith("data:")) {
-    throw new ProtocolRequestError(400, "Remote image URLs are not accepted.");
-  }
-  const comma = url.indexOf(",");
-  if (comma < 0) {
-    throw new ProtocolRequestError(400, `${label} is not a valid data URI.`);
-  }
-  const metadata = url.slice(5, comma).split(";");
-  const mimeType = metadata[0]?.trim().toLowerCase() ?? "";
-  if (!metadata.some((entry) => entry.trim().toLowerCase() === "base64")) {
-    throw new ProtocolRequestError(400, `${label} must be base64 encoded.`);
-  }
-  return addBase64Image({
-    data: url.slice(comma + 1),
-    mimeType,
-    budget,
-    label,
-  });
 }
 
 function parseContent(params: {
@@ -365,39 +186,6 @@ function parseContent(params: {
     throw new ProtocolRequestError(400, `Unsupported content part "${textFromUnknown(raw.type ?? "unknown")}".`);
   }
   return content;
-}
-
-function contentText(content: string | Array<TextContent | ImageContent>): string {
-  return typeof content === "string"
-    ? content
-    : content
-        .filter((part): part is TextContent => part.type === "text")
-        .map((part) => part.text)
-        .join("\n");
-}
-
-function hasImages(messages: Message[]): boolean {
-  return messages.some((message) =>
-    Array.isArray(message.content) ? message.content.some((part) => part.type === "image") : false,
-  );
-}
-
-function assistantMessage(params: {
-  model: Model<Api>;
-  content: Array<TextContent | ToolCall>;
-  timestamp: number;
-}): AssistantMessage {
-  const usesTools = params.content.some((part) => part.type === "toolCall");
-  return {
-    role: "assistant",
-    content: params.content,
-    api: params.model.api,
-    provider: params.model.provider,
-    model: params.model.id,
-    usage: emptyUsage(),
-    stopReason: usesTools ? "toolUse" : "stop",
-    timestamp: params.timestamp,
-  };
 }
 
 function chatMessagesToContext(params: { messages: unknown; model: Model<Api>; tools?: Tool[] }): Context {
@@ -723,33 +511,8 @@ function streamOptionsForRequest(params: {
   if (toolChoice !== undefined) {
     options.toolChoice = toolChoice;
   }
-  if (parsed.reasoningEffort) {
-    if (
-      resolved.model.api === "openai-completions" ||
-      resolved.model.api === "openai-responses" ||
-      resolved.model.api === "azure-openai-responses"
-    ) {
-      options.reasoningEffort = parsed.reasoningEffort;
-    } else if (resolved.model.api === "anthropic-messages") {
-      options.thinkingEnabled = true;
-      options.effort = parsed.reasoningEffort;
-    } else if (resolved.model.api === "google-generative-ai" || resolved.model.api === "google-vertex") {
-      options.thinking = { enabled: true, level: parsed.reasoningEffort };
-    }
-  }
+  applyReasoningEffort(options, resolved.model.api, parsed.reasoningEffort);
   return options;
-}
-
-function textAndToolCalls(message: AssistantMessage): {
-  text: string;
-  toolCalls: ToolCall[];
-} {
-  const text = message.content
-    .filter((part): part is TextContent => part.type === "text")
-    .map((part) => part.text)
-    .join("");
-  const toolCalls = message.content.filter((part): part is ToolCall => part.type === "toolCall");
-  return { text, toolCalls };
 }
 
 function openAiUsage(usage: Usage): {
@@ -774,114 +537,6 @@ function responsesUsage(usage: Usage): {
     output_tokens: usage.output,
     total_tokens: usage.totalTokens,
   };
-}
-
-/**
- * Walk the prompt text of a parsed request without copying it.
- *
- * A generator, deliberately: the summariser folds each part into a count and a
- * hash and drops it, so a 20MB request is measured without ever holding a
- * second copy of itself.
- */
-function* promptParts(context: Context): Generator<PromptPart> {
-  let index = 0;
-  if (context.systemPrompt) {
-    yield { message: index++, role: "system", text: context.systemPrompt };
-  }
-  for (const message of context.messages) {
-    const current = index++;
-    const content = (message as { content?: unknown }).content;
-    if (typeof content === "string") {
-      yield { message: current, role: message.role, text: content };
-      continue;
-    }
-    if (!Array.isArray(content)) {
-      continue;
-    }
-    for (const part of content) {
-      if (isObject(part) && part.type === "text" && typeof part.text === "string") {
-        yield { message: current, role: message.role, text: part.text };
-      }
-    }
-  }
-}
-
-/**
- * Summarise the prompt for the usage log: how big it was, a hash that groups
- * identical prompts, and a short excerpt of the last user message.
- *
- * The excerpt is what makes a log row recognisable to the person reading it, so
- * it is on by default, and off for any key whose owner turned it off. No
- * completion content is ever recorded: this is accounting with enough of the
- * request to identify it, not a transcript store.
- */
-function summariseRequestPrompt(context: Context, apiKey: RawOpenAiOptions["apiKey"]): PromptSummary {
-  try {
-    return summarisePrompt(promptParts(context), { preview: apiKey?.storePreview !== false });
-  } catch {
-    return emptyPromptSummary();
-  }
-}
-
-/**
- * Record one call against the key that paid for it: the live ring the operator's
- * Background services panel reads, and the durable usage store.
- *
- * A completed call bills and lands in both. A failed or aborted call bills
- * nothing, so it is written to the event log for inspection but never counted
- * as spend -- see the rollup rule in usage-db/store.ts.
- *
- * Accounting is best-effort by design. This endpoint's job is inference, so a
- * metering fault degrades the numbers and never the request.
- */
-function recordProxyCall(params: {
-  apiKey: RawOpenAiOptions["apiKey"];
-  resolved: ProtocolProxyModel | undefined;
-  usage?: Usage;
-  outcome: UsageOutcome;
-  streaming: boolean;
-  startedAt: number;
-  prompt?: PromptSummary;
-}): void {
-  const key = params.apiKey;
-  if (!key || !params.resolved) {
-    return;
-  }
-  const { usage } = params;
-  // The ring mirrors what the caller was told it spent, so it uses the same
-  // prompt-token rollup as the response body; the store keeps the raw split.
-  const promptTokens = usage ? usage.input + usage.cacheRead + usage.cacheWrite : 0;
-  try {
-    if (usage && params.outcome === "ok") {
-      recordClientUsage({
-        clientTag: key.name,
-        kind: "api-key",
-        input: promptTokens,
-        output: usage.output,
-      });
-    }
-    recordUsageEvent({
-      source: "proxy-call",
-      subjectId: key.id,
-      model: params.resolved.id,
-      outcome: params.outcome,
-      streaming: params.streaming,
-      durationMs: Date.now() - params.startedAt,
-      prompt: params.prompt,
-      tokens: {
-        input: usage?.input ?? 0,
-        output: usage?.output ?? 0,
-        cacheRead: usage?.cacheRead ?? 0,
-        cacheWrite: usage?.cacheWrite ?? 0,
-        costUsd: usage?.cost?.total ?? 0,
-      },
-    });
-    if (params.outcome === "ok") {
-      log.info(`raw proxy call model=${params.resolved.id} key=${key.id} in=${promptTokens} out=${usage?.output ?? 0}`);
-    }
-  } catch (error) {
-    log.warn(`raw proxy usage accounting failed for key ${key.id}: ${String(error)}`);
-  }
 }
 
 function finishReason(message: AssistantMessage): "stop" | "length" | "tool_calls" {
@@ -912,93 +567,8 @@ function sendProtocolError(res: ServerResponse, status: number, message: string)
   sendJson(res, status, { error: { message, type } });
 }
 
-function statusFromBodyError(code: string): number {
-  return code === "PAYLOAD_TOO_LARGE" ? 413 : code === "REQUEST_BODY_TIMEOUT" ? 408 : 400;
-}
-
-async function readBody(req: IncomingMessage, maxBodyBytes: number): Promise<unknown> {
-  const body = await readJsonBodyWithLimit(req, { maxBytes: maxBodyBytes });
-  if (!body.ok) {
-    throw new ProtocolRequestError(statusFromBodyError(body.code), body.error);
-  }
-  return body.value;
-}
-
-function providerFailureStatus(error: unknown): number {
-  const status = (error as { status?: unknown })?.status;
-  if (status === 429) {
-    return 429;
-  }
-  if (status === 502 || status === 503 || status === 504 || status === 529) {
-    return status === 529 ? 503 : status;
-  }
-  return 502;
-}
-
-function providerFailureMessage(status: number): string {
-  if (status === 429) {
-    return "Upstream provider rate limited the request.";
-  }
-  if (status === 503 || status === 504) {
-    return "Upstream provider is unavailable.";
-  }
-  return "Upstream inference failed.";
-}
-
 function logProviderFailure(resolved: ProtocolProxyModel, error: unknown): void {
   log.warn(`raw inference failed for ${resolved.id} (status ${providerFailureStatus(error)})`);
-}
-
-function createAbortScope(
-  req: IncomingMessage,
-  res: ServerResponse,
-): {
-  signal: AbortSignal;
-  dispose: () => void;
-} {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), DEFAULT_UPSTREAM_TIMEOUT_MS);
-  timer.unref?.();
-  const onClose = () => {
-    if (!res.writableEnded) {
-      controller.abort();
-    }
-  };
-  const onRequestAborted = () => controller.abort();
-  if (req.aborted || res.destroyed) {
-    controller.abort();
-  }
-  req.once("aborted", onRequestAborted);
-  res.once("close", onClose);
-  return {
-    signal: controller.signal,
-    dispose: () => {
-      clearTimeout(timer);
-      req.removeListener("aborted", onRequestAborted);
-      res.removeListener("close", onClose);
-    },
-  };
-}
-
-function assertRequestOpen(signal: AbortSignal): void {
-  if (signal.aborted) {
-    throw new ProtocolRequestError(499, "Request was aborted.");
-  }
-}
-
-async function resolveRequestModel(body: unknown, cfg?: EasyConfig): Promise<ProtocolProxyModel> {
-  if (!isObject(body)) {
-    throw new ProtocolRequestError(400, "Request body must be a JSON object.");
-  }
-  const requested = requiredString(body.model, "model");
-  if (!parseProtocolProxyModel(requested)) {
-    throw new ProtocolRequestError(400, "Model must be an exact qualified provider/model id.");
-  }
-  const resolved = await resolveProtocolProxyModel({ requested, cfg });
-  if (!resolved) {
-    throw new ProtocolRequestError(404, "Requested model is unavailable.");
-  }
-  return resolved;
 }
 
 export async function handleProtocolProxyModelsRequest(
