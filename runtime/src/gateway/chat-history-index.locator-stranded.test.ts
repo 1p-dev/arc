@@ -4,9 +4,11 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
 import {
+  getSessionLocatorCatchupStats,
   readHistoryPage,
   resetSessionLocatorCatchupRuntimeForTests,
   runSessionLocatorCatchupSliceForTests,
+  runSessionLocatorOrphanReclaimSliceForTests,
 } from "./chat-history-index.js";
 import { resetCompactionReportsStoreForTest } from "./compaction-reports-store.js";
 
@@ -16,11 +18,13 @@ import { resetCompactionReportsStoreForTest } from "./compaction-reports-store.j
  * tenant 1a2b3c4e (2026-09-04) found every `chat_history_index` row already at
  * v7 on both, so the predicate selects nothing and never will again.
  *
- * Widening the predicate is not on its own the fix for the issue's count: the
- * same census showed 1046 of mai's 1050 stuck rows name a session that has no
- * `session_index` row, so no version predicate can select them. That half is
- * pinned next door. What this file pins is that a picker never strands a row
- * the worker could have terminated, whatever version it meets.
+ * Widening that predicate is not on its own the fix for the issue's count. The
+ * same census refuted the issue's diagnosis: 1046 of mai's 1050 stuck rows name
+ * a session that has no `session_index` row at all, and the tenant's 295 break
+ * down 290/5 the same way. Not one reaches a `chat_history_index` row, so no
+ * version predicate can select them. They are orphans, because nothing has ever
+ * removed a locator row when its session went, and 62% of mai's table is now
+ * rows for sessions that no longer exist.
  */
 
 let tempDir: string;
@@ -111,10 +115,37 @@ function seedSessionAtSchema(params: {
   resetSessionLocatorCatchupRuntimeForTests();
 }
 
+/** A locator row whose session is gone: exactly what the census found 1046 of. */
+function seedOrphanRow(params: {
+  sessionKey: string;
+  state?: string | null;
+  updatedAt?: string;
+  reportState?: string | null;
+  reportUpdatedAt?: string | null;
+}): void {
+  getEasyDb()
+    .prepare(
+      `INSERT INTO session_locator_state
+         (sessionKey, state, cursorSeq, updatedAt, attempts, lastError, reportState, reportUpdatedAt)
+       VALUES (?, ?, 0, ?, 0, NULL, ?, ?)`,
+    )
+    .run(
+      params.sessionKey,
+      params.state === undefined ? "unindexed" : params.state,
+      params.updatedAt ?? "2026-08-02T10:00:00.000Z",
+      params.reportState ?? null,
+      params.reportUpdatedAt ?? null,
+    );
+}
+
 function locatorRow(sessionKey: string): { state: string | null; cursorSeq: number } | undefined {
   return getEasyDb()
     .prepare(`SELECT state, cursorSeq FROM session_locator_state WHERE sessionKey = ?`)
     .get(sessionKey) as { state: string | null; cursorSeq: number } | undefined;
+}
+
+function locatorRowCount(): number {
+  return Number((getEasyDb().prepare(`SELECT COUNT(*) AS n FROM session_locator_state`).get() as { n: number }).n);
 }
 
 describe("locator pickers reach every schema version the worker can terminate", () => {
@@ -207,5 +238,121 @@ describe("locator pickers reach every schema version the worker can terminate", 
 
     expect(runSessionLocatorCatchupSliceForTests()).toEqual({ status: "idle" });
     expect(locatorRow("agent:main:aa:cold-session")).toBeUndefined();
+  });
+});
+
+describe("orphan locator rows are reclaimed", () => {
+  it("reclaims a row whose session is gone, once", () => {
+    seedOrphanRow({ sessionKey: "agent:main:aa:gone-session" });
+
+    expect(runSessionLocatorCatchupSliceForTests()).toEqual({ status: "reclaimed", rows: 1 });
+    expect(locatorRow("agent:main:aa:gone-session")).toBeUndefined();
+    expect(getSessionLocatorCatchupStats().orphansReclaimed).toBe(1);
+
+    // Reclaiming is terminal, so the worker goes idle and #679's backoff can
+    // engage. A sweep that kept reporting work would pin it at one tick a second.
+    expect(runSessionLocatorCatchupSliceForTests()).toEqual({ status: "idle" });
+  });
+
+  it("never takes a title-mirror cursor, which has no session row by design", () => {
+    // runtime/src/chat-catalog/title-cache.ts keeps each agent's title
+    // reconcile cursor in this table under `__title_mirror__:<agentId>`, a key
+    // that can never have a session_index row. 116 live rows on mai, 33 on the
+    // tenant. A sweep keyed only on "no session row" would reset every one.
+    getEasyDb()
+      .prepare(
+        `INSERT INTO session_locator_state (sessionKey, state, cursorSeq, updatedAt, attempts, lastError)
+         VALUES (?, 'ready', 43030, ?, 0, NULL)`,
+      )
+      .run("__title_mirror__:passthrough", "2026-08-02T10:00:00.000Z");
+    // The control: an ordinary orphan in the same pass, so the survival above
+    // is the guard working rather than the sweep failing to run.
+    seedOrphanRow({ sessionKey: "agent:main:aa:gone-session" });
+
+    expect(runSessionLocatorCatchupSliceForTests()).toEqual({ status: "reclaimed", rows: 1 });
+    expect(locatorRow("__title_mirror__:passthrough")).toEqual({ state: "ready", cursorSeq: 43030 });
+    expect(locatorRow("agent:main:aa:gone-session")).toBeUndefined();
+  });
+
+  it("never takes a row a permanent deletion seeded for its report prune", () => {
+    // REPORT_PRUNE_SEED_SQL writes a row precisely BECAUSE the session is being
+    // removed, and compaction-reports-store suppresses that chat's reports
+    // while it reads 'pruning'. Reclaiming it would un-suppress them.
+    seedOrphanRow({
+      sessionKey: "agent:main:aa:pruning-session",
+      state: null,
+      reportState: "pruning",
+      reportUpdatedAt: "2026-08-02T10:00:00.000Z",
+    });
+    seedOrphanRow({ sessionKey: "agent:main:aa:gone-session" });
+
+    expect(runSessionLocatorCatchupSliceForTests()).toEqual({ status: "reclaimed", rows: 1 });
+    expect(locatorRow("agent:main:aa:pruning-session")).toEqual({ state: null, cursorSeq: 0 });
+    expect(locatorRow("agent:main:aa:gone-session")).toBeUndefined();
+  });
+
+  it("never takes a row younger than the grace period", () => {
+    // A locator row can be written moments before its session_index row. Every
+    // orphan on both installs is days to a month old, so the grace costs
+    // nothing and closes a race the census could not have shown.
+    seedOrphanRow({ sessionKey: "agent:main:aa:just-opened", updatedAt: new Date().toISOString() });
+    seedOrphanRow({ sessionKey: "agent:main:aa:gone-session" });
+
+    expect(runSessionLocatorCatchupSliceForTests()).toEqual({ status: "reclaimed", rows: 1 });
+    expect(locatorRow("agent:main:aa:just-opened")).toMatchObject({ state: "unindexed" });
+    expect(locatorRow("agent:main:aa:gone-session")).toBeUndefined();
+  });
+
+  it("reclaims in bounded batches rather than in one transaction", () => {
+    for (let index = 0; index < 20; index += 1) {
+      seedOrphanRow({ sessionKey: `agent:main:aa:gone-${String(index).padStart(2, "0")}` });
+    }
+
+    expect(runSessionLocatorOrphanReclaimSliceForTests()).toBe(16);
+    expect(locatorRowCount()).toBe(4);
+    expect(runSessionLocatorOrphanReclaimSliceForTests()).toBe(4);
+    expect(locatorRowCount()).toBe(0);
+    expect(runSessionLocatorOrphanReclaimSliceForTests()).toBe(0);
+  });
+
+  it("does not starve a real candidate: indexing comes before reclaiming", () => {
+    seedOrphanRow({ sessionKey: "agent:main:aa:gone-session" });
+    seedSessionAtSchema({
+      sessionId: "v6-session",
+      sessionKey: "agent:main:aa:v6-session",
+      count: 12,
+      schemaVersion: 6,
+      state: "unindexed",
+    });
+
+    expect(runSessionLocatorCatchupSliceForTests()).toMatchObject({
+      status: "ready",
+      sessionKey: "agent:main:aa:v6-session",
+    });
+    expect(locatorRow("agent:main:aa:gone-session")).toMatchObject({ state: "unindexed" });
+
+    expect(runSessionLocatorCatchupSliceForTests()).toEqual({ status: "reclaimed", rows: 1 });
+    expect(locatorRow("agent:main:aa:gone-session")).toBeUndefined();
+  });
+
+  it("leaves a live session's row alone however stuck it looks", () => {
+    // The 4 rows on mai and 5 on the tenant that DO name a live session have no
+    // history index at all, so 'unindexed' is the true answer for them. The
+    // sweep must not tidy an honest state away. `sessionId` is NOT NULL in the
+    // schema, and those rows carry the empty string: a chat that never ran a
+    // turn and so was never allocated one.
+    const now = "2026-08-02T10:00:00.000Z";
+    getEasyDb()
+      .prepare(
+        `INSERT INTO session_index (sessionKey, sessionId, lastTextAt, createdAt, updatedAt)
+         VALUES (?, '', NULL, ?, ?)`,
+      )
+      .run("agent:main:aa:never-ran", now, now);
+    seedOrphanRow({ sessionKey: "agent:main:aa:never-ran" });
+    seedOrphanRow({ sessionKey: "agent:main:aa:gone-session" });
+
+    expect(runSessionLocatorCatchupSliceForTests()).toEqual({ status: "reclaimed", rows: 1 });
+    expect(locatorRow("agent:main:aa:never-ran")).toMatchObject({ state: "unindexed" });
+    expect(locatorRow("agent:main:aa:gone-session")).toBeUndefined();
   });
 });
