@@ -37,14 +37,14 @@ import {
   PROJECT_ROUTE,
   shouldOpenProjectDashboardAfterSwitch,
 } from "@/lib/project-routes";
+import { ALL_PROJECTS_TONE_CLASS } from "@/lib/all-projects-tone";
 import { cn } from "@/lib/utils";
 
 const PROJECT_PAGE_SIZE = 20;
 const NO_PROJECT_HIGHLIGHT = "__no_project_highlight__";
 const PROJECT_HEADER_DARK_CLASS =
   "bg-[hsl(var(--brand-950)/0.9)] text-[hsl(var(--base-white))] shadow-sm ring-1 ring-[hsl(var(--base-white)/0.1)]";
-const ALL_PROJECTS_HEADER_CLASS =
-  "bg-red-700 text-white shadow-sm ring-1 ring-destructive/30 hover:bg-red-800 hover:opacity-100";
+const ALL_PROJECTS_HEADER_CLASS = `${ALL_PROJECTS_TONE_CLASS} hover:bg-red-800 hover:opacity-100`;
 
 interface ProjectSelectorProps {
   showDashboardButton?: boolean;
