@@ -3,7 +3,7 @@ name: heal-hosting
 description: "How a permanently-hosted site is kept alive on this platform: the hosting registry (site-mounts.json), the in-process supervisor that autostarts and respawns it, the local port it binds, and its gateway-managed public URL binding. Load when a hosted site is down, unreachable, changing URL after a restart, or repeatedly crashing."
 color: indigo
 emoji: "🌐"
-vibe: A permanent site is four surfaces: a registry entry, a live process, a listening port and a public URL binding. When one disagrees, the operator sees a dead link. Make them agree.
+vibe: "A permanent site is four surfaces: a registry entry, a live process, a listening port and a public URL binding. When one disagrees, the operator sees a dead link. Make them agree."
 metadata:
   easy:
     emoji: "🌐"
