@@ -12,6 +12,7 @@ import type {
   ToolResultMessage,
   Usage,
 } from "@earendil-works/pi-ai";
+import { textFromUnknown } from "../shared/unknown-text.js";
 import {
   addBase64Image,
   assistantMessage,
@@ -230,12 +231,15 @@ function parseContentBlocks(params: {
       continue;
     }
     if (raw.type === "document" || raw.type === "search_result" || raw.type === "container_upload") {
-      throw new ProtocolRequestError(400, `\`${String(raw.type)}\` content is not supported by this endpoint.`);
+      throw new ProtocolRequestError(
+        400,
+        `\`${textFromUnknown(raw.type)}\` content is not supported by this endpoint.`,
+      );
     }
     if (typeof raw.type === "string" && SERVER_TOOL_BLOCK_TYPES.has(raw.type)) {
       throw new ProtocolRequestError(400, `Server-side tool content (\`${raw.type}\`) is not supported here.`);
     }
-    throw new ProtocolRequestError(400, `Unsupported content block "${String(raw.type ?? "unknown")}".`);
+    throw new ProtocolRequestError(400, `Unsupported content block "${textFromUnknown(raw.type ?? "unknown")}".`);
   }
   return content;
 }
@@ -469,7 +473,10 @@ function parseAnthropicToolChoice(value: unknown, dropped: DroppedFeatures): Raw
       return { type: "function", name };
     }
     default:
-      throw new ProtocolRequestError(400, `Unsupported \`tool_choice.type\` "${String(value.type ?? "unknown")}".`);
+      throw new ProtocolRequestError(
+        400,
+        `Unsupported \`tool_choice.type\` "${textFromUnknown(value.type ?? "unknown")}".`,
+      );
   }
 }
 
@@ -492,7 +499,7 @@ function parseThinkingEffort(value: unknown): "low" | "medium" | "high" | undefi
     return "medium";
   }
   if (value.type !== "enabled") {
-    throw new ProtocolRequestError(400, `Unsupported \`thinking.type\` "${String(value.type ?? "unknown")}".`);
+    throw new ProtocolRequestError(400, `Unsupported \`thinking.type\` "${textFromUnknown(value.type ?? "unknown")}".`);
   }
   const budget = optionalPositiveInteger(value.budget_tokens, "thinking.budget_tokens");
   if (budget === undefined) {

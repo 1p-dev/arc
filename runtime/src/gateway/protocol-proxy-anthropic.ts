@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { Api, ProviderStreamOptions } from "@earendil-works/pi-ai";
+import type { ProviderStreamOptions } from "@earendil-works/pi-ai";
 import { PROXY_UNSUPPORTED_HEADER } from "../canon/wire-headers.js";
 import type { EasyConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -155,7 +155,7 @@ function streamOptionsFor(params: {
   if (toolChoice !== undefined) {
     options.toolChoice = toolChoice;
   }
-  applyReasoningEffort(options, resolved.model.api as Api, parsed.reasoningEffort);
+  applyReasoningEffort(options, resolved.model.api, parsed.reasoningEffort);
   return options;
 }
 
