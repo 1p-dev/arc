@@ -25,13 +25,6 @@ export type FakeImapServerOptions = {
    * login handshake cannot trip it, and any byte from the client resets it.
    */
   idleCloseAfterMs?: number;
-  /**
-   * Drop a connection this long after it selected a mailbox, whatever the
-   * client has been sending. Gmail does this at about thirty minutes and no
-   * keep-alive prevents it: the session has simply reached its age. Distinct
-   * from `idleCloseAfterMs`, which a talking client resets forever.
-   */
-  closeAfterSelectedMs?: number;
   user?: string;
   pass?: string;
   /** UIDVALIDITY reported by SELECT. */
@@ -47,7 +40,6 @@ type Conn = {
   idling: boolean;
   idleTag: string | null;
   reaper: NodeJS.Timeout | null;
-  ager: NodeJS.Timeout | null;
 };
 
 const CRLF = "\r\n";
@@ -62,7 +54,7 @@ export class FakeImapServer {
   connectionsAccepted = 0;
   /** Connections the idle reaper dropped. */
   idleClosures = 0;
-  /** Connections dropped for reaching their session age. */
+  /** Sessions ended by `endSelectedSessions`. */
   sessionClosures = 0;
   /** Commands received, in order, uppercased verb only. Handy in assertions. */
   commandLog: string[] = [];
@@ -98,6 +90,31 @@ export class FakeImapServer {
     return uid;
   }
 
+  /**
+   * End every watched session the way a provider does when a connection has
+   * simply reached its age: destroy it, no BYE, whatever the client has been
+   * sending. Gmail does this at around thirty minutes and no keep-alive
+   * pre-empts it. Driven from the test rather than a timer, so a test can say
+   * exactly when a session ends and never depend on the box being quick.
+   */
+  endSelectedSessions(): number {
+    let ended = 0;
+    for (const conn of [...this.conns]) {
+      if (!conn.selected) continue;
+      this.sessionClosures += 1;
+      ended += 1;
+      this.clearTimers(conn);
+      this.conns.delete(conn);
+      conn.socket.destroy();
+    }
+    return ended;
+  }
+
+  /** IDLE commands seen across all connections, i.e. keep-alive round trips. */
+  get idleCommands(): number {
+    return this.commandLog.filter((command) => command === "IDLE").length;
+  }
+
   /** How many client connections are open right now. */
   get openConnections(): number {
     return this.conns.size;
@@ -126,7 +143,6 @@ export class FakeImapServer {
       idling: false,
       idleTag: null,
       reaper: null,
-      ager: null,
     };
     this.conns.add(conn);
     socket.setNoDelay(true);
@@ -162,27 +178,9 @@ export class FakeImapServer {
     conn.reaper.unref?.();
   }
 
-  /**
-   * Start the session-age timer. Unlike the reaper this is never reset, so a
-   * client that talks constantly still loses the connection when the session
-   * reaches its age -- which is the close no keep-alive can pre-empt.
-   */
-  private armAger(conn: Conn): void {
-    const after = this.options.closeAfterSelectedMs ?? 0;
-    if (after <= 0 || conn.ager) return;
-    conn.ager = setTimeout(() => {
-      this.sessionClosures += 1;
-      this.conns.delete(conn);
-      conn.socket.destroy();
-    }, after);
-    conn.ager.unref?.();
-  }
-
   private clearTimers(conn: Conn): void {
     if (conn.reaper) clearTimeout(conn.reaper);
-    if (conn.ager) clearTimeout(conn.ager);
     conn.reaper = null;
-    conn.ager = null;
   }
 
   private write(conn: Conn, line: string): void {
@@ -249,7 +247,6 @@ export class FakeImapServer {
         this.write(conn, `* OK [UIDNEXT ${this.uidNext}] Predicted next UID`);
         this.write(conn, `${tag} OK [READ-WRITE] SELECT completed`);
         this.armReaper(conn);
-        this.armAger(conn);
         return;
       }
       case "IDLE":
