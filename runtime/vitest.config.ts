@@ -9,12 +9,22 @@ import {
   unitTimingManifestPath,
 } from "./scripts/test-runner-manifest.mjs";
 import { GATEWAY_PACKAGE_NAMES } from "./src/canon/env-names.ts";
-import { loadVitestExperimentalConfig } from "./vitest.performance-config.ts";
+import { loadVitestExperimentalConfig, resolveVitestCompileCacheDir } from "./vitest.performance-config.ts";
 
 const repoRoot = path.dirname(fileURLToPath(import.meta.url));
 const isCI = process.env.CI === "true" || process.env.GITHUB_ACTIONS === "true";
 const isWindows = process.platform === "win32";
 const localWorkers = Math.max(4, Math.min(16, os.cpus().length));
+
+// Node's V8 compile cache for the externalised npm packages every fork loads.
+// It is read at process start, so this assignment -- in the config module, the
+// earliest code this package runs inside vitest -- is what reaches the pool
+// workers, which vitest spawns with `{ ...process.env }`. See
+// resolveVitestCompileCacheDir for the measurement and the opt-out.
+const compileCacheDir = resolveVitestCompileCacheDir(process.env, repoRoot);
+if (compileCacheDir) {
+  process.env.NODE_COMPILE_CACHE = compileCacheDir;
+}
 const ciWorkers = isWindows ? 2 : 3;
 export default defineConfig({
   resolve: {

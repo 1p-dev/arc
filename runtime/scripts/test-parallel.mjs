@@ -10,6 +10,8 @@ import {
   formatCapturedOutputTail,
   formatSubLanePlanLine,
   hasFatalTestRunOutput,
+  resolveDefaultWorkerBudget,
+  resolveMaxWorkersForRun,
   resolveTestRunExitCode,
 } from "./test-parallel-utils.mjs";
 import {
@@ -787,90 +789,16 @@ const loadRatio =
 // Keep the fast-path unchanged on normal load; only throttle under extreme host pressure.
 const extremeLoadScale = loadRatio >= 1.1 ? 0.75 : loadRatio >= 1 ? 0.85 : 1;
 const localWorkers = Math.max(4, Math.min(16, Math.floor(baseLocalWorkers * extremeLoadScale)));
-const defaultWorkerBudget =
-  testProfile === "low"
-    ? {
-        unit: 2,
-        unitIsolated: 1,
-        extensions: 4,
-        gateway: 1,
-      }
-    : isMacMiniProfile
-      ? {
-          unit: 3,
-          unitIsolated: 1,
-          extensions: 1,
-          gateway: 1,
-        }
-      : testProfile === "serial"
-        ? {
-            unit: 1,
-            unitIsolated: 1,
-            extensions: 1,
-            gateway: 1,
-          }
-        : testProfile === "max"
-          ? {
-              unit: localWorkers,
-              unitIsolated: Math.min(4, localWorkers),
-              extensions: Math.max(1, Math.min(6, Math.floor(localWorkers / 2))),
-              gateway: Math.max(1, Math.min(2, Math.floor(localWorkers / 4))),
-            }
-          : highMemLocalHost
-            ? {
-                // After peeling measured hotspots into dedicated lanes, the shared
-                // unit-fast lane shuts down more reliably with a slightly smaller
-                // worker fan-out than the old "max it out" local default.
-                unit: Math.max(4, Math.min(10, Math.floor((localWorkers * 5) / 8))),
-                unitIsolated: Math.max(1, Math.min(2, Math.floor(localWorkers / 6) || 1)),
-                extensions: Math.max(1, Math.min(4, Math.floor(localWorkers / 4))),
-                gateway: Math.max(2, Math.min(6, Math.floor(localWorkers / 2))),
-              }
-            : lowMemLocalHost
-              ? {
-                  // Sub-64 GiB local hosts are prone to OOM with large vmFork runs.
-                  unit: 2,
-                  unitIsolated: 1,
-                  extensions: 4,
-                  gateway: 1,
-                }
-              : {
-                  // 64-95 GiB local hosts: conservative split with some parallel headroom.
-                  unit: Math.max(2, Math.min(8, Math.floor(localWorkers / 2))),
-                  unitIsolated: 1,
-                  extensions: Math.max(1, Math.min(4, Math.floor(localWorkers / 4))),
-                  gateway: 1,
-                };
+const defaultWorkerBudget = resolveDefaultWorkerBudget({
+  testProfile,
+  isMacMiniProfile,
+  highMemLocalHost,
+  lowMemLocalHost,
+  localWorkers,
+});
 
-// Keep worker counts predictable for local runs; trim macOS CI workers to avoid worker crashes/OOM.
-// In CI on linux/windows, prefer Vitest defaults to avoid cross-test interference from lower worker counts.
-const maxWorkersForRun = (name) => {
-  if (resolvedOverride) {
-    return resolvedOverride;
-  }
-  if (isCI && !isMacOS) {
-    return null;
-  }
-  if (isCI && isMacOS) {
-    return 1;
-  }
-  if (name.endsWith("-threads")) {
-    return 1;
-  }
-  if (name.endsWith("-isolated")) {
-    return 1;
-  }
-  if (name.startsWith("unit-heavy-")) {
-    return defaultWorkerBudget.unitIsolated;
-  }
-  if (name === "extensions") {
-    return defaultWorkerBudget.extensions;
-  }
-  if (name === "gateway") {
-    return defaultWorkerBudget.gateway;
-  }
-  return defaultWorkerBudget.unit;
-};
+const maxWorkersForRun = (name) =>
+  resolveMaxWorkersForRun(name, { budget: defaultWorkerBudget, resolvedOverride, isCI, isMacOS });
 
 const WARNING_SUPPRESSION_FLAGS = [
   "--disable-warning=ExperimentalWarning",
