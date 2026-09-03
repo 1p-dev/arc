@@ -17,6 +17,7 @@
 #   platform_tests  npm --prefix platform-tests ci
 #   search_indexer  npm --prefix services/search-indexer ci
 #   artefacts       scripts/ci/battery-artefacts.sh build && ... verify
+#   identity        scripts/ci/install-runtime-principal.sh
 set -euo pipefail
 
 LANE="${1:-}"
@@ -31,6 +32,7 @@ ui=0
 platform_tests=0
 search_indexer=0
 artefacts=0
+identity=0
 
 case "$LANE" in
   runtime-unit | runtime-gateway | runtime-channels | runtime-extensions | runtime-auto-reply | runtime-browser | runtime-commands | runtime-line | runtime-agents | runtime-e2e | tc-runtime)
@@ -72,9 +74,20 @@ case "$LANE" in
     ;;
 esac
 
+# THE OS IDENTITY BOUNDARY, which is a second axis: it follows the FILES a lane
+# runs, not the package it installs, so it is decided after the case above
+# rather than inside it. Two suites call prepareIdentitySeparationForTests and
+# skip themselves without it -- exec-runtime.identity-argv (runtime-unit) and
+# bash-tools.exec.runtime-env (runtime-agents). A skip reads as green, which is
+# how #327's argv boundary went unexercised in every battery run (#690).
+case "$LANE" in
+  runtime-unit | runtime-agents) identity=1 ;;
+esac
+
 echo "runtime=$runtime"
 echo "runtime_build=$runtime_build"
 echo "ui=$ui"
 echo "platform_tests=$platform_tests"
 echo "search_indexer=$search_indexer"
 echo "artefacts=$artefacts"
+echo "identity=$identity"

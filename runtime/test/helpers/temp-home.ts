@@ -98,6 +98,28 @@ async function allocateTempHomeBase(prefix: string): Promise<string> {
   return base;
 }
 
+/**
+ * The frames that currently own the home environment, oldest first.
+ *
+ * `testTimeout` REJECTS a test's promise; it does not cancel the async function
+ * behind it. So a timed-out `withTempHome` keeps running, and its `finally`
+ * restores HOME and EASY_STATE_DIR whenever its body finally settles -- by
+ * which time vitest has started the next test, which installed its own temp
+ * home and is midway through reading a fixture inside it. The next test then
+ * reads the WRONG root, finds nothing, and reports its caller's fallback: a
+ * plausible product failure with no defect behind it (agency-agent#693, run
+ * 33784096559, where status.test.ts:916 timed out and :952 immediately
+ * afterwards received `3 tokens` and an epoch timestamp for a 1.0k fixture).
+ *
+ * A frame that is no longer the live one therefore restores nothing. The last
+ * frame to unwind restores the environment as it was before ANY frame ran,
+ * which is why the pristine snapshot is kept here rather than per call: a
+ * superseded frame's own snapshot holds another frame's temp home, and
+ * restoring that would swap one stale root for another.
+ */
+const activeHomes: string[] = [];
+let pristineEnv: EnvSnapshot | undefined;
+
 export async function withTempHome<T>(
   fn: (home: string) => Promise<T>,
   opts: { env?: Record<string, EnvValue>; prefix?: string } = {},
@@ -113,6 +135,10 @@ export async function withTempHome<T>(
   }
   const envSnapshot = snapshotExtraEnv(envKeys);
 
+  if (activeHomes.length === 0) {
+    pristineEnv = snapshot;
+  }
+  activeHomes.push(base);
   setTempHome(base);
   await fs.mkdir(path.join(base, ".openclaw", "agents", "main", "sessions"), { recursive: true });
   if (opts.env) {
@@ -129,8 +155,30 @@ export async function withTempHome<T>(
   try {
     return await fn(base);
   } finally {
-    restoreExtraEnv(envSnapshot);
-    restoreEnv(snapshot);
+    const wasLive = activeHomes.at(-1) === base;
+    const index = activeHomes.lastIndexOf(base);
+    if (index !== -1) {
+      activeHomes.splice(index, 1);
+    }
+    const stillLive = activeHomes.at(-1);
+    if (stillLive === undefined) {
+      // The last frame out: put the environment back the way it was found.
+      restoreExtraEnv(envSnapshot);
+      restoreEnv(pristineEnv ?? snapshot);
+      pristineEnv = undefined;
+    } else if (wasLive) {
+      // A nested frame closing: hand the environment back to the frame around
+      // it, exactly as this helper always has. This frame's own snapshot IS
+      // the outer frame's environment, so it is the right one here and the
+      // wrong one above.
+      restoreExtraEnv(envSnapshot);
+      restoreEnv(snapshot);
+    }
+    // Otherwise this frame was superseded -- vitest gave up on it and moved on
+    // -- so it touches no environment at all. Its own extra keys are left as
+    // they are on purpose: overwriting them would reach into the LIVE test,
+    // which is the failure being fixed, and the reverse leak has never been
+    // seen. Its directory is still its own to remove.
     try {
       if (process.platform === "win32") {
         await fs.rm(base, {

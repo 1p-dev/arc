@@ -4,7 +4,7 @@
 #
 #   scripts/ci/battery-matrix.sh [lane-filter]
 #
-# Prints one JSON array of {"lane","timeout"} objects on stdout.
+# Prints one JSON array of {"lane","timeout","scale"} objects on stdout.
 #
 # There is no lane table here and there must never be one. The lanes come from
 # `test-all.sh --list`, which prints what the script itself declares -- and the
@@ -30,11 +30,22 @@
 #
 # A lane the script gains later gets DEFAULT_TIMEOUT rather than blocking the
 # run; sizing it is then a one-line edit here.
+#
+# `scale` is the SECOND fact about hosted runners, and a different one: the job
+# timeout is how long the lane may take, while the scale is how long ONE TEST
+# may take before vitest kills it (agency-agent#692). A lane that finishes well
+# inside its job timeout can still be full of `Test timed out in 120000ms`,
+# which is what made the battery NOT CLEAN on every run and hid the real reds.
+# The runtime lanes measure 2.5x the dev box per test at the same sha (the
+# derivation is in runtime/test/helpers/timeout-scale.ts), so they get 3; the
+# small packages, which measured at or near 1x, stay at 1 rather than being
+# given headroom nothing asked for.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 FILTER="${1:-}"
 DEFAULT_TIMEOUT=30
+DEFAULT_SCALE=1
 
 args=(--list)
 [ -n "$FILTER" ] && args+=("--lanes=$FILTER")
@@ -73,7 +84,14 @@ while read -r lane; do
     runtime-e2e) t=90 ;;
     *) t=$DEFAULT_TIMEOUT ;;
   esac
-  json="${json}${sep}{\"lane\":\"${lane}\",\"timeout\":${t}}"
+  # Every lane whose tests run through runtime/vitest.config.ts. The other
+  # packages' configs do not read the scale, so setting it for them would be a
+  # number with no reader -- worse than none, because it reads as coverage.
+  case "$lane" in
+    runtime-*) s=3 ;;
+    *) s=$DEFAULT_SCALE ;;
+  esac
+  json="${json}${sep}{\"lane\":\"${lane}\",\"timeout\":${t},\"scale\":${s}}"
   sep=","
 done <<EOF
 $lanes

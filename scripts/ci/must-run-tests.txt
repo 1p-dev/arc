@@ -1,0 +1,29 @@
+# Test files that must never be reported as skipped.
+#
+# A vitest suite that skips itself prints a `↓` line and counts as neither a
+# pass nor a failure, so the lane goes green and the table says nothing. That is
+# fine for a suite whose absence is a stated decision. It is NOT fine for a
+# suite that guards a security boundary and skips because the ENVIRONMENT was
+# never set up: agency-agent#690, where three tests proving a credential stays
+# out of a world-readable /proc/<pid>/cmdline had never run in CI, and the two
+# readings ("skipped in CI", "fails on the box") were combined into
+# "environmental, not a defect".
+#
+# A file named here that appears as skipped in a lane's log makes that lane
+# report NO RESULT: not green, not a test failure, but "this run says nothing".
+# The rule is scripts/test-all.sh's, so it holds locally and in CI alike; the
+# table renders it in scripts/ci/battery-summary.sh.
+#
+# HOW A PATH IS MATCHED. Entries are repo-relative. vitest prints the path
+# relative to its own package root, so the check also matches an entry with its
+# first path segment removed (`runtime/src/x.test.ts` also matches `src/x.test.ts`).
+#
+# ADDING A LINE IS A COMMITMENT: every environment that runs the owning lane
+# must be able to run the file, or the lane is red until it can. For the two
+# below, scripts/ci/install-runtime-principal.sh is what makes a runner able.
+
+# runtime-unit. The #327 argv boundary, against the real OS identity split.
+runtime/src/infra/exec-runtime.identity-argv.test.ts
+
+# runtime-agents. The same boundary, from the exec tool's side.
+runtime/src/agents/bash-tools.exec.runtime-env.test.ts

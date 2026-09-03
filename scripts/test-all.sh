@@ -350,8 +350,8 @@ run_all() {
       continue
     fi
     local summary
-    summary=$(python3 - "$OUT/$name.log" <<'PY'
-import re, sys
+    summary=$(python3 - "$OUT/$name.log" "$ROOT/scripts/ci/must-run-tests.txt" <<'PY'
+import os, re, sys
 t = open(sys.argv[1], errors="replace").read()
 # STRIP ANSI BEFORE ANYTHING PARSES THIS. vitest colours its summary, so in a
 # coloured run the line is "\x1b[2m Test Files \x1b[22m \x1b[1m\x1b[32m13 passed" --
@@ -366,6 +366,63 @@ t = open(sys.argv[1], errors="replace").read()
 # the leading space was always there. The escape was the whole cause, and the fix
 # that "looked right" would have shipped and left CI exactly as broken.
 t = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", t)
+
+# MUST-RUN FILES (agency-agent#690). A suite that skips itself is neither a pass
+# nor a failure: vitest prints a `↓` line, the counts stay green, and the table
+# says nothing. For a suite guarding a security boundary that is a lie by
+# omission -- three tests proving a credential stays out of a world-readable
+# /proc/<pid>/cmdline skipped in EVERY battery run because nothing had installed
+# the OS helper, and the lane reported clean each time.
+#
+# So a named list (scripts/ci/must-run-tests.txt) of files that must never be
+# reported as skipped. A hit makes the lane NOT clean and is carried into the
+# battery table as NO RESULT -- not green, and not a test failure either, since
+# the file did not run and this run says nothing about it.
+#
+# Matched on the SKIP LINE, which is the only place the fact appears. The real
+# thing, from run 33784096559 with the colour already stripped above:
+#   ` ↓ src/infra/exec-runtime.identity-argv.test.ts > isolated exec argv (skipped: ...) > ...`
+# vitest prints the path relative to its own package, so an entry also matches
+# with its first path segment removed.
+def _must_run_skipped(text, list_path):
+    if not list_path or not os.path.exists(list_path):
+        return []
+    entries = []
+    for raw in open(list_path, errors="replace").read().split("\n"):
+        line = raw.strip()
+        if line and not line.startswith("#"):
+            entries.append(line)
+    hit = []
+    for entry in entries:
+        names = {entry}
+        if "/" in entry:
+            names.add(entry.split("/", 1)[1])
+        for line in text.split("\n"):
+            if not any(name in line for name in names):
+                continue
+            if "↓" in line or "(skipped" in line:
+                hit.append(entry.rsplit("/", 1)[-1])
+                break
+    return hit
+must_run = _must_run_skipped(t, sys.argv[2] if len(sys.argv) > 2 else "")
+must_run_flag = " MUST-RUN-SKIPPED:" + ",".join(must_run) if must_run else ""
+
+# TIMEOUTS (agency-agent#692). A test the runner killed on the clock and a test
+# that asserted and failed are different facts, and a table that renders them
+# identically loses the second among the first: run 33784096559's auto-reply
+# lane had FOUR failing tests, three of them timeouts and one a real assertion
+# (#693). Counting them here lets the battery table say which row is which.
+#
+# The GitHub reporter echoes each failure as a `::error ...::` annotation, so
+# the phrase appears twice per test in a CI log and once locally. Excluding the
+# annotation lines counts each timeout once in both places -- checked against
+# that lane's log: 6 raw occurrences, 3 tests.
+timeouts = len([
+    line for line in t.split("\n")
+    if "Test timed out in" in line and not line.startswith("::")
+])
+timeout_flag = f" TIMEOUTS:{timeouts}" if timeouts else ""
+
 # Three bugs lived in this block, every one found by READING output rather
 # than by anything failing:
 #  1. `set(...)` deduplicated summaries, so 54 sub-lanes each reporting
@@ -399,6 +456,11 @@ if not fl and not ts:
     # Collecting nothing and printing nothing are different failures. A lane
     # whose path matched no files says so explicitly; only a lane that produced
     # no parseable summary at all is NO-SUMMARY.
+    # NO flag appended here, deliberately: `NO-SUMMARY` and `ZERO-COLLECTION`
+    # are matched for EQUALITY by this script's verdict loop and by
+    # scripts/ci/battery-run-lane.sh's harness/fail split, so a suffix would
+    # silently turn a harness fault into an ordinary failure. Both states
+    # already fail the lane, and neither can carry a trustworthy skip reading.
     print("ZERO-COLLECTION" if re.search(r"No test files found", t, re.I) else "NO-SUMMARY")
 else:
     fp = sum(int(b) for _, b, _ in fl if b); ff = sum(int(a) for a, _, _ in fl if a)
@@ -429,7 +491,7 @@ else:
     fsk = f"/{fs}s" if fs else ""
     tsk = f"/{tss}s" if tss else ""
     print(f"files {fp}/{ff}f{fsk} tests {tp}/{tf}f{tsk}"
-          + (f" ZERO-TEST:{zero}" if zero else "") + extra)
+          + (f" ZERO-TEST:{zero}" if zero else "") + extra + timeout_flag + must_run_flag)
 PY
 )
     echo "=== ${name} exit=${rc} ${summary} ==="
@@ -483,6 +545,7 @@ PY
   local failed=0
   local zerocoll=""
   local truncated=""
+  local mustrun=""
   for r in "${results[@]}"; do
     IFS=$'\t' read -r n rc s <<<"$r"
     printf '%-20s %-5s %s\n' "$n" "$rc" "$s"
@@ -509,6 +572,16 @@ PY
         # is already red (the sub-lane that failed is why it stopped), but the
         # verdict must never call a short lane clean.
         case "$s" in *TRUNCATED*) truncated="${truncated:+$truncated }$n" ;; esac
+        # A must-run file that SKIPPED. Neither a pass nor a failure: the file
+        # did not run, so this lane has NO RESULT for it. Failing the lane is
+        # the point -- a green row over a silently absent security boundary is
+        # the state #690 was opened about.
+        case "$s" in
+          *MUST-RUN-SKIPPED:*)
+            failed=1
+            mustrun="${mustrun:+$mustrun }${n}(${s##*MUST-RUN-SKIPPED:})"
+            ;;
+        esac
         ;;
     esac
   done
@@ -546,6 +619,7 @@ PY
   if [ "${n_mode:-0}" -gt 0 ] && [ "${n_end:-0}" -eq 0 ] && [ "$sha_end" = "$sha" ]; then
     echo "MODE-ONLY: ${n_mode} file(s) differ by permission bits only; content and HEAD unchanged, so this is NOT drift"
   fi
+  [ -n "${mustrun:-}" ] && echo "MUST-RUN SKIPPED: ${mustrun} -- named in scripts/ci/must-run-tests.txt. Those files did not run, so this run has NO RESULT for them; it is not evidence they pass. On a runner, scripts/ci/install-runtime-principal.sh is what makes the identity suites runnable."
   [ -n "${skipped_lanes:-}" ] && echo "SKIPPED LANES: ${skipped_lanes} -- their results must come from a named earlier run; this run does not cover them"
   [ -n "${stopped_early:-}" ] && echo "STOPPED EARLY: sentinel honoured before lane ${stopped_early} -- PARTIAL run, not gate evidence"
   # Repeated here on purpose: a reader who scrolled past the header must not be
