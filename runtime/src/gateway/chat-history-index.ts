@@ -140,6 +140,17 @@ const LOCATOR_CATCHUP_INTERVAL_MS = 1_000;
 const LOCATOR_CATCHUP_IDLE_MAX_INTERVAL_MS = 60_000;
 const LOCATOR_CATCHUP_FAILED_RETRY_MS = 5 * 60 * 1000;
 const MAX_LOCATOR_PRIORITY_HINTS = 256;
+// #684. Reclaiming orphaned locator rows, sized like the orphan index sweep
+// above it: small enough that a slice is never felt, large enough that mai's
+// 8787 rows drain in about nine minutes at the base cadence and the loop then
+// goes idle for good. The grace period is insurance against a locator row
+// written just before its `session_index` row; every orphan measured on mai and
+// on tenant 1a2b3c4e was days to a month old, so it costs nothing.
+const LOCATOR_ORPHAN_RECLAIM_BATCH_SIZE = 16;
+const LOCATOR_ORPHAN_RECLAIM_MIN_AGE_MS = 60 * 60 * 1000;
+// Session keys are `agent:<id>:...`. Matching the shape is what keeps the sweep
+// off the synthetic keys other subsystems park in this table.
+const LOCATOR_SESSION_KEY_LIKE = "agent:%";
 
 const NL = 0x0a; // \n
 const CR = 0x0d; // \r
@@ -237,6 +248,13 @@ export type SessionLocatorCatchupStats = {
   reportBytes: number;
   reportsRepaired: number;
   reportFailed: number;
+  /**
+   * Orphaned locator rows removed (#684). Optional for the same reason as
+   * `idleStreak` below: the loader evaluates this module twice, and a runtime
+   * already published by the earlier evaluation must keep working rather than
+   * be discarded by a version bump.
+   */
+  orphansReclaimed?: number;
 };
 
 interface SessionLocatorCatchupRuntime {
@@ -303,6 +321,7 @@ function locatorCatchupRuntime(): SessionLocatorCatchupRuntime {
       reportBytes: 0,
       reportsRepaired: 0,
       reportFailed: 0,
+      orphansReclaimed: 0,
     },
   };
   runtimeCacheGlobal.__easyGatewaySessionLocatorCatchupRuntime = created;
@@ -2738,6 +2757,7 @@ type SessionLocatorCatchupCandidate = {
 
 export type SessionLocatorCatchupSliceResult =
   | { status: "idle" }
+  | { status: "reclaimed"; rows: number }
   | { status: "skipped_foreground"; sessionKey: string }
   | { status: "indexing"; sessionKey: string; cursorSeq: number; rows: number }
   | { status: "ready"; sessionKey: string; cursorSeq: number; rows: number }
@@ -2994,6 +3014,19 @@ function takeHintedCatchupCandidate(hints: Map<string, true>): SessionLocatorCat
   return null;
 }
 
+/**
+ * #684. This picker used to demand `hi.schemaVersion = SCHEMA_VERSION - 1`, the
+ * one version the v6 -> v7 promotion below can walk. That promotion is complete
+ * on every install measured (mai and tenant 1a2b3c4e, 2026-09-04: not one row
+ * below v7), so the predicate selected nothing and a row left at 'unindexed' or
+ * 'indexing' could never be drained.
+ *
+ * It was never load-bearing. `runCatchupForCandidate` terminates every version
+ * it meets in a single slice: the current one marks ready, the previous one
+ * promotes, anything older marks stale for the foreground rebuild. Bounding the
+ * pick by version could therefore only strand rows, so the bound is now just
+ * "not from the future", which a downgraded install could still produce.
+ */
 function selectPersistedCatchupCandidate(): SessionLocatorCatchupCandidate | null {
   try {
     const retryBefore = new Date(Date.now() - LOCATOR_CATCHUP_FAILED_RETRY_MS).toISOString();
@@ -3005,7 +3038,7 @@ function selectPersistedCatchupCandidate(): SessionLocatorCatchupCandidate | nul
              JOIN session_index si ON si.sessionKey = sl.sessionKey
              JOIN chat_history_index hi ON hi.sessionId = si.sessionId
             WHERE si.deletedAt IS NULL
-              AND hi.schemaVersion = ?
+              AND hi.schemaVersion <= ?
               AND (
                 sl.state IN ('indexing', 'unindexed') OR
                 (sl.state = 'failed' AND sl.updatedAt <= ?)
@@ -3019,13 +3052,23 @@ function selectPersistedCatchupCandidate(): SessionLocatorCatchupCandidate | nul
                      sl.sessionKey ASC
             LIMIT 1`,
         )
-        .get(...sqlParams(SCHEMA_VERSION - 1, retryBefore)) as SessionLocatorCatchupCandidate | undefined) ?? null
+        .get(...sqlParams(SCHEMA_VERSION, retryBefore)) as SessionLocatorCatchupCandidate | undefined) ?? null
     );
   } catch {
     return null;
   }
 }
 
+/**
+ * The cold lane picks sessions with no locator row at all, so it is deliberately
+ * NOT widened to the current version the way the persisted lane above is. Every
+ * session that has ever been read has a row, and a current index needs nothing
+ * doing, so admitting the current version here would enqueue a tenant's whole
+ * catalogue to write rows that say nothing -- the unbounded sweep #679 removed.
+ * Below the current version there is real work, and stranding it was the same
+ * defect: `< SCHEMA_VERSION` promotes the previous version and hands anything
+ * older to the foreground rebuild.
+ */
 function selectColdCatchupCandidate(): SessionLocatorCatchupCandidate | null {
   try {
     return (
@@ -3036,17 +3079,77 @@ function selectColdCatchupCandidate(): SessionLocatorCatchupCandidate | null {
              JOIN session_index si ON si.sessionId = hi.sessionId
              LEFT JOIN session_locator_state sl ON sl.sessionKey = si.sessionKey
             WHERE si.deletedAt IS NULL
-              AND hi.schemaVersion = ?
+              AND hi.schemaVersion < ?
               AND (sl.state IS NULL OR sl.state NOT IN ('ready', 'stale', 'failed'))
             ORDER BY CASE WHEN si.lastTextAt IS NULL THEN 1 ELSE 0 END,
                      si.lastTextAt DESC,
                      si.sessionKey ASC
             LIMIT 1`,
         )
-        .get(SCHEMA_VERSION - 1) as SessionLocatorCatchupCandidate | undefined) ?? null
+        .get(SCHEMA_VERSION) as SessionLocatorCatchupCandidate | undefined) ?? null
     );
   } catch {
     return null;
+  }
+}
+
+/**
+ * #684. Nothing has ever removed a `session_locator_state` row when its session
+ * went, and the pickers above, the compaction-report repair sweep next door and
+ * the resolver all reach this table through `session_index`. An orphaned row is
+ * therefore invisible to every lane and sits for ever at whatever state it was
+ * last left in. Measured 2026-09-04: 8787 rows on mai, 62% of the table, of
+ * which 1046 carry the `unindexed` state that issue #684 counted; 2107 and 290
+ * on tenant 1a2b3c4e. Not one of them reaches a `chat_history_index` row, which
+ * is why no version predicate could ever have drained them.
+ *
+ * Three kinds of row read as orphans through that join and are not, and each is
+ * a way this sweep could do real damage:
+ *
+ *  - `__title_mirror__:<agentId>`. `chat-catalog/title-cache.ts` keeps every
+ *    agent's title reconcile cursor in this table under a synthetic key that
+ *    cannot have a session row: 116 live rows on mai, 33 on the tenant. Only
+ *    keys shaped like a session key are taken.
+ *  - a row a permanent deletion seeded at `reportState = 'pruning'`, which
+ *    exists precisely BECAUSE the session is going, and which
+ *    `compaction-reports-store` reads to suppress that chat's reports.
+ *  - a row younger than the grace period, in case a locator row is ever written
+ *    just ahead of its `session_index` row.
+ *
+ * The locator lane loses nothing durable to the delete. `cursorSeq` matters only
+ * mid-promotion, and a session mid-promotion has both a `session_index` and a
+ * `chat_history_index` row by construction, so it is never an orphan. Every
+ * writer of this table is an upsert that starts from a fresh row. The locked
+ * placement table in planning/session-locator agrees: `session_locator_state` is
+ * classed "Operational", backfill and checkpoint state, while the protective
+ * latch a rebuild must never touch is `session_turn_state`, which this does not
+ * go near.
+ */
+export function runSessionLocatorOrphanReclaimSliceForTests(): number {
+  try {
+    const reclaimBefore = new Date(Date.now() - LOCATOR_ORPHAN_RECLAIM_MIN_AGE_MS).toISOString();
+    const result = getEasyDb()
+      .prepare(
+        `DELETE FROM session_locator_state
+           WHERE sessionKey IN (
+             SELECT sl.sessionKey
+               FROM session_locator_state sl
+               LEFT JOIN session_index si ON si.sessionKey = sl.sessionKey
+              WHERE si.sessionKey IS NULL
+                AND sl.sessionKey LIKE ?
+                AND (sl.reportState IS NULL OR sl.reportState <> 'pruning')
+                AND MAX(COALESCE(sl.updatedAt, ''), COALESCE(sl.reportUpdatedAt, '')) <= ?
+              ORDER BY sl.sessionKey ASC
+              LIMIT ?
+           )`,
+      )
+      .run(...sqlParams(LOCATOR_SESSION_KEY_LIKE, reclaimBefore, LOCATOR_ORPHAN_RECLAIM_BATCH_SIZE));
+    const changes = Number(result.changes);
+    return Number.isSafeInteger(changes) && changes > 0 ? changes : 0;
+  } catch {
+    // Reclaiming is housekeeping. A database that cannot serve it has larger
+    // problems than a stale row, and the next slice tries again.
+    return 0;
   }
 }
 
@@ -3125,6 +3228,11 @@ function runCatchupForCandidate(candidate: SessionLocatorCatchupCandidate): Sess
   if (!header) {
     return { status: "idle" };
   }
+  // A current index needs no walk: `buildFull` captures entryId and turnNo for
+  // every line it writes, so the offsets already hold everything `classifyLine`
+  // could extract. Settling the row is the whole of the work, and since #684
+  // widened the pickers this is the branch that drains a row the resolver or a
+  // watch left behind on a session that was never read again.
   if (header.schemaVersion === SCHEMA_VERSION) {
     markLocatorReadyBestEffort(candidate.sessionKey, header.itemCount);
     return {
@@ -3246,7 +3354,19 @@ function runCatchupForCandidate(candidate: SessionLocatorCatchupCandidate): Sess
 export function runSessionLocatorCatchupSliceForTests(): SessionLocatorCatchupSliceResult {
   try {
     const candidate = selectNextCatchupCandidate();
-    return candidate ? runCatchupForCandidate(candidate) : { status: "idle" };
+    if (candidate) {
+      return runCatchupForCandidate(candidate);
+    }
+    // Reclaiming sits BEHIND the pickers, so a session waiting to be indexed is
+    // never starved for housekeeping, and it reports idle the moment it finds
+    // nothing, so #679's backoff engages exactly as it did before.
+    const reclaimed = runSessionLocatorOrphanReclaimSliceForTests();
+    if (reclaimed === 0) {
+      return { status: "idle" };
+    }
+    const stats = locatorCatchupRuntime().stats;
+    stats.orphansReclaimed = (stats.orphansReclaimed ?? 0) + reclaimed;
+    return { status: "reclaimed", rows: reclaimed };
   } catch {
     locatorCatchupRuntime().stats.failed += 1;
     return { status: "idle" };
@@ -3399,6 +3519,7 @@ export function resetSessionLocatorCatchupRuntimeForTests(): void {
     reportBytes: 0,
     reportsRepaired: 0,
     reportFailed: 0,
+    orphansReclaimed: 0,
   };
 }
 
