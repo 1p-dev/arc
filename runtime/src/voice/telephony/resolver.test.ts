@@ -26,6 +26,7 @@ const line: PhoneLineRecord = {
   operatorNumbers: ["+447700900000"],
   apiKeyId: "ak_1",
   keyPrefix: "ek_",
+  legacyPlaintextSecret: false,
   createdAt: 1,
   updatedAt: 1,
 };

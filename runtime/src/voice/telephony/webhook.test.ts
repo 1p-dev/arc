@@ -18,7 +18,9 @@ const line: PhoneLineRecord = {
   operatorNumbers: [],
   apiKeyId: "ak_1",
   keyPrefix: "ek_",
-  webhookSecret: "shh",
+  webhookSecretVaultItemId: "item-secret",
+  keyVaultItemId: "item-key",
+  legacyPlaintextSecret: false,
   createdAt: 1,
   updatedAt: 1,
 };
@@ -50,14 +52,20 @@ describe("phone line webhook events", () => {
     expect(describePhoneLineWebhookBody("text")).toBe("type=string");
   });
 
-  it("recognises the secret in any header, or as a bearer, and nothing when the line has none", () => {
+  it("recognises the vault-held secret in any header, or as a bearer, and nothing when it cannot be read", async () => {
+    const readSecret = vi.fn(async (lineId: string, itemId: string | undefined) =>
+      lineId === "line_1" && itemId === "item-secret" ? "shh" : undefined,
+    );
     const withSecret = readPhoneLineWebhookEvent("line_1", args({ headers: { "x-vapi-secret": "shh" } }));
     const bearer = readPhoneLineWebhookEvent("line_1", args({ headers: { authorization: "Bearer shh" } }));
     const wrong = readPhoneLineWebhookEvent("line_1", args({ headers: { "x-vapi-secret": "nope" } }));
-    expect(presentsPhoneLineWebhookSecret(line, withSecret)).toBe(true);
-    expect(presentsPhoneLineWebhookSecret(line, bearer)).toBe(true);
-    expect(presentsPhoneLineWebhookSecret(line, wrong)).toBe(false);
-    expect(presentsPhoneLineWebhookSecret({ ...line, webhookSecret: undefined }, withSecret)).toBe(false);
+    expect(await presentsPhoneLineWebhookSecret(line, withSecret, readSecret)).toBe(true);
+    expect(await presentsPhoneLineWebhookSecret(line, bearer, readSecret)).toBe(true);
+    expect(await presentsPhoneLineWebhookSecret(line, wrong, readSecret)).toBe(false);
+    expect(
+      await presentsPhoneLineWebhookSecret({ ...line, webhookSecretVaultItemId: undefined }, withSecret, readSecret),
+    ).toBe(false);
+    expect(readSecret).toHaveBeenCalledWith("line_1", "item-secret");
   });
 });
 
@@ -103,7 +111,7 @@ describe("handlePhoneLineWebhook", () => {
       line,
       lineId: "line_1",
       args: endReport("vapi-1"),
-      deps: { getVoiceSession: vi.fn(() => live), endTelephonyCall },
+      deps: { getVoiceSession: vi.fn(() => live), endTelephonyCall, readSecret: vi.fn(async () => undefined) },
     });
     expect(result).toEqual({ handled: "ended" });
     expect(endTelephonyCall).toHaveBeenCalledWith({ session: live, reason: "webhook", askProvider: false });
@@ -111,7 +119,7 @@ describe("handlePhoneLineWebhook", () => {
 
   it("ignores events that are not an end, and refuses an end for a call this line does not hold", async () => {
     const endTelephonyCall = vi.fn(async () => ({ ended: true }));
-    const deps = { getVoiceSession: vi.fn(() => undefined), endTelephonyCall };
+    const deps = { getVoiceSession: vi.fn(() => undefined), endTelephonyCall, readSecret: vi.fn(async () => "shh") };
     expect(
       await handlePhoneLineWebhook({
         line,

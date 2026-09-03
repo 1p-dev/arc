@@ -22,6 +22,14 @@ A phone line lets an agent take telephone calls and place them. The telephone ne
 
 **A line is a key.** `phone_line register` mints an `ek_` key scoped to one agent and stores the line's settings against it: the provider, the numbers, which numbers belong to the operator, and the control recipe. Everything else follows from that one key.
 
+**Its secrets live in the vault.** Register mints the key and the webhook secret straight into two vault items owned by you in this chat's project, and the receipt names them by reference: `key.commandRef` and `webhookSecret.commandRef`, each of the form `vault:{item-id}`, plus the key's masked prefix. No value is shown, in the receipt or anywhere else. Every provider request that needs one goes through `easy-vault`, which substitutes the value inside the protected child and scrubs it from output:
+
+```sh
+easy-vault env LINE_KEY='vault:{item-id}' sh -c 'curl -s https://api.example/credential -H "Authorization: Bearer $PROVIDER_KEY" -d "{\"apiKey\": \"$LINE_KEY\"}"'
+```
+
+Keep the expansion inside the quoted `sh -c`; an outer-shell `$LINE_KEY` is expanded before `easy-vault` runs and sends nothing. The provider's own API key is a vault item too (captured with `user_prompt`), so a request that needs both carries two `env` assignments. Never `printf`, `echo`, `cat` or paste a secret, never write one to a file, never put a value in tool arguments or in chat: references only. A value that reaches the transcript has leaked, and the line must be removed and registered again. The full reference contract is `vault-use`.
+
 **The provider gets the tenant's `/v1` URL and that key, as its custom LLM.** Providers append `/chat/completions`. Every turn of every call on that line arrives there, authenticated by the key, and is answered by the agent the key is scoped to.
 
 **End-of-call events go to `/webhooks/<lineId>`**, minted with the line on the tenant's existing ingress.
@@ -46,9 +54,7 @@ A call ends three ways and they all lead to the same exit: the provider's end-of
 
 Speech style is `channel-voice`, which the call pins into the prompt for its duration. Read nothing else about how to sound on a call.
 
-<!-- PLACEHOLDER, pending Lane A (telephony bridge, 2026-09-03): the tag for text written to the operator but not spoken to the caller.
-`channel-voice` already separates the two with `[[e:say]]`, where only text inside the say block is spoken and everything outside it is shown and stays silent.
-Replace this comment with the settled convention once the bridge lands, and keep the two skills saying the same thing. -->
+Text for the operator's eyes only stays outside the say block. Only what sits inside `[[e:say]] ... [[/e:say]]` is spoken to the caller; everything outside it is shown in the chat and never spoken, and a reply with no say block speaks nothing, exactly as on a browser call. So a note to the operator ("the caller sounds upset", "booking system is slow") goes outside the block and the words for the caller go inside; `[hangup]` sits after the closing tag, and the call ends once that reply has played.
 
 ## When there is no line
 
@@ -63,18 +69,18 @@ There is no settings page for phone lines. Asking the assistant is the whole rou
 ## The `phone_line` tool
 
 - `list` shows the registered lines: provider, numbers, which agent each is scoped to.
-- `register` creates a line and returns the model URL, the webhook URL, and the key. **The key is shown once.** Use all three exactly as returned rather than rebuilding them from a domain you assume.
-- `remove` revokes the key and the webhook. Do this the moment a key might have leaked; a leaked line key runs turns as the agent and spends the operator's money.
+- `register` creates a line and returns the model URL, the webhook URL, and the two vault references (`key.commandRef`, `webhookSecret.commandRef`) with the key's masked prefix. Use the URLs exactly as returned rather than rebuilding them from a domain you assume, and hand the secrets to the provider only through `easy-vault`. It needs a chat with an active project, which owns the two items.
+- `remove` revokes the key, drops the webhook and deletes the two vault items. Do this the moment a key might have leaked; a leaked line key runs turns as the agent and spends the operator's money. A line registered before its secrets lived in the vault is refused on every turn with `phone_line_reregister`; `list` shows it as `re-register`. Remove it and register again.
 - `test` proves the line end to end before a real caller does.
 - `control` drives the live call through the stored recipe: speak, append a message, end.
 
-The provider's own API key is a secret: capture it with `user_prompt` and store it in the vault, never in chat. Load `vault-router` for how references work here.
+The provider's own API key is a secret: capture it with `user_prompt`, which writes it to the vault and returns a reference, never a value in chat. Load `vault-router` for how references work here.
 
 ## Worked recipe: Vapi
 
 Verified against docs.vapi.ai on 2026-09-03. Server-side calls go to `https://api.vapi.ai` with `Authorization: Bearer <private key>`. Anything below marked *confirm in the provider dashboard* was not in the published documentation, so check it on screen before promising it to the operator.
 
-**1. Register the line first.** `phone_line register` gives you the model URL, the key and the webhook URL that the next three steps paste into Vapi.
+**1. Register the line first.** `phone_line register` gives you the model URL, the webhook URL and the two vault references the next three steps use. Every Vapi request below runs as `easy-vault env VAPI_KEY='vault:{provider-key-item}' LINE_KEY='vault:{line-key-item}' sh -c 'curl ...'`, with the values expanded only inside the quoted child.
 
 **2. Create the assistant with Easy as its custom LLM.**
 
@@ -91,7 +97,7 @@ Verified against docs.vapi.ai on 2026-09-03. Server-side calls go to `https://ap
 
 Vapi's own documentation spells `model.url` both ways: the fine-tuned-models page calls it the base URL, the tool-calling page shows one ending in `/chat/completions`. Start with the URL the receipt gave you, place a test call, and if Vapi's call log shows a 404 add `/chat/completions` to it.
 
-For the key, POST the line key and the URL to Vapi's `/credential` endpoint and reference the credential on the assistant; Vapi then sends the key in the `Authorization` header of every request to us. The exact credential body is *confirm in the provider dashboard*, which offers the same thing as a form under the model's Custom LLM option.
+For the key, POST the line key and the URL to Vapi's `/credential` endpoint through `easy-vault` (`-d "{\"provider\": \"custom-llm\", \"apiKey\": \"$LINE_KEY\", ...}"` inside the `sh -c`) and reference the credential on the assistant; Vapi then sends the key in the `Authorization` header of every request to us. The exact credential body is *confirm in the provider dashboard*, which offers the same thing as a form under the model's Custom LLM option. If the operator uses the dashboard form instead, the value has to leave the vault into their browser: prefer the API.
 
 **3. Import the number the operator already owns.** `POST /phone-number`, with the assistant attached as `assistantId`:
 
@@ -99,7 +105,7 @@ For the key, POST the line key and the URL to Vapi's `/credential` endpoint and 
 - Vonage: `"provider": "vonage"`, `"number"`, `"credentialId"` for the credential added in the dashboard.
 - Telnyx: supported for import, and its field names are *confirm in the provider dashboard*.
 
-**4. Point end-of-call events at the line's webhook.** Set `assistant.server.url` to the webhook URL from the receipt, and include `end-of-call-report` in the assistant's server messages. Vapi sends events to exactly one server URL, chosen in this order: custom tool, assistant, phone number, account-wide. Set it on the assistant so a shared account setting cannot take the events away. `assistant.server.credentialId` authenticates the callback; whether a shared secret can be set instead is *confirm in the provider dashboard*.
+**4. Point end-of-call events at the line's webhook.** Set `assistant.server.url` to the webhook URL from the receipt, and include `end-of-call-report` in the assistant's server messages. Vapi sends events to exactly one server URL, chosen in this order: custom tool, assistant, phone number, account-wide. Set it on the assistant so a shared account setting cannot take the events away. The webhook secret from the receipt authenticates the callback: give it to Vapi through `easy-vault` as the server URL secret (`WEBHOOK_SECRET='vault:{webhook-secret-item}'`), which Vapi sends back as `x-vapi-secret`; the bridge also accepts it as a bearer. Whether that goes on `assistant.server.credentialId` or a dedicated field is *confirm in the provider dashboard*.
 
 **5. Store the control recipe on the line.** A live call's control URL comes back on the call object as `monitor.controlUrl`, shaped `https://<region>.vapi.ai/<callId>/control`, and takes plain POSTs:
 

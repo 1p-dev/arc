@@ -10,6 +10,8 @@ import {
 } from "../../flowdown/ingress/subscription-consumers.js";
 import { listSubscriptions } from "../../flowdown/ingress/subscriptions.js";
 import { listApiKeys, resolveApiKeyByToken } from "../../gateway/api-keys-store.js";
+import { StaticVaultKeyProvider } from "../../vault/key-provider.js";
+import { closeVaultRuntimeForTests, setVaultRuntimeOptionsForTests } from "../../vault/runtime.js";
 import { closePhoneLinesStore, getPhoneLine, listPhoneLines, setPhoneLinesDbPathForTests } from "./line-store.js";
 import {
   checkPhoneLine,
@@ -20,6 +22,7 @@ import {
   registerPhoneLine,
   removePhoneLine,
 } from "./lines.js";
+import { readPhoneLineSecret } from "./secrets.js";
 
 let directory: string;
 let previousPublicUrl: string | undefined;
@@ -28,6 +31,14 @@ beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "phone-lines-"));
   setOrchestrationDbPathForTests(join(directory, "orchestration.db"));
   setPhoneLinesDbPathForTests(join(directory, "phone-lines.db"));
+  setVaultRuntimeOptionsForTests({
+    dbPath: join(directory, "vault.db"),
+    keyProvider: new StaticVaultKeyProvider({
+      activeKeyId: "lines-test-key",
+      keys: { "lines-test-key": Buffer.alloc(32, 7) },
+      protection: "memory",
+    }),
+  });
   consumerTesting.clear();
   previousPublicUrl = process.env.EASY_PUBLIC_URL;
   process.env.EASY_PUBLIC_URL = "https://tenant.example.test/";
@@ -40,6 +51,7 @@ afterEach(() => {
     process.env.EASY_PUBLIC_URL = previousPublicUrl;
   }
   consumerTesting.clear();
+  closeVaultRuntimeForTests();
   closePhoneLinesStore();
   setPhoneLinesDbPathForTests(null);
   closeOrchestrationDb();
@@ -57,9 +69,10 @@ const vapiControl = {
 };
 
 describe("registerPhoneLine", () => {
-  it("mints a phone-line key, stores the row, subscribes the webhook and arms its callback", () => {
-    const receipt = registerPhoneLine({
+  it("mints the key and the webhook secret into the vault, stores the row, subscribes the webhook and arms its callback", async () => {
+    const receipt = await registerPhoneLine({
       agentId: "main",
+      projectId: "project-1",
       provider: "vapi",
       name: "front desk",
       numbers: ["+442079460000", " +442079460000 "],
@@ -79,15 +92,30 @@ describe("registerPhoneLine", () => {
     });
     expect(receipt.modelUrl).toBe("https://tenant.example.test/v1");
     expect(receipt.webhookUrl).toBe(`https://tenant.example.test/webhooks/${line.lineId}`);
-    expect(receipt.webhookSecret).toBe(line.webhookSecret);
-    expect(receipt.webhookSecret.length).toBeGreaterThan(20);
 
-    // The key: ek_, scoped phone-line only, hash row owned by the api-keys store.
-    expect(receipt.token.startsWith("ek_")).toBe(true);
-    const key = resolveApiKeyByToken(receipt.token);
+    // No field of the receipt carries a value: references and a masked prefix only.
+    expect(receipt).not.toHaveProperty("token");
+    expect(receipt.key.prefix).toBe(`${line.keyPrefix}…`);
+    expect(receipt.key.commandRef).toBe(`vault:{${line.keyVaultItemId}}`);
+    expect(receipt.webhookSecret.commandRef).toBe(`vault:{${line.webhookSecretVaultItemId}}`);
+    const serialised = JSON.stringify(receipt);
+    expect(serialised).not.toMatch(/ek_[A-Za-z0-9_-]{20,}/);
+
+    // The vault holds the real key: read back through the line's integration
+    // principal, it resolves to the api-keys row the provider will present.
+    const token = await readPhoneLineSecret(line.lineId, line.keyVaultItemId);
+    expect(token?.startsWith("ek_")).toBe(true);
+    expect(serialised).not.toContain(token!);
+    const key = resolveApiKeyByToken(token!);
     expect(key?.id).toBe(line.apiKeyId);
     expect(key?.scopes).toEqual([PHONE_LINE_API_KEY_SCOPE]);
     expect(key?.keyPrefix).toBe(line.keyPrefix);
+    const webhookSecret = await readPhoneLineSecret(line.lineId, line.webhookSecretVaultItemId);
+    expect(webhookSecret?.length).toBeGreaterThan(20);
+    expect(serialised).not.toContain(webhookSecret!);
+    // The row carries item ids, never a value.
+    expect(JSON.stringify(getPhoneLine(line.lineId))).not.toContain(webhookSecret!);
+    expect(line.legacyPlaintextSecret).toBe(false);
 
     expect(getPhoneLine(line.lineId)).toEqual(line);
     const rows = listSubscriptions({ eventType: "webhook.fired", enabledOnly: true });
@@ -100,36 +128,48 @@ describe("registerPhoneLine", () => {
     expect(listRegisteredCallbacks()).toEqual([phoneLineWebhookCallbackId(line.lineId)]);
   });
 
-  it("keeps provider an open string and defaults mode to brain, refusing any other mode", () => {
-    const receipt = registerPhoneLine({ agentId: "main", provider: "some-carrier" });
+  it("keeps provider an open string and defaults mode to brain, refusing any other mode", async () => {
+    const receipt = await registerPhoneLine({ agentId: "main", projectId: "project-1", provider: "some-carrier" });
     expect(receipt.line.provider).toBe("some-carrier");
     expect(receipt.line.mode).toBe("brain");
-    expect(registerPhoneLine({ agentId: "main", provider: "vapi", mode: "consult" }).line.mode).toBe("consult");
-    expect(() => registerPhoneLine({ agentId: "main", provider: "vapi", mode: "sideways" })).toThrow(
-      /mode must be one of/,
-    );
+    expect(
+      (await registerPhoneLine({ agentId: "main", projectId: "project-1", provider: "vapi", mode: "consult" })).line
+        .mode,
+    ).toBe("consult");
+    await expect(
+      registerPhoneLine({ agentId: "main", projectId: "project-1", provider: "vapi", mode: "sideways" }),
+    ).rejects.toThrow(/mode must be one of/);
   });
 
-  it("refuses a malformed recipe, a blank provider and a missing agent without minting a key", () => {
-    expect(() => registerPhoneLine({ agentId: "main", provider: "vapi", control: { actions: {} } })).toThrow(
-      /control must be/,
+  it("refuses a malformed recipe, a blank provider, a missing agent and a missing project without minting a key", async () => {
+    await expect(
+      registerPhoneLine({ agentId: "main", projectId: "project-1", provider: "vapi", control: { actions: {} } }),
+    ).rejects.toThrow(/control must be/);
+    await expect(registerPhoneLine({ agentId: "main", projectId: "project-1", provider: "  " })).rejects.toThrow(
+      /provider is required/,
     );
-    expect(() => registerPhoneLine({ agentId: "main", provider: "  " })).toThrow(/provider is required/);
-    expect(() => registerPhoneLine({ agentId: " ", provider: "vapi" })).toThrow(/agentId is required/);
+    await expect(registerPhoneLine({ agentId: " ", projectId: "project-1", provider: "vapi" })).rejects.toThrow(
+      /agentId is required/,
+    );
+    await expect(registerPhoneLine({ agentId: "main", projectId: " ", provider: "vapi" })).rejects.toThrow(
+      /needs an active project/,
+    );
     expect(listApiKeys()).toHaveLength(0);
     expect(listPhoneLines()).toHaveLength(0);
   });
 
-  it("fails closed without a public URL, before anything is written", () => {
+  it("fails closed without a public URL, before anything is written", async () => {
     delete process.env.EASY_PUBLIC_URL;
-    expect(() => registerPhoneLine({ agentId: "main", provider: "vapi" })).toThrow(NO_PUBLIC_URL_MESSAGE);
+    await expect(registerPhoneLine({ agentId: "main", projectId: "project-1", provider: "vapi" })).rejects.toThrow(
+      NO_PUBLIC_URL_MESSAGE,
+    );
     expect(listApiKeys()).toHaveLength(0);
     expect(listPhoneLines()).toHaveLength(0);
     expect(listSubscriptions({ eventType: "webhook.fired" })).toHaveLength(0);
   });
 
   it("fires the armed callback for the line's webhook name", async () => {
-    const { line } = registerPhoneLine({ agentId: "main", provider: "vapi" });
+    const { line } = await registerPhoneLine({ agentId: "main", projectId: "project-1", provider: "vapi" });
     const result = await fireConsumer(
       null,
       { kind: "callback", id: phoneLineWebhookCallbackId(line.lineId) },
@@ -144,22 +184,25 @@ describe("registerPhoneLine", () => {
 });
 
 describe("removePhoneLine", () => {
-  it("revokes the key, drops the subscription and the callback, and deletes the row", () => {
-    const receipt = registerPhoneLine({ agentId: "main", provider: "vapi" });
+  it("revokes the key, drops the subscription and the callback, and deletes the row", async () => {
+    const receipt = await registerPhoneLine({ agentId: "main", projectId: "project-1", provider: "vapi" });
     const { lineId } = receipt.line;
-    expect(removePhoneLine(lineId)).toEqual({ removed: true, line: receipt.line });
-    expect(resolveApiKeyByToken(receipt.token)).toBeNull();
+    const token = await readPhoneLineSecret(lineId, receipt.line.keyVaultItemId);
+    expect(await removePhoneLine(lineId)).toEqual({ removed: true, line: receipt.line });
+    expect(resolveApiKeyByToken(token!)).toBeNull();
+    // The items went with the line.
+    expect(await readPhoneLineSecret(lineId, receipt.line.keyVaultItemId)).toBeUndefined();
     expect(listSubscriptions({ eventType: "webhook.fired" })).toHaveLength(0);
     expect(listRegisteredCallbacks()).toEqual([]);
     expect(getPhoneLine(lineId)).toBeUndefined();
-    expect(removePhoneLine(lineId)).toEqual({ removed: false });
+    expect(await removePhoneLine(lineId)).toEqual({ removed: false });
   });
 });
 
 describe("installPhoneLineWebhooks", () => {
-  it("re-arms one callback per registered line after the in-memory registry is lost", () => {
-    const a = registerPhoneLine({ agentId: "main", provider: "vapi" });
-    const b = registerPhoneLine({ agentId: "support", provider: "vapi" });
+  it("re-arms one callback per registered line after the in-memory registry is lost", async () => {
+    const a = await registerPhoneLine({ agentId: "main", projectId: "project-1", provider: "vapi" });
+    const b = await registerPhoneLine({ agentId: "support", projectId: "project-1", provider: "vapi" });
     consumerTesting.clear();
     expect(listRegisteredCallbacks()).toEqual([]);
     expect(installPhoneLineWebhooks()).toBe(2);
@@ -170,20 +213,26 @@ describe("installPhoneLineWebhooks", () => {
 });
 
 describe("checkPhoneLine", () => {
-  it("passes a freshly registered line with a full recipe, and names what is missing otherwise", () => {
-    const full = registerPhoneLine({ agentId: "main", provider: "vapi", control: vapiControl });
+  it("passes a freshly registered line with a full recipe, and names what is missing otherwise", async () => {
+    const full = await registerPhoneLine({
+      agentId: "main",
+      projectId: "project-1",
+      provider: "vapi",
+      control: vapiControl,
+    });
     expect(checkPhoneLine(full.line)).toMatchObject({ ok: true });
     expect(checkPhoneLine(full.line).checks.map((check) => check.check)).toEqual([
       "public URL",
+      "secrets in vault",
       "line key",
       "webhook subscription",
       "webhook callback",
       "control recipe",
     ]);
 
-    const bare = registerPhoneLine({ agentId: "support", provider: "vapi" });
+    const bare = await registerPhoneLine({ agentId: "support", projectId: "project-1", provider: "vapi" });
     consumerTesting.clear();
-    removePhoneLine(full.line.lineId);
+    await removePhoneLine(full.line.lineId);
     const result = checkPhoneLine(bare.line);
     expect(result.ok).toBe(false);
     const byName = Object.fromEntries(result.checks.map((check) => [check.check, check]));

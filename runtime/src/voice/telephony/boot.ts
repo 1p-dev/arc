@@ -23,7 +23,14 @@ import {
 import { TELEPHONY_TRANSPORT } from "./entries.js";
 import { installTelephonyExits } from "./exit.js";
 import { registerPhoneLineGatewayMethods } from "./gateway-methods.js";
-import { endCallRecord, getPhoneLine, listOpenCalls, type PhoneCallRecord } from "./line-store.js";
+import {
+  endCallRecord,
+  getPhoneLine,
+  listOpenCalls,
+  listPhoneLines,
+  needsReregistration,
+  type PhoneCallRecord,
+} from "./line-store.js";
 import { installPhoneLineWebhooks, PHONE_CALL_IDLE_LEASE_MS } from "./lines.js";
 
 const log = createSubsystemLogger("phone-lines");
@@ -130,6 +137,16 @@ export function rehydrateTelephonyCalls(deps: Partial<TelephonyBootDeps> = {}): 
 
 /** Everything telephony re-arms at boot. Called once from easy-registrations/install.ts. */
 export function installTelephonyAtBoot(api: EasyPluginApi): void {
+  // A row from before the secrets moved to the vault is refused, not
+  // migrated: its webhook secret was shown in plain text, so a copy exists
+  // wherever that receipt went, and moving a leaked value into the vault
+  // would only make it look secret again.
+  const legacy = listPhoneLines().filter(needsReregistration);
+  if (legacy.length > 0) {
+    log.warn(
+      `phone lines needing re-registration (secrets predate the vault): ${legacy.map((line) => line.lineId).join(", ")}`,
+    );
+  }
   installPhoneLineWebhooks();
   installTelephonyExits();
   registerPhoneLineGatewayMethods(api);

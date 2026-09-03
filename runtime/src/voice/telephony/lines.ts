@@ -25,10 +25,13 @@ import {
   insertPhoneLine,
   isPhoneLineMode,
   listPhoneLines,
+  needsReregistration,
   PHONE_LINE_MODES,
   type PhoneLineMode,
   type PhoneLineRecord,
+  REREGISTER_MESSAGE,
 } from "./line-store.js";
+import { deletePhoneLineSecrets, mintPhoneLineSecret, type MintedPhoneLineSecret } from "./secrets.js";
 import { handlePhoneLineWebhook } from "./webhook.js";
 
 const log = createSubsystemLogger("phone-lines");
@@ -91,6 +94,8 @@ function cleanNumbers(value: unknown, label: string): string[] {
 
 export type RegisterPhoneLineInput = {
   agentId: string;
+  /** The chat's project: the vault items that hold the line's secrets belong to the agent there. */
+  projectId: string;
   provider: string;
   mode?: unknown;
   name?: string;
@@ -99,14 +104,17 @@ export type RegisterPhoneLineInput = {
   control?: unknown;
 };
 
+/**
+ * What register hands back. No field carries a secret value: the key and the
+ * webhook secret are vault items, named here by reference, and the key shows
+ * only its masked prefix.
+ */
 export type PhoneLineReceipt = {
   line: PhoneLineRecord;
-  /** The line key, shown once. */
-  token: string;
   modelUrl: string;
   webhookUrl: string;
-  /** Shown once with the key; the provider presents it on webhook events. */
-  webhookSecret: string;
+  key: MintedPhoneLineSecret & { prefix: string };
+  webhookSecret: MintedPhoneLineSecret;
 };
 
 function armWebhookCallback(lineId: string): void {
@@ -116,15 +124,22 @@ function armWebhookCallback(lineId: string): void {
 }
 
 /**
- * Mint a line: the key, the row, the webhook subscription and its callback.
- * Fails closed before anything is written when the instance has no public
- * URL, and revokes the key if the row cannot be stored, so a failed
- * registration leaves no key behind.
+ * Mint a line: the key and the webhook secret straight into the vault, the
+ * row (item ids only), the webhook subscription and its callback. Fails
+ * closed before anything is written when the instance has no public URL or
+ * the chat has no project, and revokes the key if anything after the mint
+ * fails, so a failed registration leaves no usable key behind.
  */
-export function registerPhoneLine(input: RegisterPhoneLineInput): PhoneLineReceipt {
+export async function registerPhoneLine(input: RegisterPhoneLineInput): Promise<PhoneLineReceipt> {
   const agentId = input.agentId.trim();
   if (!agentId) {
     throw new Error("A line is scoped to an agent; agentId is required.");
+  }
+  const projectId = input.projectId?.trim();
+  if (!projectId) {
+    throw new Error(
+      "register needs an active project: the line's secrets become vault items owned by this agent there.",
+    );
   }
   const provider = input.provider.trim();
   if (!provider) {
@@ -152,7 +167,33 @@ export function registerPhoneLine(input: RegisterPhoneLineInput): PhoneLineRecei
     name: `phone line ${lineId} (${agentId}${input.name?.trim() ? `, ${input.name.trim()}` : ""})`,
     scopes: [PHONE_LINE_API_KEY_SCOPE],
   });
-  const webhookSecret = randomBytes(24).toString("base64url");
+  let minted: { key: MintedPhoneLineSecret; webhookSecret: MintedPhoneLineSecret };
+  try {
+    const label = input.name?.trim() ? `${input.name.trim()} (${lineId})` : lineId;
+    minted = {
+      key: await mintPhoneLineSecret({
+        lineId,
+        agentId,
+        projectId,
+        role: "key",
+        value: key.token,
+        title: `Phone line ${label}: line key`,
+        description: `The bearer the telephony provider (${provider}) presents on /v1/chat/completions for this line. Hand it over with easy-vault; never print it.`,
+      }),
+      webhookSecret: await mintPhoneLineSecret({
+        lineId,
+        agentId,
+        projectId,
+        role: "webhook-secret",
+        value: randomBytes(24).toString("base64url"),
+        title: `Phone line ${label}: webhook secret`,
+        description: `Presented by the provider (${provider}) on end-of-call events to /webhooks/${lineId}.`,
+      }),
+    };
+  } catch (error) {
+    revokeApiKey(key.record.id);
+    throw error;
+  }
   const now = Date.now();
   const line: PhoneLineRecord = {
     lineId,
@@ -165,7 +206,9 @@ export function registerPhoneLine(input: RegisterPhoneLineInput): PhoneLineRecei
     ...(control ? { control } : {}),
     apiKeyId: key.record.id,
     keyPrefix: key.record.keyPrefix,
-    webhookSecret,
+    keyVaultItemId: minted.key.ref.id,
+    webhookSecretVaultItemId: minted.webhookSecret.ref.id,
+    legacyPlaintextSecret: false,
     createdAt: now,
     updatedAt: now,
   };
@@ -173,6 +216,7 @@ export function registerPhoneLine(input: RegisterPhoneLineInput): PhoneLineRecei
     insertPhoneLine(line);
   } catch (error) {
     revokeApiKey(key.record.id);
+    await deletePhoneLineSecrets({ lineId, agentId, itemIds: [minted.key.ref.id, minted.webhookSecret.ref.id] });
     throw error;
   }
   registerSubscription({
@@ -182,12 +226,18 @@ export function registerPhoneLine(input: RegisterPhoneLineInput): PhoneLineRecei
     ownerTag: phoneLineOwnerTag(lineId),
   });
   armWebhookCallback(lineId);
-  log.info(`phone line ${lineId} registered for agent ${agentId} (${provider}, ${mode})`);
-  return { line, token: key.token, modelUrl: urls.modelUrl, webhookUrl: urls.webhookUrl, webhookSecret };
+  log.info(`phone line ${lineId} registered for agent ${agentId} (${provider}, ${mode}); secrets in vault`);
+  return {
+    line,
+    modelUrl: urls.modelUrl,
+    webhookUrl: urls.webhookUrl,
+    key: { ...minted.key, prefix: `${key.record.keyPrefix}…` },
+    webhookSecret: minted.webhookSecret,
+  };
 }
 
-/** Revoke the key, drop the webhook subscription and its callback, delete the row. */
-export function removePhoneLine(lineId: string): { removed: boolean; line?: PhoneLineRecord } {
+/** Revoke the key, drop the webhook subscription and its callback, delete the row, remove the vault items. */
+export async function removePhoneLine(lineId: string): Promise<{ removed: boolean; line?: PhoneLineRecord }> {
   const line = getPhoneLine(lineId);
   if (!line) {
     return { removed: false };
@@ -196,6 +246,11 @@ export function removePhoneLine(lineId: string): { removed: boolean; line?: Phon
   unregisterSubscriptionsByOwnerTag(phoneLineOwnerTag(lineId));
   unregisterCallbacksWithPrefix(phoneLineWebhookCallbackId(lineId));
   deletePhoneLine(lineId);
+  await deletePhoneLineSecrets({
+    lineId,
+    agentId: line.agentId,
+    itemIds: [line.keyVaultItemId, line.webhookSecretVaultItemId].filter((id): id is string => Boolean(id)),
+  });
   log.info(`phone line ${lineId} removed (agent ${line.agentId})`);
   return { removed: true, line };
 }
@@ -225,6 +280,13 @@ export function checkPhoneLine(line: PhoneLineRecord): { ok: boolean; checks: Ph
     check: "public URL",
     ok: Boolean(urls),
     detail: urls ? `${urls.modelUrl} and ${urls.webhookUrl}` : NO_PUBLIC_URL_MESSAGE,
+  });
+  checks.push({
+    check: "secrets in vault",
+    ok: !needsReregistration(line),
+    detail: needsReregistration(line)
+      ? REREGISTER_MESSAGE
+      : `line key item ${line.keyVaultItemId}, webhook secret item ${line.webhookSecretVaultItemId}; values never leave the vault`,
   });
   const now = Date.now();
   const key = listApiKeys().find((record) => record.id === line.apiKeyId);

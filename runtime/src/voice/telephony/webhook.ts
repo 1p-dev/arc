@@ -11,6 +11,7 @@ import { readTelephonyCallMetadata } from "./entries.js";
 import { endTelephonyCall } from "./exit.js";
 import type { PhoneLineRecord } from "./line-store.js";
 import { firstString } from "./request.js";
+import { readPhoneLineSecret } from "./secrets.js";
 
 const log = createSubsystemLogger("phone-lines");
 
@@ -48,13 +49,19 @@ export function readPhoneLineWebhookEvent(lineId: string, args: ConsumerCallback
 }
 
 /**
- * Does the request carry the line's webhook secret? Providers name the header
- * differently (Vapi sends `x-vapi-secret`; others use a bearer), so any header
- * whose value is the secret, or a bearer of it, counts. A line without a
- * secret cannot be authenticated this way and answers false.
+ * Does the request carry the line's webhook secret? The value is read from
+ * the vault at use time through the line's integration principal, never kept
+ * on the row. Providers name the header differently (Vapi sends
+ * `x-vapi-secret`; others use a bearer), so any header whose value is the
+ * secret, or a bearer of it, counts. A line whose secret cannot be read
+ * answers false.
  */
-export function presentsPhoneLineWebhookSecret(line: PhoneLineRecord, event: PhoneLineWebhookEvent): boolean {
-  const secret = line.webhookSecret;
+export async function presentsPhoneLineWebhookSecret(
+  line: PhoneLineRecord,
+  event: PhoneLineWebhookEvent,
+  readSecret: (lineId: string, itemId: string | undefined) => Promise<string | undefined> = readPhoneLineSecret,
+): Promise<boolean> {
+  const secret = await readSecret(line.lineId, line.webhookSecretVaultItemId);
   if (!secret) {
     return false;
   }
@@ -111,9 +118,14 @@ export function describePhoneLineWebhookBody(body: unknown): string {
 export type PhoneLineWebhookDeps = {
   getVoiceSession: typeof getVoiceSession;
   endTelephonyCall: typeof endTelephonyCall;
+  readSecret: typeof readPhoneLineSecret;
 };
 
-const DEFAULT_WEBHOOK_DEPS: PhoneLineWebhookDeps = { getVoiceSession, endTelephonyCall };
+const DEFAULT_WEBHOOK_DEPS: PhoneLineWebhookDeps = {
+  getVoiceSession,
+  endTelephonyCall,
+  readSecret: readPhoneLineSecret,
+};
 
 /**
  * The line's webhook consumer. An end-of-call event ends the call through the
@@ -134,7 +146,7 @@ export async function handlePhoneLineWebhook(params: {
     log.warn(`phone-line webhook for unknown line ${params.lineId} (${describePhoneLineWebhookBody(event.body)})`);
     return { handled: "unknown-line" };
   }
-  const authentic = presentsPhoneLineWebhookSecret(params.line, event);
+  const authentic = await presentsPhoneLineWebhookSecret(params.line, event, deps.readSecret);
   const end = readEndOfCallEvent(event.body);
   log.info(
     `phone-line webhook ${params.lineId}: ${describePhoneLineWebhookBody(event.body)} secret=${authentic ? "ok" : "absent"} end=${end ? end.kind : "no"}`,

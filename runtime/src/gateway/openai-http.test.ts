@@ -6,9 +6,13 @@ import { CURRENT_MESSAGE_MARKER } from "../auto-reply/reply/mentions.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
 import { initializeGlobalHookRunner, resetGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { createMockPluginRegistry } from "../plugins/hooks.test-helpers.js";
+import { StaticVaultKeyProvider } from "../vault/key-provider.js";
+import { closeVaultRuntimeForTests, setVaultRuntimeOptionsForTests } from "../vault/runtime.js";
 import { endVoiceSession, getVoiceSession, startVoiceSession } from "../voice/sessions.js";
+import { writeLegacyPlaintextSecretForTests } from "../voice/telephony/line-store.js";
 import { registerPhoneLine } from "../voice/telephony/lines.js";
 import { TELEPHONY_GREETING_TEXT } from "../voice/telephony/resolver.js";
+import { readPhoneLineSecret } from "../voice/telephony/secrets.js";
 import { createApiKey } from "./api-keys-store.js";
 import {
   clearLocalRuntimeGatewayCapabilitiesForTest,
@@ -1630,20 +1634,35 @@ describe("telephony: a phone line's key on /v1/chat/completions", () => {
   // its chat, runs only the newest caller utterance as a typed `caller` entry
   // on the voice surface as a non-owner, and leaves the browser path alone.
   let lineKey: string;
+  let lineId: string;
   let previousPublicUrl: string | undefined;
 
-  beforeAll(() => {
+  beforeAll(async () => {
     previousPublicUrl = process.env.EASY_PUBLIC_URL;
     process.env.EASY_PUBLIC_URL = "https://tenant.example.test";
-    lineKey = registerPhoneLine({
+    setVaultRuntimeOptionsForTests({
+      dbPath: `${process.env.EASY_STATE_DIR ?? "."}/telephony-vault-${Date.now()}.db`,
+      keyProvider: new StaticVaultKeyProvider({
+        activeKeyId: "telephony-e2e-key",
+        keys: { "telephony-e2e-key": Buffer.alloc(32, 11) },
+        protection: "memory",
+      }),
+    });
+    const receipt = await registerPhoneLine({
       agentId: "main",
+      projectId: "project-e2e",
       provider: "vapi",
       numbers: ["+442079460000"],
       operatorNumbers: ["+447700900000"],
-    }).token;
+    });
+    lineId = receipt.line.lineId;
+    // The provider learns the key through the vault; the test plays the provider.
+    lineKey = (await readPhoneLineSecret(lineId, receipt.line.keyVaultItemId))!;
+    expect(JSON.stringify(receipt)).not.toContain(lineKey);
   });
 
   afterAll(() => {
+    closeVaultRuntimeForTests();
     if (previousPublicUrl === undefined) {
       delete process.env.EASY_PUBLIC_URL;
     } else {
@@ -1829,6 +1848,21 @@ describe("telephony: a phone line's key on /v1/chat/completions", () => {
     expect(text).not.toContain("Operator:");
     expect(text).not.toContain("booking system");
     endVoiceSession({ callId });
+  });
+
+  it("refuses a line registered before its secrets moved to the vault, until it is registered again", async () => {
+    const legacy = await registerPhoneLine({ agentId: "main", projectId: "project-e2e", provider: "vapi" });
+    const legacyKey = (await readPhoneLineSecret(legacy.line.lineId, legacy.line.keyVaultItemId))!;
+    writeLegacyPlaintextSecretForTests(legacy.line.lineId, "leaked-plaintext");
+    agentCommand.mockClear();
+    const res = await postChatCompletions(enabledPort, vapiBody(`vapi-${Date.now()}-legacy`, "+447700900127", ["hi"]), {
+      authorization: `Bearer ${legacyKey}`,
+    });
+    expect(res.status).toBe(401);
+    const body = (await res.json()) as { error: { code: string; message: string } };
+    expect(body.error.code).toBe("phone_line_reregister");
+    expect(body.error.message).toContain("Remove the line and register it again");
+    expect(agentCommand).not.toHaveBeenCalled();
   });
 
   it("refuses a request that carries no call id", async () => {

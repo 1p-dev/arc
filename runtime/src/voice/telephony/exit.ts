@@ -15,6 +15,7 @@ import { endVoiceSession, onVoiceCallEnded, recordVoiceCallEnded, type VoiceSess
 import { type PhoneLineControlOutcome, runPhoneLineControl } from "./control.js";
 import { isTelephonySession, readTelephonyCallMetadata } from "./entries.js";
 import { endCallRecord, findOpenCall, getPhoneLine } from "./line-store.js";
+import { resolveVaultRefsInHeaders } from "./secrets.js";
 
 const log = createSubsystemLogger("phone-lines");
 
@@ -80,7 +81,7 @@ export async function endTelephonyCall(params: {
     if (line?.control) {
       const controlUrl = typeof session.metadata?.controlUrl === "string" ? session.metadata.controlUrl : undefined;
       provider = await deps.runPhoneLineControl({
-        recipe: line.control,
+        recipe: { ...line.control, headers: await resolveVaultRefsInHeaders(line.lineId, line.control.headers) },
         action: "end",
         vars: { callId: session.callId, ...(controlUrl ? { controlUrl } : {}) },
       });

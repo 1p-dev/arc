@@ -39,6 +39,7 @@ const line: PhoneLineRecord = {
   control: { url: "{{controlUrl}}", actions: { end: { type: "end-call" } } },
   apiKeyId: "ak",
   keyPrefix: "ek_",
+  legacyPlaintextSecret: false,
   createdAt: 1,
   updatedAt: 1,
 };
@@ -72,8 +73,9 @@ describe("endTelephonyCall", () => {
   it("asks the provider to end through the recipe, ends the registry row, writes the marker and closes the call", async () => {
     const d = deps();
     const result = await endTelephonyCall({ session: session(), reason: "hangup", askProvider: true, deps: d });
+    // Recipe headers are resolved from the vault at use time; this recipe has none, so they resolve to none.
     expect(d.runPhoneLineControl).toHaveBeenCalledWith({
-      recipe: line.control,
+      recipe: { ...line.control, headers: {} },
       action: "end",
       vars: { callId: "vapi-1", controlUrl: "https://c/vapi-1/control" },
     });

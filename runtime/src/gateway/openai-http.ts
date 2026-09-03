@@ -27,7 +27,7 @@ import { buildAgentMainSessionKey } from "../routing/session-key.js";
 import { defaultRuntime } from "../runtime.js";
 import type { InputSystemEntry } from "../sessions/system-entry.js";
 import { scheduleTelephonyHangup } from "../voice/telephony/exit.js";
-import { getPhoneLineByApiKeyId } from "../voice/telephony/line-store.js";
+import { getPhoneLineByApiKeyId, needsReregistration, REREGISTER_MESSAGE } from "../voice/telephony/line-store.js";
 import { describeTelephonyRequestForDebug } from "../voice/telephony/request.js";
 import { recordTelephonyReply, resolveTelephonyTurn, type TelephonyTurn } from "../voice/telephony/resolver.js";
 import { createSpokenStreamFilter, filterSpokenText } from "../voice/telephony/spoken-stream.js";
@@ -925,6 +925,12 @@ export async function handleOpenAiHttpRequest(
           type: "authentication_error",
           code: "phone_line_missing",
         },
+      });
+      return true;
+    }
+    if (needsReregistration(line)) {
+      sendJson(res, 401, {
+        error: { message: REREGISTER_MESSAGE, type: "authentication_error", code: "phone_line_reregister" },
       });
       return true;
     }

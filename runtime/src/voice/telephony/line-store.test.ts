@@ -14,10 +14,13 @@ import {
   insertPhoneLine,
   listOpenCalls,
   listPhoneLines,
+  needsReregistration,
   type PhoneCallRecord,
   type PhoneLineRecord,
+  REREGISTER_MESSAGE,
   setPhoneLinesDbPathForTests,
   stampCallTurn,
+  writeLegacyPlaintextSecretForTests,
 } from "./line-store.js";
 
 let directory: string;
@@ -43,7 +46,9 @@ function line(overrides: Partial<PhoneLineRecord> = {}): PhoneLineRecord {
     operatorNumbers: ["+447700900000"],
     apiKeyId: "ak_1",
     keyPrefix: "ek_abcdefghi",
-    webhookSecret: "s3cret",
+    keyVaultItemId: "item-key",
+    webhookSecretVaultItemId: "item-secret",
+    legacyPlaintextSecret: false,
     createdAt: 1_000,
     updatedAt: 1_000,
     ...overrides,
@@ -69,6 +74,28 @@ describe("phone line store", () => {
     expect(listPhoneLines().map((row) => row.lineId)).toEqual(["line_a", "line_b"]);
     expect(listPhoneLines({ agentId: "support" }).map((row) => row.lineId)).toEqual(["line_b"]);
     expect(listPhoneLines({ agentId: "nobody" })).toEqual([]);
+  });
+
+  it("stores vault item ids and never a secret value, and flags a pre-vault row for re-registration", () => {
+    insertPhoneLine(line());
+    const stored = getPhoneLine("line_aaaaaaaaaaaa")!;
+    expect(stored.keyVaultItemId).toBe("item-key");
+    expect(stored.webhookSecretVaultItemId).toBe("item-secret");
+    expect(stored.legacyPlaintextSecret).toBe(false);
+    expect(needsReregistration(stored)).toBe(false);
+    expect(JSON.stringify(stored)).not.toContain("s3cret");
+
+    // A row written before the secrets moved to the vault: the value is only
+    // ever read for its presence, and the line is refused.
+    writeLegacyPlaintextSecretForTests("line_aaaaaaaaaaaa", "s3cret-from-a-leaked-receipt");
+    const legacy = getPhoneLine("line_aaaaaaaaaaaa")!;
+    expect(legacy.legacyPlaintextSecret).toBe(true);
+    expect(needsReregistration(legacy)).toBe(true);
+    expect(JSON.stringify(legacy)).not.toContain("s3cret-from-a-leaked-receipt");
+    expect(
+      needsReregistration({ legacyPlaintextSecret: false, keyVaultItemId: "k", webhookSecretVaultItemId: undefined }),
+    ).toBe(true);
+    expect(REREGISTER_MESSAGE).toContain("Remove the line and register it again");
   });
 
   it("deletes a line and refuses a duplicate id", () => {

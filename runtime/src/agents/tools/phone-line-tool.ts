@@ -18,8 +18,10 @@ import {
   getPhoneLine,
   insertCall,
   listPhoneLines,
+  needsReregistration,
   PHONE_LINE_MODES,
   type PhoneLineRecord,
+  REREGISTER_MESSAGE,
 } from "../../voice/telephony/line-store.js";
 import {
   CALL_TOKEN_METADATA_KEY,
@@ -30,7 +32,9 @@ import {
   registerPhoneLine,
   removePhoneLine,
 } from "../../voice/telephony/lines.js";
+import { resolveVaultRefsInHeaders } from "../../voice/telephony/secrets.js";
 import { optionalStringEnum, stringEnum } from "../schema/typebox.js";
+import { resolveActiveProjectId } from "../skills/resolution.js";
 import { type AnyAgentTool, jsonResult, readStringParam, ToolAuthorizationError, ToolInputError } from "./common.js";
 import { resolveInternalSessionKey, resolveMainSessionAlias } from "./sessions-helpers.js";
 
@@ -106,6 +110,8 @@ export type PhoneLineToolDependencies = {
   armVoiceSessionPreparationLease: typeof armVoiceSessionPreparationLease;
   runPhoneLineControl: typeof runPhoneLineControl;
   insertCall: typeof insertCall;
+  resolveVaultRefsInHeaders: typeof resolveVaultRefsInHeaders;
+  resolveActiveProjectId: typeof resolveActiveProjectId;
 };
 
 const DEFAULT_DEPENDENCIES: PhoneLineToolDependencies = {
@@ -122,9 +128,11 @@ const DEFAULT_DEPENDENCIES: PhoneLineToolDependencies = {
   armVoiceSessionPreparationLease,
   runPhoneLineControl,
   insertCall,
+  resolveVaultRefsInHeaders,
+  resolveActiveProjectId,
 };
 
-/** What the tool shows about a line. Never the key hash, never the webhook secret. */
+/** What the tool shows about a line: references and a masked prefix, never a value. */
 function describeLine(line: PhoneLineRecord, dependencies: PhoneLineToolDependencies): Record<string, unknown> {
   const urls = dependencies.phoneLineUrls(line.lineId);
   return {
@@ -135,7 +143,14 @@ function describeLine(line: PhoneLineRecord, dependencies: PhoneLineToolDependen
     mode: line.mode,
     numbers: line.numbers,
     operatorNumbers: line.operatorNumbers,
-    keyPrefix: line.keyPrefix,
+    keyPrefix: `${line.keyPrefix}…`,
+    ...(needsReregistration(line)
+      ? { status: "re-register", reason: REREGISTER_MESSAGE }
+      : {
+          status: "ready",
+          keyRef: `vault:{${line.keyVaultItemId}}`,
+          webhookSecretRef: `vault:{${line.webhookSecretVaultItemId}}`,
+        }),
     controlActions: listRecipeActions(line.control),
     ...(urls ? { modelUrl: urls.modelUrl, webhookUrl: urls.webhookUrl } : {}),
     createdAt: new Date(line.createdAt).toISOString(),
@@ -228,8 +243,15 @@ export function createPhoneLineTool(
               "register needs provider: the telephony platform the line lives on, for example vapi.",
             );
           }
-          const receipt = dependencies.registerPhoneLine({
+          const projectId = dependencies.resolveActiveProjectId({ agentId, sessionKey: options.sessionKey });
+          if (!projectId) {
+            throw new ToolInputError(
+              "register needs an active project: the line's key and webhook secret become vault items owned by this agent in the chat's project.",
+            );
+          }
+          const receipt = await dependencies.registerPhoneLine({
             agentId,
+            projectId,
             provider,
             mode: params.mode,
             name: readStringParam(params, "name"),
@@ -240,11 +262,10 @@ export function createPhoneLineTool(
           return jsonResult({
             line: describeLine(receipt.line, dependencies),
             modelUrl: receipt.modelUrl,
-            key: receipt.token,
             webhookUrl: receipt.webhookUrl,
-            webhookSecret: receipt.webhookSecret,
-            shownOnce: ["key", "webhookSecret"],
-            next: "Give the provider modelUrl as its custom-LLM base URL with key as the bearer (providers append /chat/completions). Point its end-of-call events at webhookUrl and have it present webhookSecret on those requests. Store the provider's own API key in the vault, never in chat.",
+            key: { ref: receipt.key.ref, commandRef: receipt.key.commandRef, prefix: receipt.key.prefix },
+            webhookSecret: { ref: receipt.webhookSecret.ref, commandRef: receipt.webhookSecret.commandRef },
+            next: `Both secrets are vault items owned by you in this project; no value is shown here or anywhere. Give the provider modelUrl as its custom-LLM base URL (providers append /chat/completions) and the line key as its bearer through easy-vault, for example easy-vault env LINE_KEY='${receipt.key.commandRef}' sh -c 'curl ... -d "{\\"apiKey\\": \\"$LINE_KEY\\"}"'. Point its end-of-call events at webhookUrl and give it the webhook secret the same way ('${receipt.webhookSecret.commandRef}'). Never printf, echo or paste a secret; references only. The phone-lines skill has the full recipe.`,
           });
         }
 
@@ -257,7 +278,7 @@ export function createPhoneLineTool(
               `remove revokes the key for line ${line.lineId} at once and drops its webhook; call again with confirm=true.`,
             );
           }
-          const result = dependencies.removePhoneLine(line.lineId);
+          const result = await dependencies.removePhoneLine(line.lineId);
           return jsonResult({ removed: result.removed, lineId: line.lineId });
         }
 
@@ -346,7 +367,10 @@ export function createPhoneLineTool(
           }
           const controlUrl = typeof session.metadata?.controlUrl === "string" ? session.metadata.controlUrl : undefined;
           const outcome = await dependencies.runPhoneLineControl({
-            recipe: line.control,
+            recipe: {
+              ...line.control,
+              headers: await dependencies.resolveVaultRefsInHeaders(line.lineId, line.control.headers),
+            },
             action: controlAction,
             vars: {
               callId: session.callId,

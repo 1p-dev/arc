@@ -21,7 +21,8 @@ import { normalizeControlRecipe, type PhoneLineControlRecipe } from "./control.j
 
 const log = createSubsystemLogger("phone-lines-store");
 
-const SCHEMA_VERSION = 1;
+// 2 adds the vault item ids; `webhook_secret` stays only so a pre-vault row can be recognised and refused.
+const SCHEMA_VERSION = 2;
 
 export const PHONE_LINE_MODES = ["brain", "consult"] as const;
 export type PhoneLineMode = (typeof PHONE_LINE_MODES)[number];
@@ -48,11 +49,30 @@ export type PhoneLineRecord = {
   /** The api-keys row holding the line key's hash. */
   apiKeyId: string;
   keyPrefix: string;
-  /** Presented by the provider on webhook events; a line without one relies on the call id alone. */
-  webhookSecret?: string;
+  /** The vault item holding the line key's value; the provider is given it through the vault, never through us. */
+  keyVaultItemId?: string;
+  /** The vault item holding the webhook secret the provider presents on end-of-call events. */
+  webhookSecretVaultItemId?: string;
+  /**
+   * True for a row written before the secrets moved to the vault: its webhook
+   * secret sat in plaintext here and in the receipt that showed it. Such a
+   * line is refused everywhere and must be removed and registered again; the
+   * value itself is never read back.
+   */
+  legacyPlaintextSecret: boolean;
   createdAt: number;
   updatedAt: number;
 };
+
+/** A line the runtime will not serve: registered before its secrets lived in the vault. */
+export function needsReregistration(
+  line: Pick<PhoneLineRecord, "legacyPlaintextSecret" | "keyVaultItemId" | "webhookSecretVaultItemId">,
+): boolean {
+  return line.legacyPlaintextSecret || !line.keyVaultItemId || !line.webhookSecretVaultItemId;
+}
+
+export const REREGISTER_MESSAGE =
+  "This line was registered before its secrets moved to the vault, so its webhook secret was shown in plain text. Remove the line and register it again; the new receipt carries vault references only.";
 
 type StoreState = {
   db: DatabaseSync;
@@ -105,6 +125,8 @@ function migrate(db: DatabaseSync): void {
       api_key_id            TEXT NOT NULL,
       key_prefix            TEXT NOT NULL,
       webhook_secret        TEXT,
+      key_vault_item_id     TEXT,
+      webhook_secret_vault_item_id TEXT,
       created_at            INTEGER NOT NULL,
       updated_at            INTEGER NOT NULL
     );
@@ -145,12 +167,25 @@ function migrate(db: DatabaseSync): void {
       `phone lines store schema ${row?.value_json ?? "unreadable"} is newer than this build's ${SCHEMA_VERSION}`,
     );
   }
+  if (current < 2) {
+    addColumnIfMissing(db, "phone_lines", "key_vault_item_id", "TEXT");
+    addColumnIfMissing(db, "phone_lines", "webhook_secret_vault_item_id", "TEXT");
+  }
   if (current < SCHEMA_VERSION) {
     db.prepare(
       `INSERT INTO phone_lines_settings (key, value_json) VALUES ('schema_version', ?)
        ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
     ).run(JSON.stringify(SCHEMA_VERSION));
   }
+}
+
+/** ALTER TABLE ... ADD COLUMN is not idempotent, and a fresh store already has the column from CREATE TABLE. */
+function addColumnIfMissing(db: DatabaseSync, table: string, column: string, decl: string): void {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  if (columns.some((c) => c.name === column)) {
+    return;
+  }
+  db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${decl}`);
 }
 
 function open(): StoreState | null {
@@ -211,6 +246,8 @@ type PhoneLineRow = {
   api_key_id: string;
   key_prefix: string;
   webhook_secret: string | null;
+  key_vault_item_id: string | null;
+  webhook_secret_vault_item_id: string | null;
   created_at: number;
   updated_at: number;
 };
@@ -248,14 +285,17 @@ function rowToRecord(row: PhoneLineRow): PhoneLineRecord {
     ...(control ? { control } : {}),
     apiKeyId: row.api_key_id,
     keyPrefix: row.key_prefix,
-    ...(row.webhook_secret ? { webhookSecret: row.webhook_secret } : {}),
+    ...(row.key_vault_item_id ? { keyVaultItemId: row.key_vault_item_id } : {}),
+    ...(row.webhook_secret_vault_item_id ? { webhookSecretVaultItemId: row.webhook_secret_vault_item_id } : {}),
+    // The plaintext column is read for its presence only; its value never leaves the store.
+    legacyPlaintextSecret: row.webhook_secret !== null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
 }
 
 const SELECT_COLUMNS = `line_id, agent_id, name, provider, mode, numbers_json, operator_numbers_json, control_json,
-  api_key_id, key_prefix, webhook_secret, created_at, updated_at`;
+  api_key_id, key_prefix, webhook_secret, key_vault_item_id, webhook_secret_vault_item_id, created_at, updated_at`;
 
 /** Every line, oldest first; a line for one agent when `agentId` is given. Fail-open: empty when the store is unavailable. */
 export function listPhoneLines(filter?: { agentId?: string }): PhoneLineRecord[] {
@@ -315,8 +355,8 @@ export function insertPhoneLine(record: PhoneLineRecord): void {
     s,
     `INSERT INTO phone_lines
        (line_id, agent_id, name, provider, mode, numbers_json, operator_numbers_json, control_json,
-        api_key_id, key_prefix, webhook_secret, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        api_key_id, key_prefix, webhook_secret, key_vault_item_id, webhook_secret_vault_item_id, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`,
   ).run(
     record.lineId,
     record.agentId,
@@ -328,10 +368,20 @@ export function insertPhoneLine(record: PhoneLineRecord): void {
     record.control ? JSON.stringify(record.control) : null,
     record.apiKeyId,
     record.keyPrefix,
-    record.webhookSecret ?? null,
+    record.keyVaultItemId ?? null,
+    record.webhookSecretVaultItemId ?? null,
     record.createdAt,
     record.updatedAt,
   );
+}
+
+/** Test-only: make a row look like one written before the secrets moved to the vault. */
+export function writeLegacyPlaintextSecretForTests(lineId: string, value: string): void {
+  const s = requireStore();
+  stmt(
+    s,
+    `UPDATE phone_lines SET webhook_secret = ?, key_vault_item_id = NULL, webhook_secret_vault_item_id = NULL WHERE line_id = ?`,
+  ).run(value, lineId);
 }
 
 export function deletePhoneLine(lineId: string): boolean {

@@ -17,7 +17,9 @@ const line: PhoneLineRecord = {
   },
   apiKeyId: "ak_1",
   keyPrefix: "ek_abcdefghi",
-  webhookSecret: "shh",
+  keyVaultItemId: "item-key",
+  webhookSecretVaultItemId: "item-secret",
+  legacyPlaintextSecret: false,
   createdAt: 1_700_000_000_000,
   updatedAt: 1_700_000_000_000,
 };
@@ -27,14 +29,28 @@ function deps(overrides: Partial<PhoneLineToolDependencies> = {}): PhoneLineTool
     loadConfig: (() => ({})) as unknown as PhoneLineToolDependencies["loadConfig"],
     listPhoneLines: vi.fn(() => [line]),
     getPhoneLine: vi.fn((lineId: string) => (lineId === line.lineId ? line : undefined)),
-    registerPhoneLine: vi.fn(() => ({
+    registerPhoneLine: vi.fn(async () => ({
       line,
-      token: "ek_secret",
       modelUrl: "https://t.example.test/v1",
       webhookUrl: `https://t.example.test/webhooks/${line.lineId}`,
-      webhookSecret: "shh",
+      key: {
+        ref: { source: "vault" as const, provider: "easy" as const, id: "item-key" },
+        commandRef: "vault:{item-key}",
+        name: `phone-line-${line.lineId}-key`,
+        prefix: "ek_abcdefghi…",
+      },
+      webhookSecret: {
+        ref: { source: "vault" as const, provider: "easy" as const, id: "item-secret" },
+        commandRef: "vault:{item-secret}",
+        name: `phone-line-${line.lineId}-webhook-secret`,
+      },
     })),
-    removePhoneLine: vi.fn(() => ({ removed: true, line })),
+    removePhoneLine: vi.fn(async () => ({ removed: true, line })),
+    resolveVaultRefsInHeaders: vi.fn(async (_lineId: string, headers?: Record<string, string>) => ({
+      ...headers,
+      resolved: "yes",
+    })),
+    resolveActiveProjectId: vi.fn(() => "project-1"),
     checkPhoneLine: vi.fn(() => ({ ok: true, checks: [] })),
     phoneLineUrls: vi.fn(() => ({
       modelUrl: "https://t.example.test/v1",
@@ -84,12 +100,21 @@ describe("phone_line list", () => {
       provider: "vapi",
       mode: "brain",
       numbers: ["+442079460000"],
-      keyPrefix: "ek_abcdefghi",
+      keyPrefix: "ek_abcdefghi…",
+      status: "ready",
+      keyRef: "vault:{item-key}",
+      webhookSecretRef: "vault:{item-secret}",
       controlActions: ["say", "end"],
       modelUrl: "https://t.example.test/v1",
     });
     expect(first).not.toHaveProperty("webhookSecret");
     expect(first).not.toHaveProperty("apiKeyId");
+    const legacy = deps({ listPhoneLines: vi.fn(() => [{ ...line, legacyPlaintextSecret: true }]) });
+    const [row] = (await run(createPhoneLineTool(owner, legacy), { action: "list" })).lines as Array<
+      Record<string, unknown>
+    >;
+    expect(row).toMatchObject({ status: "re-register" });
+    expect(String(row.reason)).toContain("Remove the line and register it again");
     expect(shown).not.toHaveProperty("note");
 
     const none = await run(createPhoneLineTool({ ...owner, agentId: "support" }, d), { action: "list" });
@@ -111,7 +136,7 @@ describe("phone_line register and remove", () => {
     expect(d.removePhoneLine).not.toHaveBeenCalled();
   });
 
-  it("registers for the calling agent and returns the receipt, key and secret shown once", async () => {
+  it("registers for the calling agent in the chat's project and returns references, never a value", async () => {
     const d = deps();
     const receipt = await run(createPhoneLineTool(owner, d), {
       action: "register",
@@ -122,6 +147,7 @@ describe("phone_line register and remove", () => {
     });
     expect(d.registerPhoneLine).toHaveBeenCalledWith({
       agentId: "main",
+      projectId: "project-1",
       provider: "vapi",
       mode: undefined,
       name: undefined,
@@ -130,13 +156,25 @@ describe("phone_line register and remove", () => {
       control: line.control,
     });
     expect(receipt).toMatchObject({
-      key: "ek_secret",
-      webhookSecret: "shh",
       modelUrl: "https://t.example.test/v1",
       webhookUrl: `https://t.example.test/webhooks/${line.lineId}`,
-      shownOnce: ["key", "webhookSecret"],
+      key: { commandRef: "vault:{item-key}", prefix: "ek_abcdefghi…" },
+      webhookSecret: { commandRef: "vault:{item-secret}" },
     });
-    expect(String(receipt.next)).toContain("custom-LLM");
+    expect(receipt).not.toHaveProperty("shownOnce");
+    const serialised = JSON.stringify(receipt);
+    expect(serialised).not.toMatch(/ek_[A-Za-z0-9_-]{20,}/);
+    expect(serialised).not.toContain("shh");
+    expect(String(receipt.next)).toContain("easy-vault env LINE_KEY='vault:{item-key}'");
+    expect(String(receipt.next)).toContain("Never printf, echo or paste a secret");
+  });
+
+  it("refuses to register without an active project to own the secrets", async () => {
+    const d = deps({ resolveActiveProjectId: vi.fn(() => undefined) });
+    await expect(run(createPhoneLineTool(owner, d), { action: "register", provider: "vapi" })).rejects.toThrow(
+      /needs an active project/,
+    );
+    expect(d.registerPhoneLine).not.toHaveBeenCalled();
   });
 
   it("needs a provider, and remove needs confirm=true", async () => {
@@ -265,7 +303,7 @@ describe("phone_line control", () => {
       message: "Hold on.",
     });
     expect(d.runPhoneLineControl).toHaveBeenCalledWith({
-      recipe: line.control,
+      recipe: { ...line.control, headers: { resolved: "yes" } },
       action: "say",
       vars: { callId: "vapi-call-1", controlUrl: live.metadata!.controlUrl, message: "Hold on.", role: "system" },
     });

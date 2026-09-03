@@ -30,6 +30,7 @@ describe("rehydrateTelephonyCalls", () => {
       operatorNumbers: [],
       apiKeyId: "ak",
       keyPrefix: "ek_",
+      legacyPlaintextSecret: false,
       createdAt: 1,
       updatedAt: 1,
     });
@@ -63,6 +64,7 @@ describe("rehydrateTelephonyCalls", () => {
     operatorNumbers: [],
     apiKeyId: "ak",
     keyPrefix: "ek_",
+    legacyPlaintextSecret: false,
     createdAt: 1,
     updatedAt: 1,
   };
