@@ -22,7 +22,6 @@ import {
 import { Fragment, useContext, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { CompactionRunningIndicator } from "@/components/chat/CompactionRunningIndicator";
-import { CallerEntryBubble } from "@/components/chat/CallerEntryBubble";
 import { TelephoneCallEndedCard, TelephoneCallStartedCard } from "@/components/chat/TelephoneCallCard";
 import { formatAvailabilityUntil } from "@/lib/modelAvailability";
 import { EasyGatewayOkHeader } from "@/components/chat/EasyGatewayOkHeader";
@@ -49,7 +48,7 @@ import {
   parseTerminalModelFailure,
   type TerminalModelFailurePresentation,
 } from "@/lib/llm-error-classifier";
-import { readCallStateEvent, readCallerEntry, readTelephonyCallStart } from "@/lib/telephony-calls";
+import { readCallStateEvent, readTelephonyCallStart } from "@/lib/telephony-calls";
 import { cn } from "@/lib/utils";
 import { useAgentList, useConnectedModels, type ModelChoice } from "@/monitors/hooks";
 import { MessageCallbacksContext, TelephonyCallsContext } from "./contexts";
@@ -1969,11 +1968,6 @@ export function SystemNoticeCard({ system, text }: { system: SystemNoticeMeta; t
   }
   if (system.type === "compaction" && system.data?.state === "running") {
     return <CompactionRunningIndicator />;
-  }
-  // A telephone caller's words: never an operator bubble, never the assistant's.
-  if (system.type === "caller") {
-    const caller = readCallerEntry(system);
-    return caller ? <CallerEntryBubble from={caller.from} text={text} /> : null;
   }
   if (system.type === "mode-change") {
     return <ModeChangeNoticeCard text={text} data={system.data} />;

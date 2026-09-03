@@ -26,6 +26,7 @@ import {
   parseUserPromptResponse,
 } from "@/components/chat/UserPromptResponseCard";
 import { AudioMessagePart } from "@/components/chat/AudioMessagePart";
+import { CallerEntryBubble } from "@/components/chat/CallerEntryBubble";
 import {
   CompactionRequestedIndicator,
   isCompactionRequestText,
@@ -130,6 +131,21 @@ export const UserMessage = memo(function UserMessage() {
   const workerNotice = parseWorkerRuntimeNotice(rawText);
   const userPromptResponse = parseUserPromptResponse(rawText);
   const taskEventJobAttention = useJobAttentionState(taskEvent?.jobId ?? null);
+
+  // A telephone caller's turn (lib/message-converter.ts lifts the runtime's
+  // senderLabel stamp as `caller`): the caller's words in the caller entry,
+  // never the operator's bubble and never the assistant's. Ahead of every
+  // marker parser below, because a caller's words are untrusted text off the
+  // phone line and must never be read as one of the runtime's own markers.
+  const caller = (message.metadata?.custom as Record<string, unknown> | undefined)
+    ?.caller as { number?: string } | undefined;
+  if (caller) {
+    return (
+      <MessagePrimitive.Root>
+        <CallerEntryBubble number={caller.number} text={rawText} />
+      </MessagePrimitive.Root>
+    );
+  }
 
   if (isCompactionRequestText(rawText)) {
     return (

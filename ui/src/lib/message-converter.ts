@@ -5,6 +5,7 @@
  */
 
 import { parseAssistantTaggedText } from "./sanitize-text";
+import { parseCallerSenderLabel, type CallerSender } from "@/lib/telephony-calls";
 import { extractAttachmentManifest } from "./chat-attachment-store";
 import { isForgeBootstrapMessage } from "./forgeBootstrap";
 import { isHiddenKickoffMessage } from "./hiddenKickoff";
@@ -197,6 +198,14 @@ export type RawChatMessage = {
   /** First-class agent-to-agent transcript metadata. Present on both incoming
    *  and outgoing records, regardless of stored message role. */
   teamChat?: UiTeamChatRecord;
+  /**
+   * Set when this user-role message is a telephone caller's turn: the runtime
+   * stamps `senderLabel` ("Caller (<number>)", or "Caller" when withheld) on
+   * the stored message after stripping the untrusted-sender envelope
+   * (runtime/src/gateway/chat-sanitize.ts). Rendered as the caller entry,
+   * never as an operator bubble.
+   */
+  caller?: CallerSender;
 };
 
 export type UiTeamChatRecord = {
@@ -846,6 +855,14 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
           if (!entry.teamChat) entry.teamChat = parsed.record;
         }
       }
+    }
+
+    // A telephone caller's turn: the runtime stamps `senderLabel` on the
+    // stored message the way it does for any channel sender, so it survives
+    // every wire path like `openclawSystem` above.
+    if (role === "user") {
+      const caller = parseCallerSenderLabel((msg as Record<string, unknown>).senderLabel);
+      if (caller) entry.caller = caller;
     }
 
     // Team chat (inter-session) provenance travels on the raw stored message
@@ -1597,6 +1614,7 @@ function convertMessage(
     const userCustom: Record<string, unknown> = {};
     addTranscriptMetadata(userCustom, msg);
     if (msg.interSession) userCustom.interSession = msg.interSession;
+    if (msg.caller) userCustom.caller = msg.caller;
     if (msg.teamChat) userCustom.teamChat = msg.teamChat;
     if (msg.replyToMessage) userCustom.replyToMessage = true;
     if (msg.voiceTranscriptionPending) userCustom.voiceTranscriptionPending = true;
@@ -1770,6 +1788,8 @@ function fingerprint(
       ? "team:legacy:"
       : "";
   const reply = msg.replyToMessage ? "reply:" : "";
+  // A caller turn first seen without its label re-converts once the stamped row lands.
+  const caller = msg.caller ? `caller:${msg.caller.number ?? ""}:` : "";
   const provider = msg.provider ?? "";
   const model = msg.model ?? "";
   const usage = msg.usage
@@ -1826,7 +1846,7 @@ function fingerprint(
   } else {
     contentSig = "0";
   }
-  return `${role}:${mid}:${ts}:${locators}:${team}${reply}${provider}/${model}:${usage}:${usageAccounting}:${systemSig}:${timelineSig}:${contentSig}`;
+  return `${role}:${mid}:${ts}:${locators}:${team}${reply}${caller}${provider}/${model}:${usage}:${usageAccounting}:${systemSig}:${timelineSig}:${contentSig}`;
 }
 
 type FoldedTimelineRow = {
