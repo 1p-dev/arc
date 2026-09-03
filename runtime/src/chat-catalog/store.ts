@@ -936,7 +936,7 @@ export function countChats(options: Omit<ChatListOptions, "limit" | "skip"> = {}
     LEFT JOIN session_projects project ON project.session_key = chat.sessionKey${where.sql}`,
     )
     .get(...where.values) as { count: number };
-  return Number(row.count);
+  return row.count;
 }
 
 /** Transactional full-row import. Project mirrors are resolved from session_projects. */

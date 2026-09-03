@@ -216,8 +216,8 @@ function safeSvg(collection: IconifyCollection, icon: IconifyIcon): string | nul
   if (!body || /<script|<foreignObject|\bon\w+\s*=|javascript:/i.test(body)) {
     return null;
   }
-  const width = Number(icon.width ?? collection.width ?? 24);
-  const height = Number(icon.height ?? collection.height ?? 24);
+  const width = icon.width ?? collection.width ?? 24;
+  const height = icon.height ?? collection.height ?? 24;
   if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
     return null;
   }
@@ -394,9 +394,7 @@ export async function handleProjectAvatarHttpRequest(
     }
     try {
       if (req.method === "PUT") {
-        const contentType = String(req.headers["content-type"] ?? "")
-          .split(";", 1)[0]
-          ?.trim();
+        const contentType = (req.headers["content-type"] ?? "").split(";", 1)[0]?.trim();
         if (contentType !== "image/webp") {
           sendJson(res, 415, { error: "project_avatar_must_be_webp" });
           return true;

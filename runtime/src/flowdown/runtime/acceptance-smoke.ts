@@ -337,7 +337,7 @@ export async function runAcceptanceSmokeAttempt(
       if (delivered === 0) {
         throw new Error(
           "Flowdown live-resume check: the run suspended on ask(s) with no matching smokeTape reply, so the resume path is untested. " +
-            `Add a tape entry { for, reply } for: ${open.map((a) => `"${String(a.ownerStep ?? a.goal ?? a.correlationId).slice(0, 40)}"`).join(", ")}.`,
+            `Add a tape entry { for, reply } for: ${open.map((a) => `"${(a.ownerStep ?? a.goal ?? a.correlationId).slice(0, 40)}"`).join(", ")}.`,
         );
       }
       final = await waitForResumeOrNextAsk(run.id, answered, timeoutMs);
@@ -526,7 +526,7 @@ export async function waitForResumeOrNextAsk(
       const openNew = listAsks({ ownerRunId: runId }).some(
         (a) =>
           a.kind === "human" &&
-          !["completed", "timed_out", "cancelled", "failed"].includes(String(a.status)) &&
+          !["completed", "timed_out", "cancelled", "failed"].includes(a.status) &&
           !answered.has(a.correlationId),
       );
       if (openNew) {

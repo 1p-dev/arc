@@ -294,9 +294,7 @@ export async function promptAndConfigureOllama(params: {
     placeholder: OLLAMA_DEFAULT_BASE_URL,
     validate: (value) => (value?.trim() ? undefined : "Required"),
   });
-  const configuredBaseUrl = String(baseUrlRaw ?? "")
-    .trim()
-    .replace(/\/+$/, "");
+  const configuredBaseUrl = (baseUrlRaw ?? "").trim().replace(/\/+$/, "");
   const baseUrl = resolveOllamaApiBase(configuredBaseUrl);
 
   // 2. Check reachability

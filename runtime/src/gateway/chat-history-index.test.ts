@@ -514,7 +514,7 @@ describe("gateway chat history index forward cursor lineage", () => {
         after: initial.latestSeq,
         afterLineage: initial.lineage!,
       });
-      largestAllocation = Math.max(0, ...allocSpy.mock.calls.map(([size]) => Number(size)));
+      largestAllocation = Math.max(0, ...allocSpy.mock.calls.map(([size]) => size));
     } finally {
       allocSpy.mockRestore();
     }
@@ -575,7 +575,7 @@ describe("gateway chat history index forward cursor lineage", () => {
     let largestAllocation = 0;
     try {
       second = readHistoryPage(SESSION, transcriptPath, { limit: 100 });
-      largestAllocation = Math.max(0, ...allocSpy.mock.calls.map(([size]) => Number(size)));
+      largestAllocation = Math.max(0, ...allocSpy.mock.calls.map(([size]) => size));
     } finally {
       allocSpy.mockRestore();
     }

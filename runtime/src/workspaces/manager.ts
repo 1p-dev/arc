@@ -732,7 +732,7 @@ export async function workspaceMountCapacityPreflight(params: {
   } catch {
     throw new Error("Workspace storage could not be measured. No sync was started.");
   }
-  const availableBytes = Number(stats.bavail) * Number(stats.bsize);
+  const availableBytes = stats.bavail * stats.bsize;
   const assessment = assessWorkspaceMountCapacity(remoteBytes, availableBytes);
   const selection = remotePaths.length === 1 ? "This cloud folder" : "These cloud folders";
   const percentage = Number.isFinite(assessment.fractionOfAvailable)

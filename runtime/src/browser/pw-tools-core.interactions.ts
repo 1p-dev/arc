@@ -186,7 +186,7 @@ export async function pressKeyViaPlaywright(opts: {
   key: string;
   delayMs?: number;
 }): Promise<void> {
-  const key = String(opts.key ?? "").trim();
+  const key = (opts.key ?? "").trim();
   if (!key) {
     throw new Error("key is required");
   }
@@ -208,7 +208,7 @@ export async function typeViaPlaywright(opts: {
   timeoutMs?: number;
 }): Promise<void> {
   const resolved = requireRefOrSelector(opts.ref, opts.selector);
-  const text = String(opts.text ?? "");
+  const text = opts.text ?? "";
   const page = await getRestoredPageForTarget(opts);
   const label = resolved.ref ?? resolved.selector!;
   const locator = resolved.ref ? refLocator(page, requireRef(resolved.ref)) : page.locator(resolved.selector!);
@@ -275,7 +275,7 @@ export async function evaluateViaPlaywright(opts: {
   timeoutMs?: number;
   signal?: AbortSignal;
 }): Promise<unknown> {
-  const fnText = String(opts.fn ?? "").trim();
+  const fnText = (opts.fn ?? "").trim();
   if (!fnText) {
     throw new Error("function is required");
   }
@@ -449,13 +449,13 @@ export async function waitForViaPlaywright(opts: {
     });
   }
   if (opts.selector) {
-    const selector = String(opts.selector).trim();
+    const selector = opts.selector.trim();
     if (selector) {
       await page.locator(selector).first().waitFor({ state: "visible", timeout });
     }
   }
   if (opts.url) {
-    const url = String(opts.url).trim();
+    const url = opts.url.trim();
     if (url) {
       await page.waitForURL(url, { timeout });
     }
@@ -464,7 +464,7 @@ export async function waitForViaPlaywright(opts: {
     await page.waitForLoadState(opts.loadState, { timeout });
   }
   if (opts.fn) {
-    const fn = String(opts.fn).trim();
+    const fn = opts.fn.trim();
     if (fn) {
       await page.waitForFunction(fn, { timeout });
     }

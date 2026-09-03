@@ -79,12 +79,12 @@ function toRecord(row: ApiKeyRow): ApiKeyRecord {
     name: row.name,
     keyPrefix: row.key_prefix,
     scopes: parseScopes(row.scopes_json),
-    createdAt: Number(row.created_at),
-    expiresAt: row.expires_at === null ? null : Number(row.expires_at),
-    revokedAt: row.revoked_at === null ? null : Number(row.revoked_at),
-    lastUsedAt: row.last_used_at === null ? null : Number(row.last_used_at),
-    useCount: Number(row.use_count),
-    storePreview: Number(row.store_preview ?? 1) === 1,
+    createdAt: row.created_at,
+    expiresAt: row.expires_at === null ? null : row.expires_at,
+    revokedAt: row.revoked_at === null ? null : row.revoked_at,
+    lastUsedAt: row.last_used_at === null ? null : row.last_used_at,
+    useCount: row.use_count,
+    storePreview: (row.store_preview ?? 1) === 1,
   };
 }
 
@@ -99,7 +99,7 @@ export function createApiKey(input: { name: string; scopes?: ApiKeyScope[]; expi
   const scopes = input.scopes ?? ["completions"];
   for (const scope of scopes) {
     if (!KNOWN_SCOPES.has(scope)) {
-      throw new Error(`unknown API key scope: ${String(scope)}`);
+      throw new Error(`unknown API key scope: ${scope}`);
     }
   }
   const expiresAt = input.expiresAt ?? null;
@@ -236,7 +236,7 @@ export function resolveApiKeyByToken(token: string): ApiKeyRecord | null {
     if (row.revoked_at !== null) {
       return null;
     }
-    if (row.expires_at !== null && Number(row.expires_at) <= Date.now()) {
+    if (row.expires_at !== null && row.expires_at <= Date.now()) {
       return null;
     }
     return toRecord(row);

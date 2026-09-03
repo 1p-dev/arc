@@ -469,12 +469,7 @@ export function pruneRoutingReferences(params: {
     const references = when.some(
       (pred) =>
         pred.provider === params.referenceKind &&
-        (Array.isArray(pred.value) ? pred.value : [pred.value]).some(
-          (v) =>
-            String(v ?? "")
-              .trim()
-              .toLowerCase() === target,
-        ),
+        (Array.isArray(pred.value) ? pred.value : [pred.value]).some((v) => (v ?? "").trim().toLowerCase() === target),
     );
     if (references) {
       removed.push(row.id);

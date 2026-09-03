@@ -226,9 +226,7 @@ export const scheduledTaskPacker: EntityPacker = {
   async list(selection) {
     const rows = await getScheduledTaskAdapter().list({ includeDisabled: true });
     const wanted = selection === "all" ? null : new Set(selection);
-    return rows
-      .filter((row) => !wanted || wanted.has(row.id))
-      .map((row) => ({ id: row.id, name: String(row.name ?? row.id) }));
+    return rows.filter((row) => !wanted || wanted.has(row.id)).map((row) => ({ id: row.id, name: row.name ?? row.id }));
   },
   deps(id) {
     const row = getScheduledTaskAdapter().getJob(id);
@@ -246,7 +244,7 @@ export const scheduledTaskPacker: EntityPacker = {
     return {
       type: "scheduledTask",
       id,
-      name: String(row.name ?? id),
+      name: row.name ?? id,
       path,
       sha256: sha256Buffer(buf),
       bytes: buf.length,

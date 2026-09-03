@@ -124,7 +124,7 @@ export async function createWebhookEndpoint(
     return {
       ok: false,
       error: "invalid_kind",
-      reason: `webhook.create supports notify and agent_turn, not "${String(input.kind)}"`,
+      reason: `webhook.create supports notify and agent_turn, not "${input.kind}"`,
     };
   }
 

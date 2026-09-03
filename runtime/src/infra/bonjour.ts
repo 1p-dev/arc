@@ -91,7 +91,7 @@ function serviceSummary(label: string, svc: BonjourService): string {
 }
 
 function isAnnouncedState(state: BonjourServiceState | "unknown") {
-  return String(state) === "announced";
+  return state === "announced";
 }
 
 function handleCiaoUnhandledRejection(reason: unknown): boolean {

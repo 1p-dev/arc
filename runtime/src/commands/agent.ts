@@ -814,9 +814,7 @@ async function prepareAgentCommandExecution(opts: AgentCommandOpts & { senderIsO
 
   const laneRaw = typeof opts.lane === "string" ? opts.lane.trim() : "";
   const timeoutSecondsRaw =
-    opts.timeout !== undefined
-      ? Number.parseInt(String(opts.timeout), 10)
-      : resolveAgentLaneDefaultTimeoutSeconds(laneRaw);
+    opts.timeout !== undefined ? Number.parseInt(opts.timeout, 10) : resolveAgentLaneDefaultTimeoutSeconds(laneRaw);
   if (timeoutSecondsRaw !== undefined && (Number.isNaN(timeoutSecondsRaw) || timeoutSecondsRaw < 0)) {
     throw new Error("--timeout must be a non-negative integer (seconds; 0 means no timeout)");
   }

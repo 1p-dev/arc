@@ -306,13 +306,13 @@ export type StatfsFn = (targetPath: string) => Promise<{
 
 const defaultStatfs: StatfsFn = async (targetPath) => {
   const stats = await fs.promises.statfs(targetPath);
-  const bsize = Number(stats.bsize);
+  const bsize = stats.bsize;
   return {
-    totalBytes: Number(stats.blocks) * bsize,
+    totalBytes: stats.blocks * bsize,
     // bavail (space available to unprivileged users) is what a write can
     // actually claim; bfree includes the root reserve.
-    freeBytes: Number(stats.bavail) * bsize,
-    reservedBytes: Math.max(0, (Number(stats.bfree) - Number(stats.bavail)) * bsize),
+    freeBytes: stats.bavail * bsize,
+    reservedBytes: Math.max(0, (stats.bfree - stats.bavail) * bsize),
   };
 };
 
@@ -873,7 +873,7 @@ const defaultPrincipalHelperRunner: PrincipalHelperRunner = (file, args, timeout
       if (error) {
         reject(error);
       } else {
-        resolve(String(stdout));
+        resolve(stdout);
       }
     });
   });

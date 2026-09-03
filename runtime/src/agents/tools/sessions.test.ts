@@ -67,7 +67,7 @@ function getFirstListedSession(result: SessionsListResult) {
 function expectWorkerTranscriptPath(result: SessionsListResult, params: { containsPath: string; sessionId: string }) {
   const session = getFirstListedSession(result);
   expect(session).toMatchObject({ key: "agent:worker:main" });
-  const transcriptPath = String(session?.transcriptPath ?? "");
+  const transcriptPath = session?.transcriptPath ?? "";
   expect(path.normalize(transcriptPath)).toContain(path.normalize(params.containsPath));
   expect(transcriptPath).toMatch(new RegExp(`${params.sessionId}\\.jsonl$`));
 }

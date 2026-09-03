@@ -360,7 +360,7 @@ export const flowApplier: EntityApplier = {
               WHERE workspaceId = ? AND flowName = ? AND status = 'built'`,
           )
           .get(...sqlParams(workspaceId, flowName)) as { revision?: number | null } | undefined;
-        const previous = Number(row?.revision ?? 0);
+        const previous = row?.revision ?? 0;
         if (!Number.isSafeInteger(previous) || previous < 0 || previous >= Number.MAX_SAFE_INTEGER) {
           throw new Error("Cannot allocate the imported flow build revision.");
         }

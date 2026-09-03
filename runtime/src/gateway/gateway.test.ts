@@ -255,7 +255,7 @@ describe("gateway e2e", () => {
         await prompter.note("write token");
         const token = await prompter.text({ message: "token" });
         await writeConfigFile({
-          gateway: { auth: { mode: "token", token: String(token) } },
+          gateway: { auth: { mode: "token", token: token } },
         });
         await prompter.outro("ok");
       },

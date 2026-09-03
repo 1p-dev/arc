@@ -319,7 +319,7 @@ export function listManualFoldSourcesPage(input: ManualFoldSourcePageInput): Man
       projectIdsBySourceId.get(link.source_id)?.push(link.project_id);
     }
   }
-  return { items, total: Number(totalRow.total), projectIdsBySourceId };
+  return { items, total: totalRow.total, projectIdsBySourceId };
 }
 
 export function getFoldSource(id: string): FoldSource | null {
@@ -412,7 +412,7 @@ function sourceProjectLinkPriority(db: DatabaseSync, projectId: string): number 
   const row = db
     .prepare("SELECT COALESCE(MAX(priority), 0) + 1 AS priority FROM project_fold_sources WHERE project_id = ?")
     .get(projectId) as { priority: number };
-  return Number(row.priority);
+  return row.priority;
 }
 
 function linkManualSource(db: DatabaseSync, sourceId: string, input: ManualFoldSourceProjectLinkInput): void {

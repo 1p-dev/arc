@@ -1397,8 +1397,8 @@ describe("subagent announce formatting", () => {
       params?: { sessionKey?: string; message?: string };
     };
     expect(call?.params?.sessionKey).toBe("agent:main:main");
-    expect(String(call?.params?.message ?? "")).toContain("[Internal task completion event]");
-    expect(String(call?.params?.message ?? "")).toContain("BEGIN_UNTRUSTED_CHILD_RESULT");
+    expect(call?.params?.message ?? "").toContain("[Internal task completion event]");
+    expect(call?.params?.message ?? "").toContain("BEGIN_UNTRUSTED_CHILD_RESULT");
   });
 
   it("queues announce delivery with origin account routing", async () => {

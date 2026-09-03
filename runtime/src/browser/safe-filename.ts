@@ -1,7 +1,7 @@
 import path from "node:path";
 
 export function sanitizeUntrustedFileName(fileName: string, fallbackName: string): string {
-  const trimmed = String(fileName ?? "").trim();
+  const trimmed = (fileName ?? "").trim();
   if (!trimmed) {
     return fallbackName;
   }

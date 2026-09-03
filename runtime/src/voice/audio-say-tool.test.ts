@@ -249,7 +249,7 @@ describe("the provider requests", () => {
       ttsBaseUrl: "https://proxy.internal/",
     });
     await run({ text: "hi", provider: "elevenlabs", voiceId: "v" });
-    expect(String(fetchMock.mock.calls[0][0])).toMatch(/^https:\/\/proxy\.internal\/v1\//);
+    expect(fetchMock.mock.calls[0][0]).toMatch(/^https:\/\/proxy\.internal\/v1\//);
   });
 
   it("surfaces the provider's own message on a failure", async () => {

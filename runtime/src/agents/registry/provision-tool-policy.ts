@@ -94,7 +94,7 @@ function defaultGroupForRole(role: AgentRole, isDefault: boolean, isSandbox: boo
     if (!warnedUnknownRoles.has(key)) {
       warnedUnknownRoles.add(key);
       getTaggedLogger("agent-provision").warn(
-        { evt: "unknown-agent-role", agent: key, role: String(role), resolvedAs: "worker" },
+        { evt: "unknown-agent-role", agent: key, role: role, resolvedAs: "worker" },
         "role is not a known AgentRole (worker, coordinator, engram, passthrough); resolving its tools as worker",
       );
     }

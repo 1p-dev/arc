@@ -487,7 +487,7 @@ export function parseFlowVaultBindingDefinitions(value: unknown): FlowVaultBindi
               : ""),
         );
       }
-      if (access !== undefined && (typeof access !== "string" || !/^[a-z0-9][a-z0-9_-]{0,63}$/u.test(String(access)))) {
+      if (access !== undefined && (typeof access !== "string" || !/^[a-z0-9][a-z0-9_-]{0,63}$/u.test(access))) {
         faults.push(`access must be readonly or readwrite, got '${String(access)}'`);
       }
       for (const [field, value] of [

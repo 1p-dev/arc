@@ -174,7 +174,7 @@ export function compilePredicate(pred: RoutingPredicate): {
   problem?: string;
 } {
   const op = pred.op ?? "eq";
-  const values = (Array.isArray(pred.value) ? pred.value : [pred.value]).map((v) => String(v ?? "").trim());
+  const values = (Array.isArray(pred.value) ? pred.value : [pred.value]).map((v) => (v ?? "").trim());
   let regex: RegExp | null = null;
   let problem: string | undefined;
   if (!(pred.provider in ROUTING_PREDICATE_PROVIDERS)) {

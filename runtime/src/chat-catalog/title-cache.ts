@@ -131,8 +131,8 @@ export function readSessionTitleReconcileState(agentId: string): SessionTitleRec
     | undefined;
   return {
     state: row?.state ?? null,
-    cursor: Math.max(0, Number(row?.cursorSeq ?? 0)),
-    attempts: Math.max(0, Number(row?.attempts ?? 0)),
+    cursor: Math.max(0, row?.cursorSeq ?? 0),
+    attempts: Math.max(0, row?.attempts ?? 0),
     lastError: row?.lastError ?? null,
   };
 }

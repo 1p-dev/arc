@@ -582,7 +582,7 @@ export async function deleteRun(jobId: string, runId: string): Promise<{ deleted
     }
 
     db.exec("COMMIT");
-    const deleted = Number(result.changes ?? 0) > 0;
+    const deleted = (result.changes ?? 0) > 0;
     if (deleted) {
       emitRunsUpdated(jobId);
       emitTasksUpdated(jobId);

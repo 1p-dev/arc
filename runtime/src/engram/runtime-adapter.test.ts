@@ -753,7 +753,7 @@ describe("gateway Engram runtime adapter", () => {
     // A mid-turn arrival must not read as a fault: 2026-07-23 is the precedent
     // for a model answering an out-of-band health signal with a completion
     // failure and taking an innocent sibling run down with it.
-    const text = String(transport.deliver.mock.calls[0]?.[0].input.text);
+    const text = transport.deliver.mock.calls[0]?.[0].input.text;
     expect(text).toContain("still in progress");
     expect(text).toContain("carry straight on");
     await expect(adapter.injectHealthCheck(request)).rejects.toThrow(

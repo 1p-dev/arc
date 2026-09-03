@@ -1505,7 +1505,7 @@ export async function workspaceSync(params: {
       // re-baselining -- the same probe and the same fail-safe as the mount path
       // (#559, finishing #556). `firstBisync` here is always inferred: this path
       // has no operator-forced re-baseline to protect.
-      let effectiveResync = Boolean(firstBisync);
+      let effectiveResync = firstBisync;
       if (effectiveResync && (await rcloneHasBisyncBaseline({ localPath, remoteFsPath: remotePath }))) {
         effectiveResync = false;
         // The row was written before the remote was resolved; keep it honest
@@ -1766,7 +1766,7 @@ export async function refreshSyncOperation(
     }
     let errorText: string | null = null;
     if (!success) {
-      errorText = redactGoogleWorkspaceDriveSecrets(commandFailure ?? String(status.error ?? "sync_failed"), []);
+      errorText = redactGoogleWorkspaceDriveSecrets(commandFailure ?? status.error ?? "sync_failed", []);
       // The job error alone is often just "bisync aborted". The transfer
       // group's stats carry rclone's last real error (e.g. permission
       // denied on a path) -- append it while the group still exists.

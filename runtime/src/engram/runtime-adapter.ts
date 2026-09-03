@@ -62,7 +62,7 @@ function assertMemorySpaceSnapshotContract(snapshot: MemorySpaceSnapshot): void 
         typeof entry === "object" &&
         isSafeDirectChildName((entry as { name?: unknown }).name) &&
         Number.isSafeInteger((entry as { sizeBytes?: unknown }).sizeBytes) &&
-        Number((entry as { sizeBytes: number }).sizeBytes) >= 0,
+        (entry as { sizeBytes: number }).sizeBytes >= 0,
     );
   const validContracts =
     !!contracts &&

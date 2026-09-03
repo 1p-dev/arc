@@ -654,7 +654,7 @@ export function sessionIndexMarkAllRead(opts?: { projectId?: string; agentId?: s
   const rows = getDb()
     .prepare(`SELECT sessionKey FROM session_index WHERE ${where}`)
     .all(...sqlParams(...bindings)) as Array<{ sessionKey: string }>;
-  const sessionKeys = rows.map((row) => String(row.sessionKey));
+  const sessionKeys = rows.map((row) => row.sessionKey);
   if (opts?.dryRun) {
     return { count: sessionKeys.length, sessionKeys: [] };
   }
@@ -1436,7 +1436,7 @@ export function sessionIndexCountsByKeys(keys: string[]): Record<string, number>
     .all(...sqlParams(...clean)) as { sessionKey: string; messageCount: number }[];
   const out: Record<string, number> = {};
   for (const row of rows) {
-    out[row.sessionKey] = Number(row.messageCount ?? 0);
+    out[row.sessionKey] = row.messageCount ?? 0;
   }
   return out;
 }
@@ -1495,7 +1495,7 @@ export function sessionIndexCount(
   const row = db.prepare(`SELECT COUNT(*) as cnt FROM session_index ${where}`).get(...sqlParams(...bindings)) as
     | { cnt: number }
     | undefined;
-  return Number(row?.cnt ?? 0);
+  return row?.cnt ?? 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -1550,7 +1550,7 @@ export function sessionIndexStats(): SessionIndexStats {
     .all() as Array<{ agentId: string; cnt: number }>;
   const byAgent: Record<string, number> = {};
   for (const row of agentRows) {
-    byAgent[row.agentId] = Number(row.cnt);
+    byAgent[row.agentId] = row.cnt;
   }
 
   return {
@@ -1558,9 +1558,9 @@ export function sessionIndexStats(): SessionIndexStats {
     active,
     deleted,
     pinned,
-    totalInputTokens: Number(tokenSums?.inp ?? 0),
-    totalOutputTokens: Number(tokenSums?.outp ?? 0),
-    totalTokens: Number(tokenSums?.tot ?? 0),
+    totalInputTokens: tokenSums?.inp ?? 0,
+    totalOutputTokens: tokenSums?.outp ?? 0,
+    totalTokens: tokenSums?.tot ?? 0,
     byAgent,
     oldestAt: oldest?.v ?? null,
     newestAt: newest?.v ?? null,
@@ -1619,16 +1619,16 @@ export function sessionIndexUsage(windowHours = 5): SessionUsageResult {
     windowHours,
     since,
     total: {
-      inputTokens: Number(totals?.inp ?? 0),
-      outputTokens: Number(totals?.outp ?? 0),
-      totalTokens: Number(totals?.tot ?? 0),
+      inputTokens: totals?.inp ?? 0,
+      outputTokens: totals?.outp ?? 0,
+      totalTokens: totals?.tot ?? 0,
     },
     byModel: rows.map((r) => ({
       model: r.model,
-      inputTokens: Number(r.inp),
-      outputTokens: Number(r.outp),
-      totalTokens: Number(r.tot),
-      sessionCount: Number(r.cnt),
+      inputTokens: r.inp,
+      outputTokens: r.outp,
+      totalTokens: r.tot,
+      sessionCount: r.cnt,
     })),
   };
 }
@@ -1669,8 +1669,8 @@ export function sessionIndexUsageWindows(windowsHours: number[], providerContain
     const row = stmt.get(...sqlParams(...bindings)) as { tot: number; cnt: number } | undefined;
     return {
       hours,
-      totalTokens: Number(row?.tot ?? 0),
-      sessionCount: Number(row?.cnt ?? 0),
+      totalTokens: row?.tot ?? 0,
+      sessionCount: row?.cnt ?? 0,
     };
   });
 }
@@ -1803,7 +1803,7 @@ export function sessionIndexRepairSessionIds(entries: SessionIndexSessionIdRepai
     const result = stmt.run(...sqlParams(entry.sessionId, entry.agentId ?? null, entry.sessionKey)) as {
       changes?: number;
     };
-    if (Number(result.changes ?? 0) > 0) {
+    if ((result.changes ?? 0) > 0) {
       updated++;
     } else {
       missing++;

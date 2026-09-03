@@ -124,7 +124,7 @@ async function handleIngress(api: EasyPluginApi, req: IncomingMessage, res: Serv
   }
 
   if (row.contentTypes.length > 0) {
-    const ct = (req.headers["content-type"] ?? "").toString().split(";")[0]?.trim().toLowerCase() ?? "";
+    const ct = (req.headers["content-type"] ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
     if (!row.contentTypes.map((c) => c.toLowerCase()).includes(ct)) {
       sendJson(res, 415, { ok: false, error: "unsupported_content_type", got: ct });
       return true;

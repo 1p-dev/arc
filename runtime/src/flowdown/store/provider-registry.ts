@@ -302,7 +302,7 @@ export function countFlowProviderEventsSince(params: {
        WHERE providerId = ? AND createdAt >= ? ${startedClause}`,
     )
     .get(params.providerId, params.sinceIso) as { count?: number } | undefined;
-  return Number(row?.count ?? 0);
+  return row?.count ?? 0;
 }
 
 export function createFlowProviderRun(params: {

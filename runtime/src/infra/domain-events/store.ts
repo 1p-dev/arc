@@ -56,13 +56,13 @@ export async function appendDomainEvent(event: DomainEvent): Promise<number> {
     ) as { lastInsertRowid?: number | bigint };
 
   const raw = result.lastInsertRowid;
-  return typeof raw === "bigint" ? Number(raw) : Number(raw ?? 0);
+  return typeof raw === "bigint" ? Number(raw) : (raw ?? 0);
 }
 
 export async function listDomainEventsSince(query?: DomainEventQuery): Promise<DomainEventRecord[]> {
   const db = getOrchestrationDb();
-  const cursor = Number.isFinite(query?.cursor) ? Math.max(0, Number(query?.cursor ?? 0)) : 0;
-  const limit = Number.isFinite(query?.limit) ? Math.min(Math.max(1, Number(query?.limit ?? 100)), 500) : 100;
+  const cursor = Number.isFinite(query?.cursor) ? Math.max(0, query?.cursor ?? 0) : 0;
+  const limit = Number.isFinite(query?.limit) ? Math.min(Math.max(1, query?.limit ?? 100), 500) : 100;
   const typeList = Array.isArray(query?.types)
     ? query.types.filter((value) => typeof value === "string" && value.trim())
     : [];
@@ -171,7 +171,7 @@ export async function pruneDomainEvents(opts?: { cap?: number; minAgeMs?: number
       changes?: number | bigint;
     };
     const changesRaw = result.changes;
-    const changes = typeof changesRaw === "bigint" ? Number(changesRaw) : Number(changesRaw ?? 0);
+    const changes = typeof changesRaw === "bigint" ? Number(changesRaw) : (changesRaw ?? 0);
     total += changes;
     if (changes < PRUNE_BATCH) {
       break;

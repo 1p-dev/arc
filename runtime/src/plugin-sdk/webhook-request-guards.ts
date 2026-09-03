@@ -128,7 +128,7 @@ export function isJsonContentType(value: string | string[] | undefined): boolean
     return false;
   }
   const mediaType = first.split(";", 1)[0]?.trim().toLowerCase();
-  return mediaType === "application/json" || Boolean(mediaType?.endsWith("+json"));
+  return mediaType === "application/json" || mediaType?.endsWith("+json");
 }
 
 /** Apply method, rate-limit, and content-type guards before a webhook handler reads the body. */

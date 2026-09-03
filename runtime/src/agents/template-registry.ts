@@ -679,7 +679,7 @@ async function loadPack(
   const category = String(meta.category ?? (sandboxFlag ? "customer-facing" : "general"));
   const credit = meta.credit
     ? typeof meta.credit === "object" && meta.credit !== null
-      ? String((meta.credit as { author?: string }).author ?? "")
+      ? ((meta.credit as { author?: string }).author ?? "")
       : String(meta.credit)
     : undefined;
   const creditObj =

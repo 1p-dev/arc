@@ -239,7 +239,7 @@ function parseMetadata(value: Buffer, bodyBytes: number): ResponseMetadata {
   const headers = requiredResponseHeaders(metadata.headers);
   return {
     statusCode: Number(metadata.statusCode),
-    bodyBytes: Number(metadata.bodyBytes),
+    bodyBytes: metadata.bodyBytes,
     ...(headers.length > 0 ? { headers } : {}),
   };
 }

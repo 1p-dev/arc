@@ -1244,7 +1244,7 @@ export function trashChatCount(opts?: Omit<TrashedChatListOptions, "limit" | "sk
   const row = getDb()
     .prepare(`SELECT COUNT(*) AS count FROM trash_index AS trash ${sql}`)
     .get(...sqlParams(...bindings)) as { count: number } | undefined;
-  return Number(row?.count ?? 0);
+  return row?.count ?? 0;
 }
 
 export function trashChatProjectCounts(
@@ -1260,5 +1260,5 @@ export function trashChatProjectCounts(
       ORDER BY count DESC, trash.projectId ASC`,
     )
     .all(...sqlParams(...bindings)) as Array<{ projectId: string; count: number }>;
-  return rows.map((row) => ({ projectId: row.projectId, count: Number(row.count) }));
+  return rows.map((row) => ({ projectId: row.projectId, count: row.count }));
 }

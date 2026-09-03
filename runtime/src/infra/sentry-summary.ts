@@ -43,7 +43,7 @@ export function resolveSentryIntervalMs(cfg: EasyConfig, overrideEvery?: string,
   if (!raw) {
     return null;
   }
-  const trimmed = String(raw).trim();
+  const trimmed = raw.trim();
   if (!trimmed) {
     return null;
   }

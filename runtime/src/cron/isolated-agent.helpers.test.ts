@@ -90,6 +90,6 @@ describe("resolveCronPayloadOutcome", () => {
       payloads: [{ text: "a".repeat(2001) }],
     });
 
-    expect(String(result.summary ?? "")).toMatch(/…$/);
+    expect(result.summary ?? "").toMatch(/…$/);
   });
 });

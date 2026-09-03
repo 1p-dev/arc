@@ -1916,9 +1916,9 @@ module.exports = {
     expect(loaded?.error).toContain("api.registerHttpHandler(...) was removed");
     expect(loaded?.error).toContain("api.registerHttpRoute(...)");
     expect(loaded?.error).toContain("registerPluginHttpRoute(...)");
-    expect(
-      registry.diagnostics.some((diag) => String(diag.message).includes("api.registerHttpHandler(...) was removed")),
-    ).toBe(true);
+    expect(registry.diagnostics.some((diag) => diag.message.includes("api.registerHttpHandler(...) was removed"))).toBe(
+      true,
+    );
     expect(errors.some((entry) => entry.includes("api.registerHttpHandler(...) was removed"))).toBe(true);
   });
 
@@ -1963,7 +1963,7 @@ module.exports = {
           expect(registry.httpRoutes.find((entry) => entry.pluginId === "http-route-missing-auth")).toBeUndefined();
           expect(
             registry.diagnostics.some((diag) =>
-              String(diag.message).includes("http route registration missing or invalid auth"),
+              diag.message.includes("http route registration missing or invalid auth"),
             ),
           ).toBe(true);
         },
@@ -2008,9 +2008,9 @@ module.exports = {
         assert: (registry: ReturnType<typeof loadEasyPlugins>) => {
           const route = registry.httpRoutes.find((entry) => entry.path === "/demo");
           expect(route?.pluginId).toBe("http-route-owner-a");
-          expect(
-            registry.diagnostics.some((diag) => String(diag.message).includes("http route replacement rejected")),
-          ).toBe(true);
+          expect(registry.diagnostics.some((diag) => diag.message.includes("http route replacement rejected"))).toBe(
+            true,
+          );
         },
       },
       {
@@ -2029,9 +2029,7 @@ module.exports = {
           const routes = registry.httpRoutes.filter((entry) => entry.pluginId === "http-route-overlap");
           expect(routes).toHaveLength(1);
           expect(routes[0]?.path).toBe("/plugin/secure");
-          expect(
-            registry.diagnostics.some((diag) => String(diag.message).includes("http route overlap rejected")),
-          ).toBe(true);
+          expect(registry.diagnostics.some((diag) => diag.message.includes("http route overlap rejected"))).toBe(true);
         },
       },
       {
@@ -2332,11 +2330,11 @@ module.exports = {
       providerOverride: "anthropic",
     });
     const blockedDiagnostics = registry.diagnostics.filter((diag) =>
-      String(diag.message).includes("blocked by plugins.entries.hook-policy.hooks.allowPromptInjection=false"),
+      diag.message.includes("blocked by plugins.entries.hook-policy.hooks.allowPromptInjection=false"),
     );
     expect(blockedDiagnostics).toHaveLength(1);
     const constrainedDiagnostics = registry.diagnostics.filter((diag) =>
-      String(diag.message).includes(
+      diag.message.includes(
         "prompt fields constrained by plugins.entries.hook-policy.hooks.allowPromptInjection=false",
       ),
     );
@@ -2385,18 +2383,14 @@ module.exports = {
 
     expect(registry.plugins.find((entry) => entry.id === "hook-unknown")?.status).toBe("loaded");
     expect(registry.typedHooks.map((entry) => entry.hookName)).toEqual(["before_model_resolve"]);
-    const unknownHookDiagnostics = registry.diagnostics.filter((diag) =>
-      String(diag.message).includes('unknown typed hook "'),
-    );
+    const unknownHookDiagnostics = registry.diagnostics.filter((diag) => diag.message.includes('unknown typed hook "'));
     expect(unknownHookDiagnostics).toHaveLength(2);
     expect(
       unknownHookDiagnostics.some((diag) =>
-        String(diag.message).includes('unknown typed hook "totally_unknown_hook_name" ignored'),
+        diag.message.includes('unknown typed hook "totally_unknown_hook_name" ignored'),
       ),
     ).toBe(true);
-    expect(
-      unknownHookDiagnostics.some((diag) => String(diag.message).includes('unknown typed hook "123" ignored')),
-    ).toBe(true);
+    expect(unknownHookDiagnostics.some((diag) => diag.message.includes('unknown typed hook "123" ignored'))).toBe(true);
   });
 
   it("enforces memory slot loading rules", () => {
@@ -2497,7 +2491,7 @@ module.exports = {
           const a = registry.plugins.find((entry) => entry.id === "memory-a");
           const b = registry.plugins.find((entry) => entry.id === "memory-b");
           expect(a?.status).toBe("disabled");
-          expect(String(a?.error ?? "")).toContain('memory slot set to "memory-b"');
+          expect(a?.error ?? "").toContain('memory slot set to "memory-b"');
           expect(b?.status).toBe("loaded");
         },
       },
@@ -2903,7 +2897,7 @@ module.exports = {
 
     expect(registry.plugins.find((entry) => entry.id === "@team/shadowed")?.status).toBe("loaded");
     expect(registry.plugins.find((entry) => entry.id === "shadowed")?.status).toBe("loaded");
-    expect(registry.diagnostics.some((diag) => String(diag.message).includes("duplicate plugin id"))).toBe(false);
+    expect(registry.diagnostics.some((diag) => diag.message.includes("duplicate plugin id"))).toBe(false);
   });
 
   it("evaluates load-path provenance warnings", () => {

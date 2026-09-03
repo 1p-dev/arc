@@ -359,7 +359,7 @@ export function countTrashItems(options: Omit<TrashListOptions, "limit" | "skip"
   const row = getChatCatalogDb()
     .prepare(`SELECT COUNT(*) AS count FROM trash_index${where.sql}`)
     .get(...where.values) as { count: number };
-  return Number(row.count);
+  return row.count;
 }
 
 export function isChatGenerationTrashed(sessionKeyValue: string, sessionIdValue: string): boolean {

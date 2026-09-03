@@ -337,7 +337,7 @@ export function countContacts(filter: ListContactsFilter): number {
   const row = getDb()
     .prepare(`SELECT COUNT(*) AS n FROM contacts WHERE ${clauses.join(" AND ")}`)
     .get(...sqlParams(...args)) as { n?: number } | undefined;
-  return Number(row?.n ?? 0);
+  return row?.n ?? 0;
 }
 
 /**

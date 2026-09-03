@@ -596,7 +596,7 @@ export async function resolveRuntimeWebTools(params: {
   const firecrawl = isRecord(fetch?.firecrawl) ? fetch.firecrawl : undefined;
   const fetchEnabled = fetch?.enabled !== false;
   const firecrawlEnabled = firecrawl?.enabled !== false;
-  const firecrawlActive = Boolean(fetchEnabled && firecrawlEnabled);
+  const firecrawlActive = fetchEnabled && firecrawlEnabled;
   const firecrawlPath = "tools.web.fetch.firecrawl.apiKey";
   let firecrawlResolution: SecretResolutionResult = {
     source: "missing",

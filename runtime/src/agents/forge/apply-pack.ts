@@ -467,7 +467,7 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
   try {
     const promptsDest = nodePath.join(workspaceDir, "example-prompts.md");
     const specPrompts = Array.isArray(draft.examplePrompts)
-      ? draft.examplePrompts.map((p) => String(p ?? "").trim()).filter(Boolean)
+      ? draft.examplePrompts.map((p) => (p ?? "").trim()).filter(Boolean)
       : [];
     if (specPrompts.length > 0) {
       const body = `<!-- Chat-home starter prompts, seeded at creation. One prompt per blank-line paragraph. -->\n\n${specPrompts.join("\n\n")}\n`;

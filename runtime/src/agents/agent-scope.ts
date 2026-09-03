@@ -54,7 +54,7 @@ export function listAgentEntries(cfg: EasyConfig): AgentEntry[] {
   if (!Array.isArray(list)) {
     return [];
   }
-  return list.filter((entry): entry is AgentEntry => Boolean(entry && typeof entry === "object"));
+  return list.filter((entry): entry is AgentEntry => entry && typeof entry === "object");
 }
 
 function listCanonicalAgentEntries(cfg: EasyConfig): AgentEntry[] {

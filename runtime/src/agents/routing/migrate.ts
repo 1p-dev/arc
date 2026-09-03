@@ -83,7 +83,7 @@ export function buildMigratedRoutingTable(cfg: EasyConfig): ModelRoutingConfig {
 
   const rules: RoutingRule[] = [];
   for (const entry of cfg.agents?.list ?? []) {
-    const agentId = String(entry.id ?? "").trim();
+    const agentId = (entry.id ?? "").trim();
     if (!agentId) {
       continue;
     }

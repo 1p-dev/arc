@@ -13,10 +13,10 @@ export async function runDaemonStatus(opts: DaemonStatusOptions) {
     }
     const status = await gatherDaemonStatus({
       rpc: opts.rpc,
-      probe: Boolean(opts.probe),
+      probe: opts.probe,
       deep: Boolean(opts.deep),
     });
-    printDaemonStatus(status, { json: Boolean(opts.json) });
+    printDaemonStatus(status, { json: opts.json });
     if (opts.requireRpc && !status.rpc?.ok) {
       defaultRuntime.exit(1);
     }

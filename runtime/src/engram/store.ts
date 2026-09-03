@@ -1381,7 +1381,7 @@ export function listEngramQueue(
       )
       .all(limit, offset) as QueueRow[]
   ).map(queueFromRow);
-  const total = Number(totalRow.count);
+  const total = totalRow.count;
   return { items, total, hasMore: offset + items.length < total, limit, offset };
 }
 
@@ -1415,7 +1415,7 @@ export function countActiveEngrams(db: DatabaseSync = getEasyDb()): number {
   const row = db
     .prepare("SELECT COUNT(*) AS count FROM engram_queue WHERE status IN ('launching', 'running')")
     .get() as { count: number };
-  return Number(row.count);
+  return row.count;
 }
 
 export function claimNextEngram(
@@ -1452,7 +1452,7 @@ export function claimNextEngram(
     const active = db
       .prepare("SELECT COUNT(*) AS count FROM engram_queue WHERE status IN ('launching', 'running')")
       .get() as { count: number };
-    if (Number(active.count) >= durableCapacity) {
+    if (active.count >= durableCapacity) {
       db.exec("COMMIT");
       return null;
     }
@@ -1961,7 +1961,7 @@ export function listEngramRuns(
         .prepare("SELECT * FROM engram_runs ORDER BY started_at DESC, id LIMIT ? OFFSET ?")
         .all(limit, offset) as RunRow[]);
   const items = rows.map(runFromRow);
-  const total = Number(totalRow.count);
+  const total = totalRow.count;
   const daily = slug
     ? (
         db

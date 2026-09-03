@@ -36,7 +36,7 @@ export function createDoctorPrompter(params: { runtime: RuntimeEnv; options: Doc
   const requestedNonInteractive = params.options.nonInteractive === true;
   const shouldRepair = params.options.repair === true || yes;
   const shouldForce = params.options.force === true;
-  const isTty = Boolean(process.stdin.isTTY);
+  const isTty = process.stdin.isTTY;
   const nonInteractive = requestedNonInteractive || (!isTty && !yes);
 
   const canPrompt = isTty && !yes && !nonInteractive;
@@ -48,7 +48,7 @@ export function createDoctorPrompter(params: { runtime: RuntimeEnv; options: Doc
       return true;
     }
     if (!canPrompt) {
-      return Boolean(p.initialValue ?? false);
+      return p.initialValue ?? false;
     }
     return guardCancel(
       await confirm({
@@ -78,7 +78,7 @@ export function createDoctorPrompter(params: { runtime: RuntimeEnv; options: Doc
         return false;
       }
       if (!canPrompt) {
-        return Boolean(p.initialValue ?? false);
+        return p.initialValue ?? false;
       }
       return guardCancel(
         await confirm({

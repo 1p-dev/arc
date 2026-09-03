@@ -608,9 +608,7 @@ async function exchangeCode(input: {
   }
   if (!response.ok) {
     const code =
-      payload.error === "invalid_client" || payload.error === "invalid_grant"
-        ? String(payload.error)
-        : "token_exchange_failed";
+      payload.error === "invalid_client" || payload.error === "invalid_grant" ? payload.error : "token_exchange_failed";
     throw new Error(code);
   }
   secretText(payload.access_token, "access token");

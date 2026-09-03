@@ -1088,8 +1088,8 @@ export function handleBrowserLoginHttpRequest(req: IncomingMessage, res: ServerR
   });
   upstream.on("response", (upstreamResponse) => {
     const statusCode = upstreamResponse.statusCode ?? 502;
-    const contentType = String(upstreamResponse.headers["content-type"] ?? "");
-    const contentEncoding = String(upstreamResponse.headers["content-encoding"] ?? "");
+    const contentType = upstreamResponse.headers["content-type"] ?? "";
+    const contentEncoding = upstreamResponse.headers["content-encoding"] ?? "";
     const shouldInjectBridge =
       parsed.suffix === "/vnc.html" &&
       statusCode >= 200 &&

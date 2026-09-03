@@ -1798,7 +1798,7 @@ describe("deleteEngramMemory", () => {
     const remaining = db.prepare("SELECT count(*) AS n FROM engram_memory_settings WHERE slug = ?").get("alpha") as {
       n: number;
     };
-    expect(Number(remaining.n)).toBe(0);
+    expect(remaining.n).toBe(0);
     // Neighbours are untouched.
     expect(getEngramMemorySettings("beta", db)).not.toBeNull();
   });

@@ -9,7 +9,7 @@ export async function setOfflineViaPlaywright(opts: {
 }): Promise<void> {
   const page = await getPageForTargetId(opts);
   ensurePageState(page);
-  await page.context().setOffline(Boolean(opts.offline));
+  await page.context().setOffline(opts.offline);
 }
 
 export async function setExtraHTTPHeadersViaPlaywright(opts: {
@@ -35,8 +35,8 @@ export async function setHttpCredentialsViaPlaywright(opts: {
     await page.context().setHTTPCredentials(null);
     return;
   }
-  const username = String(opts.username ?? "");
-  const password = String(opts.password ?? "");
+  const username = opts.username ?? "";
+  const password = opts.password ?? "";
   if (!username) {
     throw new Error("username is required (or set clear=true)");
   }
@@ -99,7 +99,7 @@ export async function setLocaleViaPlaywright(opts: {
 }): Promise<void> {
   const page = await getPageForTargetId(opts);
   ensurePageState(page);
-  const locale = String(opts.locale ?? "").trim();
+  const locale = (opts.locale ?? "").trim();
   if (!locale) {
     throw new Error("locale is required");
   }
@@ -127,7 +127,7 @@ export async function setTimezoneViaPlaywright(opts: {
 }): Promise<void> {
   const page = await getPageForTargetId(opts);
   ensurePageState(page);
-  const timezoneId = String(opts.timezoneId ?? "").trim();
+  const timezoneId = (opts.timezoneId ?? "").trim();
   if (!timezoneId) {
     throw new Error("timezoneId is required");
   }
@@ -155,7 +155,7 @@ export async function setTimezoneViaPlaywright(opts: {
 export async function setDeviceViaPlaywright(opts: { cdpUrl: string; targetId?: string; name: string }): Promise<void> {
   const page = await getPageForTargetId(opts);
   ensurePageState(page);
-  const name = String(opts.name ?? "").trim();
+  const name = (opts.name ?? "").trim();
   if (!name) {
     throw new Error("device name is required");
   }

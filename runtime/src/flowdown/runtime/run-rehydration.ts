@@ -316,7 +316,7 @@ export function classifyRunOnBoot(
   // dispatcher took the wait and no sweep will ever reopen it.
   const consumed = waits
     .filter((w) => w.status === "matched" || w.status === "timed_out")
-    .toSorted((a, b) => String(a.resolvedAt ?? "").localeCompare(String(b.resolvedAt ?? "")))
+    .toSorted((a, b) => (a.resolvedAt ?? "").localeCompare(b.resolvedAt ?? ""))
     .pop();
   if (consumed) {
     return {

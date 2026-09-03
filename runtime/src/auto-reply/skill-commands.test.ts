@@ -46,7 +46,7 @@ vi.mock("../agents/skills.js", () => {
     ) => {
       const used = new Set<string>();
       for (const reserved of opts?.reservedNames ?? []) {
-        used.add(String(reserved).toLowerCase());
+        used.add(reserved.toLowerCase());
       }
       const filter = opts?.skillFilter;
       const entries =

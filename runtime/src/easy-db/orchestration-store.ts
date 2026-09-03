@@ -156,8 +156,12 @@ function readRecordedStoreVersion(db: DatabaseSync): RecordedStoreVersion {
     return { state: "absent" };
   }
 
+  // `value` is typed `unknown` on purpose: the cast is a claim about a table any
+  // other writer of this key may have written, and SQLite stores whatever it was
+  // given, so the column can answer with a number. `String()` below is the
+  // defence that keeps this gate reading a string.
   const row = db.prepare("SELECT value FROM meta WHERE key = ?").get(STORE_VERSION_KEY) as
-    | { value: string }
+    | { value: unknown }
     | undefined;
   if (row === undefined || row.value === null) {
     return { state: "absent" };

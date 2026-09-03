@@ -2425,9 +2425,9 @@ function isOffsetItemKind(value: unknown): value is OffsetItemKind {
 }
 
 function isValidOffsetRow(row: OffsetRow, fileSize: number, expectedSeq?: number): boolean {
-  const seq = Number(row.seq);
-  const byteStart = Number(row.byteStart);
-  const byteLen = Number(row.byteLen);
+  const seq = row.seq;
+  const byteStart = row.byteStart;
+  const byteLen = row.byteLen;
   return (
     Number.isSafeInteger(seq) &&
     seq >= 1 &&
@@ -2484,8 +2484,8 @@ function oversizedHistoryPlaceholder(row: OffsetRow): Record<string, unknown> {
       ...(row.toolName ? { toolName: row.toolName } : {}),
       ...(row.toolResultIsError === 0 || row.toolResultIsError === 1 ? { isError: row.toolResultIsError === 1 } : {}),
     },
-    seq: Number(row.seq),
-    bytes: Number(row.byteLen),
+    seq: row.seq,
+    bytes: row.byteLen,
   });
 }
 
@@ -2533,11 +2533,11 @@ function readSeqRange(
       if (!isValidOffsetRow(row, snapshot.size)) {
         rejectCorruptOffsets(sessionId);
       }
-      if (Number(row.byteLen) > maxMessageBytes) {
+      if (row.byteLen > maxMessageBytes) {
         return null;
       }
-      const buf = Buffer.alloc(Number(row.byteLen));
-      readExact(fd, buf, 0, buf.length, Number(row.byteStart));
+      const buf = Buffer.alloc(row.byteLen);
+      readExact(fd, buf, 0, buf.length, row.byteStart);
       return buf.toString("utf8");
     };
     const rowAt = (seq: number): OffsetRow | undefined => {
@@ -2580,7 +2580,7 @@ function readSeqRange(
 
     const renderMemo = new Map<number, boolean>();
     const markerRenders = (row: OffsetRow): boolean => {
-      const seq = Number(row.seq);
+      const seq = row.seq;
       const cached = renderMemo.get(seq);
       if (cached !== undefined) {
         return cached;
@@ -2617,26 +2617,26 @@ function readSeqRange(
       let stampLevel: string | undefined;
       if (row.kind === "model_change" || row.kind === "thinking_change") {
         if (!markerRenders(row)) {
-          markProcessed(Number(row.seq));
+          markProcessed(row.seq);
           continue;
         }
         if (row.kind === "thinking_change") {
-          const before = rowAt(Number(row.seq) - 1);
-          const after = rowAt(Number(row.seq) + 1);
+          const before = rowAt(row.seq - 1);
+          const after = rowAt(row.seq + 1);
           if (
             (before?.kind === "model_change" && markerRenders(before)) ||
             (after?.kind === "model_change" && markerRenders(after))
           ) {
-            markProcessed(Number(row.seq));
+            markProcessed(row.seq);
             continue;
           }
         } else {
-          const next = rowAt(Number(row.seq) + 1);
+          const next = rowAt(row.seq + 1);
           if (next?.kind === "thinking_change") {
             stampLevel = markerValueAt(next)?.level;
           }
           if (!stampLevel) {
-            const prevThink = prevMarkerRow("thinking_change", Number(row.seq));
+            const prevThink = prevMarkerRow("thinking_change", row.seq);
             if (prevThink) {
               stampLevel = markerValueAt(prevThink)?.level;
             }
@@ -2649,14 +2649,14 @@ function readSeqRange(
       let message =
         text === null
           ? oversizedHistoryPlaceholder(row)
-          : reconstruct(text, Number(row.seq), row.kind, stampLevel ? { thinkingLevel: stampLevel } : undefined);
+          : reconstruct(text, row.seq, row.kind, stampLevel ? { thinkingLevel: stampLevel } : undefined);
       if (message != null && usageLedger) {
         message = attachEasyMeta(message, { usageLedger });
       }
       if (message != null && row.kind === "message") {
         message = attachEasyMeta(message, {
           ...(typeof row.entryId === "string" && row.entryId.length > 0 ? { id: row.entryId } : {}),
-          seq: Number(row.seq),
+          seq: row.seq,
           ...(typeof row.timestampMs === "number" && Number.isSafeInteger(row.timestampMs)
             ? { ts: row.timestampMs }
             : {}),
@@ -2678,9 +2678,9 @@ function readSeqRange(
           break;
         }
         outputBytes += messageBytes;
-        selectedMessages.push({ seq: Number(row.seq), message });
+        selectedMessages.push({ seq: row.seq, message });
       }
-      markProcessed(Number(row.seq));
+      markProcessed(row.seq);
     }
 
     if (selectedMessages.length > 0 && direction === "backward") {

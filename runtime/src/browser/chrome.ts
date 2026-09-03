@@ -313,7 +313,7 @@ export async function getChromeWebSocketUrl(
     return cdpUrl;
   }
   const version = await fetchChromeVersion(cdpUrl, timeoutMs, ssrfPolicy);
-  const wsUrl = String(version?.webSocketDebuggerUrl ?? "").trim();
+  const wsUrl = (version?.webSocketDebuggerUrl ?? "").trim();
   if (!wsUrl) {
     return null;
   }

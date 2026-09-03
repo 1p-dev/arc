@@ -64,13 +64,13 @@ function fromRow(row: QueueRow): QueuedSessionInput {
     idempotencyKey: row.idempotency_key,
     inputKind: row.input_kind,
     payload,
-    attempts: Number(row.attempts),
-    availableAt: Number(row.available_at),
+    attempts: row.attempts,
+    availableAt: row.available_at,
     ...(row.lease_owner ? { leaseOwner: row.lease_owner } : {}),
-    ...(row.lease_expires_at !== null ? { leaseExpiresAt: Number(row.lease_expires_at) } : {}),
+    ...(row.lease_expires_at !== null ? { leaseExpiresAt: row.lease_expires_at } : {}),
     ...(row.last_error ? { lastError: row.last_error } : {}),
-    createdAt: Number(row.created_at),
-    updatedAt: Number(row.updated_at),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
   };
 }
 
@@ -155,12 +155,11 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
         return { deliveryId: row.delivery_id, status: row.outcome };
       }
       const now = options.now ?? Date.now();
-      const processing =
-        row.lease_owner !== null && row.lease_expires_at !== null && Number(row.lease_expires_at) > now;
+      const processing = row.lease_owner !== null && row.lease_expires_at !== null && row.lease_expires_at > now;
       return {
         deliveryId: row.delivery_id,
         status: processing ? "processing" : "queued",
-        attempts: Number(row.attempts ?? 0),
+        attempts: row.attempts ?? 0,
         ...(row.last_error !== null ? { lastError: row.last_error } : {}),
       };
     },
@@ -388,7 +387,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
               )`,
         )
         .get(params.now, params.now, ...excluded) as { n: number } | undefined;
-      return Number(row?.n ?? 0);
+      return row?.n ?? 0;
     },
 
     claimForInterrupt(params: {
@@ -481,7 +480,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       const row = db.prepare("SELECT attempts FROM session_input_queue WHERE delivery_id = ?").get(params.deliveryId) as
         | { attempts: number }
         | undefined;
-      return row ? Number(row.attempts) : null;
+      return row ? row.attempts : null;
     },
 
     finish(params: {
@@ -539,7 +538,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
         : (db.prepare("SELECT COUNT(*) AS count FROM session_input_queue").get() as {
             count: number;
           });
-      return Number(row.count);
+      return row.count;
     },
   };
 }

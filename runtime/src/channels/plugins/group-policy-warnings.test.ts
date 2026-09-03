@@ -92,7 +92,7 @@ describe("group policy warning builders", () => {
       { account: { accountId: string }; cfg: EasyConfig }
     >(
       (cfg: EasyConfig) => cfg.channels ?? {},
-      ({ account, cfg }) => [String(account.accountId), Object.keys(cfg).join(",") || "none"],
+      ({ account, cfg }) => [account.accountId, Object.keys(cfg).join(",") || "none"],
     );
 
     expect(

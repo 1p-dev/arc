@@ -76,7 +76,7 @@ function countRows(): number {
   const row = getOrchestrationDb().prepare("SELECT COUNT(*) AS n FROM sync_operations").get() as {
     n?: number;
   };
-  return Number(row?.n ?? 0);
+  return row?.n ?? 0;
 }
 
 function rowExists(id: string): boolean {
