@@ -1,0 +1,451 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+import type { Api, Model, Usage } from "@earendil-works/pi-ai";
+import { calculateCost } from "@earendil-works/pi-ai";
+import { PROXY_UNSUPPORTED_HEADER } from "../canon/wire-headers.js";
+import type { EasyConfig } from "../config/config.js";
+import { isRequestBodyLimitError, readRequestBodyWithLimit } from "../infra/http-body.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
+import { anthropicErrorBody } from "./anthropic-wire.js";
+import { sendJson } from "./http-common.js";
+import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
+import { listProtocolProxyModels, type ProtocolProxyModel } from "./protocol-proxy-inference.js";
+import {
+  DEFAULT_MAX_BODY_BYTES,
+  isObject,
+  ProtocolRequestError,
+  recordProxyCall,
+  requiredString,
+  type ProxyUsageKey,
+} from "./protocol-proxy-shared.js";
+
+const log = createSubsystemLogger("gateway/protocol-proxy-anthropic-strict");
+
+/**
+ * The STRICT Anthropic endpoint: Anthropic models only, forwarded untouched.
+ *
+ * A client that depends on the Anthropic Messages API's full feature set --
+ * Claude Code above all -- cannot be served by a translation, because the set
+ * grows with every release. Thinking, prompt caching, tool schema fields,
+ * context management and every beta arrive as body fields paired with an
+ * `anthropic-beta` header, and a gateway that keeps an allow-list of the ones
+ * it has seen breaks the next capability on the release that introduces it.
+ * So this endpoint keeps no list: the body goes upstream as bytes, the
+ * `anthropic-*` headers go with it, and the reply comes back unread.
+ *
+ * Errors are relayed verbatim for the same reason. The client's own retry
+ * logic matches on the upstream's error wording to disable a rejected
+ * capability, and an error wrapped in a gateway envelope defeats it even with
+ * the status preserved.
+ *
+ * Subscription sign-ins are not served here. Eligibility
+ * is API-key-backed credentials only, decided by `protocol-proxy-inference`,
+ * so an instance whose only Anthropic access is a Claude subscription serves
+ * nothing here and says so.
+ */
+
+type StrictProxyOptions = {
+  cfg?: EasyConfig;
+  maxBodyBytes?: number;
+  apiKey?: ProxyUsageKey;
+};
+
+/** The provider preferred when several serve the same upstream model id. */
+const CANONICAL_ANTHROPIC_PROVIDER = "anthropic";
+
+const DEFAULT_ANTHROPIC_VERSION = "2023-06-01";
+
+/** How long the upstream may take to answer at all before we give up. */
+const FIRST_BYTE_TIMEOUT_MS = 60_000;
+
+/**
+ * How long a started reply may go silent.
+ *
+ * Deliberately longer than a whole-request cap would be: a long thinking pause
+ * is normal on these models and the upstream's own SSE pings pass through it,
+ * so silence means a dead connection rather than a slow answer.
+ */
+const STREAM_IDLE_TIMEOUT_MS = 300_000;
+
+/** Response headers worth relaying: rate-limit state and request identity. */
+function isRelayedResponseHeader(name: string): boolean {
+  const lower = name.toLowerCase();
+  return (
+    lower === "content-type" || lower === "retry-after" || lower === "request-id" || lower.startsWith("anthropic-")
+  );
+}
+
+function sendStrictError(res: ServerResponse, status: number, message: string): void {
+  if (res.headersSent || res.destroyed) {
+    res.destroy();
+    return;
+  }
+  sendJson(res, status, anthropicErrorBody(status, message));
+}
+
+export type StrictAnthropicTarget = {
+  resolved: ProtocolProxyModel;
+  /** The id the upstream knows the model by. */
+  upstreamId: string;
+  /** True when the caller named `provider/model` and the body must be edited. */
+  rewritten: boolean;
+};
+
+function isAnthropicWire(entry: ProtocolProxyModel): boolean {
+  return entry.model.api === "anthropic-messages";
+}
+
+/**
+ * The model a strict request names, among the Anthropic-family models this
+ * instance can serve with an API key.
+ *
+ * A bare upstream id is the normal form and the only one that leaves the body
+ * untouched. A qualified `provider/model` is accepted as the way to say which
+ * provider, at the cost of one edited field.
+ */
+export async function resolveStrictAnthropicModel(params: {
+  requested: string;
+  cfg?: EasyConfig;
+}): Promise<StrictAnthropicTarget> {
+  const models = (await listProtocolProxyModels(params.cfg)).filter(isAnthropicWire);
+  if (models.length === 0) {
+    throw new ProtocolRequestError(
+      404,
+      "No Anthropic model on this instance has API-key-backed credentials. This endpoint never forwards subscription or OAuth credentials, so a Claude subscription alone cannot serve it.",
+    );
+  }
+  const qualified = parseProtocolProxyModel(params.requested);
+  if (qualified) {
+    const match = models.find(
+      (entry) => entry.model.provider === qualified.provider && entry.model.id === qualified.model,
+    );
+    if (!match) {
+      throw new ProtocolRequestError(404, `Requested model "${params.requested}" is unavailable on this endpoint.`);
+    }
+    return { resolved: match, upstreamId: match.model.id, rewritten: true };
+  }
+  const candidates = models.filter((entry) => entry.model.id === params.requested);
+  if (candidates.length === 0) {
+    throw new ProtocolRequestError(
+      404,
+      `Requested model "${params.requested}" is unavailable on this endpoint. It serves Anthropic models only; use the translating endpoint for other families.`,
+    );
+  }
+  const preferred =
+    candidates.find((entry) => entry.model.provider === CANONICAL_ANTHROPIC_PROVIDER) ??
+    (candidates.length === 1 ? candidates[0] : undefined);
+  if (!preferred) {
+    const providers = candidates
+      .map((entry) => entry.model.provider)
+      .toSorted()
+      .join(", ");
+    throw new ProtocolRequestError(
+      400,
+      `Model "${params.requested}" is served by more than one provider (${providers}). Name one as "provider/model".`,
+    );
+  }
+  return { resolved: preferred, upstreamId: preferred.model.id, rewritten: false };
+}
+
+/**
+ * The headers the upstream call carries, in the order that decides them.
+ *
+ * Three layers, and the order is the contract. Our own defaults first, then
+ * whatever the model row carries (a custom endpoint's routing header), then
+ * the caller's `anthropic-*` headers, which win: they are the request's own
+ * capability declaration, and a model row that clobbered `anthropic-beta`
+ * would silently disable a feature whose body field is still being sent --
+ * the exact 400 the pairing rule exists to avoid. That is also pi's own
+ * precedence, where caller values override provider defaults.
+ *
+ * The `anthropic-*` family passes unfiltered: the set changes with each
+ * client release, so an allow-list of the values seen today is a guarantee to
+ * break later. The caller's own credential never leaves -- the instance's
+ * provider key replaces it, last, so nothing can displace it.
+ */
+export function upstreamHeadersFor(params: {
+  req: IncomingMessage;
+  model: Model<Api>;
+  apiKey: string;
+}): Record<string, string> {
+  const headers: Record<string, string> = {
+    "content-type": "application/json",
+    accept: typeof params.req.headers.accept === "string" ? params.req.headers.accept : "application/json",
+    "anthropic-dangerous-direct-browser-access": "true",
+  };
+  for (const [name, value] of Object.entries(params.model.headers ?? {})) {
+    headers[name.toLowerCase()] = value;
+  }
+  for (const [name, value] of Object.entries(params.req.headers)) {
+    if (!name.toLowerCase().startsWith("anthropic-") || value === undefined) {
+      continue;
+    }
+    headers[name.toLowerCase()] = Array.isArray(value) ? value.join(",") : value;
+  }
+  if (!headers["anthropic-version"]) {
+    headers["anthropic-version"] = DEFAULT_ANTHROPIC_VERSION;
+  }
+  headers["x-api-key"] = params.apiKey;
+  return headers;
+}
+
+/**
+ * Token counts read off a reply that is being forwarded, not consumed.
+ *
+ * Accounting must not cost the caller fidelity, so nothing here changes a
+ * byte: the scanner is handed the same text that has already gone out. An SSE
+ * `data:` payload is one line and one JSON object, so a line that does not
+ * mention usage is skipped without being parsed at all.
+ */
+class UsageScanner {
+  #pending = "";
+  readonly #usage: Usage = {
+    input: 0,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    totalTokens: 0,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+  };
+
+  #take(raw: unknown): void {
+    if (!isObject(raw)) {
+      return;
+    }
+    const read = (key: string): number => (typeof raw[key] === "number" ? raw[key] : 0);
+    this.#usage.input = Math.max(this.#usage.input, read("input_tokens"));
+    this.#usage.output = Math.max(this.#usage.output, read("output_tokens"));
+    this.#usage.cacheRead = Math.max(this.#usage.cacheRead, read("cache_read_input_tokens"));
+    this.#usage.cacheWrite = Math.max(this.#usage.cacheWrite, read("cache_creation_input_tokens"));
+  }
+
+  /** One JSON document: the whole body of a non-streaming reply. */
+  json(text: string): void {
+    try {
+      const body = JSON.parse(text) as unknown;
+      if (isObject(body)) {
+        this.#take(body.usage);
+      }
+    } catch {
+      // A body we cannot read still reached the caller intact; only the
+      // numbers are lost, and accounting never fails a call.
+    }
+  }
+
+  /** A chunk of an SSE stream, in arrival order. */
+  sse(chunk: string): void {
+    this.#pending += chunk;
+    let newline = this.#pending.indexOf("\n");
+    while (newline >= 0) {
+      const line = this.#pending.slice(0, newline);
+      this.#pending = this.#pending.slice(newline + 1);
+      newline = this.#pending.indexOf("\n");
+      if (!line.startsWith("data:") || !line.includes('"usage"')) {
+        continue;
+      }
+      try {
+        const event = JSON.parse(line.slice(5).trim()) as unknown;
+        if (!isObject(event)) {
+          continue;
+        }
+        this.#take(event.usage);
+        if (isObject(event.message)) {
+          this.#take(event.message.usage);
+        }
+      } catch {
+        continue;
+      }
+    }
+  }
+
+  /** The totals, priced with the model's own rates. */
+  finish(model: Model<Api>): Usage {
+    this.#usage.totalTokens = this.#usage.input + this.#usage.output + this.#usage.cacheRead + this.#usage.cacheWrite;
+    try {
+      this.#usage.cost = calculateCost(model, this.#usage);
+    } catch {
+      // A catalogue row without rates prices at zero rather than failing.
+    }
+    return this.#usage;
+  }
+}
+
+/**
+ * Abort control for a forwarded call.
+ *
+ * Two clocks, not one: the upstream must ANSWER within a minute, but once it
+ * has started it may think for as long as it likes so long as it keeps saying
+ * something. A single whole-request timeout would cut off exactly the long
+ * turns this endpoint exists to carry.
+ */
+function createForwardScope(req: IncomingMessage, res: ServerResponse) {
+  const controller = new AbortController();
+  let timer: NodeJS.Timeout | undefined;
+  const arm = (ms: number) => {
+    if (timer) {
+      clearTimeout(timer);
+    }
+    timer = setTimeout(() => controller.abort(), ms);
+    timer.unref?.();
+  };
+  const onClose = () => {
+    if (!res.writableEnded) {
+      controller.abort();
+    }
+  };
+  const onAborted = () => controller.abort();
+  if (req.aborted || res.destroyed) {
+    controller.abort();
+  }
+  req.once("aborted", onAborted);
+  res.once("close", onClose);
+  arm(FIRST_BYTE_TIMEOUT_MS);
+  return {
+    signal: controller.signal,
+    /** Called on every relayed chunk: the upstream is alive. */
+    touch: () => arm(STREAM_IDLE_TIMEOUT_MS),
+    dispose: () => {
+      if (timer) {
+        clearTimeout(timer);
+      }
+      req.removeListener("aborted", onAborted);
+      res.removeListener("close", onClose);
+    },
+  };
+}
+
+type ForwardRoute = "messages" | "count_tokens";
+
+async function forwardToUpstream(
+  req: IncomingMessage,
+  res: ServerResponse,
+  opts: StrictProxyOptions,
+  route: ForwardRoute,
+): Promise<void> {
+  const scope = createForwardScope(req, res);
+  const startedAt = Date.now();
+  let target: StrictAnthropicTarget | undefined;
+  const scanner = new UsageScanner();
+  let streaming = false;
+  try {
+    const raw = await readRequestBodyWithLimit(req, {
+      maxBytes: opts.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES,
+    });
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw) as unknown;
+    } catch {
+      throw new ProtocolRequestError(400, "Request body must be a JSON object.");
+    }
+    if (!isObject(parsed)) {
+      throw new ProtocolRequestError(400, "Request body must be a JSON object.");
+    }
+    streaming = parsed.stream === true;
+    target = await resolveStrictAnthropicModel({
+      requested: requiredString(parsed.model, "model"),
+      cfg: opts.cfg,
+    });
+    // The one field this endpoint ever edits, and only when the caller chose
+    // the qualified spelling. A bare id leaves the bytes exactly as they came.
+    const body = target.rewritten ? JSON.stringify({ ...parsed, model: target.upstreamId }) : raw;
+    if (target.rewritten) {
+      res.setHeader(PROXY_UNSUPPORTED_HEADER, "model-id-rewritten");
+    }
+
+    const path = route === "messages" ? "/v1/messages" : "/v1/messages/count_tokens";
+    const url = `${target.resolved.model.baseUrl.replace(/\/+$/, "")}${path}`;
+    const upstream = await fetch(url, {
+      method: "POST",
+      headers: upstreamHeadersFor({ req, model: target.resolved.model, apiKey: target.resolved.apiKey }),
+      body,
+      signal: scope.signal,
+    });
+    scope.touch();
+
+    res.statusCode = upstream.status;
+    for (const [name, value] of upstream.headers.entries()) {
+      if (isRelayedResponseHeader(name)) {
+        res.setHeader(name, value);
+      }
+    }
+    const isEventStream = (upstream.headers.get("content-type") ?? "").includes("text/event-stream");
+    if (!upstream.body) {
+      res.end();
+      return;
+    }
+    const decoder = new TextDecoder();
+    let whole = "";
+    for await (const chunk of upstream.body as AsyncIterable<Uint8Array>) {
+      // Forward first, always: measurement never delays or alters the reply.
+      res.write(chunk);
+      scope.touch();
+      const text = decoder.decode(chunk, { stream: true });
+      if (isEventStream) {
+        scanner.sse(text);
+      } else {
+        whole += text;
+      }
+    }
+    if (!isEventStream) {
+      scanner.json(whole + decoder.decode());
+    }
+    res.end();
+
+    // A count_tokens call runs no inference and bills nothing, so it is not a
+    // call to record; a failed forward is, so it stays out of this branch.
+    if (route === "messages") {
+      recordProxyCall({
+        apiKey: opts.apiKey,
+        resolved: target.resolved,
+        usage: scanner.finish(target.resolved.model),
+        outcome: upstream.ok ? "ok" : "error",
+        streaming,
+        startedAt,
+      });
+    }
+  } catch (error) {
+    if (route === "messages") {
+      recordProxyCall({
+        apiKey: opts.apiKey,
+        resolved: target?.resolved,
+        outcome: scope.signal.aborted ? "aborted" : "error",
+        streaming,
+        startedAt,
+      });
+    }
+    if (error instanceof ProtocolRequestError) {
+      sendStrictError(res, error.status, error.message);
+      return;
+    }
+    // A body over the cap, or one that stopped arriving, is the caller's fault
+    // and says so: without this it reads as an upstream failure, which sends
+    // whoever is debugging it to the provider's status page.
+    if (isRequestBodyLimitError(error)) {
+      sendStrictError(res, error.statusCode, error.message);
+      return;
+    }
+    log.warn(`anthropic forward failed for ${target?.resolved.id ?? "unresolved"}: ${String(error)}`);
+    if (res.headersSent) {
+      res.end();
+      return;
+    }
+    sendStrictError(res, 502, "Upstream inference failed.");
+  } finally {
+    scope.dispose();
+  }
+}
+
+export async function handleProtocolProxyAnthropicForwardRequest(
+  req: IncomingMessage,
+  res: ServerResponse,
+  opts: StrictProxyOptions,
+): Promise<void> {
+  await forwardToUpstream(req, res, opts, "messages");
+}
+
+export async function handleProtocolProxyAnthropicCountTokensRequest(
+  req: IncomingMessage,
+  res: ServerResponse,
+  opts: StrictProxyOptions,
+): Promise<void> {
+  await forwardToUpstream(req, res, opts, "count_tokens");
+}

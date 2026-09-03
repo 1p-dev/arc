@@ -1,5 +1,6 @@
 process.env.EASY_AUTH_SINGLE_STORE = "0";
 
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { IncomingMessage, type ServerResponse } from "node:http";
 import { Socket } from "node:net";
@@ -13,12 +14,28 @@ const rawHandlers = vi.hoisted(() => ({
   chat: vi.fn(),
   models: vi.fn(),
   responses: vi.fn(),
+  anthropicMessages: vi.fn(),
+  anthropicModels: vi.fn(),
+  anthropicCountUnsupported: vi.fn(),
+  strictForward: vi.fn(),
+  strictCount: vi.fn(),
 }));
 
 vi.mock("./protocol-proxy-openai.js", () => ({
   handleProtocolProxyChatRequest: rawHandlers.chat,
   handleProtocolProxyModelsRequest: rawHandlers.models,
   handleProtocolProxyResponsesRequest: rawHandlers.responses,
+}));
+
+vi.mock("./protocol-proxy-anthropic.js", () => ({
+  handleProtocolProxyAnthropicMessagesRequest: rawHandlers.anthropicMessages,
+  handleProtocolProxyAnthropicModelsRequest: rawHandlers.anthropicModels,
+  handleProtocolProxyAnthropicCountTokensUnsupported: rawHandlers.anthropicCountUnsupported,
+}));
+
+vi.mock("./protocol-proxy-anthropic-strict.js", () => ({
+  handleProtocolProxyAnthropicForwardRequest: rawHandlers.strictForward,
+  handleProtocolProxyAnthropicCountTokensRequest: rawHandlers.strictCount,
 }));
 
 type ProxyModule = typeof import("./protocol-proxy-http.js");
@@ -47,18 +64,29 @@ beforeAll(async () => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  for (const handler of [rawHandlers.chat, rawHandlers.models, rawHandlers.responses]) {
+  for (const handler of [
+    rawHandlers.chat,
+    rawHandlers.models,
+    rawHandlers.responses,
+    rawHandlers.anthropicMessages,
+    rawHandlers.strictForward,
+    rawHandlers.strictCount,
+  ]) {
     handler.mockImplementation((_req: unknown, res: ServerResponse) => {
       res.statusCode = 200;
       res.end();
       return Promise.resolve();
     });
   }
-  rawHandlers.models.mockImplementation((res: ServerResponse) => {
-    res.statusCode = 200;
-    res.end();
-    return Promise.resolve();
-  });
+  // The unsupported-count reply needs no request, so it is shaped like the
+  // listing handlers rather than the forwarding ones.
+  for (const handler of [rawHandlers.models, rawHandlers.anthropicModels, rawHandlers.anthropicCountUnsupported]) {
+    handler.mockImplementation((res: ServerResponse) => {
+      res.statusCode = 200;
+      res.end();
+      return Promise.resolve();
+    });
+  }
 });
 
 afterAll(() => {
@@ -141,10 +169,80 @@ async function runRequest(params: {
   return { claimed, req, res };
 }
 
+/** A live scoped key, in the header the proxy accepts it on. */
+function keyHeader(): Record<string, string> {
+  const { token } = apiKeys.createApiKey({ name: `route-${randomUUID()}` });
+  return { authorization: `Bearer ${token}` };
+}
+
 describe("scoped raw inference endpoint", () => {
-  it("claims only the OpenAI proxy namespace", async () => {
-    expect((await runRequest({ method: "GET", url: "/proxy/anthropic/v1/models" })).claimed).toBe(false);
+  // Was "claims only the OpenAI proxy namespace" while /proxy/anthropic was
+  // the route removed in 2026-07. It exists again -- as two endpoints, both
+  // API-key-backed and neither carrying a sign-in -- so the assertion inverts here and keeps its controls.
+  it("claims every registered proxy namespace and nothing else", async () => {
+    for (const url of ["/proxy/openai/v1/models", "/proxy/anthropic/v1/models", "/proxy/anthropic-any/v1/models"]) {
+      expect((await runRequest({ method: "GET", url })).claimed).toBe(true);
+    }
     expect((await runRequest({ method: "GET", url: "/v1/models" })).claimed).toBe(false);
+    expect((await runRequest({ method: "GET", url: "/proxy/gemini/v1/models" })).claimed).toBe(false);
+    expect((await runRequest({ method: "GET", url: "/proxy/anthropic" })).claimed).toBe(false);
+  });
+
+  it("keeps the two Anthropic namespaces apart despite the shared prefix", async () => {
+    // `/proxy/anthropic-any/...` must never be claimed by `/proxy/anthropic`:
+    // the match is on the base path plus a slash, and that is the only thing
+    // stopping every translating call from being forwarded strictly instead.
+    await runRequest({ method: "POST", url: "/proxy/anthropic-any/v1/messages", headers: keyHeader() });
+    expect(rawHandlers.anthropicMessages).toHaveBeenCalledTimes(1);
+    expect(rawHandlers.strictForward).not.toHaveBeenCalled();
+
+    await runRequest({ method: "POST", url: "/proxy/anthropic/v1/messages", headers: keyHeader() });
+    expect(rawHandlers.strictForward).toHaveBeenCalledTimes(1);
+    expect(rawHandlers.anthropicMessages).toHaveBeenCalledTimes(1);
+  });
+
+  it("routes each Anthropic path to the handler its descriptor names", async () => {
+    await runRequest({ method: "POST", url: "/proxy/anthropic/v1/messages/count_tokens", headers: keyHeader() });
+    expect(rawHandlers.strictCount).toHaveBeenCalledTimes(1);
+
+    await runRequest({ method: "POST", url: "/proxy/anthropic-any/v1/messages/count_tokens", headers: keyHeader() });
+    expect(rawHandlers.anthropicCountUnsupported).toHaveBeenCalledTimes(1);
+    expect(rawHandlers.strictCount).toHaveBeenCalledTimes(1);
+
+    // An OpenAI route on an Anthropic endpoint is not a route at all.
+    const { res } = await runRequest({
+      method: "POST",
+      url: "/proxy/anthropic/v1/chat/completions",
+      headers: keyHeader(),
+    });
+    expect(res.statusCode).toBe(404);
+    expect(rawHandlers.chat).not.toHaveBeenCalled();
+  });
+
+  it("shapes a wrapper-level failure in the protocol the caller speaks", async () => {
+    const openAi = await runRequest({ method: "GET", url: "/proxy/openai/v1/models" });
+    expect(openAi.res.statusCode).toBe(401);
+    expect(JSON.parse(openAi.res.bodyText())).toMatchObject({ error: { type: "invalid_request_error" } });
+
+    for (const url of ["/proxy/anthropic/v1/models", "/proxy/anthropic-any/v1/models"]) {
+      const { res } = await runRequest({ method: "GET", url });
+      expect(res.statusCode).toBe(401);
+      // An Anthropic client parsing an OpenAI envelope reports nothing useful.
+      expect(JSON.parse(res.bodyText())).toEqual({
+        type: "error",
+        error: { type: "authentication_error", message: "Unauthorized." },
+      });
+    }
+  });
+
+  it("lists models per wire", async () => {
+    await runRequest({ method: "GET", url: "/proxy/anthropic/v1/models", headers: keyHeader() });
+    expect(rawHandlers.anthropicModels).toHaveBeenCalledTimes(1);
+    expect(rawHandlers.anthropicModels.mock.calls[0]?.[1]).toMatchObject({ endpoint: { id: "anthropic" } });
+    expect(rawHandlers.models).not.toHaveBeenCalled();
+
+    await runRequest({ method: "GET", url: "/proxy/openai/v1/models", headers: keyHeader() });
+    expect(rawHandlers.models).toHaveBeenCalledTimes(1);
   });
 
   it("requires a scoped key independently of gateway auth mode", async () => {

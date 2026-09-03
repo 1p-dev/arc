@@ -1,6 +1,6 @@
 import { loadConfig } from "../../config/config.js";
 import { createApiKey, listApiKeys, revokeApiKey, setApiKeyStorePreview, type ApiKeyScope } from "../api-keys-store.js";
-import { PROTOCOL_PROXY_ENDPOINTS, type ProtocolProxyId } from "../protocol-proxy-endpoints.js";
+import { PROTOCOL_PROXY_ENDPOINTS, type ProtocolProxyId, type ProtocolProxyWire } from "../protocol-proxy-endpoints.js";
 import { listProtocolProxyModels } from "../protocol-proxy-inference.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayRequestHandlers } from "./types.js";
@@ -17,12 +17,19 @@ import type { GatewayRequestHandlers } from "./types.js";
 export type EndpointDescriptor = {
   id: ProtocolProxyId;
   label: string;
+  /** The protocol a caller speaks: decides the quickstart the UI shows. */
+  wire: ProtocolProxyWire;
+  /** Whether model families other than this wire's own are accepted. */
+  translate: boolean;
   basePath: string;
-  completionsPath: string;
-  responsesPath: string;
+  completionsPath?: string;
+  responsesPath?: string;
+  messagesPath?: string;
+  countTokensPath?: string;
   modelsPath: string;
   scope: ApiKeyScope;
   enabled: boolean;
+  /** Rows THIS endpoint can serve, which differs across the endpoints. */
   modelCount: number;
 };
 
@@ -89,16 +96,28 @@ function parseCreateParams(
 }
 
 /**
- * Runtime-catalogue rows the generic endpoint can serve right now. Defensive
- * by design: a catalogue or auth-store hiccup degrades the count to 0.
+ * Runtime-catalogue rows each endpoint can serve right now.
+ *
+ * One catalogue read for all of them, because the work is the credential
+ * discovery and not the filtering: an endpoint that translates serves every
+ * eligible row, and a strict one serves only its own wire's models, so a
+ * single count would be wrong for two of the three. Defensive by design: a
+ * catalogue or auth-store hiccup degrades every count to 0.
  */
-async function countEndpointModels(): Promise<number> {
+async function countEndpointModels(): Promise<Map<ProtocolProxyId, number>> {
+  const counts = new Map<ProtocolProxyId, number>(PROTOCOL_PROXY_ENDPOINTS.map((endpoint) => [endpoint.id, 0]));
   try {
-    const config = loadConfig();
-    return (await listProtocolProxyModels(config)).length;
+    const models = await listProtocolProxyModels(loadConfig());
+    for (const endpoint of PROTOCOL_PROXY_ENDPOINTS) {
+      counts.set(
+        endpoint.id,
+        endpoint.translate ? models.length : models.filter((entry) => entry.model.api === "anthropic-messages").length,
+      );
+    }
   } catch {
-    return 0;
+    // Left at zero.
   }
+  return counts;
 }
 
 export const apiKeysHandlers: GatewayRequestHandlers = {
@@ -179,17 +198,21 @@ export const apiKeysHandlers: GatewayRequestHandlers = {
       // One config toggle gates the whole proxy surface; default ON (scoped-key
       // auth is mandatory on every route anyway).
       const enabled = loadConfig().gateway?.http?.endpoints?.proxy?.enabled !== false;
-      const modelCount = await countEndpointModels();
+      const modelCounts = await countEndpointModels();
       const endpoints: EndpointDescriptor[] = PROTOCOL_PROXY_ENDPOINTS.map((endpoint) => ({
         id: endpoint.id,
         label: endpoint.label,
+        wire: endpoint.wire,
+        translate: endpoint.translate,
         basePath: endpoint.basePath,
-        completionsPath: endpoint.completionsPath,
-        responsesPath: endpoint.responsesPath,
+        ...(endpoint.completionsPath ? { completionsPath: endpoint.completionsPath } : {}),
+        ...(endpoint.responsesPath ? { responsesPath: endpoint.responsesPath } : {}),
+        ...(endpoint.messagesPath ? { messagesPath: endpoint.messagesPath } : {}),
+        ...(endpoint.countTokensPath ? { countTokensPath: endpoint.countTokensPath } : {}),
         modelsPath: endpoint.modelsPath,
         scope: endpoint.scope,
         enabled,
-        modelCount,
+        modelCount: modelCounts.get(endpoint.id) ?? 0,
       }));
       respond(true, { endpoints }, undefined);
     } catch (err) {

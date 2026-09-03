@@ -1,6 +1,6 @@
 ---
 name: ui-endpoints
-description: "Three Admin pages: LLM Endpoints (/admin/endpoints -- the OpenAI-compatible base URL and raw paths for external apps, qualified Easy model names, copyable quickstarts), API keys (/admin/api-keys, under Security -- the keys those apps authenticate with, one-time display, expiry and revocation) and the API call log (a tab of Usage at /admin/usage/calls -- individual calls with model, prompt size and excerpt, tokens, cost and outcome). Informational because key lifecycle is operator-only in the UI."
+description: "Three Admin pages: LLM Endpoints (/admin/endpoints -- the OpenAI- and Anthropic-compatible base URLs and raw paths for external apps, Easy model names, copyable quickstarts), API keys (/admin/api-keys, under Security -- the keys those apps authenticate with, one-time display, expiry and revocation) and the API call log (a tab of Usage at /admin/usage/calls -- individual calls with model, prompt size and excerpt, tokens, cost and outcome). Informational because key lifecycle is operator-only in the UI."
 parent: ui-admin
 metadata:
   easy:
@@ -10,11 +10,25 @@ disable-model-invocation: true
 
 # LLM Endpoints (/admin/endpoints) and API keys (/admin/api-keys)
 
-Two pages, because they are two different things. **LLM Endpoints** is the door: an OpenAI-compatible route to the raw models connected to the Easy instance. Calls receive model streams, not Easy agents, project context, tools, memory or sandboxed sessions. **API keys** is the credential that opens it, and it lives under **Security** with the Vault and paired Devices, because that is what an operator is doing when they make or revoke one.
+Two pages, because they are two different things. **LLM Endpoints** is the door: routes to the raw models connected to the Easy instance. Calls receive model streams, not Easy agents, project context, tools, memory or sandboxed sessions. **API keys** is the credential that opens it, and it lives under **Security** with the Vault and paired Devices, because that is what an operator is doing when they make or revoke one.
 
 The keys were a section on the endpoints page until 2026-08-18. Each page links to the other, so send an operator to **API keys** for anything about creating, expiring or revoking a key, and to **LLM Endpoints** for the URL and the quickstarts.
 
-The endpoint card provides the base URL expected by OpenAI-compatible SDKs and coding tools, the raw chat-completions and models paths, the available model count and copyable examples. Use a qualified model name from the endpoint's model list. The `models` tool can help identify a suitable connected model, while the `models-providers` skill explains the provider and transport layer.
+Each endpoint has its own card with the base URL its clients expect, the route they post to, the model count it can serve and copyable examples. One `ek_` key with the `completions` scope opens all of them.
+
+## Which endpoint to point someone at
+
+| They are connecting | Send them to |
+|---|---|
+| Claude Code, or anything reading `ANTHROPIC_BASE_URL`, to Claude models | **Anthropic-compatible (Claude models)**, plain model ids such as `claude-sonnet-4-6` |
+| An Anthropic-wire client to a model from another family | **Anthropic-compatible (any model)**, `provider/model` ids |
+| An OpenAI SDK, Codex CLI, Aider, Roo Code, Cline | **OpenAI-compatible**, `provider/model` ids |
+
+The Claude-models endpoint sends the request to the provider untouched, so thinking, prompt caching, tool schemas and beta headers all keep working. The any-model one translates, which costs whatever the chosen family does not have: those losses come back in an `x-easy-proxy-unsupported` response header rather than silently, and it has no token-counting route because only Claude models can be counted exactly.
+
+A card showing zero models means the instance holds no API-key credential for that endpoint's models. On the Claude-models card that is usually a tenant whose Anthropic access is a subscription: subscriptions are never forwarded to an outside caller, so the fix is an Anthropic API key on the Providers page, not a new access key.
+
+Use a model name from the endpoint's own model list. The `models` tool can help identify a suitable connected model, while the `models-providers` skill explains the provider and transport layer.
 
 ## Access keys (`/admin/api-keys`)
 
