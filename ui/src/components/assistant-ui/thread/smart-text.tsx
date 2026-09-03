@@ -3,8 +3,8 @@
 
 import { memo, useContext } from "react";
 import type { MessageState } from "@assistant-ui/react";
-import { PhoneOff, AudioLines } from "lucide-react";
-import { MessageCallbacksContext } from "./contexts";
+import { PhoneOff, AudioLines, MessageSquare } from "lucide-react";
+import { MessageCallbacksContext, TelephonyCallsContext } from "./contexts";
 import { maskSecrets } from "./utils";
 import {
   INTERNAL_EVENT_MARKER,
@@ -20,15 +20,50 @@ import { UserFilePart, UserImagePart } from "./message-parts";
 import { getUserContentParts } from "./message-helpers";
 
 /** A spoken `[[e:say]]` block, rendered as a quoted line with a speaker icon
- *  so the reader can see what the assistant said aloud. */
-function VoiceQuote({ text }: { text: string }) {
+ *  so the reader can see what the assistant said aloud. On a chat with a
+ *  telephone call (`marked`) the quote also carries a small "Spoken" mark, the
+ *  twin of the "To you, not spoken" mark on the text around it: the operator
+ *  is watching a call with a third party and needs to know which words the
+ *  caller heard. A browser call keeps the unmarked quote it has always had. */
+function VoiceQuote({ text, marked = false }: { text: string; marked?: boolean }) {
   const displayText = stripVoiceControlTagsForDisplay(text);
   if (!displayText) return null;
+
+  if (marked) {
+    return (
+      <div
+        data-voice-quote="spoken"
+        className="my-1.5 flex gap-2 rounded-md border-l-2 border-brand-icon/50 bg-brand-icon/5 pl-2.5 pr-3 py-1.5"
+      >
+        <AudioLines className="h-3.5 w-3.5 shrink-0 mt-1 text-brand-icon/80" strokeWidth={2.25} aria-hidden="true" />
+        <div className="min-w-0">
+          <span className="block text-[10px] font-semibold uppercase leading-none tracking-wide text-brand-icon/80">
+            Spoken
+          </span>
+          <p className="mt-1 text-[15px] leading-relaxed text-foreground/90 min-w-0">{displayText}</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="my-1.5 flex gap-2 rounded-md border-l-2 border-brand-icon/50 bg-brand-icon/5 pl-2.5 pr-3 py-1.5">
       <AudioLines className="h-3.5 w-3.5 shrink-0 mt-1 text-brand-icon/80" strokeWidth={2.25} />
       <p className="text-[15px] leading-relaxed text-foreground/90 min-w-0">{displayText}</p>
+    </div>
+  );
+}
+
+/** The text between say blocks on a telephone call: shown to the operator in
+ *  the chat, never sent to the caller's ear. Said plainly on the block itself. */
+function ChatOnlyText({ children }: { children: React.ReactNode }) {
+  return (
+    <div data-chat-only="true" className="my-1.5 rounded-md border border-dashed border-border px-2.5 py-1.5">
+      <span className="flex items-center gap-1 text-[10px] font-semibold uppercase leading-none tracking-wide text-muted-foreground">
+        <MessageSquare className="h-3 w-3" strokeWidth={2.25} aria-hidden="true" />
+        To you, not spoken
+      </span>
+      <div className="mt-1">{children}</div>
     </div>
   );
 }
@@ -40,6 +75,9 @@ interface SmartTextProps {
 
 const SmartTextInner = ({ text, allowHtml = true }: SmartTextProps) => {
   const { onArtifactOpen, onWorkspaceOpen, onPreviewUrlOpen } = useContext(MessageCallbacksContext);
+  // A chat that has carried a telephone call marks spoken against chat-only
+  // text (see VoiceQuote). Read before any early return: hooks are unconditional.
+  const telephonyCalls = useContext(TelephonyCallsContext).index.calls;
   const masked = maskSecrets(text);
   const eventCard = parseSystemEventCard(masked);
   if (eventCard) return eventCard;
@@ -59,12 +97,12 @@ const SmartTextInner = ({ text, allowHtml = true }: SmartTextProps) => {
   // [[e:say]] blocks: the spoken parts of a voice reply. Render each as a
   // voice-quote widget and the surrounding text as normal markdown, in order.
   const { parts, hasSay } = parseSayBlocks(display);
+  const markSpoken = hasSay && telephonyCalls.size > 0;
   const body = hasSay ? (
     <>
-      {parts.map((p, i) =>
-        p.type === "say" ? (
-          <VoiceQuote key={i} text={p.content.trim()} />
-        ) : (
+      {parts.map((p, i) => {
+        if (p.type === "say") return <VoiceQuote key={i} text={p.content.trim()} marked={markSpoken} />;
+        const markdown = (
           <MarkdownText
             key={i}
             text={p.content}
@@ -73,8 +111,9 @@ const SmartTextInner = ({ text, allowHtml = true }: SmartTextProps) => {
             onWorkspaceOpen={onWorkspaceOpen}
             onPreviewUrlOpen={onPreviewUrlOpen}
           />
-        ),
-      )}
+        );
+        return markSpoken ? <ChatOnlyText key={i}>{markdown}</ChatOnlyText> : markdown;
+      })}
     </>
   ) : (
     <MarkdownText
