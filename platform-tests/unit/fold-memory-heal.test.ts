@@ -474,7 +474,7 @@ describe("getMemorySystemFoldStatus", () => {
 });
 
 // ---------------------------------------------------------------------------
-// runFoldBindingHealSweep + runFoldEmptyIndexProbe
+// runFoldBindingHealSweep + runFoldIndexReport
 // ---------------------------------------------------------------------------
 
 describe("runFoldBindingHealSweep", () => {
