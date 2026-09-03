@@ -97,7 +97,9 @@ describe("updateSessionStoreAfterAgentRun", () => {
     expect(loadSessionStore(storePath, { skipCache: true })[sessionKey]).toMatchObject({
       ownerAuthority: true,
     });
-  });
+    // Generous timeout: on a 4-vCPU CI runner the cold runtime graph imports in
+    // 7 to 9 minutes and this test then hit the 120 s default (v0.3.183 CI run).
+  }, 240_000);
 
   it("leaves an existing owner-authority stamp alone on a non-owner run", async () => {
     // Scoped external `ek_` API-key runs come through the same post-run write with
