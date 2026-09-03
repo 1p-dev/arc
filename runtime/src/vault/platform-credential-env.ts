@@ -12,10 +12,14 @@ const PLATFORM_CREDENTIAL_ENV_NAMES = new Set([
   "EASY_SEED_PASSWORD",
   "FLOWDOWN_AGENT_GATEWAY_TOKEN",
   "GROQ_API_KEY",
-  "OPENCLAW_GATEWAY_PASSWORD",
-  // The legacy spelling of the gateway token, composed from the canon pair:
-  // BOTH spellings are platform credentials for as long as the compat window
-  // lives, and at boot the alias mapping means whichever one is set, both are.
+  // The legacy spellings of the two listener credentials, composed from the
+  // canon pairs: BOTH spellings are platform credentials for as long as the
+  // compat window lives, and at boot the alias mapping means whichever one is
+  // set, both are. Composed rather than written out because a literal pair of
+  // spellings on one list degenerates into a duplicate under a mechanical flip
+  // and stays green -- which is how this very list lost the legacy gateway
+  // token on 2026-09-02.
+  requireEasyEnvAlias("EASY_GATEWAY_PASSWORD").legacy,
   requireEasyEnvAlias("EASY_GATEWAY_TOKEN").legacy,
   "SIDECAR_ADMIN_INSTANCE_TOKEN",
   "SIDECAR_INSTANCE_TOKEN",
