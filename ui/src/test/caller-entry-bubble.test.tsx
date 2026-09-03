@@ -29,23 +29,30 @@ const callerPanel = () => document.querySelector("[data-voice-panel=\"caller\"]"
 const glyphs = () => Array.from(document.querySelectorAll("[data-caller-glyph]"));
 const classesOf = (el: Element | null) => new Set(el?.className.split(/\s+/) ?? []);
 
-describe("the caller entry bubble", () => {
-  it("labels the words Caller with the phone glyph and the number, the way the model is told", () => {
+describe("the caller entry", () => {
+  it("names the caller and number in an identity row above the bubble, the agent's name row", () => {
     renderCaller({ callId: "call-1", from: "+44 7700 900123" }, "Hello, is that the clinic?");
-    const panel = callerPanel();
-    expect(panel).not.toBeNull();
-    expect(panel).toHaveTextContent("Caller +44 7700 900123");
+    // Desktop row and mobile row, as the agent has.
+    expect(screen.getAllByText("Caller · +44 7700 900123")).toHaveLength(2);
+    const label = document.querySelector("[data-caller-label]");
+    expect(label).toHaveClass("text-xs", "font-semibold", "text-foreground", "leading-tight", "pt-3", "tracking-tight", "md:block");
     expect(screen.getByText("Hello, is that the clinic?")).toBeInTheDocument();
-    expect(panel?.querySelector("svg")).toHaveClass("lucide-phone");
-    expect(panel?.querySelector("svg")?.closest("[aria-hidden=\"true\"]")).not.toBeNull();
-    // The panel carries the identity, so there is no separate name row.
-    expect(document.querySelector("[data-caller-label]")).toBeNull();
-    expect(screen.getAllByText(/Caller/)).toHaveLength(1);
   });
 
-  it("reads Caller unknown number when the number was withheld", () => {
+  it("reads Caller · unknown number when the number was withheld", () => {
     renderCaller({ callId: "call-1" }, "Hello?");
-    expect(callerPanel()).toHaveTextContent("Caller unknown number");
+    expect(screen.getAllByText("Caller · unknown number").length).toBeGreaterThan(0);
+  });
+
+  it("wears the spoken panel's header, the waveform and Spoken, with no phone or number inside the bubble", () => {
+    renderCaller({ callId: "call-1", from: "+44 7700 900123" }, "Hello?");
+    const panel = callerPanel();
+    expect(panel).not.toBeNull();
+    expect(panel).toHaveTextContent("Spoken");
+    expect(panel).not.toHaveTextContent("Caller");
+    expect(panel).not.toHaveTextContent("+44");
+    expect(panel?.querySelector("svg")).toHaveClass("lucide-audio-lines");
+    expect(panel?.querySelector("svg.lucide-phone")).toBeNull();
   });
 
   it("is the spoken panel's construction in the other party's colour", () => {
@@ -73,6 +80,9 @@ describe("the caller entry bubble", () => {
       expect(classesOf(labelOf(caller) ?? null)).toContain(cls);
       expect(classesOf(labelOf(spoken) ?? null)).toContain(cls);
     }
+    // The same header, word for word and icon for icon.
+    expect(labelOf(caller)?.textContent).toBe(labelOf(spoken)?.textContent);
+    expect(spoken?.querySelector("svg")).toHaveClass("lucide-audio-lines");
     expect(textOf(caller)?.className).toBe(VOICE_PANEL_TEXT_CLASSES);
     expect(textOf(spoken)?.className).toBe(VOICE_PANEL_TEXT_CLASSES);
     // Same width behaviour: neither panel caps its own width.
@@ -82,25 +92,23 @@ describe("the caller entry bubble", () => {
     expect(caller).toHaveClass("border-[hsl(var(--accent-orange)/0.6)]", "bg-[hsl(var(--accent-orange)/0.07)]");
     expect(caller).not.toHaveClass("border-brand-icon/50", "bg-brand-icon/5");
     expect(spoken).toHaveClass("border-brand-icon/50", "bg-brand-icon/5");
-    expect(iconOf(caller)).toHaveClass("text-[hsl(var(--accent-orange))]");
-    expect(spoken?.querySelector("svg")).toHaveClass("lucide-audio-lines");
   });
 
-  it("keeps the phone glyph in the agent avatar's slot, at the agent avatar's size", () => {
+  it("keeps the phone glyph in the agent avatar's slot, at the agent avatar's size, beside the identity row", () => {
     renderCaller({ callId: "call-1", from: "+44 7700 900123" }, "Hello?");
     const row = document.querySelector("[data-caller-entry]");
     expect(row).toHaveClass("flex", "items-start", "gap-3");
-    expect(glyphs()).toHaveLength(1);
-    const [desktop] = glyphs();
+    const [desktop, mobile] = glyphs();
     expect(desktop).toHaveClass("h-8", "w-8", "rounded-full", "ring-2", "ring-card", "shadow-sm");
-    expect(desktop).toHaveClass("hidden", "md:flex", "-ml-11");
+    expect(desktop).toHaveClass("hidden", "md:flex", "mt-3", "-ml-11");
     expect(desktop).toHaveClass("text-[hsl(var(--accent-orange))]");
+    expect(mobile.parentElement).toHaveClass("md:hidden", "pt-3", "pb-1", "gap-2");
   });
 
-  it("drops the glyph in the squeezed side-chat, like the assistant, and keeps the panel", () => {
+  it("drops the glyph in the squeezed side-chat, like the assistant, and keeps the identity row", () => {
     renderCaller({ callId: "call-1", from: "+44 7700 900123" }, "Hello?", true);
     expect(glyphs()).toHaveLength(0);
-    expect(callerPanel()).toHaveTextContent("Caller +44 7700 900123");
+    expect(screen.getAllByText("Caller · +44 7700 900123").length).toBeGreaterThan(0);
   });
 
   it("is neither the operator's card bubble nor a system notice strip", () => {
