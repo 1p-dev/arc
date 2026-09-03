@@ -11,9 +11,10 @@
  * project" for a project sitting on the very endpoint the instance is holding a
  * token for.
  *
- * These cases pin what the bearer token actually IS on the wire, per source, so
- * the fallback that follows can be read as a change of that one fact and
- * nothing else.
+ * The fallback below changes exactly one fact: with nothing captured and the
+ * endpoint one of ours, the instance's own token goes on the wire. A foreign
+ * endpoint still gets an empty bearer, which is the honest outcome when nothing
+ * has been captured for it.
  */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -23,6 +24,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createProject } from "easy/plugin-sdk/projects";
 import { getClientForSource, getSource, listSources } from "../../runtime/src/context-sources/service.js";
+import { getFoldSourcesService } from "../../runtime/src/knowledge/fold-sources/default-service.js";
 import { createOrPromoteManualFoldSource } from "../../runtime/src/context-sources/store.js";
 import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
 import {
@@ -42,6 +44,7 @@ import {
   setVaultRuntimeOptionsForTests,
 } from "../../runtime/src/vault/runtime.js";
 
+const FOLD_PROJECT_UUID = "44444444-4444-4444-8444-444444444444";
 const INSTANCE_URL = "https://fold.instance.test";
 const FOREIGN_URL = "https://fold.elsewhere.test";
 const INSTANCE_TOKEN = "instance-fold-token"; // secret-scan-ok: test fixture
@@ -127,6 +130,33 @@ async function bearerFor(sourceId: string): Promise<string | null> {
   return authorization;
 }
 
+/** Answer every Fold project read with one project, recording what was asked
+ *  and with which bearer. */
+function captureFoldRequests(): Array<{ url: string; authorization: string | null }> {
+  const calls: Array<{ url: string; authorization: string | null }> = [];
+  const project = {
+    id: FOLD_PROJECT_UUID,
+    slug: "test-p-map",
+    name: "test-p-map",
+    provider: "github",
+    root_path: "/srv/test-p-map",
+    memory_count: 3,
+    include: ["**/*"],
+    exclude: [],
+    created_at: "2026-09-03T00:00:00.000Z",
+    updated_at: "2026-09-03T00:00:00.000Z",
+  };
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const headers = (init?.headers ?? {}) as Record<string, string>;
+    calls.push({ url: String(input), authorization: headers.Authorization ?? null });
+    return new Response(JSON.stringify(project), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  });
+  return calls;
+}
+
 function addManualSource(input: { id: string; endpointUrl: string; projectId: string; credentialRef?: unknown }): void {
   // Settle the one-shot legacy import while the destination is still empty:
   // it refuses to run against a table that already holds rows.
@@ -147,11 +177,11 @@ function addManualSource(input: { id: string; endpointUrl: string; projectId: st
 }
 
 describe("custom Fold sources on the instance's own endpoint", () => {
-  it("opens the instance's own endpoint with an empty bearer when nothing was captured", async () => {
+  it("opens the instance's own endpoint with the instance's token when nothing was captured", async () => {
     const project = createProject({ name: "Instance endpoint" });
     addManualSource({ id: "manual-fold:instance", endpointUrl: INSTANCE_URL, projectId: project.id });
 
-    expect(await bearerFor("manual-fold:instance")).toBe("Bearer ");
+    expect(await bearerFor("manual-fold:instance")).toBe(`Bearer ${INSTANCE_TOKEN}`);
   });
 
   it("opens a foreign endpoint with an empty bearer when nothing was captured", async () => {
@@ -159,6 +189,53 @@ describe("custom Fold sources on the instance's own endpoint", () => {
     addManualSource({ id: "manual-fold:foreign", endpointUrl: FOREIGN_URL, projectId: project.id });
 
     expect(await bearerFor("manual-fold:foreign")).toBe("Bearer ");
+  });
+
+  it("adds a project on this instance's own Fold by slug, with nothing captured", async () => {
+    const project = createProject({ name: "No capture" });
+    listSources();
+    const calls = captureFoldRequests();
+
+    const service = await getFoldSourcesService();
+    const created = await service.create(
+      {
+        project: project.id,
+        displayName: "test-p-map",
+        endpointUrl: INSTANCE_URL,
+        // The slug, which is what a person has after indexing. Fold's own API
+        // takes either; the durable id is what gets stored.
+        foldProjectId: "test-p-map",
+      },
+      { actor: "test" },
+    );
+
+    expect(created.source.foldProjectId).toBe(FOLD_PROJECT_UUID);
+    expect(created.source.hasApiKey).toBe(false);
+    expect(calls.map((call) => call.authorization)).toEqual([
+      `Bearer ${INSTANCE_TOKEN}`,
+      `Bearer ${INSTANCE_TOKEN}`,
+    ]);
+    expect(calls[0]?.url).toContain("/projects/test-p-map");
+    expect(calls[1]?.url).toContain(`/projects/${FOLD_PROJECT_UUID}`);
+  });
+
+  it("refuses a slug on a Fold server this instance does not register", async () => {
+    const project = createProject({ name: "Foreign slug" });
+    listSources();
+    captureFoldRequests();
+
+    const service = await getFoldSourcesService();
+    await expect(
+      service.create(
+        {
+          project: project.id,
+          displayName: "Somebody else's index",
+          endpointUrl: FOREIGN_URL,
+          foldProjectId: "test-p-map",
+        },
+        { actor: "test" },
+      ),
+    ).rejects.toMatchObject({ code: "fold_project_slug_unsupported" });
   });
 
   /** The control: a captured credential is used, so an empty bearer above is

@@ -19,7 +19,10 @@ import {
   ContextSourceWorkspaceBinding,
 } from "../knowledge/context-source-resolver.js";
 import { FoldClient, getFoldClient } from "../knowledge/fold-client.js";
-import { resolveFoldEndpointCredential } from "../knowledge/fold-endpoint-credentials.js";
+import {
+  resolveFoldEndpointCredential,
+  resolveFoldEndpointCredentialForUrl,
+} from "../knowledge/fold-endpoint-credentials.js";
 import { listInstanceFoldEndpoints, type FoldEndpointDescriptor } from "../knowledge/fold-instance-endpoints.js";
 import { memorySystemScopePolicy, resolveMemorySystemScopePolicies } from "../knowledge/memory-system-access-store.js";
 import { resolveMemorySystemAccess, type MemorySystemScopePolicy } from "../knowledge/memory-system-access.js";
@@ -167,13 +170,16 @@ export async function getClientForSource(source: ContextSource): Promise<FoldCli
     if (!client) {
       const { withFoldSourceCredential } = await import("../knowledge/fold-source-credentials.js");
       // Native refs resolve only while constructing the trusted Fold client.
-      // A missing ref and legacy item deliberately produces an unauthenticated
-      // client. Existing pre-cutover items remain a read fallback.
+      // Existing pre-cutover items remain a read fallback. With neither, the
+      // endpoint registry answers for one of this instance's own Fold
+      // endpoints; for anyone else's the client is unauthenticated, which is
+      // the honest outcome when nothing has been captured.
       client = await withFoldSourceCredential(
         source.id,
         (cfg as Record<string, unknown>).credentialRef,
         undefined,
-        (credential) => new FoldClient(normUrl, credential),
+        async (credential) =>
+          new FoldClient(normUrl, credential || ((await resolveFoldEndpointCredentialForUrl(normUrl))?.token ?? "")),
       );
       _clientCache.set(cacheKey, client);
     }

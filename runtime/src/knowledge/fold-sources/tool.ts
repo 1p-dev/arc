@@ -62,7 +62,7 @@ export function createFoldSourcesTool(
     name: "fold_sources",
     label: "Fold Sources",
     description:
-      "List and manage explicitly added custom Fold sources for an Easy project. Lists exclude discovered catalogue sources and Fold bindings derived from Memory Spaces and Workspaces. An explicit create may register a non-derived catalogue identity as custom; update, delete and project-link mutations reject non-custom or resource-derived sources. Create/update accepts only a permanent native credential_ref returned by direct secure browser capture. Raw credentials and legacy vault: tokens are rejected. The current chat project is used by default.",
+      "List and manage explicitly added custom Fold sources for an Easy project. Lists exclude discovered catalogue sources and Fold bindings derived from Memory Spaces and Workspaces. An explicit create may register a non-derived catalogue identity as custom; update, delete and project-link mutations reject non-custom or resource-derived sources. A Fold endpoint this instance registers opens with the instance's own credential, so credential_ref is only for another server's Fold, and is then a permanent native credential_ref returned by direct secure browser capture. Raw credentials and legacy vault: tokens are rejected. The current chat project is used by default.",
     parameters: {
       type: "object",
       properties: {
@@ -81,7 +81,11 @@ export function createFoldSourcesTool(
         id: { type: "string", description: "Easy Fold Source id. Required for update and delete." },
         display_name: { type: "string", description: "Human-readable name. Required for create." },
         endpoint_url: { type: "string", description: "Fold endpoint URL. HTTPS is required except for localhost." },
-        fold_project_id: { type: "string", description: "Durable Fold project UUID, not its name or slug." },
+        fold_project_id: {
+          type: "string",
+          description:
+            "Durable Fold project UUID. On a Fold endpoint this instance registers, its slug is accepted and stored as the UUID it resolves to.",
+        },
         credential_ref: {
           ...NativeVaultRefSchema,
           description:

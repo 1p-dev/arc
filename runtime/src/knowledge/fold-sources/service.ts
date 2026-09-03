@@ -75,6 +75,13 @@ export type FoldSourcesServiceDependencies = {
     credentialRef?: VaultRef;
     projectId: string;
   }): Awaitable<FoldProject>;
+  /**
+   * The Fold project behind an id or a slug, opened with the credential this
+   * instance holds for its OWN endpoints. Null when the endpoint belongs to
+   * somebody else: a slug cannot be resolved without opening the server, and
+   * there is nothing to open a foreign one with until a credential is captured.
+   */
+  resolveInstanceFoldProject(input: { endpointUrl: string; projectRef: string }): Awaitable<FoldProject | null>;
   emitUpdated(projectIds: string[], payload: Record<string, unknown>): Awaitable<void>;
 };
 
@@ -125,12 +132,24 @@ export function normaliseFoldEndpoint(value: unknown): string {
   return parsed.toString().replace(/\/$/, "");
 }
 
-function cleanProjectId(value: unknown): string {
-  const projectId = typeof value === "string" ? value.trim() : "";
-  if (!UUID_RE.test(projectId)) {
-    throw new FoldSourcesError("fold_project_id_invalid", "Enter the Fold project ID, not its name or slug.");
+/** A Fold project named the way Fold itself names one: by durable id, or by the
+ *  slug a person actually has to hand after indexing. */
+export type FoldProjectRef = { id: string } | { slug: string };
+
+const SLUG_RE = /^[a-z0-9][a-z0-9._-]{0,199}$/i;
+
+function cleanProjectRef(value: unknown): FoldProjectRef {
+  const raw = typeof value === "string" ? value.trim() : "";
+  if (UUID_RE.test(raw)) {
+    return { id: raw };
   }
-  return projectId;
+  if (SLUG_RE.test(raw)) {
+    return { slug: raw };
+  }
+  throw new FoldSourcesError(
+    "fold_project_id_invalid",
+    "Enter the Fold project ID, or its slug for a Fold endpoint this instance registers.",
+  );
 }
 
 function cleanSourceId(value: unknown): string {
@@ -202,6 +221,36 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
       throw new FoldSourcesError("fold_project_mismatch", "Fold returned a different project ID.");
     }
     return foldProject;
+  }
+
+  /**
+   * A slug is resolved to the durable id before anything is written: the
+   * identity lookup, the credential grant and the stored row all key on the
+   * UUID, and a slug can be renamed out from under them.
+   */
+  async function resolveProjectRef(endpointUrl: string, ref: FoldProjectRef): Promise<string> {
+    if ("id" in ref) {
+      return ref.id;
+    }
+    let foldProject: FoldProject | null;
+    try {
+      foldProject = await deps.resolveInstanceFoldProject({ endpointUrl, projectRef: ref.slug });
+    } catch {
+      throw new FoldSourcesError(
+        "fold_project_unavailable",
+        "Easy could not open that Fold project. Check the endpoint, project ID and API key.",
+      );
+    }
+    if (!foldProject) {
+      throw new FoldSourcesError(
+        "fold_project_slug_unsupported",
+        "A slug names a project on a Fold endpoint this instance registers. For another Fold server, enter the project ID.",
+      );
+    }
+    if (foldProject.slug.toLowerCase() !== ref.slug.toLowerCase()) {
+      throw new FoldSourcesError("fold_project_mismatch", "Fold returned a different project.");
+    }
+    return foldProject.id;
   }
 
   async function resolveProject(
@@ -342,7 +391,7 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     const project = await resolveProject(input.project, context);
     const displayName = cleanName(input.displayName);
     const endpointUrl = normaliseFoldEndpoint(input.endpointUrl);
-    const foldProjectId = cleanProjectId(input.foldProjectId);
+    const foldProjectId = await resolveProjectRef(endpointUrl, cleanProjectRef(input.foldProjectId));
     const incomingCredentialRef = mutationCredentialRef(input);
     const existing = await deps.findSourceByIdentity(endpointUrl, foldProjectId);
     const id = existing?.id ?? `manual-fold:${randomUUID()}`;
@@ -421,7 +470,9 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     const endpointUrl =
       input.endpointUrl === undefined ? current.endpointUrl : normaliseFoldEndpoint(input.endpointUrl);
     const foldProjectId =
-      input.foldProjectId === undefined ? current.foldProjectId : cleanProjectId(input.foldProjectId);
+      input.foldProjectId === undefined
+        ? current.foldProjectId
+        : await resolveProjectRef(endpointUrl, cleanProjectRef(input.foldProjectId));
     const identityChanged = endpointUrl !== current.endpointUrl || foldProjectId !== current.foldProjectId;
     const incomingCredentialRef = mutationCredentialRef(input);
     const credentialRef = incomingCredentialRef ?? current.credentialRef;
