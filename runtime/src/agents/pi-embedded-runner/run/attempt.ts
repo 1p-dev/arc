@@ -2720,14 +2720,14 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         activeSession.agent.streamFunction = streamSimple;
       }
 
-      // A phone turn's model-bound messages, for the journal, when the operator
-      // has asked for them (EASY_TELEPHONY_MODEL_CAPTURE=1). Innermost on
+      // The model-bound messages of a chat the operator has named
+      // (EASY_TELEPHONY_MODEL_CAPTURE=<sessionKey>, or 1 for every run),
+      // written to the journal so a live phone call can be read. Innermost on
       // purpose: every wrapper installed below transforms the context on its
-      // way in, so this is the last view before the provider. Scoped to a turn
-      // whose input is the caller's typed entry, so no other chat is readable
-      // through it, and it logs roles plus a 120-character prefix, never a
-      // whole message. See voice/telephony/model-capture.ts.
-      if (params.inputSystemEntry?.type === "caller" && telephonyModelCaptureEnabled()) {
+      // way in, so this is the last view before the provider. It logs roles
+      // plus a 120-character prefix, never a whole message. Off unless the
+      // variable is set. See voice/telephony/model-capture.ts.
+      if (telephonyModelCaptureEnabled(params.sessionKey)) {
         activeSession.agent.streamFunction = wrapStreamFnTelephonyModelCapture(activeSession.agent.streamFunction, {
           runId: params.runId,
           ...(params.sessionKey ? { sessionKey: params.sessionKey } : {}),

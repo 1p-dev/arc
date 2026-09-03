@@ -26,9 +26,11 @@ import { GatewayDrainingError, getGatewayDrainCause, isGatewayDraining } from ".
 import { buildAgentMainSessionKey } from "../routing/session-key.js";
 import { defaultRuntime } from "../runtime.js";
 import { isToolsLoadContinuationInputProvenance } from "../sessions/input-provenance.js";
+import { scheduleTelephonyHangup } from "../voice/telephony/exit.js";
 import { getPhoneLineByApiKeyId, needsReregistration, REREGISTER_MESSAGE } from "../voice/telephony/line-store.js";
-import { resolveTelephonyTurn } from "../voice/telephony/resolver.js";
-import { serveTelephonyTurn } from "../voice/telephony/turn-stream.js";
+import { TELEPHONY_TURN_ROUTING } from "../voice/telephony/model.js";
+import { recordTelephonyReply, resolveTelephonyTurn, type TelephonyTurn } from "../voice/telephony/resolver.js";
+import { createSpokenStreamFilter, filterSpokenText } from "../voice/telephony/spoken-stream.js";
 import { noteGatewayInterruptedRun } from "./active-runs.js";
 import { resolveAssistantStreamDeltaText } from "./agent-event-assistant-text.js";
 import { buildAgentMessageFromConversationEntries, type ConversationEntry } from "./agent-prompt.js";
@@ -284,6 +286,8 @@ function buildAgentCommandInput(params: {
   provider?: string;
   model?: string;
   allowCatalogModelOverride?: boolean;
+  /** The routing scope this run declares; "telephony" carries the phone turn's defaults. */
+  routingScope?: string;
   /** Fired when the caller disconnects before the turn finishes; the runner stops on it. */
   abortSignal: AbortSignal;
 }) {
@@ -318,6 +322,7 @@ function buildAgentCommandInput(params: {
       routing: {
         surface: params.routingSurface,
         voiceMode: params.routingSurface === "voice" ? true : undefined,
+        ...(params.routingScope ? { scope: params.routingScope } : {}),
       },
     },
   };
@@ -506,15 +511,28 @@ export function resolveOpenAiRequestExecutionContext(params: {
 }
 
 /**
- * The model label a phone turn's chunks carry: the line's agent, read per
- * chunk from the run context so a continuation's producer is named too.
+ * The execution context of a phone turn. Surface voice (the live-call routes,
+ * the channel-voice force-load), the line's agent, the chat the resolver
+ * chose, and non-owner whatever the caller says: caller ID routes, it does
+ * not authenticate. The model, the thinking level and the abandoned-turn
+ * discard are the runner's, keyed on the "telephony" routing scope this run
+ * declares (commands/agent.ts, voice/telephony/model.ts), so the request
+ * body's `model` is ignored on this path.
  */
-function telephonyModelLabel(agentId: string, runId: string): string {
-  return resolveActiveModelLabel({
-    requested: `agent:${agentId}`,
+function telephonyExecutionContext(turn: TelephonyTurn): ReturnType<typeof resolveOpenAiRequestExecutionContext> {
+  return {
+    model: `agent:${turn.agentId}`,
     proxyMode: false,
-    context: getAgentRunContext(runId),
-  });
+    agentId: turn.agentId,
+    sessionKey: turn.sessionKey,
+    messageChannel: "webchat",
+    routingSurface: "voice",
+    senderIsOwner: false,
+    allowModelOverride: false,
+    provider: undefined,
+    modelOverride: undefined,
+    allowCatalogModelOverride: false,
+  };
 }
 
 function recordCompletionUsage(clientTag: string | undefined, result: unknown): void {
@@ -898,10 +916,12 @@ export async function handleOpenAiHttpRequest(
   const stream = Boolean(payload.stream);
 
   // A phone call. The resolver binds the request to its chat (first turn or
-  // continuation) and hands back the typed input; the turn then goes to that
-  // chat through the session-input queue and this response streams the run
-  // it becomes (voice/telephony/turn-stream.ts). Nothing below this branch
-  // runs for a phone turn.
+  // continuation) and hands back the turn to run; the rest of this handler
+  // then runs it like any other turn, on this request's own run, with the
+  // surface and authority below. The caller's words are an ordinary user
+  // turn wearing the untrusted-sender envelope (operator ruling,
+  // 2026-09-03); nothing about them is typed.
+  let telephony: TelephonyTurn | undefined;
   if (handled.phoneLineKey) {
     const line = getPhoneLineByApiKeyId(handled.phoneLineKey.id);
     if (!line) {
@@ -927,27 +947,7 @@ export async function handleOpenAiHttpRequest(
       });
       return true;
     }
-    await serveTelephonyTurn({
-      res,
-      stream,
-      turn: plan,
-      responseId: `chatcmpl_${randomUUID()}`,
-      wire: {
-        startStream: () => setSseHeaders(res),
-        writeRole: (runId) => writeAssistantRoleChunk(res, { runId, model: telephonyModelLabel(plan.agentId, runId) }),
-        writeContent: (runId, content) =>
-          writeAssistantContentChunk(res, {
-            runId,
-            model: telephonyModelLabel(plan.agentId, runId),
-            content,
-            finishReason: null,
-          }),
-        writeDone: () => writeDone(res),
-        sendJson: (status, body) => sendJson(res, status, body),
-        modelLabel: (runId) => telephonyModelLabel(plan.agentId, runId),
-      },
-    });
-    return true;
+    telephony = plan;
   }
   // For shared-auth callers, a blank/omitted model means "defer to the runtime"
   // and routes to passthrough, never main. A local runtime capability instead
@@ -968,13 +968,15 @@ export async function handleOpenAiHttpRequest(
     provider,
     modelOverride,
     allowCatalogModelOverride,
-  } = resolveOpenAiRequestExecutionContext({
-    req,
-    requestedModel,
-    user,
-    clientTag,
-    localRuntimeCapability: handled.localRuntimeCapability,
-  });
+  } = telephony
+    ? telephonyExecutionContext(telephony)
+    : resolveOpenAiRequestExecutionContext({
+        req,
+        requestedModel,
+        user,
+        clientTag,
+        localRuntimeCapability: handled.localRuntimeCapability,
+      });
 
   // Proxy mode: forward client tools, return raw tool_calls. Route through the
   // passthrough agent so provider/auth resolution is identical to a normal
@@ -988,8 +990,16 @@ export async function handleOpenAiHttpRequest(
     proxyExtraSystemPrompt = choice.extraSystemPrompt;
   }
 
-  const activeTurnContext = resolveActiveTurnContext(payload.messages);
-  const prompt = buildAgentPrompt(payload.messages, activeTurnContext.activeUserMessageIndex);
+  // A phone turn runs only the newest caller utterance (the provider resends
+  // the whole history every turn, and the chat already holds it), so the
+  // history-stuffing prompt builder is bypassed; a turn with no user message
+  // is a greeting turn, not a 400.
+  const activeTurnContext = telephony
+    ? { activeTurnIndex: -1, activeUserMessageIndex: -1, urls: [] }
+    : resolveActiveTurnContext(payload.messages);
+  const prompt = telephony
+    ? { message: telephony.message, extraSystemPrompt: undefined }
+    : buildAgentPrompt(payload.messages, activeTurnContext.activeUserMessageIndex);
   let images: ImageContent[] = [];
   try {
     images = await resolveImagesForRequest(activeTurnContext, limits);
@@ -1004,7 +1014,7 @@ export async function handleOpenAiHttpRequest(
     return true;
   }
 
-  if (!prompt.message && images.length === 0) {
+  if (!telephony && !prompt.message && images.length === 0) {
     sendJson(res, 400, {
       error: {
         message: "Missing user message in `messages`.",
@@ -1065,6 +1075,7 @@ export async function handleOpenAiHttpRequest(
     provider,
     model: modelOverride,
     allowCatalogModelOverride,
+    routingScope: telephony ? TELEPHONY_TURN_ROUTING.scope : undefined,
     abortSignal: runAbort.signal,
   });
 
@@ -1102,8 +1113,19 @@ export async function handleOpenAiHttpRequest(
         return true;
       }
 
-      const content = agentResponseTextOrEmpty(result);
+      let content = agentResponseTextOrEmpty(result);
       const usage = extractAgentUsage(result);
+      if (telephony) {
+        // The provider speaks this verbatim: take the in-band tags out, keep
+        // what was actually said for the barge-in check, and hang up after
+        // the goodbye when the agent asked to.
+        const spoken = filterSpokenText(content);
+        content = spoken.text;
+        recordTelephonyReply(telephony.sessionKey, content);
+        if (spoken.state.hangup) {
+          scheduleTelephonyHangup({ session: telephony.session, spokenChars: spoken.state.spokenChars });
+        }
+      }
 
       // An abort resolves the run rather than rejecting it, so a turn ended by
       // a stop arrives here looking like a completed one with nothing to say
@@ -1181,6 +1203,10 @@ export async function handleOpenAiHttpRequest(
   let wroteRole = false;
   let sawAssistantDelta = false;
   let closed = false;
+  // A phone call's stream is spoken as it arrives: in-band tags come out
+  // before the provider hears them, buffered across chunk boundaries.
+  const spokenFilter = telephony ? createSpokenStreamFilter() : undefined;
+  let spokenText = "";
 
   // Voice transport: a run that ends after `tools_load` schedules an
   // auto-bump continuation -- a NEW run on the same session that carries the
@@ -1197,7 +1223,8 @@ export async function handleOpenAiHttpRequest(
   // chained load).
   const transportHeader = readWireHeader(wireHeaderReader(req), TRANSPORT_HEADER)?.toLowerCase() ?? "";
   // A phone call is a voice transport too: its provider only hears this stream.
-  const spanContinuations = transportHeader === "voice" && !proxyMode;
+  // A phone call is a voice transport too: its provider only hears this stream.
+  const spanContinuations = (transportHeader === "voice" || Boolean(telephony)) && !proxyMode;
   if (spanContinuations) {
     logWarn(`openai-compat: voice stream open for ${sessionKey} (continuation spanning armed)`);
   }
@@ -1251,6 +1278,21 @@ export async function handleOpenAiHttpRequest(
       continuationTimer = null;
     }
     unsubscribe();
+    if (spokenFilter && telephony) {
+      const tail = spokenFilter.finish();
+      if (tail) {
+        if (!wroteRole) {
+          wroteRole = true;
+          writeAssistantRoleChunk(res, { runId, model: chunkModel(runId) });
+        }
+        spokenText += tail;
+        writeAssistantContentChunk(res, { runId, model: chunkModel(runId), content: tail, finishReason: null });
+      }
+      recordTelephonyReply(telephony.sessionKey, spokenText);
+      if (spokenFilter.state.hangup) {
+        scheduleTelephonyHangup({ session: telephony.session, spokenChars: spokenFilter.state.spokenChars });
+      }
+    }
     writeDone(res);
     res.end();
   };
@@ -1366,8 +1408,13 @@ export async function handleOpenAiHttpRequest(
       if (!rawContent) {
         return;
       }
-      const content = rawContent;
+      const content = spokenFilter ? spokenFilter.push(rawContent) : rawContent;
       sawAssistantDelta = true;
+      if (!content) {
+        // Held back (a possible tag straddling this chunk) or a tag itself.
+        return;
+      }
+      spokenText += content;
 
       if (!wroteRole) {
         wroteRole = true;
@@ -1410,6 +1457,18 @@ export async function handleOpenAiHttpRequest(
       continuationTimer = null;
     }
     unsubscribe();
+    // A barge-in on a phone call is exactly this path: the provider cancels
+    // the request while it is still speaking what we streamed. The next turn
+    // compares the provider's copy against what we said, so what was said
+    // must be recorded here too, not only on a clean close (mai, 2026-09-03:
+    // the interruption entry never landed because the aborted reply was never
+    // recorded). Nothing spoken leaves the previous reply in place.
+    if (spokenFilter && telephony) {
+      const spoken = spokenText + spokenFilter.finish();
+      if (spoken.trim()) {
+        recordTelephonyReply(telephony.sessionKey, spoken);
+      }
+    }
   });
 
   void (async () => {
@@ -1460,7 +1519,8 @@ export async function handleOpenAiHttpRequest(
           }
 
           const wholeReply = agentResponseTextOrEmpty(result);
-          const content = wholeReply;
+          const content = spokenFilter ? spokenFilter.push(wholeReply) : wholeReply;
+          spokenText += content;
 
           sawAssistantDelta = true;
           writeAssistantContentChunk(res, {

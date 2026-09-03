@@ -1,12 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { stripMessageDisplayMetadata } from "../sessions/message-display.js";
-import {
-  formatCallerLabel,
-  normalizeSystemEntryMeta,
-  readCallerEntryData,
-  SYSTEM_EVENT_TEXT_PREFIX,
-  type SystemEntryMeta,
-} from "../sessions/system-entry.js";
+import { normalizeSystemEntryMeta, SYSTEM_EVENT_TEXT_PREFIX, type SystemEntryMeta } from "../sessions/system-entry.js";
 
 export const SYSTEM_MESSAGE_MODEL_PREFIX = "[System message]";
 export const SYSTEM_MESSAGE_MODEL_EXPLANATION =
@@ -104,19 +98,6 @@ function markPlainSystemMessageContent(content: unknown): unknown[] {
   return blocks;
 }
 
-/** A phone caller's words: who is speaking, then what they said, in one text block. */
-function markCallerContent(content: unknown, meta: SystemEntryMeta): unknown[] {
-  const blocks = markPlainSystemMessageContent(content);
-  const label = formatCallerLabel(readCallerEntryData(meta)?.from);
-  const textIndex = blocks.findIndex(isTextBlock);
-  if (textIndex === -1) {
-    return [{ type: "text", text: `${label}:` }, ...blocks];
-  }
-  const block = blocks[textIndex] as TextBlock;
-  blocks[textIndex] = { ...block, text: block.text ? `${label}: ${block.text}` : `${label}:` };
-  return blocks;
-}
-
 function convertSystemMessage(message: AgentMessage, meta: SystemEntryMeta): AgentMessage {
   const raw = message as unknown as Record<string, unknown>;
   const next = { ...raw };
@@ -138,13 +119,6 @@ function convertSystemMessage(message: AgentMessage, meta: SystemEntryMeta): Age
       : {};
   next.role = "user";
   next.provenance = { ...provenance, kind: "internal_system" };
-  if (meta.type === "caller") {
-    // A phone caller's words. User role, labeled with who is speaking, and NOT
-    // stamped: the wire stamp is what promotes typed entries to Anthropic's
-    // system role, and a caller must never speak with platform authority.
-    next.content = markCallerContent(raw.content, meta);
-    return next as unknown as AgentMessage;
-  }
   next.content =
     meta.type === "team-chat-guidance"
       ? markPlainSystemMessageContent(raw.content)

@@ -1,5 +1,4 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { truncateForModel } from "../infra/truncate-for-model.js";
 
 /**
  * System transcript entries.
@@ -60,15 +59,6 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "abort", // run interrupted
   "gateway-restart", // runtime went down / came back
   "mode-change", // a conversation mode was enabled or disabled
-  // A telephone caller's words on a live phone call, and the input of the turn
-  // that answers them. Never a plain user message: the caller is not the
-  // operator and carries no operator authority, and the typed entry is what
-  // keeps the two apart in the transcript, in model context (rendered as
-  // "Caller (<number>): ...", user role, never promoted to a system role) and
-  // in the UI. Tool-capable in engram/runtime-policy.ts so the agent can act
-  // for the caller with its ordinary role-scoped tools on a non-owner turn.
-  // Data: { callId, from }; the words are the entry text.
-  "caller",
   "team-chat-guidance", // hidden delivery guidance paired with an incoming teammate message
   "engram-session-context", // context and admitted work injected for an Engram turn
   // Per-turn agent context (today: a coordinator's job counters) appended to the
@@ -287,40 +277,4 @@ export function normalizeSystemEntryMeta(value: unknown): SystemEntryMeta | unde
     ...(modelContextLimit !== undefined ? { modelContextLimit } : {}),
     ...(data ? { data } : {}),
   };
-}
-
-/** Data every `caller` entry carries: which call, and the caller ID it came from. */
-export type CallerEntryData = {
-  callId: string;
-  from?: string;
-};
-
-export const CALLER_UNKNOWN_NUMBER = "unknown number";
-/** Caller ID is a phone number or a short display name; anything longer is not one. */
-const CALLER_LABEL_MAX_CHARS = 64;
-
-/**
- * How the model is told who is speaking on a phone call: "Caller (<number>)".
- * The number is caller ID relayed by the provider, so it is kept to one line
- * and bounded before it becomes a label; a withheld number reads as unknown.
- */
-export function formatCallerLabel(from: string | undefined): string {
-  const cleaned = (from ?? "").replace(/\s+/g, " ").trim();
-  const shown = cleaned
-    ? truncateForModel(cleaned, CALLER_LABEL_MAX_CHARS, { what: "caller id" })
-    : CALLER_UNKNOWN_NUMBER;
-  return `Caller (${shown})`;
-}
-
-/** The typed data of a `caller` entry; undefined for any other entry, or one without its call id. */
-export function readCallerEntryData(meta: Pick<SystemEntryMeta, "type" | "data">): CallerEntryData | undefined {
-  if (meta.type !== "caller") {
-    return undefined;
-  }
-  const callId = normalizeOptionalString(meta.data?.callId);
-  if (!callId) {
-    return undefined;
-  }
-  const from = normalizeOptionalString(meta.data?.from);
-  return from ? { callId, from } : { callId };
 }

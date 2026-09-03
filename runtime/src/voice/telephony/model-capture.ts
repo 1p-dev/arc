@@ -13,23 +13,38 @@
  * exact message array the provider request is built from, after every
  * sanitizer, merge and adapter above it. It logs one line per message: the
  * role and the first 120 characters of its text, never the whole message and
- * never a tool payload. Off unless `EASY_TELEPHONY_MODEL_CAPTURE=1`, and even
- * then only on a turn whose input is the `caller` entry, so no other chat on
- * the instance can be read through it.
+ * never a tool payload. Off unless `EASY_TELEPHONY_MODEL_CAPTURE` is set:
+ * give it the call's chat key to read only that chat (`agent:main:main` for
+ * an operator number, `agent:main:voice:<callId>` for a stranger's per-call
+ * chat), or `1` to read every run on the instance while it is on. Turn it on
+ * for a call and off afterwards.
  */
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 
 const log = createSubsystemLogger("phone-lines");
 
-/** Set to "1" to log the model-bound message roles and text prefixes of every phone turn. */
+/** A chat key to read that chat's runs, or "1" for every run. Unset is off. */
 export const TELEPHONY_MODEL_CAPTURE_ENV = "EASY_TELEPHONY_MODEL_CAPTURE";
 
 /** How much of each message is shown. A prefix, never the message. */
 export const TELEPHONY_MODEL_CAPTURE_CHARS = 120;
 
-export function telephonyModelCaptureEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env[TELEPHONY_MODEL_CAPTURE_ENV] === "1";
+/**
+ * Whether this run's model requests are captured. The environment names the
+ * chat, so a live call is read without every other chat on the instance being
+ * read with it; "1" is the deliberate catch-all for a call whose per-call chat
+ * key is not known in advance.
+ */
+export function telephonyModelCaptureEnabled(
+  sessionKey: string | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  const wanted = env[TELEPHONY_MODEL_CAPTURE_ENV]?.trim();
+  if (!wanted) {
+    return false;
+  }
+  return wanted === "1" || wanted === sessionKey;
 }
 
 function blockText(block: unknown): string {

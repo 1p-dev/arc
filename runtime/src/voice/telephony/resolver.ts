@@ -10,9 +10,10 @@
  *                chat. startVoiceSession with transport telephony, the
  *                started entry appended, the call recorded.
  *   every turn   touch the session, stamp the call, re-arm the idle lease,
- *                run ONLY the newest caller utterance as a typed `caller`
- *                entry. The provider sends the whole history each time; the
- *                bridge never re-appends it.
+ *                run ONLY the newest caller utterance, as an ordinary user
+ *                turn carrying the untrusted-sender envelope (caller-turn.ts).
+ *                The provider sends the whole history each time; the bridge
+ *                never re-appends it.
  *   greeting     no user message is not a 400: the call has just connected
  *                and the agent speaks first.
  *   barge-in     the provider's copy of our last reply is shorter than what
@@ -27,7 +28,6 @@ import { randomBytes } from "node:crypto";
 import { appendSystemEntryInSessionLane } from "../../gateway/system-entry.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { buildAgentMainSessionKey } from "../../routing/session-key.js";
-import type { InputSystemEntry } from "../../sessions/system-entry.js";
 import {
   armVoiceSessionPreparationLease,
   buildVoiceCallStartedEntry,
@@ -40,9 +40,9 @@ import {
   updateVoiceSessionMetadata,
   type VoiceSessionRecord,
 } from "../sessions.js";
+import { buildCallerTurn } from "./caller-turn.js";
 import { ensureTelephonyChat } from "./chat.js";
 import {
-  buildCallerEntry,
   readTelephonyCallMetadata,
   TELEPHONY_TRANSPORT,
   type TelephonyCallDirection,
@@ -52,7 +52,6 @@ import { bindCallProviderId, insertCall, type PhoneLineRecord, stampCallTurn } f
 import { PHONE_CALL_IDLE_LEASE_MS } from "./lines.js";
 import {
   CALL_ID_PATHS,
-  callerUtteranceIdempotencyKey,
   detectBargeIn,
   isOperatorNumber,
   readTelephonyRequest,
@@ -80,10 +79,16 @@ export type TelephonyTurn = {
   firstTurn: boolean;
   greeting: boolean;
   bargeIn: boolean;
-  /** The typed input of the run: the caller's words, or the greeting instruction. */
-  input: InputSystemEntry;
-  /** The command's message text beside the typed input. */
+  /**
+   * The run's message. A caller turn carries the untrusted-sender envelope and
+   * then the caller's words (voice/telephony/caller-turn.ts); a greeting turn
+   * carries the instruction to speak first and no sender, because nobody has.
+   */
   message: string;
+  /** The caller's words alone, or undefined on a greeting turn. */
+  words?: string;
+  /** What `chat-sanitize` stamps on the stored user message; the UI's caller identity. */
+  senderLabel?: string;
 };
 
 export type TelephonyTurnPlan = TelephonyTurnRefusal | TelephonyTurn;
@@ -339,6 +344,10 @@ export async function resolveTelephonyTurn(params: {
   const meta = readTelephonyCallMetadata(session);
   const utterance = request.utterance;
   if (utterance) {
+    // An ordinary user turn, with the caller's identity in the same untrusted
+    // envelope every channel sender's arrives in (operator ruling,
+    // 2026-09-03). Nothing typed: the words are the turn.
+    const turn = buildCallerTurn({ words: utterance, from: meta ? telephonyRemoteParty(meta) : undefined });
     return {
       kind: "turn",
       line,
@@ -349,13 +358,9 @@ export async function resolveTelephonyTurn(params: {
       firstTurn,
       greeting: false,
       bargeIn,
-      input: buildCallerEntry({
-        callId,
-        from: meta ? telephonyRemoteParty(meta) : undefined,
-        text: utterance,
-        idempotencyKey: callerUtteranceIdempotencyKey(callId, request.userMessageCount, utterance),
-      }),
-      message: utterance,
+      message: turn.body,
+      words: turn.words,
+      ...(turn.senderLabel ? { senderLabel: turn.senderLabel } : {}),
     };
   }
   return {
@@ -368,14 +373,7 @@ export async function resolveTelephonyTurn(params: {
     firstTurn,
     greeting: true,
     bargeIn,
-    input: {
-      type: "system-notice",
-      text: TELEPHONY_GREETING_TEXT,
-      severity: "info",
-      data: { source: "telephony", event: "greeting", callId, instanceId: session.instanceId },
-      idempotencyKey: `telephony-greeting:${session.instanceId}:${request.userMessageCount}`,
-    },
-    message: "[The telephone call has connected; greet the caller.]",
+    message: TELEPHONY_GREETING_TEXT,
   };
 }
 
