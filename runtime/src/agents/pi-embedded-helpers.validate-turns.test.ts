@@ -1,5 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { describe, expect, it } from "vitest";
+import { buildSystemEntryMessage } from "../sessions/system-entry.js";
 import { buildTeamChatGuidanceSystemEntry } from "../sessions/team-chat.js";
 import {
   mergeConsecutiveUserTurns,
@@ -388,6 +389,137 @@ describe("mergeConsecutiveUserTurns", () => {
     const merged = mergeConsecutiveUserTurns(previous, current);
 
     expect(merged.timestamp).toBe(1000);
+  });
+});
+
+// A message's content is `string | Block[]`, and both mergers used to keep the
+// array case alone, so a string-content neighbour was deleted from the payload
+// without a trace (agency-agent#695). String content is the ordinary case:
+// buildSystemEntryMessage stores every typed system entry's text as a string,
+// and so does a stored user turn.
+describe("consecutive-turn merges keep string content", () => {
+  it("keeps both texts when a string user message precedes a block one", () => {
+    const msgs = asMessages([
+      { role: "user", content: "spoken instructions", timestamp: 1000 },
+      { role: "user", content: [{ type: "text", text: "typed follow-up" }], timestamp: 2000 },
+    ]);
+
+    const result = validateAnthropicTurns(msgs);
+
+    expect(result).toHaveLength(1);
+    expect((result[0] as { content: unknown }).content).toEqual([
+      { type: "text", text: "spoken instructions" },
+      { type: "text", text: "typed follow-up" },
+    ]);
+  });
+
+  it("keeps both texts when a block user message precedes a string one", () => {
+    const msgs = asMessages([
+      { role: "user", content: [{ type: "text", text: "typed question" }], timestamp: 1000 },
+      { role: "user", content: "spoken answer", timestamp: 2000 },
+    ]);
+
+    const result = validateAnthropicTurns(msgs);
+
+    expect(result).toHaveLength(1);
+    expect((result[0] as { content: unknown }).content).toEqual([
+      { type: "text", text: "typed question" },
+      { type: "text", text: "spoken answer" },
+    ]);
+  });
+
+  // The tail of a phone turn as the model saw it: a typed call marker carrying
+  // the call instructions (string), the inbound time context the custom record
+  // becomes (blocks), and the caller's own words (string). Merged by the old
+  // code, the survivor held the timestamp alone and wore the caller's label, so
+  // the model had nothing to answer and replied to the utterance before it.
+  it("keeps all three texts of the telephony tail, in order", () => {
+    const callMarker = buildSystemEntryMessage({
+      type: "system-notice",
+      text: "Voice call started. Keep replies short and speakable.",
+      data: { source: "voice", event: "call-started" },
+      now: 1000,
+    });
+    const msgs = asMessages([
+      callMarker,
+      {
+        role: "user",
+        content: [{ type: "text", text: "[system] time: 8:07:57pm 3/Sep/2026 UTC [/system]" }],
+        timestamp: 2000,
+      },
+      {
+        role: "user",
+        content: "Hello, I would like to book a table for four.",
+        timestamp: 3000,
+      },
+    ]);
+
+    const result = validateAnthropicTurns(msgs);
+
+    expect(result).toHaveLength(1);
+    const texts = ((result[0] as { content: { text?: string }[] }).content ?? []).map((block) => block.text);
+    expect(texts).toEqual([
+      expect.stringContaining("Voice call started."),
+      "[system] time: 8:07:57pm 3/Sep/2026 UTC [/system]",
+      "Hello, I would like to book a table for four.",
+    ]);
+  });
+
+  it("keeps the assistant's string content on the Gemini path", () => {
+    const msgs = asMessages([
+      { role: "user", content: [{ type: "text", text: "Question" }] },
+      { role: "assistant", content: "plain reply" },
+      { role: "assistant", content: [{ type: "text", text: "block reply" }] },
+    ]);
+
+    const result = validateGeminiTurns(msgs);
+
+    expect(result).toHaveLength(2);
+    expect((result[1] as { content: unknown }).content).toEqual([
+      { type: "text", text: "plain reply" },
+      { type: "text", text: "block reply" },
+    ]);
+  });
+
+  // The metadata rule the fix keeps: the survivor is described by the entry
+  // that arrived LAST, while its content reads oldest first.
+  it("carries the later typed entry's metadata when both sides are typed entries", () => {
+    const first = buildSystemEntryMessage({
+      type: "gateway-restart",
+      text: "The gateway restarted.",
+      now: 1000,
+    });
+    const second = buildSystemEntryMessage({
+      type: "compaction",
+      text: "History was compacted.",
+      now: 2000,
+    });
+
+    const merged = mergeConsecutiveUserTurns(
+      first as unknown as Extract<AgentMessage, { role: "user" }>,
+      second as unknown as Extract<AgentMessage, { role: "user" }>,
+    );
+
+    expect((merged as { openclawSystem?: { type?: string } }).openclawSystem?.type).toBe("compaction");
+    expect(merged.timestamp).toBe(2000);
+    const texts = ((merged as { content: { text?: string }[] }).content ?? []).map((block) => block.text);
+    expect(texts).toEqual([
+      expect.stringContaining("The gateway restarted."),
+      expect.stringContaining("History was compacted."),
+    ]);
+  });
+
+  it("contributes nothing for an empty string or an absent content", () => {
+    const msgs = asMessages([
+      { role: "user", content: "" },
+      { role: "user" },
+      { role: "user", content: [{ type: "text", text: "the only text" }] },
+    ]);
+
+    const result = validateAnthropicTurns(msgs);
+
+    expect(result).toHaveLength(1);
+    expect((result[0] as { content: unknown }).content).toEqual([{ type: "text", text: "the only text" }]);
   });
 });
 
