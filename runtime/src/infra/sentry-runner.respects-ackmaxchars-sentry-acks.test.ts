@@ -1,4 +1,3 @@
-import fs from "node:fs/promises";
 import { describe, expect, it, vi } from "vitest";
 import type { EasyConfig } from "../config/config.js";
 import { loadSessionStore, saveSessionStore } from "../config/sessions.js";

@@ -421,7 +421,6 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
   const resolvedToolResultFormat =
     params.toolResultFormat ??
     (channelHint ? (isMarkdownCapableMessageChannel(channelHint) ? "markdown" : "plain") : "markdown");
-  const isProbeSession = params.sessionId?.startsWith("probe-") ?? false;
 
   // G1 patch (turn-timing): measure how long the run sits queued behind the
   // session/global lanes before it actually starts.

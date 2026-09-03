@@ -141,7 +141,7 @@ describe("killProcessTree", () => {
 
   it("on Unix kills captured descendants when the root has no private process group", async () => {
     listUnixProcessTreePidsMock.mockImplementation((pid: number) => (pid === 5555 ? [5557, 5556] : []));
-    killSpy.mockImplementation(((pid: number, signal?: NodeJS.Signals | number) => {
+    killSpy.mockImplementation(((pid: number, _signal?: NodeJS.Signals | number) => {
       if (pid === -5555) {
         throw Object.assign(new Error("ESRCH"), { code: "ESRCH" });
       }

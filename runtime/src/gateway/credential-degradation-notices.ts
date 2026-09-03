@@ -5,7 +5,7 @@ import {
   type CredentialDegradationEvent,
   type DegradedCredentialConsumer,
 } from "../secrets/degradation-events.js";
-import { appendBootSystemEntry, type appendSystemEntry } from "./system-entry.js";
+import { appendBootSystemEntry } from "./system-entry.js";
 
 const log = createSubsystemLogger("secrets");
 

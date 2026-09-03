@@ -7,7 +7,6 @@ import * as io from "./io.js";
 import { clearConfigCache, clearConfigSnapshotCache, clearRuntimeConfigSnapshot } from "./io.js";
 import { acquireConfigLock, mutateConfigFile, SKIP_WRITE } from "./mutate.js";
 import * as writeTransaction from "./write-transaction.js";
-import type { ConfigWriteLease } from "./write-transaction.js";
 
 // The config write lock: an in-process FIFO turn queue (promise-chain handoff,
 // no polling) fronting the shared hard-link owner-file protocol. The queue exists because at

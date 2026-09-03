@@ -47,7 +47,6 @@ vi.mock("./onboard-helpers.js", async (importOriginal) => ({
 }));
 
 import {
-  agentDeletionTombstonePath,
   agentFilePath,
   hasAgentDeletionTombstone,
   listAgentEntryFiles,

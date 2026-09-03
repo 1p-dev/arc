@@ -16,11 +16,10 @@ import {
   setProjectSkillVisibility,
   updateProjectSkill,
   type ProjectSkillRef,
-  type ProjectSkillVisibility,
 } from "../projects/skills-store.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { assertUnder, listFilesRel, mergeDirWithUndo } from "./apply-fs.js";
-import type { ApplyContext, EntityApplier } from "./apply-types.js";
+import type { EntityApplier } from "./apply-types.js";
 import type { ManifestEntity } from "./manifest.js";
 import { projectSkillArchiveBase } from "./pack.js";
 

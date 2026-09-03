@@ -14,7 +14,6 @@ import { setActivePluginRegistry } from "../plugins/runtime.js";
 import { createTestRegistry } from "../test-utils/channel-plugins.js";
 import * as piEmbeddedRuns from "./pi-embedded-runner/runs.js";
 import * as piEmbedded from "./pi-embedded.js";
-import { MID_TURN_RUNTIME_HEADER } from "./steering.js";
 import * as agentStep from "./tools/agent-step.js";
 
 type AgentCallRequest = { method?: string; params?: Record<string, unknown> };

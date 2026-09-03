@@ -4,8 +4,7 @@
 // so the id helpers live here with the packer that mints them.
 
 import { existsSync, lstatSync, realpathSync, statSync } from "node:fs";
-import { readFile } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, sep } from "node:path";
+import { dirname, isAbsolute, relative, sep } from "node:path";
 import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
 import { assertFlowBuildArtifactIntegrity } from "../flowdown/builds/artifacts.js";
 import { getLatestSuccessfulFlowBuild } from "../flowdown/builds/registry.js";
@@ -15,7 +14,7 @@ import type { FlowTriggerRuntimeState } from "../flowdown/store/trigger-registry
 import { depId } from "./manifest.js";
 import { loadWorkspace } from "./pack-entities.js";
 import { isSecretPath, walkFilesAsync } from "./pack-files.js";
-import type { EntityPacker, ListContext, ListedEntity, PackContext } from "./pack-types.js";
+import type { EntityPacker } from "./pack-types.js";
 import { redactSecrets } from "./redact.js";
 import { sha256Buffer } from "./zip-stream.js";
 

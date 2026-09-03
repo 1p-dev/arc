@@ -23,8 +23,6 @@ import {
   resolveMainSessionKey,
   resolveSessionProjectedInputTokens,
   resetSessionConversationAccounting,
-  resolveSessionFilePath,
-  resolveSessionFilePathOptions,
   type SessionEntry,
   SessionStore,
   updateSessionStore,
@@ -56,7 +54,6 @@ import {
 import { captureChatTrashProof, verifyCapturedChatTrashGenerationsAbsent } from "../chat-trash-proof.js";
 import { FALLBACK_AGENT_ID } from "../http-utils.js";
 import { isControlUiClientId } from "../protocol/client-info.js";
-import type { QueuePauseParams } from "../protocol/index.js";
 import {
   ErrorCodes,
   errorShape,
@@ -85,7 +82,6 @@ import {
   cleanupSessionBeforeMutation,
   emitSessionUnboundLifecycleEvent,
   performGatewaySessionReset,
-  purgeSessionTranscriptsForSession,
 } from "../session-reset-service.js";
 import { reactivateCompletedSubagentSession } from "../session-subagent-reactivation.js";
 import { clearSessionTranscriptKeyCache, getSessionTranscriptKeyCacheStatus } from "../session-transcript-key.js";

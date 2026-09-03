@@ -3,23 +3,15 @@
 // Jobs, Workspaces and agents: the appliers that write database rows and a
 // file tree together.
 
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { ENGRAM_AGENT_ID } from "../agents/policy/system-agents.js";
-import { easyStatePath as statePath, resolveEasyConfigPath as getConfigPath } from "../canon/paths.js";
+import { resolveEasyConfigPath as getConfigPath } from "../canon/paths.js";
 import { composeAgentsIntoConfig, mutateConfigFile } from "../config/mutate.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
-import {
-  assertUnder,
-  copyTreeInto,
-  mappedId,
-  mergeDirWithUndo,
-  portableWorkspacePath,
-  readJsonFromStaging,
-} from "./apply-fs.js";
-import type { ApplyContext, EntityApplier } from "./apply-types.js";
-import type { EntityType, ManifestEntity } from "./manifest.js";
+import { mappedId, mergeDirWithUndo, portableWorkspacePath, readJsonFromStaging } from "./apply-fs.js";
+import type { EntityApplier } from "./apply-types.js";
 import { restoreRedacted } from "./redact.js";
 
 // ---------------------------------------------------------------------------

@@ -18,13 +18,13 @@ import {
   ContextSourceMemoryBinding,
   ContextSourceWorkspaceBinding,
 } from "../knowledge/context-source-resolver.js";
-import { FoldClient, getFoldBaseUrl, getFoldClient, type FoldProject } from "../knowledge/fold-client.js";
+import { FoldClient, getFoldBaseUrl, getFoldClient } from "../knowledge/fold-client.js";
 import { resolveFoldEndpointCredential } from "../knowledge/fold-endpoint-credentials.js";
 import { memorySystemScopePolicy, resolveMemorySystemScopePolicies } from "../knowledge/memory-system-access-store.js";
 import { resolveMemorySystemAccess, type MemorySystemScopePolicy } from "../knowledge/memory-system-access.js";
 import { foldIndexedRoot, listMemorySystems } from "../knowledge/memory-systems.js";
 import { resolveProjectResourceAccess, type EffectiveProjectResourceConnection } from "../projects/resource-access.js";
-import { DEFAULT_PROJECT_ID, listProjectsForEntity, projectMembershipSet } from "../projects/store.js";
+import { DEFAULT_PROJECT_ID, listProjectsForEntity } from "../projects/store.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { listSharesForAgent } from "../workspaces/sandbox.js";
 import {

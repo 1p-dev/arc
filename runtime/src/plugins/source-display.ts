@@ -1,4 +1,3 @@
-import path from "node:path";
 import { relativeWithin } from "../canon/paths.js";
 import { shortenHomeInString } from "../utils.js";
 import type { PluginRecord } from "./registry.js";

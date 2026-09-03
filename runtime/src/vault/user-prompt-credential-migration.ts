@@ -1,7 +1,5 @@
 import { readdir, readFile, stat } from "fs/promises";
 import path from "path";
-import { getVaultInstallationProfile, type VaultInstallationProfile } from "./installation-profile.js";
-import type { VaultMigrationClaim } from "./runtime.js";
 import type { VaultService } from "./service.js";
 import type { VaultAuthorizationContext } from "./types.js";
 import { credentialsRoot, USER_PROMPT_CREDENTIAL_NAME_RE } from "./user-prompt-credentials.js";

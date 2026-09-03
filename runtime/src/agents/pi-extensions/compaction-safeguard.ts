@@ -28,11 +28,8 @@ import { applyForcedCompactionTurnCut, resolveCompactionBranchBoundaryStart } fr
 import {
   CompactionCheckpointInvalidError,
   type CompactionSummarizationInstructions,
-  type CompactionQuality,
   SAFETY_MARGIN,
-  estimateMessagesTokens,
   isOversizedForSummary,
-  pruneHistoryForContextShare,
   resolveContextWindowTokens,
   summarizeInStagesV2,
   warnIfCompactionArtifactExceedsSoftTarget,
@@ -41,7 +38,7 @@ import { collectTextContentBlocks } from "../content-blocks.js";
 import { sanitizeForPromptLiteral, wrapUntrustedPromptDataBlock } from "../sanitize-for-prompt.js";
 import { repairToolUseResultPairing, stripToolResultDetails } from "../session-transcript-repair.js";
 import { testHarnessContextHeaders } from "../test-harness/stream-wrapper.js";
-import { composeSplitTurnInstructions, resolveCompactionInstructions } from "./compaction-instructions.js";
+import { resolveCompactionInstructions } from "./compaction-instructions.js";
 import { getCompactionSafeguardRuntime, type CompactionSafeguardRuntimeValue } from "./compaction-safeguard-runtime.js";
 
 const log = createSubsystemLogger("compaction-safeguard");
@@ -66,9 +63,7 @@ function withTestHarnessContext(
 
 // Track session managers that have already logged the missing-model warning to avoid log spam.
 const missedModelWarningSessions = new WeakSet<object>();
-const TURN_PREFIX_INSTRUCTIONS =
-  "This summary covers the prefix of a split turn. Focus on the original request," +
-  " early progress, and any details needed to understand the retained suffix.";
+
 const MAX_TOOL_FAILURES = 8;
 const MAX_TOOL_FAILURE_CHARS = 240;
 const COMPACTION_SUMMARY_TARGET_CHARS = EASY_COMPACTION_CHECKPOINT_TARGET_CHARS;
@@ -1112,7 +1107,7 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
     try {
       const modelContextWindow = resolveContextWindowTokens(model);
       const contextWindowTokens = runtime?.contextWindowTokens ?? modelContextWindow;
-      const turnPrefixMessages = preparation.turnPrefixMessages ?? [];
+
       let messagesToSummarize = preparation.messagesToSummarize;
       const compactorOutputAllowances = {
         checkpointOutputAllowanceTokens: runtime?.checkpointOutputAllowanceTokens,

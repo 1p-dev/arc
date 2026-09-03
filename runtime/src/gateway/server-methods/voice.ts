@@ -74,8 +74,6 @@ const OPENAI_VOICE_IDS = new Set([
   "cedar",
 ]);
 
-const VOICE_PRIME_TIMEOUT_MS = 90_000;
-
 function inferConfiguredVoiceProvider(
   config: AgentVoiceConfig | null,
   credentials: VoiceCredentialRecord[], // secret-scan-ok: credential metadata type, not a secret

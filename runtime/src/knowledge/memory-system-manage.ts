@@ -22,7 +22,7 @@ import {
   writeCoordinatedMemorySettings,
 } from "../engram/coordinator-bridge.js";
 import { emitMemorySystemsUpdated } from "../infra/domain-events/publishers.js";
-import { getGlobalMemoryAccess, listGlobalMemoryAccesses } from "../projects/memory-access.js";
+import { listGlobalMemoryAccesses } from "../projects/memory-access.js";
 import { validateLegacyMemoryAccessUpdate } from "./memory-system-access.js";
 import {
   contractFilesPresent,
@@ -35,7 +35,6 @@ import {
   registerMemorySystem,
   scanForMemorySystems,
   updateAccessJson,
-  type AccessJson,
   type MemorySystemSettings,
 } from "./memory-systems.js";
 

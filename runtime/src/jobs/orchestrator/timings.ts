@@ -6,8 +6,6 @@
 // live in one place where a change to any of them is visible as a change to
 // this file.
 
-import type { Job } from "../../orchestration/types.js";
-
 export const POLL_INTERVAL_MS = 30_000;
 // 15 min was the operator-confirmed planner ceiling after job df80a3df:
 // the coordinator gave up at 3m 53s but the planner session was still

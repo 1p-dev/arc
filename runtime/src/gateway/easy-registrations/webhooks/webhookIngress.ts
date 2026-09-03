@@ -414,7 +414,7 @@ export async function verifyHmacIfConfigured(
   try {
     secret = await resolveSecret(sub, secretRef);
     expectedHex = createHmac(algorithm, secret).update(body).digest("hex");
-  } catch (err) {
+  } catch {
     return { ok: false, reason: `hmac_verification_unavailable_${algorithm}` };
   } finally {
     secret?.fill(0);

@@ -4,14 +4,12 @@
 // available on this instance, the archive's own integrity, the targets a plan
 // names, the resolution's project ids, and the avatar assets it claims.
 
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
 import { getContextSourceResourceSourceIds } from "../context-sources/service.js";
 import { listManualFoldSources } from "../context-sources/store.js";
-import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
+import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
 import { getMemorySystem } from "../knowledge/memory-systems.js";
-import { parseProjectSkillEntityId, projectSkillEntityId } from "../projects/skills-store.js";
-import { DEFAULT_PROJECT_ID, assertProjectId, getProject, getProjectLink, listProjects } from "../projects/store.js";
+import { assertProjectId, getProjectLink } from "../projects/store.js";
 import { isStandaloneProjectWorkspaceId } from "../projects/workspace-scope.js";
 import { getApplier, hasApplier } from "./apply.js";
 import { safeStagingPath } from "./import-archive.js";
@@ -21,30 +19,8 @@ import {
   validateProjectLinkPolicies,
 } from "./import-legacy-shapes.js";
 import type { ImportResolution } from "./import-types.js";
-import {
-  isFoldProjectUuid,
-  isManifestGlobalLinkEntityType,
-  isMasterManifest,
-  isMasterManifestV2,
-  isMasterManifestV4,
-  isMasterManifestV5,
-  isMasterManifestV6,
-  isSupportedBackupSchemaVersion,
-  parseDepId,
-  validateManifestProjectIds,
-  type EntityType,
-  type ManifestEntity,
-  type ManifestProject,
-  type MasterManifest,
-  type MasterManifestV2,
-} from "./manifest.js";
-import {
-  buildImportPlan,
-  proposeProjectMappings,
-  type ImportPlan,
-  type ProjectMappingProposal,
-  type TargetFoldSource,
-} from "./planner.js";
+import { isMasterManifestV2, validateManifestProjectIds, type MasterManifest } from "./manifest.js";
+import { type ImportPlan, type TargetFoldSource } from "./planner.js";
 import { durableFoldProjectId } from "./scope.js";
 import { sha256Buffer } from "./zip-stream.js";
 

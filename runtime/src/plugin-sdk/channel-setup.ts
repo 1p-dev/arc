@@ -1,6 +1,5 @@
 import type { ChannelSetupWizard } from "../channels/plugins/setup-wizard.js";
 import type { ChannelSetupAdapter } from "../channels/plugins/types.adapters.js";
-import type { ChannelSetupInput } from "../channels/plugins/types.core.js";
 import { createOptionalChannelSetupAdapter, createOptionalChannelSetupWizard } from "./optional-channel-setup.js";
 
 export type { ChannelSetupAdapter } from "../channels/plugins/types.adapters.js";

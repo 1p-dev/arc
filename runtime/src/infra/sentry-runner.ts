@@ -48,12 +48,7 @@ import {
 } from "./sentry-events-filter.js";
 import { emitSentryEvent, resolveIndicatorType } from "./sentry-events.js";
 import { resolveSentryReasonKind } from "./sentry-reason.js";
-import {
-  isSentryEnabledForAgent,
-  resolveSentryIntervalMs,
-  resolveSentrySummaryForAgent,
-  type SentrySummary,
-} from "./sentry-summary.js";
+import { isSentryEnabledForAgent, resolveSentryIntervalMs } from "./sentry-summary.js";
 import { resolveSentryVisibility } from "./sentry-visibility.js";
 import {
   areSentryEnabled,

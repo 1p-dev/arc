@@ -1,7 +1,6 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { guardSessionManager } from "../session-tool-result-guard-wrapper.js";

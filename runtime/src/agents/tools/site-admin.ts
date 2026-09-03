@@ -549,7 +549,7 @@ async function writeConfig(
     completedResult = result;
     try {
       await releaseLock();
-    } catch (error) {
+    } catch {
       throw new WriteConfigFailure(
         "post_commit_lock_finalization_failed: config was written and applied, but the outer config lock could not be finalized; do not repeat the write blindly.",
         {

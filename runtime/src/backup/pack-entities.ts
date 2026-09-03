@@ -3,14 +3,14 @@
 // Jobs, Workspaces and agents: the three packers that dump database rows
 // alongside a file tree.
 
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { isAbsolute, join, relative } from "node:path";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { resolveEasyConfigPath as getConfigPath } from "../canon/paths.js";
 import { composeAgentsIntoConfig } from "../config/mutate.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
 import { depId } from "./manifest.js";
 import { isSecretPath, walkFilesAsync } from "./pack-files.js";
-import type { EntityPacker, ListContext, ListedEntity, PackContext } from "./pack-types.js";
+import type { EntityPacker, ListedEntity } from "./pack-types.js";
 import { redactSecrets } from "./redact.js";
 import { sha256Buffer } from "./zip-stream.js";
 

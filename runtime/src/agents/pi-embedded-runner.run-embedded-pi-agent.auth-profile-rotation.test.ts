@@ -6,7 +6,6 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import type { EasyConfig } from "../config/config.js";
 import { redactIdentifier } from "../logging/redact-identifier.js";
 import type { AuthProfileFailureReason } from "./auth-profiles.js";
-import type { EmbeddedRunAttemptResult } from "./pi-embedded-runner/run/types.js";
 import {
   buildAssistant,
   computeBackoffMock,
@@ -31,7 +30,7 @@ process.env.EASY_AUTH_SINGLE_STORE = "0";
 
 const REVOKED_OAUTH_ERROR = "Encountered invalidated oauth token for user, failing request";
 
-let runEmbeddedPiAgent: typeof import("./pi-embedded-runner/run.js").runEmbeddedPiAgent;
+let _runEmbeddedPiAgent: typeof import("./pi-embedded-runner/run.js").runEmbeddedPiAgent;
 let unregisterLogTransport: (() => void) | undefined;
 let registerLogTransportFn: typeof import("../logging/logger.js").registerLogTransport;
 let resetLoggerFn: typeof import("../logging/logger.js").resetLogger;
@@ -40,7 +39,7 @@ const originalFetch = globalThis.fetch;
 
 beforeAll(async () => {
   const loaded = await loadEmbeddedRunner();
-  runEmbeddedPiAgent = loaded.runEmbeddedPiAgent;
+  _runEmbeddedPiAgent = loaded.runEmbeddedPiAgent;
   registerLogTransportFn = loaded.logger.registerLogTransport;
   resetLoggerFn = loaded.logger.resetLogger;
   setLoggerOverrideFn = loaded.logger.setLoggerOverride;

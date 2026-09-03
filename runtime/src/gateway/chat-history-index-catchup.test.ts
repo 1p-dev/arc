@@ -9,7 +9,6 @@ import {
   prioritizeSessionLocator,
   readHistoryPage,
   resetSessionLocatorCatchupRuntimeForTests,
-  runSessionLocatorBackgroundSliceForTests,
   runSessionLocatorCatchupSliceForTests,
   setSessionLocatorForegroundReadForTests,
 } from "./chat-history-index.js";

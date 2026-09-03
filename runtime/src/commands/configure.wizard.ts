@@ -1,6 +1,5 @@
 import fsPromises from "node:fs/promises";
 import nodePath from "node:path";
-import { formatCliCommand } from "../cli/command-format.js";
 import type { EasyConfig } from "../config/config.js";
 import { readConfigFileSnapshot, resolveGatewayPort, writeConfigFile } from "../config/config.js";
 import { logConfigUpdated } from "../config/logging.js";

@@ -1,11 +1,5 @@
 import { emptyPluginConfigSchema } from "../plugins/config-schema.js";
-import type {
-  EasyPluginApi,
-  EasyPluginCommandDefinition,
-  EasyPluginConfigSchema,
-  EasyPluginDefinition,
-  PluginInteractiveTelegramHandlerContext,
-} from "../plugins/types.js";
+import type { EasyPluginApi, EasyPluginConfigSchema, EasyPluginDefinition } from "../plugins/types.js";
 
 export type {
   AnyAgentTool,

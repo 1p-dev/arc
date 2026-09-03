@@ -7,7 +7,6 @@ import type {
   FlowHealingPolicy,
   StepKeywords,
   BodyLine,
-  KeywordEntry,
   TriggerDeclaration,
   FlowShape,
 } from "./types.js";

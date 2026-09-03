@@ -590,7 +590,7 @@ export function createContextConnectionsService(
         };
       });
     } else {
-      const [sources, memories, workspaces, sourceLinks] = await Promise.all([
+      const [sources, , , sourceLinks] = await Promise.all([
         deps.listSources(),
         deps.listMemories(),
         deps.listWorkspaces(),

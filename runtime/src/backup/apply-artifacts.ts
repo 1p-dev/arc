@@ -3,9 +3,8 @@
 // Flow build artifacts: validating a portable artifact spec from an untrusted
 // archive, and restoring the executable bits an archive cannot carry.
 
-import { chmodSync, existsSync, lstatSync, statSync } from "node:fs";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import type { FlowArtifactSpec } from "../flowdown/builds/artifact-spec.js";
+import { chmodSync, lstatSync } from "node:fs";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import { assertUnder } from "./apply-fs.js";
 
 export function parsePortableArtifactExecutableFiles(artifact: Record<string, unknown>): string[] | null {

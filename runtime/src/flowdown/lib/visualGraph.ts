@@ -604,16 +604,6 @@ function collectListItem(lines: { text: string; lineNum: number }[], start: numb
   return { text: parts.join("\n"), endIdx: i };
 }
 
-function collectBareList(lines: { text: string; lineNum: number }[], start: number): Collected {
-  const parts: string[] = [];
-  let i = start;
-  while (i < lines.length && lines[i].text.trim().startsWith("- ")) {
-    parts.push(lines[i].text.trim());
-    i++;
-  }
-  return { text: parts.join("\n"), endIdx: i };
-}
-
 /**
  * True when a line starts with a bolded Flowdown keyword that should
  * break it out of a prose card. Keeps narrative paragraphs glued

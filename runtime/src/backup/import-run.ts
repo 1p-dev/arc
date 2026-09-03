@@ -8,17 +8,13 @@
 // cover -- not something to do inside a split. The DISCRETE version readers
 // are in import-legacy-shapes.ts.
 
-import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
-import { rm } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
 import { getContextSourceResourceSourceIds } from "../context-sources/service.js";
 import { addProjectFoldSource } from "../context-sources/store.js";
-import { orchestrationDataDir as dataDir } from "../easy-db/orchestration-store.js";
-import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
-import { getMemorySystem } from "../knowledge/memory-systems.js";
+import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
 import { getTaggedLogger } from "../logging/tagged-log.js";
 import { installImportedProjectAvatar } from "../projects/avatars.js";
-import { canonicalProjectWorkspacePath, ensureProjectDefaultWorkspace } from "../projects/setup.js";
 import { parseProjectSkillEntityId, projectSkillEntityId } from "../projects/skills-store.js";
 import {
   DEFAULT_PROJECT_ID,
@@ -26,21 +22,15 @@ import {
   type ProjectGraphDroppedMembership,
   exportProjectsBackupState,
   getProject,
-  getProjectLink,
   listProjects,
   restoreProjectsBackupState,
   setProjectDefaultWorkspace,
-  assertProjectId,
 } from "../projects/store.js";
-import { isStandaloneProjectWorkspaceId } from "../projects/workspace-scope.js";
-import { getApplier, hasApplier, type ApplyContext } from "./apply.js";
+import { getApplier, hasApplier } from "./apply.js";
 import { writeAudit } from "./audit.js";
-import { extractAllToDir, extractEntryToBuffer, readMasterManifest, safeStagingPath } from "./import-archive.js";
+import { extractAllToDir, readMasterManifest } from "./import-archive.js";
 import {
   provisionLegacyImportedProjectDefaults,
-  validateFoldSourceConnections,
-  validateProjectDefaultWorkspaces,
-  validateProjectLinkPolicies,
   validateV6ProjectDefaultWorkspacePlan,
 } from "./import-legacy-shapes.js";
 import { buildPlanForApply } from "./import-plan.js";
@@ -54,34 +44,10 @@ import {
   validateResolutionProjectIds,
   validateStagedExport,
 } from "./import-validate.js";
-import {
-  isFoldProjectUuid,
-  isManifestGlobalLinkEntityType,
-  isMasterManifest,
-  isMasterManifestV2,
-  isMasterManifestV4,
-  isMasterManifestV5,
-  isMasterManifestV6,
-  isSupportedBackupSchemaVersion,
-  parseDepId,
-  validateManifestProjectIds,
-  type EntityType,
-  type ManifestEntity,
-  type ManifestProject,
-  type MasterManifest,
-  type MasterManifestV2,
-} from "./manifest.js";
-import { splitFlowId } from "./pack.js";
-import {
-  buildImportPlan,
-  proposeProjectMappings,
-  type ImportPlan,
-  type ProjectMappingProposal,
-  type TargetFoldSource,
-} from "./planner.js";
+import { isMasterManifestV2, isSupportedBackupSchemaVersion, parseDepId, type EntityType } from "./manifest.js";
+import { proposeProjectMappings } from "./planner.js";
 import { getImport, updateImportStatus } from "./registry.js";
-import { durableFoldProjectId, PROJECT_TYPE_BY_ENTITY_TYPE } from "./scope.js";
-import { sha256Buffer } from "./zip-stream.js";
+import { PROJECT_TYPE_BY_ENTITY_TYPE } from "./scope.js";
 
 /** Compute the diff for a staged import. */
 export async function previewImport(importId: string): Promise<ImportDiff> {

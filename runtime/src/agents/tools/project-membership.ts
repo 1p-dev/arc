@@ -6,7 +6,6 @@ import {
   resolveProjectIdByIdOrName,
   setEntityProjects,
   unlinkEntity,
-  type ProjectEntityType,
 } from "../../projects/store.js";
 
 type ProjectMembershipAction = "list" | "add" | "remove" | "set";

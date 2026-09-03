@@ -11,7 +11,6 @@ import {
   endVoiceSession,
   getVoiceSession,
   hasActiveVoiceCall,
-  primeVoiceCall,
   startVoiceSession,
 } from "./sessions.js";
 

@@ -26,7 +26,25 @@ import {
   isEngramAgentId,
   resolveGenericPluginHookRunner,
 } from "../../engram/runtime-policy.js";
+/**
+ * The compactor's own instruction block, which is not visible from here.
+ *
+ * Measured 2026-08-05: `assets/compaction/checkpoint-instructions.md` renders to
+ * roughly 800 tokens on Haiku. 1,500 leaves room for the operator-owned focus
+ * and additional-instruction slots to grow without anyone re-measuring.
+ *
+ * The previous value was a deliberately generous 8,000 placed before the real
+ * figure was known, because the error directions are not symmetric:
+ * over-stating lowers the budget and costs at most an extra compaction pass,
+ * while under-stating raises it, clamps too little, and leaves a thread
+ * uncompactable while appearing fixed. Now that it is measured the slack is
+ * returned to the source budget -- about 6,500 tokens more compacted per pass,
+ * and a correspondingly smaller retained trail.
+ */
+// secret-scan-ok -- token allowance
+import { markSessionCompacting } from "../../gateway/session-activity.js";
 import { createInternalHookEvent, triggerInternalHook } from "../../hooks/internal-hooks.js";
+import { registerAgentRunContext } from "../../infra/agent-events.js";
 import { getMachineDisplayName } from "../../infra/machine-name.js";
 import { generateSecureToken } from "../../infra/secure-random.js";
 import { getMemorySearchManager } from "../../memory/index.js";
@@ -48,34 +66,9 @@ import { makeBootstrapWarn, resolveBootstrapContextForRun } from "../bootstrap-f
 import { listChannelSupportedActions, resolveChannelMessageToolHints } from "../channel-tools.js";
 import { MINIMUM_COMPACTION_SAVINGS_TOKENS } from "../compaction-boundaries.js";
 import { estimateCompactionImmutablePromptTokens, providerImmutablePrefixTokens } from "../compaction-boundaries.js";
-import {
-  resolveCompactionPolicy,
-  resolveCompactorInputBudget,
-  type CompactionMechanism,
-} from "../compaction-policy.js";
-import { EASY_COMPACTION_CHECKPOINT_TARGET_TOKENS } from "../compaction-prompt.js";
-import { resolveCompactorSourceTrust } from "../compaction-source-trust.js";
-import { resolveCompactionCharsPerToken } from "../compaction.js";
-
-/**
- * The compactor's own instruction block, which is not visible from here.
- *
- * Measured 2026-08-05: `assets/compaction/checkpoint-instructions.md` renders to
- * roughly 800 tokens on Haiku. 1,500 leaves room for the operator-owned focus
- * and additional-instruction slots to grow without anyone re-measuring.
- *
- * The previous value was a deliberately generous 8,000 placed before the real
- * figure was known, because the error directions are not symmetric:
- * over-stating lowers the budget and costs at most an extra compaction pass,
- * while under-stating raises it, clamps too little, and leaves a thread
- * uncompactable while appearing fixed. Now that it is measured the slack is
- * returned to the source budget -- about 6,500 tokens more compacted per pass,
- * and a correspondingly smaller retained trail.
- */
-const COMPACTOR_FIXED_INPUT_ALLOWANCE_TOKENS = 1_500; // secret-scan-ok -- token allowance
-import { markSessionCompacting } from "../../gateway/session-activity.js";
-import { registerAgentRunContext } from "../../infra/agent-events.js";
+import { resolveCompactionPolicy, type CompactionMechanism } from "../compaction-policy.js";
 import { hasMeaningfulConversationContent, isRealConversationMessage } from "../compaction-real-conversation.js";
+import { resolveCompactorSourceTrust } from "../compaction-source-trust.js";
 import {
   appendCompactionStatusToLiveSession,
   appendCompactionStatusToTranscript,
@@ -87,6 +80,7 @@ import {
   type CompactionStatusTriggerPolicyDiagnostics,
 } from "../compaction-status.js";
 import { collectCompactionBranchTurns, estimateCompactionBranchSuffixTokens } from "../compaction-turn-cut.js";
+import { resolveCompactionCharsPerToken } from "../compaction.js";
 import { resolveContextWindowInfo } from "../context-window-guard.js";
 import { ensureCustomApiRegistered } from "../custom-api-registry.js";
 import { formatUserTime, resolveUserTimeFormat, resolveUserTimezone } from "../date-time.js";
@@ -102,12 +96,7 @@ import { createBundleLspToolRuntime } from "../pi-bundle-lsp-runtime.js";
 import { createBundleMcpToolRuntime } from "../pi-bundle-mcp-tools.js";
 import { ensureSessionHeader, validateAnthropicTurns, validateGeminiTurns } from "../pi-embedded-helpers.js";
 import { setActiveCompactionOperationId } from "../pi-extensions/compaction-safeguard-runtime.js";
-import {
-  ensureRuntimeAuthForModel,
-  installRuntimeApiKeyResolver,
-  type AuthProfilesCredentialStore,
-  type DiscoveredModelRegistry,
-} from "../pi-model-discovery.js";
+import { ensureRuntimeAuthForModel, installRuntimeApiKeyResolver } from "../pi-model-discovery.js";
 import { createPreparedEmbeddedPiSettingsManager } from "../pi-project-settings.js";
 import { isEasyManagedCompactionMode } from "../pi-settings.js";
 import { installToolResultErrorAlignment } from "../pi-tool-result-error.js";

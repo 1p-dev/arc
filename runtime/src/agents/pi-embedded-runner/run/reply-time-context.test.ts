@@ -1,6 +1,5 @@
 import type { AgentEvent, AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
 import { createAssistantMessageEventStream, type AssistantMessage, type Model } from "@earendil-works/pi-ai";
-import { ModelRuntime } from "@earendil-works/pi-coding-agent/core/model-runtime";
 import { DefaultResourceLoader } from "@earendil-works/pi-coding-agent/core/resource-loader";
 import { createAgentSession } from "@earendil-works/pi-coding-agent/core/sdk";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";

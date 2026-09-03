@@ -34,11 +34,6 @@ import { registerRuntimeMethod } from "./registerRuntimeMethod.js";
 import { parseSkillNames } from "./skills-injection.js";
 import { resolveAskTarget } from "./targetResolver.js";
 
-type GatewayHandler = (args: {
-  params?: Record<string, unknown>;
-  respond: (ok: boolean, payload?: unknown) => void;
-}) => Promise<void> | void;
-
 const DEFAULT_IDLE_MS = 5 * 60_000;
 const DEFAULT_HARD_MS = 24 * 3600_000;
 
@@ -485,34 +480,6 @@ async function notifyHuman(
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-function wrap(handler: (params: Record<string, unknown>) => Promise<unknown>): GatewayHandler {
-  return async ({ params, respond }) => {
-    try {
-      const payload = await handler(params ?? {});
-      // Detect the {error,message} error shape our handlers return so
-      // we can surface it as a respond(false, ...) call. Genuine results
-      // go through respond(true, ...).
-      if (isErrorEnvelope(payload)) {
-        respond(false, payload);
-        return;
-      }
-      respond(true, payload);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      respond(false, { error: "flow_runtime_error", message });
-    }
-  };
-}
-
-function isErrorEnvelope(value: unknown): value is { error: string; message: string } {
-  return (
-    isPlainObject(value) &&
-    typeof (value as { error?: unknown }).error === "string" &&
-    typeof (value as { message?: unknown }).message === "string" &&
-    !("correlationId" in value)
-  );
-}
 
 function requiredString(value: unknown, name: string): string {
   if (typeof value !== "string" || !value.trim()) {

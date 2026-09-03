@@ -495,7 +495,7 @@ export const workspaceHandlers: GatewayRequestHandlers = {
         mimeType: "application/zip",
         contentBase64: zipBuffer.toString("base64"),
       });
-    } catch (error) {
+    } catch {
       // These two resolve a path and stat it themselves, and both refuse a bad
       // one WITHOUT echoing it ("Path is outside workspace root.", "Path is not
       // a directory.") a few lines above. `workspaceErrorMessage` maps what it
@@ -527,7 +527,7 @@ export const workspaceHandlers: GatewayRequestHandlers = {
       }
       const summary = await summarizeDirForZip(target);
       respond(true, summary);
-    } catch (error) {
+    } catch {
       // These two resolve a path and stat it themselves, and both refuse a bad
       // one WITHOUT echoing it ("Path is outside workspace root.", "Path is not
       // a directory.") a few lines above. `workspaceErrorMessage` maps what it

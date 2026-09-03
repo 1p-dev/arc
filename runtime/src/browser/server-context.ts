@@ -15,7 +15,6 @@ import { createProfileTabOps } from "./server-context.tab-ops.js";
 import type {
   BrowserServerState,
   BrowserRouteContext,
-  BrowserTab,
   ContextOptions,
   NativeBrowserRuntimeInfo,
   ProfileContext,

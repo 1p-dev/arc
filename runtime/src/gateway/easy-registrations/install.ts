@@ -1,4 +1,3 @@
-import * as os from "os";
 /**
  * THE FLIP (plugin-migration chunk 23): the team-orchestration plugin's
  * `register()` body, verbatim, run by the runtime itself.
@@ -35,7 +34,6 @@ import * as os from "os";
  * plugin/index.ts, comments included -- where a comment says "plugin", read
  * it as this flipped registration surface.
  */
-import * as nodePath from "path";
 import { loadAgentOwnershipCache } from "../../agents/sandbox/ownership.js";
 import { syncSystemAgentProjectPolicy } from "../../agents/tags/store.js";
 // The two ACP harness tools, now runtime-owned. oc_acp_test is the smoke test

@@ -23,7 +23,7 @@ import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../plugins/sdk-alias.js";
-import { getVaultBrokerControl, resetVaultBrokerControlForTests, startVaultBrokerControl } from "./broker-control.js";
+import { getVaultBrokerControl, resetVaultBrokerControlForTests } from "./broker-control.js";
 
 // startVaultBrokerControl left the easy-flowdown-tools seam with chunk 23's
 // boot move (runtime boot calls vault/broker-control.ts directly); the proof

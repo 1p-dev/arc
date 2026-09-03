@@ -4,7 +4,7 @@ import { splitMediaFromOutput } from "../media/parse.js";
 import { truncateUtf16Safe } from "../utils.js";
 import { collectTextContentBlocks } from "./content-blocks.js";
 import { type MessagingToolSend } from "./pi-embedded-messaging.js";
-import { isToolResultError, isToolResultErrorStatus } from "./pi-tool-result-error.js";
+import { isToolResultErrorStatus } from "./pi-tool-result-error.js";
 import { normalizeToolName } from "./tool-policy.js";
 import type { ToolErrorContext, ToolErrorKind } from "./tools/tool-error-context.js";
 

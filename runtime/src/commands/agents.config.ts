@@ -4,9 +4,9 @@ import {
   resolveAgentWorkspaceDir,
   resolveDefaultAgentId,
 } from "../agents/agent-scope.js";
-import { isDeliveryBinding, listRouteBindings, partitionBindingsForDeletedAgent } from "../config/bindings.js";
+import { listRouteBindings, partitionBindingsForDeletedAgent } from "../config/bindings.js";
 import type { EasyConfig } from "../config/config.js";
-import { normalizeAgentId, resolveAgentIdFromSessionKey } from "../routing/session-key.js";
+import { normalizeAgentId } from "../routing/session-key.js";
 
 export type AgentSummary = {
   id: string;

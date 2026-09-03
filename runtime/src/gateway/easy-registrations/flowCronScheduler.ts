@@ -31,10 +31,6 @@ const TICK_INTERVAL_MS = 30_000;
 let _timer: NodeJS.Timeout | null = null;
 let _running = false;
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 // One definition of "the expression this row fires on", shared with the
 // registry: a row the registry lists without a schedule is a row this
 // scheduler never reads.

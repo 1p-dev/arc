@@ -16,7 +16,6 @@ import { upsertAuthProfile } from "../agents/auth-profiles.js";
 import { discoverAuthStorage, discoverModels } from "../agents/pi-model-discovery.js";
 import {
   CURATED,
-  type CuratedModel,
   DISABLED_MODEL_IDS,
   recommendedModelForProvider,
   toModelDefinition,

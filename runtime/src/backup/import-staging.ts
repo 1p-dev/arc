@@ -5,19 +5,13 @@
 // part the master manifest names has arrived.
 
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync } from "node:fs";
+import { mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { orchestrationDataDir as dataDir } from "../easy-db/orchestration-store.js";
 import { writeAudit } from "./audit.js";
-import { extractEntryToBuffer, readMasterManifest } from "./import-archive.js";
+import { extractEntryToBuffer } from "./import-archive.js";
 import { isMasterManifest, type MasterManifest } from "./manifest.js";
-import {
-  createImport,
-  getImport,
-  incrementImportPartsReceived,
-  updateImportStatus,
-  type ImportRecord,
-} from "./registry.js";
+import { createImport, getImport, updateImportStatus, type ImportRecord } from "./registry.js";
 
 export function importStagingDir(importId: string): string {
   const dir = join(dataDir(), "backups", "imports", importId);

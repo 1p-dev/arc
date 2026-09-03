@@ -13,7 +13,6 @@
 // the namespace convention is purely a contract between the compiler
 // and the artifact, not a security boundary.
 
-import type { SQLInputValue } from "node:sqlite";
 import { getOrchestrationDb as getDb, sqlParams } from "../../../easy-db/orchestration-store.js";
 
 // The flow_run_state table is created by the orchestration store's one

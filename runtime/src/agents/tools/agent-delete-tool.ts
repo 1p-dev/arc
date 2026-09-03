@@ -29,7 +29,6 @@
  */
 
 import * as fsSync from "node:fs";
-import * as path from "path";
 import { isSamePath, isWithin } from "../../canon/paths.js";
 import { easyStatePath, resolveEasyConfigPath } from "../../canon/paths.js";
 import { readAgentEntryFile } from "../../config/agent-files.js";

@@ -19,11 +19,10 @@
 import * as fs from "fs/promises";
 import * as path from "path";
 import { resolveAvatarAssetsDir } from "../../canon/avatar-assets.js";
-import { easyStatePath, easyWorkspaceDir, resolveEasyConfigPath } from "../../canon/paths.js";
+import { resolveEasyConfigPath } from "../../canon/paths.js";
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { getAgentVoiceConfig, setAgentVoiceConfig } from "../../voice/config.js";
 // The plugin-sdk alias for `writeAgentProfile`; runtime code uses the real name.
-import { writeAgentProfile } from "../agent-registry.js";
 import { ensureAuthProfileSymlink, isAuthSingleStore } from "../auth-profiles/symlinks.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 import {
@@ -42,13 +41,7 @@ import { isActiveSandboxMode } from "../sandbox/sandboxed-agents.js";
 import { sameResolvedConfig, type ResolvedToolConfig } from "../tools/policy/agent-groups.js";
 import { bootstrapAgentWorkspace, seedMainAgentWorkspace, type AgentRole } from "./agent-workspace-bootstrap.js";
 import { resolveAgentWorkspaceDirSync, resolveDefaultAgentId } from "./agent-workspace.js";
-import { type AgentProfile, BUILTIN_PROFILES } from "./builtin-profiles.js";
-import {
-  WORKER_PLUGIN_TOOLS,
-  ensureOrdinaryAgentRuntimeTools,
-  isRetainedAgentToolPolicy,
-  resolveAgentTools,
-} from "./provision-tool-policy.js";
+import { WORKER_PLUGIN_TOOLS, isRetainedAgentToolPolicy, resolveAgentTools } from "./provision-tool-policy.js";
 import type { ProvisionDeps, ProvisionLogger } from "./provision-types.js";
 const FLOWDOWN_COMPILER_AGENT_ID = "flowdown-compiler";
 const FLOWDOWN_SKILL_HINTS = [
@@ -74,7 +67,6 @@ const FLOWDOWN_SKILL_HINTS = [
 ];
 
 import {
-  ALLOWED_AGENT_KEYS,
   AVATAR_FILENAME,
   CORE_AGENTS,
   type AgentDef,
@@ -82,7 +74,6 @@ import {
   agentWorkspaceDir,
   canonicaliseEngramAgentEntry,
   findAgent,
-  isCoreAgentId,
   persistCanonicalEngramProfile,
   stableStringify,
   stripUnknownAgentKeys,

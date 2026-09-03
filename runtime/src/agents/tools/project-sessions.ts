@@ -2,8 +2,6 @@ import { sessionIndexGet } from "../../chat-catalog/session-index.js";
 import { getProject, getSessionProjectId, resolveProjectIdByIdOrName } from "../../projects/store.js";
 import { changeSessionProjects } from "../../sessions/session-project-change.js";
 
-type ProjectSessionsAction = "inspect" | "set";
-
 function sessionKeys(value: unknown): string[] {
   if (!Array.isArray(value)) {
     throw new Error("session_keys_required");

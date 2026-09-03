@@ -9,69 +9,16 @@
  * may be narrowed by explicit selection.
  */
 
-import {
-  listForgeTemplatesByCategory,
-  renderTemplateSection,
-  searchForgeTemplates,
-} from "../agents/forge/template-search.js";
-import { arePromptCataloguesHidden, resolveEffectiveHintedSkills } from "../agents/prompt-config/config.js";
-import { type AgentProfile } from "../agents/registry/builtin-profiles.js";
-import { getAllAgentProfiles } from "../agents/registry/profiles.js";
+import { resolveEffectiveHintedSkills } from "../agents/prompt-config/config.js";
 import { resolveAgentSkillRole } from "../agents/skills/agent-skill-role.js";
-import { formatSearchableSkillLocation } from "../agents/skills/output.js";
-import { searchSkills, type SearchableSkill } from "../agents/skills/sync.js";
-import { searchTools } from "../agents/tools/registry/catalog.js";
-import { searchToolsets } from "../agents/tools/registry/toolsets.js";
-import { sessionIndexProjectMembershipSet } from "../chat-catalog/session-index.js";
 import {
-  buildSourceAgentIndex,
-  ensureSourcesSynced,
-  getAgentOwnFoldSourceId,
-  getClientForSource,
-  getContextSourceResourceBindings,
   getContextSourceResourceSnapshot,
-  getContextSourceResourceSourceIds,
-  getProjectSourceIds,
   getSource,
   listSources,
-  setProjectSources,
-  syncSources,
   type ContextSource,
-  type ContextSourceProjectResourceScope,
-  type ContextSourceResourceSnapshot,
-  type MemoryProvenance,
 } from "../context-sources/service.js";
-import { getFoldSource, listFoldSourceProjectLinks } from "../context-sources/store.js";
-import { searchFlowRuntime, type FlowRuntimeHit } from "../flowdown/runtime-search.js";
-import { searchFlows, type SearchableFlow } from "../flowdown/search.js";
-import { gateWidthFromEnv, type GateRunOptions } from "../infra/request-gate.js";
-import {
-  resolveEffectiveContextSources,
-  type ContextProjectRelation,
-  type ContextSourceSelection,
-  type EffectiveContextProjectScope,
-  type EffectiveContextSources,
-} from "../knowledge/context-source-resolver.js";
-import { type FoldSearchResult } from "../knowledge/fold-client.js";
-import {
-  memorySystemScopePoliciesFromConnections,
-  resolveMemorySystemScopePolicies,
-} from "../knowledge/memory-system-access-store.js";
-import { resolveMemoryConnections } from "../projects/memory-connections.js";
 import { listProjectSkills, readProjectSkillsConfig } from "../projects/skills-store.js";
-import {
-  flowProjectEntityId,
-  getProject,
-  getSessionProjectId,
-  listGlobalLinks,
-  listProjectsForEntity,
-  projectMembershipSet,
-  resolveEntityLinks,
-  type ResolvedEntityLink,
-} from "../projects/store.js";
-import { projectWorkspaceOwnershipById } from "../projects/workspace-scope.js";
-import { toChatReference } from "../sessions/chat-reference.js";
-import { getAgentWorkspaceIdSync, workspaceGetDefault } from "../workspaces/manager.js";
+import { getSessionProjectId } from "../projects/store.js";
 import { formatError, formatResults } from "./context-search-format.js";
 import {
   foldSourceSlug,
@@ -123,7 +70,6 @@ import {
   DEFAULT_TIMEOUT_MS,
   DEFAULT_TOOLS_LIMIT,
   DEFAULT_TRIGGERS_LIMIT,
-  TimeoutError,
   UnifiedResult,
   searchCallBudgetMs,
   withTimeout,
@@ -136,8 +82,6 @@ import {
   handleSources,
   handleSync,
 } from "./context-search-sources.js";
-import { filterSearchHitsForProject, type ProjectSearchMembership } from "./project-membership.js";
-import { querySearchIndex, type SearchQueryResult } from "./search-indexer.js";
 
 export {
   buildContextSearchResourceScope,

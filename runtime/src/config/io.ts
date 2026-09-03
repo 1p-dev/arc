@@ -50,12 +50,7 @@ import {
   applyTalkApiKey,
 } from "./defaults.js";
 import { restoreEnvVarRefs } from "./env-preserve.js";
-import {
-  type EnvSubstitutionWarning,
-  MissingEnvVarError,
-  containsEnvVarReference,
-  resolveConfigEnvVars,
-} from "./env-substitution.js";
+import { type EnvSubstitutionWarning, containsEnvVarReference, resolveConfigEnvVars } from "./env-substitution.js";
 import { applyConfigEnvVars } from "./env-vars.js";
 import { ConfigIncludeError, readConfigIncludeFileWithGuards, resolveConfigIncludes } from "./includes.js";
 import {

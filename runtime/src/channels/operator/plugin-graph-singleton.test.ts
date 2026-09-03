@@ -36,7 +36,7 @@ import * as path from "node:path";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../easy-db/orchestration-store.js";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../../plugins/sdk-alias.js";
 import type { OperatorChannelReturnAdapter } from "./adapters/contract.js";
@@ -49,7 +49,6 @@ import {
   isConfiguredOperatorChannelTarget,
   listOperatorChannelAdapters,
   registerOperatorChannelAdapter,
-  registerOperatorSourceCallback,
   respondToOperatorRequest,
   setOperatorConfigReader,
   setOperatorOutboundSender,

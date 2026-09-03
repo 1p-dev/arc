@@ -1,6 +1,6 @@
 import * as fs from "fs/promises";
 import * as path from "path";
-import { materialiseBranding, readBrandingIndex, type BrandingIndex } from "../branding/materialise.js";
+import { materialiseBranding, type BrandingIndex } from "../branding/materialise.js";
 import { brandSourceFromSettings } from "../branding/source.js";
 
 const DEFAULT_SITE_SETTINGS: SiteSettings = {

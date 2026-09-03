@@ -30,7 +30,7 @@ import {
   writeFileSync,
 } from "fs";
 import { randomUUID } from "node:crypto";
-import { join, basename, dirname, isAbsolute, relative, resolve, sep } from "path";
+import { join, dirname, isAbsolute, relative, resolve, sep } from "path";
 import { isSamePath, relativeWithin } from "../canon/paths.js";
 import { getFoldSource } from "../context-sources/store.js";
 import {
@@ -1302,11 +1302,6 @@ export type PrimaryAgentMemoryBackfillResult = {
 type PrimaryAgentMemoryCandidate = PrimaryAgentMemoryBackfillResult & {
   row: MemorySystemRow;
 };
-
-function comparablePath(value: string): string {
-  const absolute = resolve(value).replace(/[\\/]+$/, "");
-  return process.platform === "win32" ? absolute.toLocaleLowerCase() : absolute;
-}
 
 /**
  * Add canonical primary-agent metadata to legacy rows only when ownership is

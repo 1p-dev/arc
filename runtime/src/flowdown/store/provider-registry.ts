@@ -11,14 +11,7 @@ import * as nodePath from "node:path";
 import type { SQLInputValue } from "node:sqlite";
 import { getOrchestrationDb as getDb } from "../../easy-db/orchestration-store.js";
 import { workspaceList } from "../../workspaces/manager.js";
-import {
-  isPlainObject,
-  parseKind,
-  parseRunStatus,
-  parseState,
-  readProviderManifest,
-  sha256,
-} from "./provider-manifest.js";
+import { parseKind, parseRunStatus, parseState, readProviderManifest, sha256 } from "./provider-manifest.js";
 import type {
   EmitFlowProviderEventParams,
   FlowProvider,

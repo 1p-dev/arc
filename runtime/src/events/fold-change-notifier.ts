@@ -31,7 +31,6 @@
  * bounded retries so changes aren't lost behind a long-running job.
  */
 
-import * as nodePath from "node:path";
 import { relativeWithin } from "../canon/paths.js";
 import { foldNotifyChanges, foldNotifyChangesForMemorySystem } from "../knowledge/fold-manager.js";
 import type { PluginLogger } from "../plugins/types.js";

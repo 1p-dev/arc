@@ -9,7 +9,6 @@ import { createGatewaySessionInputDeliveryService } from "../agents/session-inpu
 import { deliverSystemSessionInput } from "../agents/session-input/system-delivery.js";
 import { registerSkillsChangeListener } from "../agents/skills/refresh.js";
 import { initSubagentRegistry } from "../agents/subagent-registry.js";
-import { listAgentWorkspaceDirs } from "../agents/workspace-dirs.js";
 import { getTotalPendingReplies } from "../auto-reply/reply/dispatcher-registry.js";
 import type { CanvasHostServer } from "../canvas-host/server.js";
 import { type ChannelId, getChannelPlugin, listChannelPlugins } from "../channels/plugins/index.js";
@@ -34,7 +33,7 @@ import {
 import { reconcileContainerConfigBeforePluginDiscovery } from "../config/container-bootstrap.js";
 import { enableConfigRecoveryForThisProcess } from "../config/io-recovery.js";
 import { formatConfigIssueLines } from "../config/issue-format.js";
-import { resolveConfigPath, resolveStateDir } from "../config/paths.js";
+import { resolveConfigPath } from "../config/paths.js";
 import { applyPluginAutoEnable } from "../config/plugin-auto-enable.js";
 import { resolveMainSessionKey } from "../config/sessions.js";
 import { createConnectionOAuthHttpHandler } from "../connections/http.js";
@@ -120,12 +119,7 @@ import { reconcileConfigVaultGrants } from "../vault/config-grants.js";
 import { getVaultInstallationProfile, initializeVaultInstallationProfile } from "../vault/installation-profile.js";
 import { syncManagedGroqCredential } from "../vault/managed-infrastructure-credentials.js";
 import { registerVaultMigrationEntryPointsFromBoot } from "../vault/migration/register.js";
-import {
-  claimVaultMigration,
-  completeVaultMigration,
-  getVaultService,
-  releaseVaultMigration,
-} from "../vault/runtime.js";
+import { getVaultService } from "../vault/runtime.js";
 import { runSetupWizard } from "../wizard/setup.js";
 import { recoverInterruptedRuns, registerGatewayRestartRecoveryRun } from "./active-runs.js";
 import { listActiveSessionRuns } from "./active-session-runs.js";

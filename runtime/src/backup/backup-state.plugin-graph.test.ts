@@ -43,7 +43,6 @@ import {
   backupSystemSkillRoots,
   clearBackupSkillRootOverridesForTests,
   configureSkillRoots,
-  configureSystemSkillRoots,
 } from "./pack.js";
 import {
   configureScheduledTaskAdapter,

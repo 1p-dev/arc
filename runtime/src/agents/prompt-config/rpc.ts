@@ -28,7 +28,6 @@ import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 import { resolveAgentWorkspaceDir } from "../registry/agent-workspace.js";
 import { captureCacheKey, getLlmInputCache, loadCaptureFromDisk } from "./capture.js";
 import {
-  type AgentRoleHint,
   type PromptConfig,
   DEFAULT_CONFIGS,
   TOGGLEABLE_BOOTSTRAP_FILES,

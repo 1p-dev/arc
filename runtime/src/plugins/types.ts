@@ -7,7 +7,6 @@ import type { Command } from "commander";
 import type {
   ApiKeyCredential,
   AuthProfileCredential,
-  OAuthCredential,
   ResolvedOAuthCredential,
   AuthProfileStore,
 } from "../agents/auth-profiles/types.js";

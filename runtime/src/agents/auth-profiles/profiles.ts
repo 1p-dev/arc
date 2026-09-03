@@ -33,7 +33,6 @@ import { announceOAuthTerminalTransition } from "./oauth-terminal-events.js";
 import { publishAuthProfileCredentialUpdate } from "./runtime-credential-updates.js";
 import {
   clearRuntimeAuthProfileStoreSnapshots,
-  ensureAuthProfileStore,
   resolveAuthProfileStoreIdentity,
   updateAuthProfileStoreWithLock,
 } from "./store.js";

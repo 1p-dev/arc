@@ -1,12 +1,9 @@
-import { randomUUID } from "crypto";
 import { makeCoordinationSessionKey } from "../../../jobs/model/coordination-context.js";
 import { withJobLock } from "../../../jobs/orchestrator/job-mutex.js";
-import { appendActivity, buildActivity } from "../../../jobs/store/activities.js";
 import { getJob, saveJob } from "../../../jobs/store/jobs.js";
 import { listRuns, updateRun, appendJobRunId } from "../../../jobs/store/runs.js";
-import { saveTasks, listTasks } from "../../../jobs/store/tasks.js";
-import type { Run, Task } from "../../../orchestration/types.js";
-import { RunStartInput, COORDINATOR_AGENT_ID } from "../registry/tool-schemas.js";
+import type { Run } from "../../../orchestration/types.js";
+import { RunStartInput } from "../registry/tool-schemas.js";
 
 const MIN_SPAWN_DEPTH = 2;
 

@@ -38,7 +38,6 @@ import type {
   ConnectionDelivery,
   ConnectionItemView,
   ConnectionManifest,
-  ConnectionOAuthIntent,
   ConnectionUseSpec,
   GoogleWorkspaceDriveCredentials,
   GoogleWorkspaceDriveReadiness,

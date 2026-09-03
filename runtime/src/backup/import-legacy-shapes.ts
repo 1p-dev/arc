@@ -21,31 +21,20 @@
 // here: it is interleaved with the work rather than separable, and extracting
 // it is a refactor rather than a split. It stays in import-run.ts.
 
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
-import { join } from "node:path";
-import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
-import { getMemorySystem } from "../knowledge/memory-systems.js";
 import { canonicalProjectWorkspacePath, ensureProjectDefaultWorkspace } from "../projects/setup.js";
-import { parseProjectSkillEntityId, projectSkillEntityId } from "../projects/skills-store.js";
-import { DEFAULT_PROJECT_ID, assertProjectId, getProject, getProjectLink, listProjects } from "../projects/store.js";
+import { getProject, getProjectLink } from "../projects/store.js";
 import { isStandaloneProjectWorkspaceId } from "../projects/workspace-scope.js";
-import { getApplier, hasApplier } from "./apply.js";
+import { getApplier } from "./apply.js";
 import { safeStagingPath } from "./import-archive.js";
 import {
   isFoldProjectUuid,
   isManifestGlobalLinkEntityType,
-  isMasterManifest,
-  isMasterManifestV2,
   isMasterManifestV4,
   isMasterManifestV5,
   isMasterManifestV6,
-  isSupportedBackupSchemaVersion,
-  parseDepId,
-  validateManifestProjectIds,
   type EntityType,
-  type ManifestEntity,
-  type ManifestProject,
   type MasterManifest,
   type MasterManifestV2,
 } from "./manifest.js";

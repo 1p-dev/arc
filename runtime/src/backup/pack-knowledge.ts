@@ -4,9 +4,6 @@
 // content comes from a service rather than from the orchestration store
 // alone.
 
-import { existsSync, statSync } from "node:fs";
-import { readFile } from "node:fs/promises";
-import { join, relative } from "node:path";
 import { relativeWithin } from "../canon/paths.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
 import { listContactLists } from "../flowdown/runtime/contacts.js";
@@ -14,7 +11,7 @@ import { getMemorySystem, listMemorySystems } from "../knowledge/memory-systems.
 import { depId } from "./manifest.js";
 import { walkFilesAsync } from "./pack-files.js";
 import { flowArchiveSegment } from "./pack-flows.js";
-import type { EntityPacker, ListContext, ListedEntity, PackContext } from "./pack-types.js";
+import type { EntityPacker } from "./pack-types.js";
 import { redactSecrets } from "./redact.js";
 import { getScheduledTaskAdapter } from "./scheduled-task-adapter.js";
 import { sha256Buffer } from "./zip-stream.js";

@@ -1,6 +1,4 @@
 import { releaseConversationLock } from "../../channels/flow-conversation-locks.js";
-import { checkFlowExecutionProjectBinding } from "../../flowdown/builds/execution-project.js";
-import { computeFlowSourceHash, getLatestSuccessfulFlowBuild } from "../../flowdown/builds/registry.js";
 import {
   assertFlowTriggerActivationReady,
   buildChannelMessageTriggerInput,
@@ -8,15 +6,11 @@ import {
   normaliseMessageReceivedEvent,
 } from "../../flowdown/ingress/trigger-matching.js";
 import { getAllFlowTriggerSubscriptions, listFlows } from "../../flowdown/list.js";
-import { startArtifactRun } from "../../flowdown/runtime/artifact-runner.js";
 import { publishEvent } from "../../flowdown/runtime/event-bus.js";
-import { requestFlowRunHealing } from "../../flowdown/runtime/healing.js";
 import { fireCompiledTrigger } from "../../flowdown/runtime/trigger-fire.js";
 import {
   defaultFlowTriggerRegistrationState,
   disableFlowTriggers,
-  getFlowTriggerState,
-  recordFlowTriggerFire,
   setFlowTriggerState,
   unregisterFlowTriggerStatesForFlow,
 } from "../../flowdown/store/trigger-registry.js";

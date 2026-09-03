@@ -18,7 +18,6 @@
  *   flow_triggers_fire             manually fire a trigger
  */
 
-import { getLatestSuccessfulFlowBuild } from "../../../flowdown/builds/registry.js";
 import { FlowdownIngressInputSchema } from "../../../flowdown/ingress/contract.js";
 import {
   assertFlowTriggerActivationReady,

@@ -3,7 +3,7 @@
 // Memory Spaces, contact lists and scheduled tasks.
 
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
 import { getContactList } from "../flowdown/runtime/contacts.js";
@@ -15,10 +15,8 @@ import {
 } from "../knowledge/memory-systems.js";
 import { upsertRow } from "./apply-entities.js";
 import { assertUnder, mappedId, mergeDirWithUndo, readJsonFromStaging } from "./apply-fs.js";
-import type { ApplyContext, EntityApplier } from "./apply-types.js";
-import type { EntityType, ManifestEntity } from "./manifest.js";
+import type { EntityApplier } from "./apply-types.js";
 import { flowArchiveSegment } from "./pack.js";
-import { restoreRedacted } from "./redact.js";
 import { getScheduledTaskAdapter, type PortableScheduledTask } from "./scheduled-task-adapter.js";
 
 // ---------------------------------------------------------------------------
