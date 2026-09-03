@@ -140,14 +140,35 @@ function validateTurnsWithConsecutiveMerge<TRole extends "assistant" | "user">(p
   return result;
 }
 
+/**
+ * A message's content is `string | Block[]`, and a string is the ordinary case,
+ * not an exotic one: `buildSystemEntryMessage` stores every typed system
+ * entry's text as a string, and so does a stored user turn. Both mergers below
+ * once concatenated the array case alone, so a string-content message merged
+ * into its neighbour contributed nothing and its text left the payload without
+ * a trace -- a phone turn reached the model as a bare timestamp wearing the
+ * caller's label, and the model answered the utterance before it
+ * (agency-agent#695).
+ *
+ * Normalise first: an array passes through, a non-empty string becomes one text
+ * block, and anything else (an absent content, an empty string) contributes
+ * nothing, which is what it carried.
+ */
+function contentBlocks<TBlock>(content: TBlock[] | string | undefined): (TBlock | { type: "text"; text: string })[] {
+  if (Array.isArray(content)) {
+    return content;
+  }
+  if (typeof content === "string" && content.length > 0) {
+    return [{ type: "text", text: content }];
+  }
+  return [];
+}
+
 function mergeConsecutiveAssistantTurns(
   previous: Extract<AgentMessage, { role: "assistant" }>,
   current: Extract<AgentMessage, { role: "assistant" }>,
 ): Extract<AgentMessage, { role: "assistant" }> {
-  const mergedContent = [
-    ...(Array.isArray(previous.content) ? previous.content : []),
-    ...(Array.isArray(current.content) ? current.content : []),
-  ];
+  const mergedContent = [...contentBlocks(previous.content), ...contentBlocks(current.content)];
   return {
     ...previous,
     content: mergedContent,
@@ -263,14 +284,24 @@ export function validateGeminiTurns(messages: AgentMessage[]): AgentMessage[] {
   });
 }
 
+/**
+ * Metadata rule, unchanged by the content fix and pinned by its own case: the
+ * survivor is the LATER message. It keeps `current`'s own fields -- its
+ * `openclawSystem`, `provenance`, attachments and everything else it carries --
+ * and takes the earlier timestamp only when it has none of its own. That holds
+ * when both sides are typed system entries too: the survivor is described by
+ * the entry that arrived last, and the merged content reads oldest first.
+ *
+ * The one boundary this would damage is excluded before the merge is reached:
+ * `validateAnthropicTurns` refuses to merge a team-chat-guidance entry at all,
+ * because the provider adapter promotes exactly that entry to Anthropic's
+ * mid-conversation system role.
+ */
 export function mergeConsecutiveUserTurns(
   previous: Extract<AgentMessage, { role: "user" }>,
   current: Extract<AgentMessage, { role: "user" }>,
 ): Extract<AgentMessage, { role: "user" }> {
-  const mergedContent = [
-    ...(Array.isArray(previous.content) ? previous.content : []),
-    ...(Array.isArray(current.content) ? current.content : []),
-  ];
+  const mergedContent = [...contentBlocks(previous.content), ...contentBlocks(current.content)];
 
   return {
     ...current,

@@ -1567,6 +1567,48 @@ describe("wrapStreamFnSanitizeMalformedToolCalls", () => {
     ]);
   });
 
+  // The call site the defect bit at: the merge runs here only when a prior
+  // replay sanitisation changed the array, which is why a phone turn lost its
+  // words on some turns and not others (agency-agent#695). String content is
+  // the ordinary case for a typed system entry and for a stored user turn, and
+  // the merger used to delete it.
+  it("keeps string user content when revalidating turns after a dropped replay turn", async () => {
+    const messages = [
+      {
+        role: "user",
+        content: [{ type: "text", text: "first" }],
+      },
+      {
+        role: "assistant",
+        stopReason: "error",
+        content: [{ type: "toolCall", name: "read", arguments: {} }],
+      },
+      {
+        role: "user",
+        content: "the caller's words",
+      },
+    ];
+    const baseFn = vi.fn((_model, _context) =>
+      createFakeStream({ events: [], resultMessage: { role: "assistant", content: [] } }),
+    );
+
+    const wrapped = wrapStreamFnSanitizeMalformedToolCalls(baseFn as never, new Set(["read"]), {
+      validateGeminiTurns: false,
+      validateAnthropicTurns: true,
+    });
+    const stream = wrapped({} as never, { messages } as never, {} as never) as
+      | FakeWrappedStream
+      | Promise<FakeWrappedStream>;
+    await Promise.resolve(stream);
+
+    expect(baseFn).toHaveBeenCalledTimes(1);
+    const seenContext = baseFn.mock.calls[0]?.[1] as {
+      messages: Array<{ role?: string; content?: Array<{ text?: string }> }>;
+    };
+    expect(seenContext.messages).toHaveLength(1);
+    expect(seenContext.messages[0]?.content?.map((block) => block.text)).toEqual(["first", "the caller's words"]);
+  });
+
   it("drops orphaned Anthropic user tool_result blocks after replay sanitization", async () => {
     const messages = [
       {
