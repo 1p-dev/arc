@@ -10,6 +10,8 @@ import {
   resolveSkillsPromptForRun,
   type SkillEligibilityContext,
 } from "../skills.js";
+import { formatCliCommand } from "../../cli/command-format.js";
+import { cliCommandPattern } from "../../test-utils/cli-command-pattern.js";
 
 /**
  * #660. `skills.limits.maxSkillsInPrompt: 0` is the normal fleet tenant state --
@@ -104,7 +106,7 @@ describe("configured skills suppression renders silently (#660)", () => {
     expect(prompt).toBe("");
     // The exact artefact reported live on ai.host.example.com 0.3.178.
     expect(prompt).not.toContain("Skills truncated");
-    expect(prompt).not.toContain("openclaw skills check");
+    expect(prompt).not.toMatch(cliCommandPattern("skills check"));
     expect(prompt).not.toContain("<available_skills>");
     // Control that the fixture is not simply empty: the catalogue WAS resolved,
     // so the suppression is of the prompt block alone and skills_load, the
@@ -161,7 +163,7 @@ describe("genuine budget overflow still warns truthfully (#660 controls)", () =>
     const { prompt } = servedSkillsPrompt({ workspaceDir, config });
 
     expect(prompt).toContain(
-      `⚠️ Skills truncated: included 3 of ${SKILL_COUNT}. Run \`openclaw skills check\` to audit.`,
+      `⚠️ Skills truncated: included 3 of ${SKILL_COUNT}. Run \`${formatCliCommand("openclaw skills check")}\` to audit.`,
     );
     expect(prompt).toContain("<available_skills>");
     expect(prompt).toContain("skill-00");
@@ -178,7 +180,7 @@ describe("genuine budget overflow still warns truthfully (#660 controls)", () =>
     const { prompt } = servedSkillsPrompt({ workspaceDir, config });
 
     expect(prompt).toContain(`included 0 of ${SKILL_COUNT}`);
-    expect(prompt).toContain("openclaw skills check");
+    expect(prompt).toMatch(cliCommandPattern("skills check"));
   });
 
   it("CONTROL: no configured limit renders the whole catalogue with no warning", async () => {

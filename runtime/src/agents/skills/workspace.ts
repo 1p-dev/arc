@@ -30,6 +30,7 @@ import type {
   SkillEntry,
   SkillSnapshot,
 } from "./types.js";
+import { formatCliCommand } from "../../cli/command-format.js";
 
 const fsp = fs.promises;
 const skillsLogger = createSubsystemLogger("skills");
@@ -682,7 +683,7 @@ function applySkillsPromptLimits(params: { skills: Skill[]; config?: EasyConfig 
   // A configured zero is a decision, not an overflow (#660). `maxSkillsInPrompt:
   // 0` is the normal fleet tenant state -- skills-sync writes it on every boot so
   // the tiered injection owns the catalogue -- and reading it as a budget failure
-  // put "⚠️ Skills truncated: included 0 of N. Run `openclaw skills check` to
+  // put "⚠️ Skills truncated: included 0 of N. Run `<cli> skills check` to
   // audit." in every agent's prompt on every such tenant: a deliberate
   // suppression presented to the model as a fault, with a remedial CLI
   // instruction attached. Only a zero can mean this. An unset limit resolves to
@@ -820,9 +821,9 @@ function resolveWorkspaceSkillPromptState(
     return { eligible, prompt: "", resolvedSkills };
   }
   const truncationNote = truncated
-    ? `⚠️ Skills truncated: included ${skillsForPrompt.length} of ${resolvedSkills.length}${compact ? " (compact format, descriptions omitted)" : ""}. Run \`openclaw skills check\` to audit.`
+    ? `⚠️ Skills truncated: included ${skillsForPrompt.length} of ${resolvedSkills.length}${compact ? " (compact format, descriptions omitted)" : ""}. Run \`${formatCliCommand("openclaw skills check")}\` to audit.`
     : compact
-      ? `⚠️ Skills catalog using compact format (descriptions omitted). Run \`openclaw skills check\` to audit.`
+      ? `⚠️ Skills catalog using compact format (descriptions omitted). Run \`${formatCliCommand("openclaw skills check")}\` to audit.`
       : "";
   const prompt = [
     remoteNote,
