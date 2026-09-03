@@ -46,6 +46,8 @@ const saved: Record<string, string | undefined> = {};
 let root: string;
 let home: string;
 
+const tempHomes: string[] = [];
+
 function layoutBareMetal(): { configHome: string } {
   delete process.env.EASY_STATE_DIR;
   delete process.env.EASY_CONFIG_PATH;
@@ -71,6 +73,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  for (const dir of tempHomes.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
   for (const key of ENV_KEYS) {
     if (saved[key] === undefined) delete process.env[key];
     else process.env[key] = saved[key];
@@ -158,18 +161,46 @@ describe("explicit overrides", () => {
     expect(getConfigHome()).toBe(path.join(os.homedir(), "nested", ".easy"));
   });
 
-  it('a blank, "undefined" or "null" EASY_HOME falls back to the OS home', () => {
+  // These two used to assert path.join(os.homedir(), ".openclaw") -- the
+  // DEVELOPER'S REAL HOME. The resolver's rule (runtime/src/canon/paths.ts:96)
+  // is "an existing ~/.easy first, else an existing ~/.openclaw, else ~/.easy",
+  // so the answer depended on whether the machine running the suite happened to
+  // have ~/.openclaw. This box does; a fresh CI container does not. That is why
+  // they passed here and failed on run 33784096559 -- the assertion was about
+  // the host, not the code.
+  //
+  // They now use a home this test OWNS, and pin both halves of the rule.
+  const freshHome = () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-paths-fresh-"));
+    tempHomes.push(dir);
+    return dir;
+  };
+
+  it('a blank, "undefined" or "null" EASY_HOME falls back to the effective home', () => {
     layoutBareMetal();
+    const fresh = freshHome();
+    process.env.HOME = fresh;
     for (const junk of ["  ", "undefined", "null"]) {
       process.env.EASY_HOME = junk;
-      expect(getConfigHome()).toBe(path.join(os.homedir(), ".openclaw"));
+      expect(getConfigHome()).toBe(path.join(fresh, ".easy"));
     }
   });
 
-  it("the OS home is the default when EASY_HOME is unset (HOME is set on every host)", () => {
+  it("a fresh home resolves to .easy when EASY_HOME is unset", () => {
     layoutBareMetal();
+    const fresh = freshHome();
+    process.env.HOME = fresh;
     delete process.env.EASY_HOME;
-    expect(getConfigHome()).toBe(path.join(os.homedir(), ".openclaw"));
+    expect(getConfigHome()).toBe(path.join(fresh, ".easy"));
+  });
+
+  it("an existing .openclaw is honoured over the fresh-home default", () => {
+    layoutBareMetal();
+    const fresh = freshHome();
+    fs.mkdirSync(path.join(fresh, ".openclaw"), { recursive: true });
+    process.env.HOME = fresh;
+    delete process.env.EASY_HOME;
+    expect(getConfigHome()).toBe(path.join(fresh, ".openclaw"));
   });
 });
 
